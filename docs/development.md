@@ -519,7 +519,7 @@ it has run. The right eye then has a set of its own, which starts out empty. In 
 and all, as a custom pass of HDRP's does. Their canvases then go over the picture like any other HUD, in 3D and
 inside a VR headset.
 
-**`[vr]`** (Unity, Unreal 3, 4 and 5) is for standing inside the game with a VR headset on.
+**`[vr]`** (Unity, Unreal 3, 4 and 5, and Source) is for standing inside the game with a VR headset on.
 
 In Unity, `scale` is how many of the game's units make a metre, 1 by default: a number, or a path where the
 character grows and shrinks.
@@ -594,6 +594,9 @@ painted there a frame later, so it's told where the panel will be by then and st
 and leaves out of the picture what that doesn't hold, as ABZU does with its fish: the view then has the frustum of what
 the eyes see. The log says when a game works out such a view and from where. Leave the key out where the game chooses
 what to lock on to, to use or to see an enemy by that frustum, for the same reason.
+
+In Source, `scale` is how many of the game's metres the player's own makes, 1 by default, with the engine's unit at 2.54 cm,
+and `off = "<why>"` keeps the player out as it does in Unreal.
 
 Zoom in a headset magnifies inside the scope only. The world round it stays as wide as the lenses have it.
 In an Unreal 3, 4 or 5 game, or a Unity one, `glass` in `[vr]` lists paths, and while all of

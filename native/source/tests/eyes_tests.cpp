@@ -1,0 +1,478 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// What drawing a frame for each eye needs of the engine, against hand-assembled code in a PE image built in memory
+// that has the build's own word size, and the arithmetic of the two views. Each function holds what the finders in
+// src/eyes_discovery.cpp read, with the test's own values.
+
+#include <Windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "check.h"
+#include "eyes_discovery.h"
+#include "eyes_math.h"
+#include "image.h"
+#include "setting.h"
+#include "view_setup.h"
+
+using namespace uht;
+using namespace uht::source;
+using test::Near;
+
+namespace {
+
+using Bytes = std::vector<std::uint8_t>;
+constexpr std::size_t kWord = sizeof(Va);
+
+Bytes Join(std::initializer_list<Bytes> parts) {
+    Bytes all;
+    for (const Bytes& p : parts) all.insert(all.end(), p.begin(), p.end());
+    return all;
+}
+
+template <class T>
+Bytes As(T value) {
+    Bytes b(sizeof value);
+    std::memcpy(b.data(), &value, sizeof value);
+    return b;
+}
+
+class Fake {
+public:
+    static constexpr std::uint32_t kText = 0x1000, kData = 0x3000, kSize = 0x5000;
+
+    Fake() {
+        base_ = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, kSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        if (!base_) throw std::runtime_error("VirtualAlloc failed");
+        auto* const dos = reinterpret_cast<IMAGE_DOS_HEADER*>(base_);
+        dos->e_magic = IMAGE_DOS_SIGNATURE;
+        dos->e_lfanew = 0x80;
+        nt_ = reinterpret_cast<IMAGE_NT_HEADERS*>(base_ + 0x80);
+        nt_->Signature = IMAGE_NT_SIGNATURE;
+        nt_->FileHeader.Machine = kWord == 8 ? IMAGE_FILE_MACHINE_AMD64 : IMAGE_FILE_MACHINE_I386;
+        nt_->FileHeader.NumberOfSections = 2;
+        nt_->FileHeader.SizeOfOptionalHeader = sizeof nt_->OptionalHeader;
+        nt_->OptionalHeader.SizeOfImage = kSize;
+        IMAGE_SECTION_HEADER* const s = IMAGE_FIRST_SECTION(nt_);
+        s[0].VirtualAddress = kText, s[0].Misc.VirtualSize = kData - kText, s[0].Characteristics = IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ;
+        s[1].VirtualAddress = kData, s[1].Misc.VirtualSize = kSize - kData, s[1].Characteristics = IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
+        std::memset(base_ + kText, 0xCC, kData - kText);
+    }
+    ~Fake() { VirtualFree(base_, 0, MEM_RELEASE); }
+    Fake(const Fake&) = delete;
+    Fake& operator=(const Fake&) = delete;
+
+    Va Base() const { return reinterpret_cast<Va>(base_); }
+    Image Map() const { return Image(Base()); }
+
+    // Where the next piece of code goes, 32 bytes of padding after the last.
+    Va Next() const { return Base() + text_; }
+    Va Code(const Bytes& b) {
+        const Va at = Next();
+        std::memcpy(base_ + text_, b.data(), b.size());
+        text_ = (text_ + static_cast<std::uint32_t>(b.size()) + 47) & ~15u;
+        return at;
+    }
+    Va Data(const Bytes& b) {
+        const Va at = Base() + data_;
+        std::memcpy(base_ + data_, b.data(), b.size());
+        data_ = (data_ + static_cast<std::uint32_t>(b.size()) + 15) & ~15u;
+        return at;
+    }
+    Va Text(const std::string& s) {
+        Bytes b(s.begin(), s.end());
+        b.push_back(0);
+        return Data(b);
+    }
+
+    Va Vtable(const std::string& type, const std::vector<Va>& methods, std::uint32_t offset = 0) {
+        Bytes name(2 * kWord);
+        name.insert(name.end(), type.begin(), type.end());
+        name.push_back(0);
+        const Va descriptor = Data(name);
+        const auto of = [this](Va at) { return static_cast<std::uint32_t>(kWord == 8 ? at - Base() : at); };
+        const Va locator = Base() + data_;
+        Data(Join({As<std::uint32_t>(kWord == 8), As(offset), As(0u), As(of(descriptor)), As(0u), As(of(locator))}));
+        Bytes table = As(locator);
+        for (const Va m : methods) table = Join({table, As(m)});
+        table.insert(table.end(), kWord, 0);
+        return Data(table) + kWord;
+    }
+
+    // An import table of one DLL with these names. The slot of each.
+    std::vector<Va> Imports(const std::vector<std::string>& names) {
+        Bytes list;
+        for (const std::string& n : names) list = Join({list, As(Text("\1\1" + n) - Base())});
+        list.insert(list.end(), kWord, 0);
+        const Va wanted = Data(list), slots = Data(list);
+        IMAGE_IMPORT_DESCRIPTOR d[2]{};
+        d[0].OriginalFirstThunk = static_cast<DWORD>(wanted - Base());
+        d[0].FirstThunk = static_cast<DWORD>(slots - Base());
+        d[0].Name = static_cast<DWORD>(Text("tier0.dll") - Base());
+        Bytes b(sizeof d);
+        std::memcpy(b.data(), d, sizeof d);
+        nt_->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT] = {static_cast<DWORD>(Data(b) - Base()), sizeof d};
+        std::vector<Va> out;
+        for (std::size_t i = 0; i < names.size(); ++i) out.push_back(slots + i * kWord);
+        return out;
+    }
+
+private:
+    std::uint8_t* base_ = nullptr;
+    IMAGE_NT_HEADERS* nt_ = nullptr;
+    std::uint32_t text_ = kText, data_ = kData;
+};
+
+// Code under construction: where it will lie, for what is relative to it.
+struct Asm {
+    Va at;
+    Bytes b;
+    Asm& operator()(std::initializer_list<std::uint8_t> bytes) {
+        b.insert(b.end(), bytes);
+        return *this;
+    }
+    Asm& Far(std::uint8_t opcode, Va target) {  // call or jmp rel32
+        b.push_back(opcode);
+        return Word(static_cast<std::uint32_t>(target - (at + b.size() + 4)));
+    }
+    Asm& CallThrough(Va slot) {  // call [slot]
+        b.insert(b.end(), {0xFF, 0x15});
+        return Word(static_cast<std::uint32_t>(kWord == 8 ? slot - (at + b.size() + 4) : slot));
+    }
+    Asm& Word(std::uint32_t v) {
+        const Bytes w = As(v);
+        b.insert(b.end(), w.begin(), w.end());
+        return *this;
+    }
+};
+
+struct Matrix {
+    std::uint32_t flag, top, fov, zNear, aspect;
+    std::uint8_t mask = 0;  // 0: the flag is a byte held against 0
+    std::uint32_t skipped = ~0u;
+};
+
+// The engine's matrix function: the aspect ratio, then the flag, the four edges, the planes and the field of view.
+void PutMatrix(Fake& f, const Matrix& m) {
+    Asm a{f.Next(), {}};
+    const auto fld = [&](std::uint32_t field) { a({0xD9, 0x86}).Word(field); };  // fld dword [esi+field]
+    fld(m.aspect);
+    for (int i = 0; i < 4; ++i) a({0x90});
+    if (m.mask) a({0xF6, 0x86}).Word(m.flag)({m.mask});  // test byte [esi+flag], mask
+    else a({0x80, 0xBE}).Word(m.flag)({0x00});           // cmp byte [esi+flag], 0
+    a({0x74, 0x40});                                     // je
+    for (const std::uint32_t r : {m.top, m.top + 4, m.top + 8, m.top + 12, m.zNear, m.zNear + 4, m.fov})
+        if (r != m.skipped) fld(r);
+    a.Far(0xE8, f.Next());
+    for (int i = 0; i < 4; ++i) a({0x90});
+    a({0xC3});
+    f.Code(a.b);
+    f.Code(Bytes(0x400, 0x90));  // the next is too far on to read this one's fields as its own
+}
+
+void TestEyeFields() {
+    std::printf("-- the fields of an eye's part of a view\n");
+    std::string why;
+    {
+        Fake f;
+        PutMatrix(f, {0x70, 0x74, 0x38, 0x58, 0x6C});
+        const auto e = FindEyeFields(f.Map(), why);
+        CHECK(e && e->top == 0x74 && e->bottom == 0x78 && e->left == 0x7C && e->right == 0x80);
+        CHECK(e && e->flag == 0x70 && e->flagMask == 1 && e->aspect == 0x6C && e->fov == 0x38 && e->zNear == 0x58);
+    }
+    {
+        // One bit of a byte, after the edges.
+        Fake f;
+        PutMatrix(f, {0xCC, 0xBC, 0x40, 0x50, 0x64, 2});
+        const auto e = FindEyeFields(f.Map(), why);
+        CHECK(e && e->top == 0xBC && e->right == 0xC8 && e->flag == 0xCC && e->flagMask == 2 && e->aspect == 0x64);
+    }
+    {
+        // The same function twice, as an engine that has it inlined holds it.
+        Fake f;
+        PutMatrix(f, {0x70, 0x74, 0x38, 0x58, 0x6C});
+        PutMatrix(f, {0x70, 0x74, 0x38, 0x58, 0x6C});
+        CHECK(FindEyeFields(f.Map(), why).has_value());
+    }
+    {
+        Fake f;
+        PutMatrix(f, {0x70, 0x74, 0x38, 0x58, 0x6C});
+        PutMatrix(f, {0xCC, 0xBC, 0x40, 0x50, 0x64, 2});
+        CHECK(!FindEyeFields(f.Map(), why) && why.find("two different") != std::string::npos);
+    }
+    {
+        // An edge that is not read, and an aspect ratio that is nowhere near the planes.
+        Fake f;
+        PutMatrix(f, {0x70, 0x74, 0x38, 0x58, 0x6C, 0, 0x7C});
+        PutMatrix(f, {0x70, 0x74, 0x38, 0x58, 0x20});
+        CHECK(!FindEyeFields(f.Map(), why) && why.find("no code") != std::string::npos);
+    }
+}
+
+void TestRenderContext() {
+    std::printf("-- GetRenderContext\n");
+    Fake f;
+    const std::vector<Va> tls = f.Imports({"?Set@CThreadLocalBase@@QAEXPAX@Z", "Msg", "?Get@CThreadLocalBase@@QBEPAXXZ"});
+    const Va helper = f.Code({0xC3});
+    const auto method = [&](bool counts, bool asksMore) {
+        Asm a{f.Next(), {}};
+        a.CallThrough(tls[2])({0x85, 0xC0, 0x75, 0x06}).CallThrough(tls[0]);  // call Get; test eax, eax; jne; call Set
+        if (counts) a({0x8B, 0x10, 0xFF, 0x12});                              // mov edx, [eax]; call [edx]
+        if (asksMore) a.Far(0xE8, helper);
+        return f.Code(a({0xC3}).b);
+    };
+    const Va more = method(false, true), plain = method(false, false), counted = method(true, false);
+    const Image image = f.Map();
+    std::string why;
+    ContextGetter g = FindGetRenderContext(image, {helper, more, plain, counted}, why);
+    CHECK(g.slot == 2 && !g.counted);
+    g = FindGetRenderContext(image, {more, counted}, why);
+    CHECK(g.slot == 1 && g.counted);
+    CHECK(FindGetRenderContext(image, {helper, more}, why).slot == -1 && why.find("2 methods") != std::string::npos);
+    Fake none;
+    none.Imports({"Msg"});
+    CHECK(FindGetRenderContext(none.Map(), {}, why).slot == -1 && why.find("CThreadLocalBase") != std::string::npos);
+}
+
+void TestCallQueue() {
+    std::printf("-- the material system's call queue\n");
+    std::string why;
+    const Bytes field = kWord == 8 ? Bytes{0x48, 0x8D, 0x41, 0x40, 0xC3} : Bytes{0x8D, 0x41, 0x40, 0xC3};  // lea eax, [ecx+0x40]; ret
+    const Bytes null{0x33, 0xC0, 0xC3};                                                                    // xor eax, eax; ret
+    const char* const kQueued = ".?AVCMatQueuedRenderContext@@";
+    const char* const kDirect = ".?AVCMatRenderContext@@";
+    {
+        Fake f;
+        const Va own = f.Code(field), none = f.Code(null), other = f.Code({0xC3});
+        // A slot where both answer a field, and one where both answer null, come first.
+        const Va queued = f.Vtable(kQueued, {other, own, none, own}), direct = f.Vtable(kDirect, {other, own, none, none});
+        const Va queue = f.Vtable(".?AVCCallQueueExternal@CMatQueuedRenderContext@@", {other});
+        const CallQueue q = FindCallQueue(f.Map(), why);
+        CHECK(q.slot == 3 && q.queueVtable == queue && !q.enqueue);
+        CHECK((q.contexts == std::vector<Va>{queued, direct}));
+    }
+    // No class of its own: the function that the context's queued calls end in.
+    const auto built = [&](int first, int second) {
+        Fake f;
+        const Va own = f.Code(field), none = f.Code(null), enqueue = f.Code({0xC3}), another = f.Code({0xC3});
+        std::vector<Va> methods{own};
+        const auto calls = [&](Va target, std::uint8_t how) {
+            Asm a{f.Next(), {}};
+            methods.push_back(f.Code(a({0x90}).Far(how, target)({0xC3}).b));
+        };
+        for (int i = 0; i < first; ++i) calls(enqueue, i % 2 ? 0xE9 : 0xE8);
+        for (int i = 0; i < second; ++i) calls(another, 0xE8);
+        f.Vtable(kQueued, methods);
+        f.Vtable(kDirect, {none});
+        const CallQueue q = FindCallQueue(f.Map(), why);
+        return q.slot == 0 && !q.queueVtable && q.enqueue == enqueue;
+    };
+    CHECK(built(8, 3));
+    CHECK(!built(5, 5) && why.find("no one function") != std::string::npos);
+    {
+        Fake f;
+        const Va own = f.Code(field);
+        f.Vtable(kQueued, {own});
+        CHECK(FindCallQueue(f.Map(), why).slot == -1 && why.find("no single") != std::string::npos);
+        f.Vtable(kDirect, {own});
+        CHECK(FindCallQueue(f.Map(), why).slot == -1 && why.find("no method") != std::string::npos);
+    }
+}
+
+void TestVguiPaint() {
+    std::printf("-- the engine's vgui Paint\n");
+    Fake f;
+    const Va vgui = f.Data(Bytes(8)), other = f.Data(Bytes(8));
+    const auto accessor = [&](Va object) {
+        Asm a{f.Next(), {}};
+        if (kWord == 8) a({0x48, 0x8D, 0x05}).Word(static_cast<std::uint32_t>(object - (a.at + 7)));  // lea rax, [rip+object]
+        else a({0xB8}).Word(static_cast<std::uint32_t>(object));                                       // mov eax, object
+        return f.Code(a({0xC3}).b);
+    };
+    const Va getVgui = accessor(vgui), getOther = accessor(other);
+    const auto forwards = [&](Va get, std::uint8_t slot, bool argument) {
+        Asm a{f.Next(), {}};
+        const auto entry = static_cast<std::uint8_t>(slot * kWord);
+        if (kWord == 8) {
+            if (argument) a({0x8B, 0xDA});                           // mov ebx, edx
+            a.Far(0xE8, get)({0x48, 0x8B, 0x10, 0x48, 0x8B, 0xC8});  // call get; mov rdx, [rax]; mov rcx, rax
+        } else {
+            if (argument) a({0x55, 0x8B, 0xEC});                     // push ebp; mov ebp, esp
+            a.Far(0xE8, get)({0x8B, 0x10, 0x8B, 0xC8});              // call get; mov edx, [eax]; mov ecx, eax
+            if (argument) a({0x5D});                                 // pop ebp
+        }
+        return f.Code(a({0xFF, 0x62, entry}).b);                     // jmp [edx+entry]
+    };
+    const Va paint = forwards(getVgui, 13, true), postInit = forwards(getVgui, 5, false), ofOther = forwards(getOther, 9, true);
+    const Image image = f.Map();
+    std::string why;
+    CHECK(FindVguiPaint(image, {postInit, ofOther, paint}, vgui, why) == 13);
+    CHECK(FindVguiPaint(image, {postInit, paint}, 0, why) == 13);
+    CHECK(FindVguiPaint(image, {ofOther, paint}, 0, why) == -1 && why.starts_with("2 slots"));
+    CHECK(FindVguiPaint(image, {postInit}, vgui, why) == -1 && why.starts_with("0 slots"));
+}
+
+void TestSetting() {
+    std::printf("-- a setting of the game's\n");
+    std::string why;
+    // The ConVar `name` whose value is `text`, held in `parent` or, with none, in itself.
+    const auto convar = [](Fake& f, Va name, const char* text, float number, int whole, Va parent = 0) {
+        const Va value = f.Text(text);
+        const Va at = f.Data(Bytes(10 * kWord + 12));
+        auto* const b = reinterpret_cast<std::uint8_t*>(at);
+        const auto put = [&](std::size_t offset, auto v) { std::memcpy(b + offset, &v, sizeof v); };
+        put(3 * kWord, name);
+        put(7 * kWord, parent ? parent : at);
+        put(9 * kWord, value);
+        put(10 * kWord + 4, number);
+        put(10 * kWord + 8, whole);
+        return at;
+    };
+    {
+        Fake f, engine;
+        const char* const kName = "mat_uht_blur";
+        // The client's own is a second one of the engine's, whose value both read.
+        const Va parent = convar(engine, engine.Text(kName), "1.5", 1.5f, 1);
+        convar(f, f.Text(kName), "0", 0, 0, parent);
+        const auto s = FindSetting(f.Map(), kName, why);
+        CHECK(s && *s->number == 1.5f && *s->whole == 1);
+        CHECK(s && reinterpret_cast<Va>(s->number) == parent + 10 * kWord + 4);
+        {
+            const HeldAt held(s, 0);
+            CHECK(*s->number == 0 && *s->whole == 0);
+            const HeldAt over(s, 1);
+            CHECK(*s->number == 1 && *s->whole == 1);
+        }
+        CHECK(*s->number == 1.5f && *s->whole == 1);
+        CHECK(!FindSetting(f.Map(), "mat_uht_other", why) && why.find("no mat_uht_other") != std::string::npos);
+        const HeldAt nothing(std::nullopt, 1);
+    }
+    {
+        // A value that is not what its text says: not laid out as a ConVar is.
+        Fake f;
+        convar(f, f.Text("mat_uht_blur"), "1", 3, 1);
+        CHECK(!FindSetting(f.Map(), "mat_uht_blur", why));
+    }
+    {
+        Fake f;
+        const Va name = f.Text("mat_uht_blur");
+        convar(f, name, "1", 1, 1);
+        convar(f, name, "0", 0, 0);
+        CHECK(!FindSetting(f.Map(), "mat_uht_blur", why) && why.find("more than one") != std::string::npos);
+    }
+}
+
+// A lens like a headset's: further out than in, and further down than up.
+vr::View Lenses() {
+    vr::View v;
+    const auto rad = [](double tangent) { return static_cast<float>(std::atan(tangent)); };
+    v.eyes[0].fov = {rad(-1.4), rad(0.9), rad(1.0), rad(-1.2)};
+    v.eyes[1].fov = {rad(-0.9), rad(1.4), rad(1.0), rad(-1.2)};
+    return v;
+}
+
+void TestEyeParts() {
+    std::printf("-- each eye's part of the view the engine culls by\n");
+    const vr::View v = Lenses();
+    const Symmetric all = Around(v);
+    CHECK(Near(all.across, 1.4, 1e-5) && Near(all.up, 1.2, 1e-5));
+    CHECK(Near(std::tan(all.Fov() * 3.14159265358979323846 / 360), 1.4, 1e-4) && Near(all.Aspect(), 1.4 / 1.2, 1e-5));
+    const Part left = PartOf(v.eyes[0].fov, all), right = PartOf(v.eyes[1].fov, all);
+    // The shares give the lens's own edges back.
+    CHECK(Near((left.left * 2 - 1) * all.across, -1.4, 1e-5) && Near((left.right * 2 - 1) * all.across, 0.9, 1e-5));
+    CHECK(Near((left.top * 2 - 1) * all.up, 1.0, 1e-5) && Near((left.bottom * 2 - 1) * all.up, -1.2, 1e-5));
+    CHECK(Near(left.left, 0) && Near(right.right, 1) && Near(right.left, 1 - left.right, 1e-5));
+    // Upside down, what the lens has more of below is above; twice is as it was.
+    const Part down = UpsideDown(left), again = UpsideDown(down);
+    CHECK(Near(down.top, 1, 1e-5) && Near(down.bottom, 1 - left.top) && down.left == left.left && down.right == left.right);
+    CHECK(Near(again.top, left.top) && Near(again.bottom, left.bottom));
+}
+
+void TestPutPart() {
+    std::printf("-- an eye's part in CViewSetup\n");
+    EyeFields f;
+    f.top = 0x20, f.bottom = 0x24, f.left = 0x28, f.right = 0x2C, f.flag = 0x30, f.flagMask = 2, f.aspect = 0x10;
+    CHECK(SpanOf(f) == 0x31);
+    std::uint8_t setup[0x40];
+    std::memset(setup, 0x55, sizeof setup);
+    setup[0x30] = 0x05;
+    CHECK(!IsCut(setup, f));
+    PutPart(setup, f, {0.9f, 0.1f, 0.2f, 0.8f}, 1.25f);
+    const auto at = [&](std::uint32_t offset) {
+        float v;
+        std::memcpy(&v, setup + offset, 4);
+        return v;
+    };
+    CHECK(at(0x20) == 0.9f && at(0x24) == 0.1f && at(0x28) == 0.2f && at(0x2C) == 0.8f && at(0x10) == 1.25f);
+    CHECK(IsCut(setup, f) && setup[0x30] == 0x07 && setup[0x31] == 0x55 && setup[0x1F] == 0x55);
+    PutWhole(setup, f);
+    CHECK(!IsCut(setup, f) && setup[0x30] == 0x05);
+}
+
+void TestPushedPart() {
+    std::printf("-- the views RenderView makes out of a lens's\n");
+    const Part lens{0.9f, 0.0f, 0.0f, 0.8f};
+    const Vec3 eye{100, 200, 64};
+    const auto same = [](const std::optional<Part>& a, const Part& b) {
+        return a && a->top == b.top && a->bottom == b.bottom && a->left == b.left && a->right == b.right;
+    };
+    // The world, its sky or the held weapon, wherever they are drawn from.
+    CHECK(same(PartOfPushed(eye, 100, eye, 100, lens), lens));
+    CHECK(same(PartOfPushed({6.25, 12.5, 4}, 100, eye, 100, lens), lens));
+    // The reflection in water below the eye is upside down.
+    CHECK(same(PartOfPushed({100, 200, -64}, 100, eye, 100, lens), UpsideDown(lens)));
+    // A monitor's picture is seen through no lens, even from a camera above the eye.
+    CHECK(!PartOfPushed({5, 5, 5}, 40, eye, 100, lens));
+    CHECK(!PartOfPushed({100, 200, 300}, 40, eye, 100, lens));
+}
+
+void TestWeaponSeparation() {
+    std::printf("-- the held weapon's place in the right eye\n");
+    CHECK(Near(WeaponSeparation(2.5, 90, 90), 2.5));
+    // A point as far off shifts by as many pixels in the weapon's pass as in the world's.
+    constexpr double kHalf = 3.14159265358979323846 / 360;
+    const double world = 2.5 / std::tan(100 * kHalf), weapon = WeaponSeparation(2.5, 100, 54) / std::tan(54 * kHalf);
+    CHECK(Near(world, weapon) && WeaponSeparation(2.5, 100, 54) < 2.5);
+}
+
+void TestCutForWindow() {
+    std::printf("-- the window's share of an eye's picture\n");
+    const auto is = [](const Cut& c, long l, long t, long r, long b) { return c.left == l && c.top == t && c.right == r && c.bottom == b; };
+    // A 1600 x 900 picture that shows a square: its middle 9/16 of the height is as wide as the window.
+    CHECK(is(CutForWindow(1600, 900, 1.0), 0, 197, 1600, 703));
+    CHECK(is(CutForWindow(1600, 900, 1600.0 / 900), 0, 0, 1600, 900));
+    CHECK(is(CutForWindow(1600, 900, 3200.0 / 900), 400, 0, 1200, 900));
+}
+
+void TestRightOf() {
+    std::printf("-- the right of a view\n");
+    // Source's +Y is to the left.
+    const Vec3 r = RightOf({0, 0, 0}), turned = RightOf({30, 90, 0});
+    CHECK(Near(r.x, 0) && Near(r.y, -1) && Near(r.z, 0));
+    CHECK(Near(turned.x, 1) && Near(turned.y, 0) && Near(turned.z, 0));
+    // Rolled clockwise, the right is lower.
+    CHECK(Near(RightOf({0, 0, 90}).z, -1));
+}
+
+}  // namespace
+
+void EyesTests() {
+    TestEyeFields();
+    TestRenderContext();
+    TestCallQueue();
+    TestVguiPaint();
+    TestSetting();
+    TestEyeParts();
+    TestPutPart();
+    TestPushedPart();
+    TestWeaponSeparation();
+    TestCutForWindow();
+    TestRightOf();
+}

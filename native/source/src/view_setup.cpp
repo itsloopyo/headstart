@@ -126,6 +126,12 @@ Vec3 Forward(const Rot& angles) {
     return f;
 }
 
+Vec3 RightOf(const Rot& angles) {
+    Vec3 f, r, u;
+    Basis(angles, f, r, u);
+    return r;
+}
+
 void FollowHead(const Rot& clean, const Rot& posed, double multiplier, Vec3& dir, Vec3& right, Vec3& up) {
     const auto turn = [&](double from, double to) {
         double d = std::fmod(to - from, 360.0);

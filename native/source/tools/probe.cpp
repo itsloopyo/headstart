@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "discovery.h"
+#include "eyes_discovery.h"
 #include "image.h"
 
 namespace {
@@ -38,8 +39,8 @@ std::string Hex(std::uint32_t v) {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc < 2 || argc > 4) {
-        std::fprintf(stderr, "usage: uht_source_probe <client.dll> [engine.dll [vguimatsurface.dll]]\n");
+    if (argc < 2 || argc > 5) {
+        std::fprintf(stderr, "usage: uht_source_probe <client.dll> [engine.dll [vguimatsurface.dll [materialsystem.dll]]]\n");
         return 2;
     }
     try {
@@ -200,8 +201,31 @@ int wmain(int argc, wchar_t** argv) {
             }
             else
                 std::printf("no Push3DView: %s\n", why.c_str());
+            if (const auto f = uht::source::FindEyeFields(engine, why))
+                std::printf("CViewSetup off-centre edges: top +0x%x, bottom +0x%x, left +0x%x, right +0x%x, the flag 0x%x of the byte at +0x%x; "
+                            "aspect +0x%x, fov +0x%x, zNear +0x%x\n",
+                            f->top, f->bottom, f->left, f->right, f->flagMask, f->flag, f->aspect, f->fov, f->zNear);
+            else
+                std::printf("no off-centre view: %s\n", why.c_str());
+            if (const int paint = uht::source::FindVguiPaint(engine, engine.Methods(onlyVtable(engine, ".?AVCVRenderView@@"), 80), 0, why); paint >= 0)
+                std::printf("the engine's vgui paints in slot %d\n", paint);
+            else
+                std::printf("no vgui paint: %s\n", why.c_str());
         }
-        if (argc == 4) {
+        if (argc == 5) {
+            const uht::source::Image materials(Map(argv[4]), false);
+            const uht::source::ContextGetter getter =
+                uht::source::FindGetRenderContext(materials, materials.Methods(onlyVtable(materials, ".?AVCMaterialSystem@@"), 256), why);
+            if (getter.slot >= 0) std::printf("IMaterialSystem::GetRenderContext at slot %d%s\n", getter.slot, getter.counted ? ", counted" : "");
+            else std::printf("no render context: %s\n", why.c_str());
+            const uht::source::CallQueue q = uht::source::FindCallQueue(materials, why);
+            if (q.slot >= 0)
+                std::printf("IMatRenderContext::GetCallQueue at slot %d, a functor goes in through %s 0x%x\n", q.slot, q.queueVtable ? "the vtable at" : "the function at",
+                            static_cast<unsigned>((q.queueVtable ? q.queueVtable : q.enqueue) - materials.Base()));
+            else
+                std::printf("no call queue: %s\n", why.c_str());
+        }
+        if (argc >= 4) {
             const uht::source::Image surface(Map(argv[3]), false);
             const std::vector<uht::source::Va> methods = surface.Methods(onlyVtable(surface, ".?AVCMatSystemSurface@@"), 256);
             const uht::source::SurfaceDraws d = uht::source::FindSurfaceDraws(surface, methods, why);

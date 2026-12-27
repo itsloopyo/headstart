@@ -3,6 +3,7 @@
 
 #include "profile.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
@@ -113,6 +114,21 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.lightMultiplier = r.Number(*t, "multiplier");
         if (p.lightMultiplier && (!(*p.lightMultiplier >= 0) || *p.lightMultiplier > 5))
             r.Fail("[flashlight] multiplier must be 0 to 5, as LightMultiplier is");
+    }
+    const auto off = [&](const toml::table& t, const char* what) {
+        std::string why = r.String(t, "off").value_or(std::string{});
+        if (t.contains("off") && why.find_first_not_of(" \t") == std::string::npos) r.Fail(what);
+        return why;
+    };
+    if (const toml::table* t = r.Section("stereo")) {
+        p.stereo.screenM = r.Number(*t, "screen_m").value_or(p.stereo.screenM);
+        if (!(p.stereo.screenM > 0) || !std::isfinite(p.stereo.screenM)) r.Fail("[stereo] screen_m must be a distance in metres above 0");
+        p.stereo.off = off(*t, "[stereo] off must say why 3D is not drawn in this game");
+    }
+    if (const toml::table* t = r.Section("vr")) {
+        p.vr.scale = r.Number(*t, "scale").value_or(p.vr.scale);
+        if (!(p.vr.scale > 0) || !std::isfinite(p.vr.scale)) r.Fail("[vr] scale must be a number above 0");
+        p.vr.off = off(*t, "[vr] off must say why nobody can stand inside this game");
     }
     r.Finish();
     return p;

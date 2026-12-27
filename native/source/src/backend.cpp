@@ -310,14 +310,16 @@ void InstallLights(const Lights& l, double multiplier) {
     }
 }
 
+void* RenderView() {
+    const char* name = nullptr;
+    return source::Interface(L"engine.dll", {"VEngineRenderView014", "VEngineRenderView013", "VEngineRenderView012", "VEngineRenderView008"}, name);
+}
+
 // The renderer's Push3DView, which the held weapon's pass goes through;
 // holder 0 with the reason in `why`.
 source::RendererPush FindWeaponPush(std::string& why) {
     try {
-        const char* renderViewName = nullptr;
-        void* const renderView =
-            source::Interface(L"engine.dll", {"VEngineRenderView014", "VEngineRenderView013", "VEngineRenderView012", "VEngineRenderView008"}, renderViewName);
-        return source::FindPush3DView(*g_engine, g_engine->Methods(*static_cast<const source::Va*>(renderView), 80), why);
+        return source::FindPush3DView(*g_engine, g_engine->Methods(*static_cast<const source::Va*>(RenderView()), 80), why);
     } catch (const std::exception& e) {
         why = e.what();
         return {};
@@ -359,6 +361,48 @@ void HookViewModelCarry(const source::ViewModelCarry& carry, bool weaponViewIn, 
     if (!noCarry.empty()) log::Line("weapon: the view model is not carried: %s", noCarry.c_str());
 }
 
+// 3D and VR are extras on top of tracking, as collision is: a game without what they take goes on flat.
+void InstallEyes(const std::string& off, std::string notInside) {
+    std::string why = off;
+    const auto found = [&]() -> std::optional<source::EyesFound> {
+        source::EyesFound f;
+        const auto fields = source::FindEyeFields(*g_engine, why);
+        if (!fields) return std::nullopt;
+        f.fields = *fields;
+        const source::Image materials(reinterpret_cast<std::uintptr_t>(WaitForModule(L"materialsystem.dll")));
+        const char* name = nullptr;
+        f.materials = source::Interface(L"materialsystem.dll", {"VMaterialSystem081", "VMaterialSystem080"}, name);
+        f.context = source::FindGetRenderContext(materials, materials.Methods(*static_cast<const source::Va*>(f.materials), 256), why);
+        if (f.context.slot < 0) return std::nullopt;
+        f.queue = source::FindCallQueue(materials, why);
+        if (f.queue.slot < 0) return std::nullopt;
+        void* const vgui = source::Interface(L"engine.dll", "VEngineVGui001");
+        const int slot = source::FindVguiPaint(*g_engine, g_engine->Methods(*static_cast<const source::Va*>(RenderView()), 80), reinterpret_cast<source::Va>(vgui), why);
+        if (slot < 0) return std::nullopt;
+        f.vguiPaint = g_engine->Methods(*static_cast<const source::Va*>(vgui), 64).at(static_cast<std::size_t>(slot));
+        log::Line("3d: the edges of a view at +0x%x to +0x%x of CViewSetup, its shape at +0x%x; %s GetRenderContext in slot %d, GetCallQueue in slot %d; the "
+                  "engine's vgui Paint at RVA 0x%x",
+                  f.fields.top, f.fields.right, f.fields.aspect, name, f.context.slot, f.queue.slot, Rva(*g_engine, f.vguiPaint));
+        return f;
+    };
+    try {
+        if (why.empty())
+            if (const auto f = found()) {
+                std::string noBlur, noOpen;
+                const source::HeldSettings settings{source::FindSetting(*g_client, "mat_motion_blur_enabled", noBlur),
+                                                    source::FindSetting(*g_engine, "r_portalsopenall", noOpen)};
+                if (!settings.motionBlur) log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());
+                if (!settings.portalsOpen && notInside.empty()) notInside = "rooms seen through a doorway would have parts missing: " + noOpen;
+                source::InstallEyes(*f, settings, notInside);
+                feature::On("stereo");
+                return;
+            }
+    } catch (const std::exception& e) {
+        why = e.what();
+    }
+    feature::Off("stereo", why);
+}
+
 }  // namespace
 
 void RunBackend(HMODULE self) {
@@ -374,6 +418,8 @@ void RunBackend(HMODULE self) {
     const bool aiming = gameProfile.ads.has_value();
     const bool marker = gameProfile.marker;
     const double reticleCm = gameProfile.reticle.distanceCm;
+    // A game that is not drawn in 3D can still have the player inside it, unless it says otherwise.
+    const std::string notInside = gameProfile.vr.off, noEyes = notInside.empty() ? std::string{} : gameProfile.stereo.off;
 
     g_client.emplace(reinterpret_cast<std::uintptr_t>(client));
     g_engine.emplace(reinterpret_cast<std::uintptr_t>(engine));
@@ -460,6 +506,7 @@ void RunBackend(HMODULE self) {
     InstallLights(lights, config.light.multiplier);
     const bool weaponViewIn = HookWeaponView(push, noWeaponView, weaponDeclared);
     HookViewModelCarry(carry, weaponViewIn, noCarry);
+    InstallEyes(noEyes, notInside);
 #ifdef UHT_DEV_INPUT
     dev::StartIsolatedInputIfAsked(dir);
 #endif

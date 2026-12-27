@@ -40,6 +40,8 @@ add_library(uht_source_discovery STATIC
     src/view_setup.cpp
     src/profile.cpp
     src/netvars.cpp
+    src/eyes_discovery.cpp
+    src/setting.cpp
 )
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_sources(uht_source_discovery PRIVATE src/walk_x64.cpp src/discovery_x64.cpp)
@@ -54,6 +56,7 @@ add_library(UniversalHeadTracking.Source SHARED
     src/backend.cpp
     src/interfaces.cpp
     src/view_hook.cpp
+    src/eyes.cpp
     src/engine_trace.cpp
     src/reticle.cpp
     src/flashlight.cpp
@@ -64,6 +67,8 @@ target_include_directories(UniversalHeadTracking.Source PRIVATE src)
 target_link_libraries(UniversalHeadTracking.Source PRIVATE
     uht_source_discovery
     uht_common
+    uht_common_stereo
+    uht_common_marker
     cameraunlock
     cameraunlock_hooks
     minhook
@@ -76,6 +81,7 @@ endif()
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)
 if(UHT_DEV_INPUT)
     target_link_libraries(UniversalHeadTracking.Source PRIVATE uht_common_dev_input)
+    target_sources(UniversalHeadTracking.Source PRIVATE ../common/src/dev_frame9.cpp)
 endif()
 # The backend reads profiles/<mod>.toml from beside itself. The build folder is
 # laid out as Headstart installs backend/source/, manifest included.
@@ -87,7 +93,7 @@ add_custom_command(TARGET UniversalHeadTracking.Source POST_BUILD
 add_executable(uht_source_probe tools/probe.cpp)
 target_link_libraries(uht_source_probe PRIVATE uht_source_discovery)
 
-add_executable(uht_source_tests tests/source_tests.cpp)
+add_executable(uht_source_tests tests/source_tests.cpp tests/eyes_tests.cpp)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_sources(uht_source_tests PRIVATE tests/discovery_x64_tests.cpp)
 endif()

@@ -82,6 +82,16 @@ struct Profile : profile::Shared<Path> {
     // mark through the game's own HUD surface, from the crosshair panel's
     // Paint, where the clean aim lands: what use and pick up act on.
     bool marker = false;
+    // [stereo]: 3D.
+    struct Stereo {
+        double screenM = 1;  // how far off what sits on the screen itself is
+        std::string off;     // why this game is not drawn in 3D; empty where it is
+    } stereo;
+    // [vr]: the player inside the game with a VR headset on.
+    struct Vr {
+        double scale = 1;  // how many of the game's metres the player's own makes
+        std::string off;
+    } vr;
 };
 
 // The mod the client.dll at `clientPath` belongs to: it loads from

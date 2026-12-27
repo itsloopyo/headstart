@@ -9,8 +9,10 @@
 #include "discovery.h"
 #include "engine_trace.h"
 #include "entities.h"
+#include "eyes.h"
 #include "interfaces.h"
 #include "profile.h"
+#include "setting.h"
 #include "trackers.h"
 #include "view_setup.h"
 
@@ -69,5 +71,15 @@ void InstallViewModelCarry(const ViewModelCarry& carry, const Image& client);
 void Install(const RenderBoundary& boundary, const Image& client, const EngineVGui* vgui, const EngineClient& engine,
              const SplitScreen* split, Entities* entities, GameRules rules, EngineTrace& trace, view::Trackers& trackers,
              const Config& config, Profile profile);
+
+// After Install: the frame is drawn once for each eye while 3D or VR is on.
+// Two settings of the game's are held while it draws an eye. It blurs a view by how far it has moved since the last one it
+// drew, which for the right eye is the left, so `motionBlur` is off. The engine culls what is behind a doorway by where the
+// doorway is in the picture, and takes the picture's middle to be the view's, which a lens's is not, so `portalsOpen` is on and
+// it culls by the whole view. Without that one nobody can stand inside the game, for the reason in `notInside`.
+struct HeldSettings {
+    std::optional<Setting> motionBlur, portalsOpen;
+};
+void InstallEyes(const EyesFound& found, const HeldSettings& settings, const std::string& notInside);
 
 }  // namespace uht::source

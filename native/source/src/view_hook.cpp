@@ -20,16 +20,19 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "aim_hold.h"
+#include "eyes.h"
 #include "feature_log.h"
 #include "game_fov.h"
 #include "method.h"
 #include "pose_applier.h"
 #include "view_setup.h"
+#include "vr/standing.h"
 
 namespace uht::source {
 namespace {
 
 namespace log = cameraunlock::logging;
+namespace cu = ::cameraunlock::unreal;
 
 // One local player's view: its pose and the last frame it was put into.
 struct Player {
@@ -58,8 +61,20 @@ struct State {
     bool failed = false;
     bool loggedOutOfRange = false;
     unsigned views = 0;  // posed so far, each FrameViews' serial
+    Eyes* eyes = nullptr;
+    HeldSettings settings;
 };
 State g;
+
+// The eye whose RenderView runs, for the views it hands the renderer.
+struct EyeDrawn {
+    bool inside = false;
+    Vec3 origin;          // where the eye is
+    Vec3 weapon;          // where the held weapon's pass is drawn from
+    Part part;            // of a frame that is drawn for a lens, as the next two
+    float fov = 0, aspect = 0;
+};
+std::optional<EyeDrawn> g_eye;
 const std::optional<FrameViews> kNoFrame;
 
 using RenderView3 = void(__fastcall*)(UHT_THIS_TYPES, std::uint8_t*, int, int);
@@ -204,7 +219,7 @@ void __fastcall CalcDetour(UHT_THIS, void* owner, const float* eyePosition, cons
 
 // What a view's pose changes, kept to put back: fov, fovViewmodel, origin and angles.
 using SavedView = std::array<std::uint8_t, ViewFields::kThroughAngles>;
-using SavedAngles = std::array<std::uint8_t, ViewFields::kAnglesBytes>;
+using SavedPlace = std::array<std::uint8_t, ViewFields::kThroughAngles - 8>;  // origin and angles
 
 // Whether the camera's place in CViewSetup is known: false while the run is
 // still being found in the frames handed over, `setup` among them, or for
@@ -259,6 +274,14 @@ view::LeanQuery LeanCollision(float zNear) {
     return {&EngineTrace::LeanQuery, g.trace};
 }
 
+bool InPlay(const std::string& held) { return held.empty() && !view::StoppedForAntiCheat(); }
+headset::FlatFor g_flatFor;
+
+EntityPass PassOf(int local) {
+    // Entity 0 is the world; players are 1 and up.
+    return g.trace->HitsEntities() && local > 0 && g.engine->IsInGame() ? g.trace->PassOf(g.entities->EntityAt(local)) : EntityPass{};
+}
+
 // Puts the pose of the player whose view this is into this call's view and
 // keeps the clean origin and angles in `saved`; false while the run is still
 // being found, or for good once it could not be (an exception thrown into the
@@ -279,9 +302,7 @@ bool Apply(std::uint8_t* setup, SavedView& saved) {
     Vec3 location = ToNeutral(clean.origin);
     Rot rotation = ToNeutral(clean.angles);
     const view::LeanQuery query = LeanCollision(clean.zNear);
-    // Entity 0 is the world; players are 1 and up.
-    const EntityPass pass =
-        g.trace->HitsEntities() && local > 0 && g.engine->IsInGame() ? g.trace->PassOf(g.entities->EntityAt(local)) : EntityPass{};
+    const EntityPass pass = PassOf(local);
     g.trace->SetLeanPass(g.profile.leanHitsEntities ? pass : EntityPass{});
     int size[2];
     std::memcpy(&size[0], setup + g.fields->width, 4);
@@ -304,8 +325,14 @@ bool Apply(std::uint8_t* setup, SavedView& saved) {
     if (g.profile.ads) aiming = [&read] { return AnyTruthy(g.profile.ads->aiming, read); };
     // Read once a frame, for the pose and for GameFov's reference.
     std::optional<std::string> held;
-    const auto heldBy = [&held, &read] {
-        if (!held) held = HeldBy(read);
+    const auto heldBy = [&held, &read, slot] {
+        if (held) return *held;
+        held = HeldBy(read);
+        // With VR up a flat frame is shown in the headset, which has the head already.
+        if (slot == 0 && g.eyes && g.eyes->Lenses().Up()) {
+            const bool plays = InPlay(*held), lasts = g_flatFor.Tell(plays, GetTickCount64());
+            if (plays) held = lasts ? headset::kInsideFlat : headset::kInside;
+        }
         return *held;
     };
     p.applier->Compute(reinterpret_cast<std::uintptr_t>(setup), location, rotation, clean.fov, heldBy, query, aiming);
@@ -339,20 +366,206 @@ void Restore(std::uint8_t* setup, const SavedView& saved) {
     std::memcpy(setup + g.fields->fov, saved.data(), saved.size());
 }
 
-void __fastcall Detour3(UHT_THIS, std::uint8_t* setup, int clearFlags, int whatToDraw) {
-    SavedView saved;
-    const bool applied = Apply(setup, saved);
-    g_original3(UHT_PASS, setup, clearFlags, whatToDraw);
-    if (applied) Restore(setup, saved);
+double NowMs() { return static_cast<double>(view::SteadyNowUs()) / 1000; }
+
+struct Shot {
+    Vec3 at;
+    double along = 0;  // inches
+};
+// What the clean aim of `f` meets within `reach` inches, or its end there.
+Shot ShotOf(const FrameViews& f, double reach) {
+    const Vec3 way = Forward(f.cleanAngles), from = f.cleanOrigin;
+    const auto point = [&](double t) { return Vec3{from.x + way.x * t, from.y + way.y * t, from.z + way.z * t}; };
+    double along = reach;
+    if (g.trace->Usable())
+        if (const EngineTrace::Hit hit = g.trace->Sweep(from, point(reach), 0, EngineTrace::kShotMask, f.pass); !hit.startSolid) along = reach * hit.fraction;
+    return {point(along), along};
+}
+
+// The fields a frame drawn twice changes, given back after.
+struct Kept {
+    explicit Kept(std::uint8_t* at) : setup(at), size(std::max<std::size_t>(SpanOf(g.eyes->Fields()), g.fields->fov + ViewFields::kThroughAngles)) {
+        std::memcpy(bytes.data(), setup, size);
+    }
+    ~Kept() { std::memcpy(setup, bytes.data(), size); }
+    Kept(const Kept&) = delete;
+    Kept& operator=(const Kept&) = delete;
+    static constexpr std::size_t kMost = 0x200;
+    std::array<std::uint8_t, kMost> bytes;
+    std::uint8_t* const setup;
+    const std::size_t size;
+};
+
+cu::FVector ToUnreal(const Vec3& v) { return {v.x, v.y, v.z}; }
+
+cameraunlock::camera::LeanClamp g_standingLean;
+Vec3 g_standingFrom;
+double g_stoodAtMs = 0;
+std::optional<cu::FQuat4d> g_vrBody;
+vr::AimDepth g_vrDepth;
+
+// How far the head may be from the clean eye, out of the walls. An eye is off to the side of the head's middle, so
+// it is held that much further off them.
+cu::FVector StandingLean(const Vec3& from, const cu::FVector& lean, float zNear, const EntityPass& pass) {
+    // As PoseApplier's: a camera cut or a gap brings no walls along.
+    constexpr double kCutCm = 100, kCutMs = 250, kMostMs = 100;
+    const double now = NowMs(), gap = now - std::exchange(g_stoodAtMs, now);
+    const Vec3 had = std::exchange(g_standingFrom, from);
+    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) g_standingLean.Reset();
+    const view::LeanQuery query = LeanCollision(zNear);
+    if (!query.query || !view::CollisionEnabled()) return lean;
+    const double radius = g.trace->LeanRadius();
+    g.trace->SetLeanRadius(radius + headset::kEyeAsideCm * g.profile.vr.scale);
+    g.trace->SetLeanPass(g.profile.leanHitsEntities ? pass : EntityPass{});
+    g_standingLean.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
+    const cameraunlock::math::Vec3 allowed =
+        g_standingLean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
+                             {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+                             static_cast<float>(std::min(gap, kMostMs) / 1000), query.query, query.context);
+    g.trace->SetLeanRadius(radius);
+    return {allowed.x, allowed.y, allowed.z};
+}
+
+// Draws the frame for the eyes of a player inside the game; false where it is to be drawn flat.
+template <class Draw>
+bool DrawInside(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
+    const vr::View* const lenses = g.eyes->Lenses().Now();
+    Player* const player = lenses ? TrackedPlayer(0) : nullptr;
+    if (!player) return false;
+    const int local = LocalOf(0);
+    const std::string held = HeldBy([local](const Path& path) { return Read(path, local); });
+    if (!InPlay(held)) return false;
+
+    const EyeFields& at = g.eyes->Fields();
+    const Kept kept(setup);
+    const HeldAt unblurred(g.settings.motionBlur, 0), open(g.settings.portalsOpen, 1);
+    const SourceView clean = ReadView(setup, *g.fields);
+    int size[2];
+    std::memcpy(&size[0], setup + g.fields->width, 4);
+    std::memcpy(&size[1], setup + g.fields->height, 4);
+    const Vec3 from = ToNeutral(clean.origin);
+    const Rot facing = ToNeutral(clean.angles);
+    const cu::FRotator faces{facing.pitch, facing.yaw, facing.roll};
+    const EntityPass pass = PassOf(local);
+    const double cmPerMetre = 100 * g.profile.vr.scale;
+    const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(*lenses), g_vrBody);
+    g_vrBody = base;
+    const headset::Place head =
+        headset::Head(*lenses, base, ToUnreal(from), StandingLean(from, headset::Lean(*lenses, base, cmPerMetre), clean.zNear, pass));
+    const std::array<headset::Place, 2> eyes{headset::EyeOf(*lenses, 0, head, cmPerMetre), headset::EyeOf(*lenses, 1, head, cmPerMetre)};
+    const cu::FRotator turned = cu::QuatToRotator(head.turn);
+    g_flatFor.Tell(false, 0);
+    player->applier->Stand(headset::HeadOff(turned, faces), headset::kInside);
+
+    const Symmetric all = Around(*lenses);
+    const float fov = all.Fov(), aspect = all.Aspect();
+    player->last = FrameViews{clean.origin, clean.angles, ToSource(Vec3{head.at.X, head.at.Y, head.at.Z}), ToSource(Rot{turned.Pitch, turned.Yaw, turned.Roll}),
+                              fov, size[0], size[1], fov, ++g.views, pass, true};
+    const double reach = vr::kFarAimMetres * cmPerMetre / kInchToCm;
+    const Vec3 way = ToNeutral(Forward(clean.angles));
+    const auto marks = headset::AimMarks(eyes, ToUnreal(from), {way.x / kInchToCm, way.y / kInchToCm, way.z / kInchToCm}, cmPerMetre,
+                                         ShotOf(*player->last, reach).along * kInchToCm, g_vrDepth, NowMs());
+    const int slot = g.eyes->Lenses().Draw();
+    g.eyes->Lenses().InsideAt(slot, {0, 0, size[0], size[1]});
+    g.eyes->Lenses().MarkAt(slot, marks);
+    Put(setup, g.fields->fov, fov);
+    Put(setup, g.fields->FovViewmodel(), fov);
+    const auto eye = [&](std::size_t i) {
+        const cu::FRotator r = cu::QuatToRotator(eyes[i].turn);
+        const Vec3 origin = ToSource(Vec3{eyes[i].at.X, eyes[i].at.Y, eyes[i].at.Z});
+        const Part part = PartOf(lenses->eyes[i].fov, all);
+        WriteView(setup, *g.fields, origin, ToSource(Rot{r.Pitch, r.Yaw, r.Roll}));
+        PutPart(setup, at, part, aspect);
+        g_eye = EyeDrawn{true, origin, origin, part, fov, aspect};
+    };
+    eye(0);
+    draw(setup, whatToDraw & ~Eyes::kDrawHud);
+    g.eyes->LeftDrawn();
+    eye(1);
+    const vr::Edges left = headset::EdgesOf(lenses->eyes[0].fov);
+    g.eyes->RightDraws(slot, true, (left.right - left.left) / (left.up - left.down));
+    draw(setup, whatToDraw | Eyes::kNoMonitors);
+    g.eyes->RightDrawn();
+    g_eye.reset();
+    return true;
+}
+
+// Draws the frame once for each eye in 3D, with the pose in `setup` already.
+template <class Draw>
+bool DrawDeep(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
+    const std::optional<stereo::Plan> plan = g.eyes->BeginDeep();
+    if (!plan) return false;
+    const HeldAt unblurred(g.settings.motionBlur, 0);
+    const FrameViews& f = *LastFrame();
+    const double scaleX = 1 / std::tan(f.fov * 3.14159265358979323846 / 360);
+    stereo::Depth depth = plan->depth;
+    // As the crosshair's own trace goes.
+    const Shot shot = ShotOf(f, g.profile.reticle.distanceCm / kInchToCm);
+    double x = 0, y = 0;
+    if (Project(shot.at, f.posedOrigin, f.posedAngles, f.fov, f.width, f.height, x, y)) {
+        const Vec3 ahead = Forward(f.posedAngles);
+        const double distance = (shot.at.x - f.posedOrigin.x) * ahead.x + (shot.at.y - f.posedOrigin.y) * ahead.y + (shot.at.z - f.posedOrigin.z) * ahead.z;
+        if (distance > 1) depth = g.eyes->AimAt(plan->slot, static_cast<float>(x / f.width), static_cast<float>(y / f.height), distance);
+    }
+    const double apart = stereo::Separation(depth, scaleX);
+    const Vec3 right = RightOf(f.posedAngles);
+    const auto aside = [&](double by) { return Vec3{f.posedOrigin.x + right.x * by, f.posedOrigin.y + right.y * by, f.posedOrigin.z + right.z * by}; };
+    draw(setup, whatToDraw & ~Eyes::kDrawHud);
+    g.eyes->LeftDrawn();
+    const Vec3 there = aside(apart);
+    WriteView(setup, *g.fields, there, f.posedAngles);
+    g_eye = EyeDrawn{false, there, aside(OwnWeaponFov(f) ? WeaponSeparation(apart, f.fov, f.fovViewmodel) : apart), {}, 0, 0};
+    g.eyes->RightDraws(plan->slot, false, 0);
+    draw(setup, whatToDraw | Eyes::kNoMonitors);
+    g.eyes->RightDrawn();
+    g_eye.reset();
+    return true;
+}
+
+// Whether 3D and VR find the fields where the view that is drawn has them.
+bool EyesFit(const std::uint8_t* setup) {
+    if (!g.fields) return false;
+    static const bool fit = [&] {
+        const EyeFields& at = g.eyes->Fields();
+        const bool same = at.fov == g.fields->fov && at.zNear == g.fields->ZNear() && SpanOf(at) <= Kept::kMost && Readable(setup, SpanOf(at));
+        if (!same) log::Line("3d: the engine reads its field of view at +0x%x and the frames have it at +0x%x, so they are drawn flat", at.fov, g.fields->fov);
+        return same;
+    }();
+    return fit;
+}
+
+// One player's view fills the screen, and it is theirs that is being drawn, not a picture in it.
+bool OnePlayerFrame(const std::uint8_t* setup, int whatToDraw) {
+    if (!(whatToDraw & Eyes::kDrawHud) || ActiveSlot() != 0 || (g.split && g.split->IsValid(1))) return false;
+    if (!g.eyes->FrameBegins() || g.failed || !EyesFit(setup)) return false;
+    int size[2];
+    std::memcpy(&size[0], setup + g.fields->width, 4);
+    std::memcpy(&size[1], setup + g.fields->height, 4);
+    return g.eyes->Ready(size[0], size[1]);
+}
+
+template <class Draw>
+void DrawFrame(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
+    static bool drawing = false;
+    const bool outer = !std::exchange(drawing, true);
+    const bool both = outer && g.eyes && OnePlayerFrame(setup, whatToDraw);
+    if (!both || !g.eyes->Lenses().Up() || !DrawInside(setup, whatToDraw, draw)) {
+        if (outer) g_vrBody.reset(), g_vrDepth = {};
+        SavedView saved;
+        const bool applied = Apply(setup, saved);
+        if (!applied || !both || g.eyes->Lenses().Up() || !DrawDeep(setup, whatToDraw, draw)) draw(setup, whatToDraw);
+        if (applied) Restore(setup, saved);
+    }
     Uncarry();
+    if (outer) drawing = false;
+}
+
+void __fastcall Detour3(UHT_THIS, std::uint8_t* setup, int clearFlags, int whatToDraw) {
+    DrawFrame(setup, whatToDraw, [&](std::uint8_t* view, int what) { g_original3(UHT_PASS, view, clearFlags, what); });
 }
 
 void __fastcall Detour4(UHT_THIS, std::uint8_t* setup, void* hudView, int clearFlags, int whatToDraw) {
-    SavedView saved;
-    const bool applied = Apply(setup, saved);
-    g_original4(UHT_PASS, setup, hudView, clearFlags, whatToDraw);
-    if (applied) Restore(setup, saved);
-    Uncarry();
+    DrawFrame(setup, whatToDraw, [&](std::uint8_t* view, int what) { g_original4(UHT_PASS, view, hudView, clearFlags, what); });
 }
 
 // The held weapon is drawn in a pass of its own: the renderer's Push3DView is
@@ -369,7 +582,35 @@ bool Close(double a, double b, double within) { return std::fabs(a - b) <= withi
 int g_unmatchedPushes = 0;
 constexpr int kUnmatchedPushes = 2000;
 
-bool TurnWeaponPass(std::uint8_t* view, SavedAngles& saved) {
+// A view that RenderView makes out of a lens's, given its part of the lens. The held weapon's comes with the shape of the
+// whole screen. The caller gets its own back.
+class PushedForLens {
+public:
+    explicit PushedForLens(std::uint8_t* view) {
+        if (!g_eye || !g_eye->inside || !view) return;
+        const EyeFields& at = g.eyes->Fields();
+        size_ = SpanOf(at);
+        if (!Readable(view, size_)) return;
+        if (!IsCut(view, at)) return;
+        view_ = view;
+        std::memcpy(bytes_.data(), view, size_);
+        const SourceView v = ReadView(view, *g.fields);
+        if (const auto part = PartOfPushed(v.origin, v.fov, g_eye->origin, g_eye->fov, g_eye->part)) PutPart(view, at, *part, g_eye->aspect);
+        else PutWhole(view, at);
+    }
+    ~PushedForLens() {
+        if (view_) std::memcpy(view_, bytes_.data(), size_);
+    }
+    PushedForLens(const PushedForLens&) = delete;
+    PushedForLens& operator=(const PushedForLens&) = delete;
+
+private:
+    std::uint8_t* view_ = nullptr;
+    std::size_t size_ = 0;
+    std::array<std::uint8_t, Kept::kMost> bytes_;
+};
+
+bool TurnWeaponPass(std::uint8_t* view, SavedPlace& saved) {
     if (!g.fields || !view) return false;
     const std::optional<FrameViews>& f = LastFrame();
     if (!f || !OwnWeaponFov(*f)) return false;
@@ -384,7 +625,7 @@ bool TurnWeaponPass(std::uint8_t* view, SavedAngles& saved) {
     }
     const SourceView v = ReadView(view, *g.fields);
     if (!Close(v.fov, f->fovViewmodel, 0.01)) return false;
-    const Vec3& o = f->posedOrigin;
+    const Vec3& o = g_eye ? g_eye->origin : f->posedOrigin;
     const Rot& a = f->posedAngles;
     if (!Close(v.origin.x, o.x, 0.01) || !Close(v.origin.y, o.y, 0.01) || !Close(v.origin.z, o.z, 0.01) ||
         !Close(v.angles.pitch, a.pitch, 0.001) || !Close(v.angles.yaw, a.yaw, 0.001) || !Close(v.angles.roll, a.roll, 0.001)) {
@@ -399,11 +640,17 @@ bool TurnWeaponPass(std::uint8_t* view, SavedAngles& saved) {
         }
         return false;
     }
+    const Vec3 from = g_eye ? g_eye->weapon : v.origin;
     // The carried view model is drawn from the posed view as it is.
-    if (At(ActiveSlot()).carried) return false;
+    if (At(ActiveSlot()).carried) {
+        if (!g_eye) return false;
+        std::memcpy(saved.data(), view + g.fields->Origin(), saved.size());
+        WriteView(view, *g.fields, from, v.angles);
+        return true;
+    }
     const double ratio = FovTanRatio(f->fov, v.fov);
-    std::memcpy(saved.data(), view + g.fields->Angles(), saved.size());
-    WriteView(view, *g.fields, v.origin, WeaponPassAngles(f->cleanAngles, f->posedAngles, ratio));
+    std::memcpy(saved.data(), view + g.fields->Origin(), saved.size());
+    WriteView(view, *g.fields, from, WeaponPassAngles(f->cleanAngles, f->posedAngles, ratio));
     if (g_loggedCarry && !g_loggedUncarried) {
         g_loggedUncarried = true;
         log::Line("weapon: a weapon pass was drawn with no view model carried; that pass is turned instead, and what is placed from the "
@@ -429,10 +676,11 @@ struct Push<K, std::index_sequence<I...>> {
     static void __fastcall Detour(UHT_THIS, Arg<I>... args) {
         const std::uintptr_t all[] = {args...};
         auto* const view = reinterpret_cast<std::uint8_t*>(all[K]);
-        SavedAngles saved;
+        const PushedForLens lens(view);
+        SavedPlace saved;
         const bool turned = TurnWeaponPass(view, saved);
         reinterpret_cast<void(__fastcall*)(UHT_THIS_TYPES, Arg<I>...)>(g_push)(UHT_PASS, args...);
-        if (turned) std::memcpy(view + g.fields->Angles(), saved.data(), saved.size());
+        if (turned) std::memcpy(view + g.fields->Origin(), saved.data(), saved.size());
     }
 };
 
@@ -554,6 +802,11 @@ void InstallWeaponView(const RendererPush& push, const Image& engine, bool decla
     log::Line("weapon: detoured the renderer's Push3DView at engine RVA 0x%x (%d arguments, the view argument %d); the held weapon's pass "
               "gets its own view",
               static_cast<unsigned>(target - engine.Base()), arguments, view + 1);
+}
+
+void InstallEyes(const EyesFound& found, const HeldSettings& settings, const std::string& notInside) {
+    g.settings = settings;
+    g.eyes = new Eyes(found, g.profile.stereo.screenM * 100 / kInchToCm, g.profile.stereo.off, notInside);
 }
 
 }  // namespace uht::source

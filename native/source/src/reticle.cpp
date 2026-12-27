@@ -63,6 +63,7 @@ Aimed g_aimed;
 // Where on the turned view the clean aim, turned by the weapon's own `offset`,
 // hits; false when that point is behind the view.
 bool AimOnScreen(const FrameViews& f, const Rot& offset, double& x, double& y) {
+    if (f.inside) return false;
     const Aimed& last = g_aimed;
     if (last.valid && last.serial == f.serial && last.offset.pitch == offset.pitch && last.offset.yaw == offset.yaw &&
         last.offset.roll == offset.roll) {

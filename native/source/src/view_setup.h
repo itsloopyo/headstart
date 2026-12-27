@@ -31,7 +31,6 @@ struct ViewFields {
     std::uint32_t ZNear() const { return fov + 32; }
     // From fov to the end of angles, and to the end of zNear.
     static constexpr std::size_t kThroughAngles = 32, kThroughZNear = 36;
-    static constexpr std::size_t kAnglesBytes = 12;
 };
 
 inline constexpr std::size_t kViewScan = 0x100;  // bytes of a CViewSetup read for the run
@@ -86,6 +85,9 @@ struct FrameViews {
     // The local player the aim's trace passes through; none out of a game or
     // where the trace hits no entities.
     EntityPass pass;
+    // The player is inside the game with a VR headset on. The posed view is then their head's, and a mark in the world
+    // stands in for the crosshair.
+    bool inside = false;
 };
 
 SourceView ReadView(const std::uint8_t* setup, const ViewFields& f);
@@ -98,6 +100,8 @@ bool Project(const Vec3& point, const Vec3& origin, const Rot& angles, double fo
              double& y);
 // The unit vector a QAngle looks along.
 Vec3 Forward(const Rot& angles);
+// The one to its right.
+Vec3 RightOf(const Rot& angles);
 // Turns `dir`, `right` and `up` (a light aimed along the `clean` view) by the
 // head's turn from `clean` to `posed` times `multiplier`.
 void FollowHead(const Rot& clean, const Rot& posed, double multiplier, Vec3& dir, Vec3& right, Vec3& up);

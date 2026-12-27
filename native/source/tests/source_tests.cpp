@@ -27,6 +27,7 @@
 // tests/discovery_x64_tests.cpp
 void TestX64Discovery();
 #endif
+void EyesTests();
 
 using namespace uht;
 using namespace uht::source;
@@ -1684,6 +1685,14 @@ basis = "view"
     CHECK(leanEntities.leanHitsEntities && leanEntities.collision.enabled && leanEntities.collision.radiusCm == 12);
     CHECK(!Parse("schema = 1\n[collision]\nradius_cm = 12\n", "t").leanHitsEntities && !p.leanHitsEntities);
     CHECK(Throws([] { Parse("schema = 1\n[collision]\nentities = 1\n", "t"); }));
+    const Profile deep = Parse("schema = 1\n[stereo]\nscreen_m = 2.5\n[vr]\nscale = 1.2\noff = \"a reason\"\n", "t");
+    CHECK(deep.stereo.screenM == 2.5 && deep.stereo.off.empty() && deep.vr.scale == 1.2 && deep.vr.off == "a reason");
+    CHECK(p.stereo.screenM == 1 && p.vr.scale == 1 && p.stereo.off.empty() && p.vr.off.empty());
+    CHECK(Throws([] { Parse("schema = 1\n[stereo]\nscreen_m = 0\n", "t"); }));
+    CHECK(Throws([] { Parse("schema = 1\n[vr]\nscale = -1\n", "t"); }));
+    CHECK(Throws([] { Parse("schema = 1\n[vr]\nscale = inf\n", "t"); }));
+    CHECK(Throws([] { Parse("schema = 1\n[stereo]\noff = \" \"\n", "t"); }));
+    CHECK(Throws([] { Parse("schema = 1\n[vr]\nof = \"x\"\n", "t"); }));
     CHECK(Throws([] { ParsePath("local"); }));
     CHECK(Throws([] { ParsePath("local..m_x"); }));
 }
@@ -2638,6 +2647,7 @@ void TestSplitScreen() {
 #endif
 
 int main() {
+    uht::test::Run("EyesTests", [] { EyesTests(); });
 #ifdef _WIN64
     uht::test::Run("TestX64Discovery", [] { TestX64Discovery(); });
 #else
