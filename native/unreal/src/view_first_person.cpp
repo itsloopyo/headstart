@@ -304,7 +304,7 @@ bool FirstPersonCamera::Place(std::uintptr_t controller, int player, cu::FVector
     const bool atEye = view.drawn && !view.flying;
     const std::int32_t localPlayers = scene_.LocalPlayerCount(controller);
     const bool ownListHides = !section_.hideComponents.empty() && HideComponents(controller, player, atEye, localPlayers);
-    const bool ownCopy = bodyCopy_ && bodyCopy_->Update(player, controller, pawn, mesh, atEye);
+    const bool ownCopy = bodyCopy_ && bodyCopy_->Update(player, controller, pawn, mesh, scene_.RootsOf(controller).viewTarget, atEye);
     const bool hideBone = first_person::HideBoneOnBody(localPlayers, ownListHides, ownCopy);
     if (atEye && !ownCopy) {
         const std::int32_t by = (first_person::AloneOnScreen(localPlayers) ? 1 : localPlayers) * (hideBone ? 1 : -1);

@@ -36,7 +36,12 @@ std::uintptr_t PointerAt(std::uintptr_t at) { return *reinterpret_cast<const std
 }  // namespace
 
 BodyCopy::BodyCopy(const ue::Discovery& discovery, const cu::Reflection& refl, std::string head, std::string spare)
-    : d_(discovery), refl_(refl), head_(std::move(head)), spare_(std::move(spare)), playerHidden_(discovery, refl) {
+    : d_(discovery), refl_(refl), head_(std::move(head)), spare_(std::move(spare)) {
+    try {
+        playerHidden_.emplace(discovery, refl);
+    } catch (const std::exception& e) {
+        log::Line("first person: the body is hidden from its owner, and not by the player's own list: %s", e.what());
+    }
     struct Param {
         const char* name;
         std::size_t size;
@@ -106,6 +111,7 @@ BodyCopy::BodyCopy(const ue::Discovery& discovery, const cu::Reflection& refl, s
     castsHidden_ = flag("/Script/Engine.PrimitiveComponent", "bCastHiddenShadow");
     groups_ = flag("/Script/Engine.PrimitiveComponent", "bLightAttachmentsAsGroup");
     actorHidden_ = flag("/Script/Engine.Actor", "bHidden");
+    ownerNoSees_ = flag("/Script/Engine.PrimitiveComponent", "bOwnerNoSee");
     log::Line("first person: the body stays whole, and its own player sees a copy of it with %s and the bones under it "
               "following %s, hidden on the body; an unseen copy casts its shadow there", head_.c_str(), spare_.c_str());
 }
@@ -301,8 +307,23 @@ bool BodyCopy::Make(Copy& c, std::uintptr_t controller, std::uintptr_t pawn, std
     Group(mesh, false);
     if (!MapHead(c, why)) return false;
     Follow(c);
-    c.listed = playerHidden_.Hide(controller, mesh, why);
+    if (!playerHidden_ && ownerNoSees_.In(mesh)) {
+        why = "the game keeps it from its owner already";
+        return false;
+    }
+    c.listed = HideBody(c, why);
     return c.listed;
+}
+
+bool BodyCopy::HideBody(const Copy& c, std::string& why) {
+    if (playerHidden_) return playerHidden_->Hide(c.controller.object, c.mesh.object, why);
+    if (!ownerNoSees_.In(c.mesh.object)) Switch(ownerNoSee_, "bNewOwnerNoSee", c.mesh.object, true);
+    return true;
+}
+
+void BodyCopy::ShowBody(const Copy& c) {
+    if (!playerHidden_) Switch(ownerNoSee_, "bNewOwnerNoSee", c.mesh.object, false);
+    else if (Live(c.controller)) playerHidden_->Show(c.controller.object, c.mesh.object);
 }
 
 void BodyCopy::Follow(Copy& c) {
@@ -340,7 +361,7 @@ void BodyCopy::Follow(Copy& c) {
 
 void BodyCopy::Remove(Copy& c) {
     if (Live(c.mesh)) {
-        if (c.listed && Live(c.controller)) playerHidden_.Show(c.controller.object, c.mesh.object);
+        if (c.listed) ShowBody(c);
         if (c.group) Group(c.mesh.object, true);
         // A level no longer as it was set here is the game's own since, and stays.
         if (c.lod && ForcedLod(c.mesh.object) == kFullDetail) ForceLod(c.mesh.object, *c.lod);
@@ -355,7 +376,9 @@ void BodyCopy::Remove(Copy& c) {
         if (Live(d->actor)) reinterpret_cast<ProcessEvent>(d_.processEvent)(d->actor.object, destroy_, nullptr);
 }
 
-bool BodyCopy::Update(int player, std::uintptr_t controller, std::uintptr_t pawn, std::uintptr_t mesh, bool atEye) {
+bool BodyCopy::Update(int player, std::uintptr_t controller, std::uintptr_t pawn, std::uintptr_t mesh, std::uintptr_t viewTarget, bool atEye) {
+    // Its owner is not who looks then, and would see the head.
+    if (!playerHidden_ && viewTarget != pawn) atEye = false;
     const std::uint64_t now = GetTickCount64();
     std::optional<Copy>& held = copies_[static_cast<std::size_t>(player)];
     CopyTries& tries = tries_[static_cast<std::size_t>(player)];
@@ -366,7 +389,7 @@ bool BodyCopy::Update(int player, std::uintptr_t controller, std::uintptr_t pawn
                           body == CopyTries::Body{held->mesh.object, held->mesh.index, held->asset};
         const bool stands = same && Live(held->mesh) && Live(held->pawn) && Live(held->controller) && Stands(held->seen, held->asset) &&
                             Stands(held->shadow, held->asset);
-        if (stands && KeepMap(*held) && playerHidden_.Hide(controller, mesh, why)) {
+        if (stands && KeepMap(*held) && HideBody(*held, why)) {
             Follow(*held);
             return true;
         }

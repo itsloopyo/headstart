@@ -19,8 +19,9 @@
 // [first_person] spare_bone: for a character that is one mesh, head and all.
 // Hiding the head bone on that mesh takes the head out of every view, its
 // shadow and mirrors. Instead the mesh stays whole and goes on the player's own
-// list of what that player does not see (PlayerHidden), and that player alone
-// sees a copy without its head, which casts no shadow. The copy is a
+// list of what that player does not see (PlayerHidden; by bOwnerNoSee on a build
+// that has no such list), and that player alone sees a copy without its head,
+// which casts no shadow. The copy is a
 // SkeletalMeshActor owned by the pawn, attached to the mesh and following its
 // pose, so it is drawn in the pose the mesh is drawn in. Its head bones are
 // mapped to the profile's spare bone, which is hidden on the mesh
@@ -55,8 +56,8 @@ public:
     // Game thread, once a frame for local player `player`: while `atEye`,
     // `controller`'s player sees the copy of `mesh`, `pawn`'s body, in its
     // place. True while that holds; false once it does not, with everything put
-    // back as the game had it.
-    bool Update(int player, std::uintptr_t controller, std::uintptr_t pawn, std::uintptr_t mesh, bool atEye);
+    // back as the game had it. `viewTarget` is what the player's view is of.
+    bool Update(int player, std::uintptr_t controller, std::uintptr_t pawn, std::uintptr_t mesh, std::uintptr_t viewTarget, bool atEye);
 
 private:
     struct Ref {
@@ -96,6 +97,9 @@ private:
     // The head bones mapped to the spare one, again where the engine has made
     // the map anew; false when the array no longer has an entry a bone.
     bool KeepMap(const Copy& c) const;
+    // The mesh out of its player's own view; false, with `why`, where it cannot be.
+    bool HideBody(const Copy& c, std::string& why);
+    void ShowBody(const Copy& c);
     // bLightAttachmentsAsGroup on `mesh`, and the mesh redrawn with it.
     void Group(std::uintptr_t mesh, bool on) const;
     std::int32_t ForcedLod(std::uintptr_t mesh) const;
@@ -109,7 +113,9 @@ private:
     const ue::Discovery& d_;
     const cu::Reflection& refl_;
     std::string head_, spare_;
-    PlayerHidden playerHidden_;
+    // Without the list, on a build before it, the mesh is kept from its owner instead: the view of a player whose view
+    // is drawn from the pawn, which ABZU's is at the eye.
+    std::optional<PlayerHidden> playerHidden_;
     cu::ScriptFunction beginSpawn_, finishSpawn_, setReplicates_, enableCollision_;
     cu::ScriptFunction setMesh_, setMaster_, forceLod_, attach_, castShadow_, onlyOwnerSee_, ownerNoSee_, setMaterial_, isVisible_, hiddenInGame_;
     cu::ScriptFunction numBones_, boneName_, parentBone_, hideBone_, unhideBone_;
@@ -120,7 +126,7 @@ private:
     std::size_t materials_ = 0;  // MeshComponent.OverrideMaterials
     std::size_t forcedLod_ = 0;  // SkinnedMeshComponent.ForcedLodModel
     std::size_t nameSize_ = 8;
-    Flag casts_, castsHidden_, groups_, actorHidden_;
+    Flag casts_, castsHidden_, groups_, actorHidden_, ownerNoSees_;
     std::uint8_t physBodyNone_ = 0;
     std::array<std::optional<Copy>, kPlayers> copies_{};
     std::array<CopyTries, kPlayers> tries_{};
