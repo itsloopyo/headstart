@@ -266,8 +266,8 @@ impl Vr {
         *self.shared.games.lock().unwrap() = games;
     }
 
-    /// What to tell the player, in their language, of each game that will have no picture. It is in
-    /// the headset for a while, once for each game that is not in `told`.
+    /// What to tell the player, in their language, of each game that will have no picture, or none any
+    /// more for now. It is in the headset for a while, once for each game that is not in `told`.
     pub fn notices(&self, notices: BTreeMap<u32, String>, told: &Told) {
         *self.shared.notices.lock().unwrap() = (notices, told.clone());
     }
@@ -392,7 +392,11 @@ impl Keeper {
         let mut nothing = State::Waiting;
         for pid in games {
             match self.mapped.read_as(pid, share::parse) {
-                Ok(Block::Empty) => {}
+                Ok(Block::Empty) => {
+                    if self.shared.notices.lock().unwrap().0.contains_key(&pid) {
+                        self.had.remove(&pid);
+                    }
+                }
                 Ok(Block::Torn | Block::Picture(_)) => {
                     self.pictured = Some(Instant::now());
                     self.had.insert(pid);

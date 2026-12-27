@@ -242,6 +242,32 @@ fn the_headset_says_so_when_a_game_has_no_picture_and_is_the_players_again_after
     assert!(rig.vr.wait(Duration::from_secs(20)));
 }
 
+/// The player joins someone else's server from a menu that was in the headset.
+#[test]
+fn the_headset_says_why_a_game_took_its_picture_back() {
+    let mut rig = Rig::unpictured(Patience { notice: Duration::from_millis(400), ..PATIENT }, |_| {});
+    let (pid, told) = (rig.pid(), Told::default());
+    rig.headset.run_free();
+    rig.draw_flat();
+    rig.becomes(State::Flat(pid));
+    rig.vr.notices([(pid, "Someone else's server".to_string())].into(), &told);
+    std::thread::sleep(LOOK_EVERY * 2);
+    rig.is(State::Flat(pid));
+    rig.game.show_none();
+    rig.becomes(State::NoPicture(pid));
+    rig.becomes(State::Waiting);
+    // Home again, and to the next server.
+    rig.vr.notices(BTreeMap::new(), &told);
+    rig.draw_flat();
+    rig.becomes(State::Flat(pid));
+    rig.vr.notices([(pid, "Someone else's server".to_string())].into(), &told);
+    rig.game.show_none();
+    rig.becomes(State::Waiting);
+    std::thread::sleep(LOOK_EVERY * 3);
+    rig.is(State::Waiting);
+    rig.end();
+}
+
 /// The game's window is gone for a moment, so HeadStart leaves it out, and looks at it anew once it is back.
 #[test]
 fn nobody_is_told_twice_of_a_game_that_was_away_for_a_moment() {

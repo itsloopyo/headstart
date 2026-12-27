@@ -123,9 +123,14 @@ mod tests {
         let into = std::path::PathBuf::from(std::env::var("HEADSTART_NOTICES").unwrap());
         for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../locales")).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "json")) {
             let texts: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            let write = |name: &str, text: &str| {
+                std::fs::write(into.join(format!("{}{name}.rgba", file.file_stem().unwrap().to_str().unwrap())), drawn(text).unwrap().concat()).unwrap();
+            };
             let Some(text) = texts.get("game.renderer.unsupported").and_then(|t| t.as_str()) else { continue };
-            let bytes: Vec<u8> = drawn(&text.replace("{renderer}", "Vulkan")).unwrap().concat();
-            std::fs::write(into.join(file.file_stem().unwrap()).with_extension("rgba"), bytes).unwrap();
+            write("", &text.replace("{renderer}", "Vulkan"));
+            let server = |texts: &serde_json::Value| texts["status.why.others_server"].as_str().unwrap().to_string();
+            let english = serde_json::from_slice(&std::fs::read(file.with_file_name("en.json")).unwrap()).unwrap();
+            write("-server", &format!("{}\n\n{}", server(&texts), server(&english)));
         }
     }
 
