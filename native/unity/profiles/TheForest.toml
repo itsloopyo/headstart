@@ -46,6 +46,13 @@ path = "TheForest.Utils.LocalPlayer.MainCam"
 mode = "view_matrix"
 hold = "frame"
 
+# The game is built at 2.5 units to a metre. Its own VR camera rig stands at that scale
+# (LocalPlayer.vrPlayerControl.VRCameraRig.lossyScale is 2.5), and measured in play the player's capsule is 4.7
+# units tall with the eye 4.46 above the soles of the shoes, 1.78 m, and a soda can 0.18 wide and 0.34 tall, 7 by
+# 13 cm. At 1 the eyes were two and a half times too close together for this world, and the player was a giant.
+[vr]
+scale = 2.5
+
 # AimingReticle._targetLayers minus Player (the local player's collider at the camera).
 [aim]
 layers = ["enemyBody", "treeMid", "ReflectBig", "Cave", "Prop", "Blocker", "Terrain"]
