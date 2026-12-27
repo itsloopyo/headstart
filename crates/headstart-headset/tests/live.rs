@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use headstart_headset::picture::{Mapped, BYTES};
-use headstart_headset::screen::{Kept, State};
+use headstart_headset::screen::State;
 use headstart_headset::steamvr::Installed;
 use headstart_headset::{vrpath, Headset};
 use windows::core::Interface;
@@ -145,7 +145,7 @@ fn a_test_picture_stands_in_the_headset_and_its_poses_arrive() {
     };
     let registry = vrpath::file_in(&PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()));
     let pid = std::process::id();
-    let headset = Headset::start(Installed::new(registry), Mapped::default(), port.local_addr().unwrap(), vec![pid], Kept::default(), log).unwrap();
+    let headset = Headset::start(Installed::new(registry), Mapped::default(), port.local_addr().unwrap(), vec![pid], log).unwrap();
     headset.follow(true);
     let (start, mut packets, mut said) = (Instant::now(), 0u32, Instant::now());
     for frame in 1.. {

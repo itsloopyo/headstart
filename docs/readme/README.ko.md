@@ -40,7 +40,7 @@ Windows에서 작동하며, Proton으로 플레이하는 게임이라면 [Linux�
 | 키 | 기능 |
 |---|---|
 | End 또는 Ctrl+Shift+Y | 헤드 트래킹 켜기/끄기 |
-| Delete 또는 Ctrl+Shift+R | 웹캠 또는 VR 헤드셋 중심 재설정 |
+| Delete 또는 Ctrl+Shift+R | 웹캠 중심 재설정 |
 | Home 또는 Ctrl+Shift+V | VR과 일반 화면 전환(VR을 한 번 켠 뒤부터) |
 | ScrollLock 또는 Ctrl+Shift+B | 1인칭 켜기/끄기 |
 | Insert 또는 Ctrl+Shift+U | 조준 방식 전환 |

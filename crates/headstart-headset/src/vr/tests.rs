@@ -199,15 +199,14 @@ fn a_game_is_told_where_the_head_is_from_the_centre_and_what_each_eye_sees() {
     let first = rig.look(centre);
     assert!(first.up && first.id != 0, "{first:?}");
     assert_eq!(first.size, (16, 12));
-    assert!(same(&first.head, &Posef::IDENTITY), "{first:?}");
+    assert!(same(&first.head, &centre), "{first:?}");
     for e in [0, 1] {
         assert!(same(&first.eyes[e].from_head, &eyes()[e]), "{first:?}");
         assert_eq!(first.eyes[e].fov, FOV[e]);
     }
-    // Half a metre on in the direction the player faced, which is to the left of the room.
     let then = rig.look(turned_left(0.5, 1.6, 2.0, 120.0));
     assert_eq!(then.id, first.id + 1);
-    assert!(same(&then.head, &turned_left(0.0, 0.1, -0.5, 30.0)), "{then:?}");
+    assert!(same(&then.head, &turned_left(0.5, 1.6, 2.0, 120.0)), "{then:?}");
     rig.is(State::Waiting);
     rig.end();
 }
@@ -257,7 +256,7 @@ fn a_game_slower_than_the_headset_has_its_last_picture_shown_where_it_was_drawn(
 #[test]
 fn the_hud_stands_on_a_panel_of_its_own_in_front_of_the_centre() {
     let mut rig = Rig::new();
-    let centre = turned_left(1.0, 1.7, 0.0, 45.0);
+    let centre = Posef::IDENTITY;
     let view = rig.look(centre);
     rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id) });
     rig.headset.frame();
@@ -282,7 +281,7 @@ fn panel_at(centre: &Posef, view: &share::View) -> Posef {
 #[test]
 fn the_hud_comes_to_where_the_player_looks_and_stands_where_the_view_it_was_laid_out_by_has_it() {
     let mut rig = Rig::new();
-    let centre = turned_left(1.0, 1.7, 0.0, 45.0);
+    let centre = Posef::IDENTITY;
     rig.look(centre);
     let down = pose::within(&centre, &at(0.0, 0.0, 0.0, pose::facing(0.0, -45.0)));
     let mut views = Vec::new();
@@ -310,12 +309,6 @@ fn the_hud_comes_to_where_the_player_looks_and_stands_where_the_view_it_was_laid
     assert_eq!(home.panel, Quaternionf::IDENTITY);
     rig.draw_with(Drawn { id: home.id, fov: DRAWN_AT, hud: Some(home.id) });
     assert_hud(&rig.headset.frame(), &pose::in_front(&centre, 2.0));
-    // A new centre has it straight ahead at once.
-    for _ in 0..90 {
-        rig.look(down);
-    }
-    rig.vr.recenter();
-    assert_eq!(rig.look(turned_left(1.0, 1.7, 0.0, 200.0)).panel, Quaternionf::IDENTITY);
     rig.end();
 }
 
@@ -354,9 +347,8 @@ fn a_flat_picture_stands_on_the_screen_and_the_world_comes_back_after_it() {
     let view = rig.look(centre);
     rig.headset.head(turned_left(0.3, 1.2, 0.5, 10.0));
     rig.draw_flat();
-    // The first picture of a game makes where the headset is then the centre.
     let first = rig.headset.frame();
-    let centre = turned_left(0.3, 1.2, 0.5, 10.0);
+    let centre = Posef::IDENTITY;
     rig.headset.head(turned_left(0.0, 1.0, 0.0, 0.0));
     rig.draw_flat();
     for frame in [first, rig.headset.frame()] {
@@ -379,7 +371,7 @@ fn a_game_with_version_1_of_the_layout_is_shown_flat() {
     rig.game.finish();
     let handle = rig.game.handle(slot);
     rig.game.say(1, handle, Some(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id) }), 5);
-    assert_flat(&rig.headset.frame(), &centre);
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
     rig.is(State::OnScreen(rig.pid()));
     rig.end();
 }
@@ -439,32 +431,6 @@ fn a_game_that_changes_the_size_of_its_picture_is_shown_at_the_new_one() {
 }
 
 #[test]
-fn a_new_centre_between_drawing_and_showing_leaves_the_picture_where_it_was_drawn() {
-    let mut rig = Rig::new();
-    rig.look(Posef::IDENTITY);
-    rig.draw_flat();
-    rig.headset.frame();
-    let before_that = turned_left(0.1, 1.5, 0.0, 10.0);
-    rig.vr.recenter();
-    rig.look(before_that);
-    let before = turned_left(0.2, 1.6, 0.1, 25.0);
-    let view = rig.look(before);
-    let centre = turned_left(-0.4, 1.5, 0.3, 70.0);
-    rig.vr.recenter();
-    let after = rig.look(centre);
-    assert!(same(&after.head, &Posef::IDENTITY), "{after:?}");
-    rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id) });
-    let frame = rig.headset.frame();
-    assert_world(&frame, &before);
-    assert_hud(&frame, &pose::in_front(&before_that, 2.0));
-    rig.draw_with(Drawn { id: after.id, fov: DRAWN_AT, hud: Some(after.id) });
-    assert_hud(&rig.headset.frame(), &pose::in_front(&centre, 2.0));
-    rig.draw_flat();
-    assert_flat(&rig.headset.frame(), &centre);
-    rig.end();
-}
-
-#[test]
 fn a_centre_moved_by_the_runtime_leaves_older_pictures_where_they_were_in_the_room() {
     let mut rig = Rig::new();
     let before = turned_left(0.2, 1.6, 0.1, 25.0);
@@ -477,14 +443,14 @@ fn a_centre_moved_by_the_runtime_leaves_older_pictures_where_they_were_in_the_ro
     rig.draw_with(Drawn { id: older.id, fov: DRAWN_AT, hud: Some(older.id) });
     let head = pose::seen_from(&moved, &still);
     let now = rig.look(head);
-    assert!(same(&now.head, &Posef::IDENTITY), "the runtime was asked for a new centre: {now:?}");
+    assert!(same(&now.head, &head), "the runtime was asked for a new centre: {now:?}");
     let frame = rig.headset.frame();
     assert_world(&frame, &pose::seen_from(&moved, &before));
-    assert_hud(&frame, &pose::seen_from(&moved, &pose::in_front(&before, 2.0)));
+    assert_hud(&frame, &pose::seen_from(&moved, &panel_at(&Posef::IDENTITY, &older)));
     rig.draw_with(Drawn { id: last.id, fov: DRAWN_AT, hud: Some(older.id) });
     let frame = rig.headset.frame();
     assert_world(&frame, &pose::seen_from(&moved, &still));
-    assert_hud(&frame, &pose::seen_from(&moved, &pose::in_front(&before, 2.0)));
+    assert_hud(&frame, &pose::seen_from(&moved, &panel_at(&Posef::IDENTITY, &older)));
     rig.draw(now.id);
     assert_world(&rig.headset.frame(), &head);
 
@@ -822,10 +788,8 @@ fn a_headset_that_is_not_tracked_gives_no_new_view_and_keeps_the_picture() {
     assert_world(&rig.headset.frame(), &head);
     let last = rig.view();
     rig.headset.script(|s| s.tracking = Tracking::Lost);
-    rig.vr.recenter();
     assert_world(&rig.headset.frame(), &head);
     assert_eq!(rig.view(), last);
-    assert_eq!(rig.said("not recentered: the headset is not tracked now"), 1);
     rig.end();
 }
 
@@ -840,18 +804,14 @@ fn a_centre_is_never_taken_from_a_pose_the_runtime_only_guesses() {
 
     rig.headset.script(|s| s.tracking = Tracking::Full);
     let centre = turned_left(0.2, 1.6, 0.1, 25.0);
-    assert!(same(&rig.look(centre).head, &Posef::IDENTITY));
-    assert_flat(&rig.headset.frame(), &centre);
+    assert!(same(&rig.look(centre).head, &centre));
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
 
-    // The game goes on with a guess, and is not recentred on it: not by the player, and not for
-    // the first picture of another game.
     for tracking in [Tracking::Guessed, Tracking::Turns] {
         rig.headset.script(|s| s.tracking = tracking);
-        rig.vr.recenter();
         let guess = rig.look(made_up);
-        assert!(same(&guess.head, &pose::seen_from(&centre, &made_up)), "{guess:?}");
+        assert!(same(&guess.head, &made_up), "{guess:?}");
     }
-    assert_eq!(rig.said("not recentered: the headset is not tracked now"), 2);
     let process = Process::new();
     let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
     rig.vr.games(vec![process.id()]);
@@ -862,12 +822,12 @@ fn a_centre_is_never_taken_from_a_pose_the_runtime_only_guesses() {
         game.show(slot, None);
     };
     show(&mut other);
-    assert_flat(&rig.headset.frame(), &centre);
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
     rig.headset.script(|s| s.tracking = Tracking::Full);
     let its_own = turned_left(0.5, 1.4, 0.3, -70.0);
     rig.headset.head(its_own);
     show(&mut other);
-    assert_flat(&rig.headset.frame(), &its_own);
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
 
     // The runtime moves what everything counts from: the old centre is nowhere now.
     rig.headset.script(|s| s.tracking = Tracking::Guessed);
@@ -881,66 +841,41 @@ fn a_centre_is_never_taken_from_a_pose_the_runtime_only_guesses() {
     assert_eq!(other.view().unwrap().id, heard_late);
     rig.headset.script(|s| s.tracking = Tracking::Full);
     rig.headset.frame();
-    assert!(same(&other.view().unwrap().head, &Posef::IDENTITY));
+    assert!(same(&other.view().unwrap().head, &its_own));
     rig.end();
 }
 
 #[test]
-fn a_centre_taken_from_a_desk_is_taken_once_more_when_the_headset_is_put_on() {
+fn putting_on_the_headset_and_regaining_focus_preserve_the_runtime_origin() {
     let mut rig = Rig::with(|s| s.by_itself = false);
     for state in [S::IDLE, S::READY, S::SYNCHRONIZED, S::VISIBLE] {
         rig.headset.say(Said::State(state));
     }
     let desk = turned_left(0.6, 0.7, 0.2, 130.0);
-    assert!(same(&rig.look(desk).head, &Posef::IDENTITY));
+    assert!(same(&rig.look(desk).head, &desk));
     rig.draw_flat();
-    assert_flat(&rig.headset.frame(), &desk);
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
     let on = turned_left(0.0, 1.2, 0.0, 10.0);
-    assert!(same(&rig.look(on).head, &pose::seen_from(&desk, &on)), "on the way to the head");
+    assert!(same(&rig.look(on).head, &on), "on the way to the head");
     rig.hears([S::FOCUSED]);
-    assert!(same(&rig.look(on).head, &Posef::IDENTITY));
-    assert_flat(&rig.headset.frame(), &on);
+    assert!(same(&rig.look(on).head, &on));
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
 
-    // Once: a menu that comes and goes leaves it.
     let turned = turned_left(0.1, 1.2, 0.0, 70.0);
     rig.hears([S::VISIBLE]);
     rig.look(turned);
     rig.hears([S::FOCUSED]);
-    assert!(same(&rig.look(turned).head, &pose::seen_from(&on, &turned)));
-    assert_eq!(rig.said("recentered: the headset was not in use"), 1);
-
-    // Nor is the player's own bettered.
-    rig.hears([S::VISIBLE]);
-    rig.vr.recenter();
-    rig.look(turned);
-    rig.hears([S::FOCUSED]);
-    assert!(same(&rig.look(on).head, &pose::seen_from(&turned, &on)));
-
-    // Another game takes its own, from the desk again.
-    let process = Process::new();
-    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
-    rig.vr.games(vec![process.id()]);
-    rig.hears([S::VISIBLE]);
-    rig.headset.head(desk);
-    rig.headset.frame();
-    let slot = other.free();
-    other.paint(slot, RED, BLUE, GREEN);
-    other.show(slot, None);
-    assert_flat(&rig.headset.frame(), &desk);
-    rig.headset.head(on);
-    rig.hears([S::FOCUSED]);
-    assert_flat(&rig.headset.frame(), &on);
-    rig.headset.script(|s| s.by_itself = true);
+    assert!(same(&rig.look(turned).head, &turned));
     rig.end();
 }
 
 #[test]
-fn a_headset_that_can_only_tell_how_it_is_turned_is_centred_by_that() {
+fn a_rotation_only_headset_preserves_the_runtime_heading() {
     let mut rig = Rig::with(|s| (s.tracking, s.knows_its_place) = (Tracking::Turns, false));
     let centre = turned_left(0.0, 0.0, 0.0, 40.0);
-    assert!(same(&rig.look(centre).head, &Posef::IDENTITY));
+    assert!(same(&rig.look(centre).head, &centre));
     rig.draw_flat();
-    assert_flat(&rig.headset.frame(), &centre);
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
     rig.end();
 }
 
@@ -1218,7 +1153,7 @@ fn a_block_that_the_game_is_writing_leaves_the_last_picture_up() {
 }
 
 #[test]
-fn the_game_shown_stays_until_it_stands_still_and_another_takes_a_centre_of_its_own() {
+fn switching_games_preserves_the_runtime_origin() {
     let mut rig = Rig::new();
     let view = rig.look(Posef::IDENTITY);
     rig.draw(view.id);
@@ -1239,12 +1174,12 @@ fn the_game_shown_stays_until_it_stands_still_and_another_takes_a_centre_of_its_
     rig.headset.pass(2 * SECOND);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
     show_other(&mut other);
-    assert_flat(&rig.headset.frame(), &head);
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
     rig.is(State::Flat(process.id()));
     rig.vr.games(vec![process.id()]);
     rig.headset.frame();
     assert!(!rig.view().up, "a game that is not one of them any more is told so");
-    assert!(other.view().unwrap().up);
+    assert!(same(&other.view().unwrap().head, &head));
     rig.end();
 }
 

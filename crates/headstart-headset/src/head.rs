@@ -10,57 +10,6 @@ use headshot::quat::from_euler_yxz;
 /// position in metres as the fourth column, x to the right, y up and z backward.
 pub type Matrix = [[f32; 4]; 3];
 
-/// Where the headset was as the player faced the screen. HeadStart's own: SteamVR's centres are
-/// the player's, kept from one game to the next, and are left as they are.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Centre {
-    /// How far the head was turned to the left, in radians. How it looked up or tilted is left
-    /// out: the world stays level from any centre.
-    left: f64,
-    at: [f64; 3],
-}
-
-impl Centre {
-    pub fn of(head: &Matrix) -> Centre {
-        Centre { left: turn_look_tilt(head)[0], at: [0, 1, 2].map(|row| f64::from(head[row][3])) }
-    }
-
-    /// `head` from this centre.
-    pub fn to(&self, head: &Matrix) -> Matrix {
-        let mut from = *head;
-        for (row, at) in from.iter_mut().zip(self.at) {
-            row[3] = (f64::from(row[3]) - at) as f32;
-        }
-        turned(-self.left, &from)
-    }
-
-    /// How far it is turned to the left, in radians, and where it is.
-    pub fn place(&self) -> (f64, [f64; 3]) {
-        (self.left, self.at)
-    }
-
-    /// Where a screen stands `distance` metres in front of this centre and faces it.
-    pub fn in_front(&self, distance: f32) -> Matrix {
-        let mut screen = turned(self.left, &[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -distance]]);
-        for (row, at) in screen.iter_mut().zip(self.at) {
-            row[3] = (f64::from(row[3]) + at) as f32;
-        }
-        screen
-    }
-}
-
-/// `m` turned to the left about the line straight up.
-fn turned(left: f64, m: &Matrix) -> Matrix {
-    let (s, c) = left.sin_cos();
-    let mut out = *m;
-    for column in 0..4 {
-        let (x, z) = (f64::from(m[0][column]), f64::from(m[2][column]));
-        out[0][column] = (c * x + s * z) as f32;
-        out[2][column] = (c * z - s * x) as f32;
-    }
-    out
-}
-
 /// The rotation as Ry(turn left) Rx(look up) Rz(tilt left), in radians.
 fn turn_look_tilt(m: &Matrix) -> [f64; 3] {
     let at = |row: usize, column: usize| f64::from(m[row][column]);
@@ -185,48 +134,6 @@ mod tests {
             [sy * cp, -sp, cy * cp],
         );
         with_place(m, at)
-    }
-
-    #[test]
-    fn a_head_at_the_centre_has_no_turn_and_no_lean_and_keeps_its_look_and_tilt() {
-        let there = posed(130.0, -25.0, 10.0, [1.5, 1.2, -2.0]);
-        let head = Centre::of(&there).to(&there);
-        assert_near(angles(&head), [0.0, -25.0, 10.0]);
-        let p = pose(&head);
-        assert_near([p.x, p.y, p.z], [0.0; 3]);
-    }
-
-    /// Centred with the head tilted and looking down, a level head reads level.
-    #[test]
-    fn a_tilted_head_at_the_centre_does_not_tilt_the_world() {
-        let centre = Centre::of(&posed(40.0, -30.0, 20.0, [0.0, 1.2, 0.0]));
-        assert_near(angles(&centre.to(&posed(40.0, 0.0, 0.0, [0.0, 1.2, 0.0]))), [0.0; 3]);
-        assert_near(angles(&centre.to(&posed(65.0, 15.0, -5.0, [0.0, 1.2, 0.0]))), [25.0, 15.0, -5.0]);
-    }
-
-    /// Facing a quarter turn to the right, which is +x, so its left is -z and behind it is -x.
-    #[test]
-    fn leans_are_along_the_centre_s_own_left_up_and_back() {
-        let centre = Centre::of(&posed(90.0, 0.0, 0.0, [2.0, 1.0, 3.0]));
-        let lean = |at: [f32; 3]| {
-            let p = pose(&centre.to(&posed(90.0, 0.0, 0.0, at)));
-            assert_near([p.yaw, p.pitch, p.roll], [0.0; 3]);
-            [p.x, p.y, p.z]
-        };
-        assert_near(lean([2.0, 1.0, 2.9]), [10.0, 0.0, 0.0]);
-        assert_near(lean([2.0, 1.05, 3.0]), [0.0, 5.0, 0.0]);
-        assert_near(lean([2.2, 1.0, 3.0]), [0.0, 0.0, -20.0]);
-    }
-
-    #[test]
-    fn the_screen_stands_in_front_of_the_centre_at_its_height_upright_and_facing_it() {
-        let centre = Centre::of(&posed(90.0, -30.0, 15.0, [2.0, 1.0, 3.0]));
-        let screen = centre.in_front(2.5);
-        let place = screen.map(|row| f64::from(row[3]));
-        assert_near(place, [4.5, 1.0, 3.0]);
-        assert_near(angles(&screen), [90.0, 0.0, 0.0]);
-        let seen = pose(&centre.to(&screen));
-        assert_near([seen.x, seen.y, seen.z], [0.0, 0.0, -250.0]);
     }
 
     #[test]

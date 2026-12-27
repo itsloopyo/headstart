@@ -37,7 +37,7 @@ Webカメラがない場合は、スマホやタブレットがヘッドトラ�
 | キー | 動作 |
 |---|---|
 | EndまたはCtrl+Shift+Y | ヘッドトラッキングのオン・オフ |
-| DeleteまたはCtrl+Shift+R | WebカメラまたはVRヘッドセットの正面をリセット |
+| DeleteまたはCtrl+Shift+R | Webカメラの正面をリセット |
 | HomeまたはCtrl+Shift+V | VRと通常の画面の切り替え（VRを一度オンにした後） |
 | ScrollLockまたはCtrl+Shift+B | 一人称視点のオン・オフ |
 | InsertまたはCtrl+Shift+U | エイムモードの切り替え |

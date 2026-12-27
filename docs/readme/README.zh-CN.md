@@ -37,7 +37,7 @@
 | 按键 | 作用 |
 |---|---|
 | End 或 Ctrl+Shift+Y | 开关头部追踪 |
-| Delete 或 Ctrl+Shift+R | 摄像头或 VR 头显回中 |
+| Delete 或 Ctrl+Shift+R | 摄像头回中 |
 | Home 或 Ctrl+Shift+V | 在 VR 和普通画面之间切换（第一次开启 VR 之后） |
 | ScrollLock 或 Ctrl+Shift+B | 开关第一人称 |
 | Insert 或 Ctrl+Shift+U | 切换瞄准模式 |

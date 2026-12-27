@@ -52,7 +52,7 @@ en tracker.
 | Touches | Effet |
 |---|---|
 | End ou Ctrl+Shift+Y | Activer ou désactiver le head tracking |
-| Delete ou Ctrl+Shift+R | Recentrer la webcam ou le casque VR |
+| Delete ou Ctrl+Shift+R | Recentrer la webcam |
 | Home ou Ctrl+Shift+V | Basculer entre la VR et l'affichage normal, une fois la VR activée une première fois |
 | ScrollLock ou Ctrl+Shift+B | Activer ou désactiver la première personne |
 | Insert ou Ctrl+Shift+U | Changer le mode de visée |

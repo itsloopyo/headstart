@@ -50,7 +50,7 @@ head tracker.
 | Teclas | O que faz |
 |---|---|
 | End ou Ctrl+Shift+Y | Ativa ou desativa o head tracking |
-| Delete ou Ctrl+Shift+R | Recentraliza a webcam ou o headset de VR |
+| Delete ou Ctrl+Shift+R | Recentraliza a webcam |
 | Home ou Ctrl+Shift+V | Alterna entre a VR e a tela normal, depois que você ativa a VR uma vez |
 | ScrollLock ou Ctrl+Shift+B | Ativa ou desativa a primeira pessoa |
 | Insert ou Ctrl+Shift+U | Muda o modo de mira |

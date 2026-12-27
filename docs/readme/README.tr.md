@@ -47,7 +47,7 @@ Webcam'in yok mu? [Headcam](https://headcam.app), telefonunu veya tabletini kafa
 | Tuşlar | Ne yapar |
 |---|---|
 | End veya Ctrl+Shift+Y | Kafa takibini açar veya kapatır |
-| Delete veya Ctrl+Shift+R | Webcam takibini veya VR başlığı ortalar |
+| Delete veya Ctrl+Shift+R | Webcam takibini ortalar |
 | Home veya Ctrl+Shift+V | VR ile normal görüntü arasında geçer, VR'yi bir kez açtıktan sonra |
 | ScrollLock veya Ctrl+Shift+B | Birinci şahsı açar veya kapatır |
 | Insert veya Ctrl+Shift+U | Nişan modunu değiştirir |

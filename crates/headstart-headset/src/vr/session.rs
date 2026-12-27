@@ -257,18 +257,13 @@ struct Session<'a> {
     looked: Option<Instant>,
     /// Moves of `local` to come.
     moves: Vec<Move>,
-    /// Taken only from a headset that is tracked, as is each after it.
-    centre: Option<Posef>,
-    /// The centre was taken before the headset was in use, when it may have lain on a desk: another
-    /// is taken once it is.
-    early: bool,
-    /// The game the centre was taken for: another takes one of its own.
-    centred_for: Option<u32>,
+    /// LOCAL is usable after the first tracked view, and again after a runtime reset.
+    located: bool,
     /// What a pose is said to be while the headset is tracked. Any other may be made up: the
     /// runtime's guess, or where the headset was last.
     tracked: SpaceLocationFlags,
-    /// Where the head is in the frame at hand, None while it is not tracked.
-    head: Option<Posef>,
+    /// Whether the runtime is tracking the head in the current frame.
+    tracking: bool,
     view: View,
     given: VecDeque<Given>,
     /// The HUD's panel, and the time it is there.
@@ -335,11 +330,9 @@ impl<'a> Session<'a> {
             unseen: None,
             looked: None,
             moves: Vec::new(),
-            centre: None,
-            early: false,
-            centred_for: None,
+            located: false,
             tracked,
-            head: None,
+            tracking: false,
             view: View::unknown(size),
             given: VecDeque::with_capacity(VIEWS),
             panel: (Panel::default(), Time::from_nanos(0)),
@@ -477,21 +470,19 @@ impl<'a> Session<'a> {
             return;
         }
         let unseen = self.unseen.get_or_insert_with(|| Unseen { since: Instant::now(), tracked: true });
-        unseen.tracked &= self.head.is_some();
+        unseen.tracked &= self.tracking;
     }
 
     fn frame(&mut self) -> Result<(), Ended> {
         let (now, wanted) = self.begin()?;
         // Asked for only now, so that what was asked while the runtime waited is in this frame.
-        let (games, recenter) = self.keeper.asked();
+        let games = self.keeper.asked();
         self.follow_moves(now);
-        self.look(now, recenter)?;
+        self.look(now)?;
         self.watch(wanted);
         self.tell(&games);
         let newest = self.newest(now, &games);
-        // Without one there is no place for the screen, and no game has been told where the head is.
-        let centred = self.centre.is_some();
-        if let Some((pid, newest)) = newest.filter(|_| wanted && centred) {
+        if let Some((pid, newest)) = newest.filter(|_| wanted && self.located) {
             self.take(now, pid, newest)?;
         }
         self.end(now, wanted)?;
@@ -500,7 +491,7 @@ impl<'a> Session<'a> {
         self.keeper.tell(match &self.shown {
             _ if !self.visible() => State::Resting,
             _ if unseen.is_some() => State::Unseen,
-            _ if !centred && newest.is_some() => State::Untracked,
+            _ if !self.located && newest.is_some() => State::Untracked,
             Some(Shown { pid, world: Some(_), .. }) => State::Inside(*pid),
             Some(Shown { pid, follows: true, .. }) => State::Flat(*pid),
             Some(Shown { pid, .. }) => State::OnScreen(*pid),
@@ -518,8 +509,8 @@ impl<'a> Session<'a> {
         let (past, to_come) = std::mem::take(&mut self.moves).into_iter().partition(|m| m.at.as_nanos() <= nanos);
         self.moves = to_come;
         for Move { at, to, after } in past {
-            // The player recentred there: another is taken as soon as the headset is tracked.
-            self.centre = None;
+            self.panel.0 = Panel::default();
+            self.located = false;
             let before = |time: Time| time.as_nanos() < at.as_nanos();
             let Some(moved) = to else {
                 // It may be told of late, and what was located until then have counted from either
@@ -540,32 +531,24 @@ impl<'a> Session<'a> {
     }
 
     /// Finds the head, and gives it a View from the centre.
-    fn look(&mut self, now: Time, recenter: bool) -> Result<(), Ended> {
+    fn look(&mut self, now: Time) -> Result<(), Ended> {
         let head = self.viewer.locate(&self.local, now).map_err(ended("xrLocateSpace"))?;
         let (flags, eyes) = self.session.locate_views(STEREO, now, &self.local).map_err(ended("xrLocateViews"))?;
         let known = head.location_flags.contains(SpaceLocationFlags::ORIENTATION_VALID | SpaceLocationFlags::POSITION_VALID) && flags.contains(ViewStateFlags::ORIENTATION_VALID | ViewStateFlags::POSITION_VALID);
         let tracked = known && head.location_flags.contains(self.tracked);
         let head = head.pose;
-        self.head = tracked.then_some(head);
-        if recenter && !tracked {
-            self.keeper.log("vr: not recentered: the headset is not tracked now");
-        }
+        self.tracking = tracked;
         if !known {
             return Ok(());
         }
         let eyes: [openxr::View; 2] = eyes.try_into().map_err(|e: Vec<_>| Ended::Failed(format!("the OpenXR runtime gives {} views for two eyes", e.len())))?;
-        let put_on = self.early && self.focused();
-        if tracked && (recenter || put_on || self.centre.is_none() && self.visible()) {
-            if put_on && !recenter {
-                self.keeper.log("vr: recentered: the headset was not in use when it was first centered, and is now");
-            }
-            self.centre_on(&head);
-            // The player's own centre is not one to better.
-            self.early = !recenter && !self.focused();
+        if tracked && self.visible() {
+            self.located = true;
         }
-        let Some(centre) = &self.centre else { return Ok(()) };
-        let from_centre = pose::seen_from(centre, &head);
-        self.looks = Way::looks(&from_centre).unwrap_or(self.looks);
+        if !self.located {
+            return Ok(());
+        }
+        self.looks = Way::looks(&head).unwrap_or(self.looks);
         let (panel, since) = self.panel;
         let panel = panel.after((now - since).as_nanos() as f32 / 1e9, self.looks);
         self.panel = (panel, now);
@@ -574,16 +557,10 @@ impl<'a> Session<'a> {
         if self.given.len() == VIEWS {
             self.given.pop_front();
         }
-        let panel = pose::in_front(&pose::within(centre, &Posef { orientation: turn, position: Vector3f::default() }), HUD_DISTANCE);
+        let panel = pose::in_front(&Posef { orientation: turn, position: Vector3f::default() }, HUD_DISTANCE);
         self.given.push_back(Given { id, time: now, eyes: eyes.map(|e| e.pose), panel });
-        self.view = View { up: true, id, head: from_centre, eyes: eyes.map(|e| Eye { from_head: pose::seen_from(&head, &e.pose), fov: e.fov }), panel: turn, size: self.view.size };
+        self.view = View { up: true, id, head, eyes: eyes.map(|e| Eye { from_head: pose::seen_from(&head, &e.pose), fov: e.fov }), panel: turn, size: self.view.size };
         Ok(())
-    }
-
-    /// Straight ahead is where the head faces from now on, and the HUD's panel is there.
-    fn centre_on(&mut self, head: &Posef) {
-        self.centre = Some(pose::centre(head));
-        self.panel.0 = Panel::default();
     }
 
     fn tell(&mut self, games: &[u32]) {
@@ -722,11 +699,6 @@ impl<'a> Session<'a> {
         self.shown = Some(Shown { pid, frames: picture.both.frames, follows: picture.follows, world });
         self.unknown = None;
         self.refused = None;
-        if let Some(head) = self.head.filter(|_| self.centred_for != Some(pid)) {
-            self.centred_for = Some(pid);
-            self.centre_on(&head);
-            self.early = !self.focused();
-        }
         Ok(())
     }
 
@@ -740,11 +712,11 @@ impl<'a> Session<'a> {
 
     /// Hands the frame in, with what there is to see.
     fn end(&mut self, now: Time, wanted: bool) -> Result<(), Ended> {
-        let shown = self.shown.as_ref().filter(|_| wanted).zip(self.wide.as_ref()).zip(self.centre.as_ref());
+        let shown = self.shown.as_ref().filter(|_| wanted && self.located).zip(self.wide.as_ref());
         let (views, projection, quads);
         let mut layers: Vec<&CompositionLayerBase<'_, D3D11>> = Vec::new();
         match shown {
-            Some(((Shown { world: Some(world), .. }, wide), _)) => {
+            Some((Shown { world: Some(world), .. }, wide)) => {
                 views = [0, 1].map(|e| CompositionLayerProjectionView::new().pose(world.from.eyes[e]).fov(world.fov[e]).sub_image(wide.eye(e as u32)));
                 projection = CompositionLayerProjection::new().space(&self.local).views(&views);
                 layers.push(&projection);
@@ -759,8 +731,8 @@ impl<'a> Session<'a> {
                     layers.push(&quads[0]);
                 }
             }
-            Some(((Shown { world: None, .. }, wide), centre)) => {
-                let at = pose::in_front(centre, DISTANCE);
+            Some((Shown { world: None, .. }, wide)) => {
+                let at = pose::in_front(&Posef::IDENTITY, DISTANCE);
                 let quad = |eye, visible| CompositionLayerQuad::new().space(&self.local).eye_visibility(visible).pose(at).size(wide.metres(WIDTH, wide.size.0 / 2)).sub_image(wide.eye(eye));
                 quads = vec![quad(0, EyeVisibility::LEFT), quad(1, EyeVisibility::RIGHT)];
                 layers.extend(quads.iter().map(|q| &**q));

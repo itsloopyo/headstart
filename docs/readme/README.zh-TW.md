@@ -37,7 +37,7 @@ HeadStart 支援 Windows。用 Proton 玩的遊戲，[在 Linux 上](../../READM
 | 按鍵 | 功能 |
 |---|---|
 | End 或 Ctrl+Shift+Y | 開關頭部追蹤 |
-| Delete 或 Ctrl+Shift+R | 重新置中視訊鏡頭或 VR 頭戴裝置 |
+| Delete 或 Ctrl+Shift+R | 重新置中視訊鏡頭 |
 | Home 或 Ctrl+Shift+V | 在 VR 和一般畫面之間切換（第一次開啟 VR 之後） |
 | ScrollLock 或 Ctrl+Shift+B | 開關第一人稱 |
 | Insert 或 Ctrl+Shift+U | 切換瞄準模式 |

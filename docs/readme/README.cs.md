@@ -46,7 +46,7 @@ Nemáš webkameru? [Headcam](https://headcam.app) je moje bezplatná aplikace, k
 | Klávesy | Co dělají |
 |---|---|
 | End nebo Ctrl+Shift+Y | Zapnout nebo vypnout head tracking |
-| Delete nebo Ctrl+Shift+R | Vycentrovat webkameru nebo VR headset |
+| Delete nebo Ctrl+Shift+R | Vycentrovat webkameru |
 | Home nebo Ctrl+Shift+V | Přepnout mezi VR a běžným obrazem, jakmile jednou zapneš VR |
 | ScrollLock nebo Ctrl+Shift+B | Zapnout nebo vypnout pohled z první osoby |
 | Insert nebo Ctrl+Shift+U | Změnit režim míření |

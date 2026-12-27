@@ -47,7 +47,7 @@ w tracker głowy.
 | Klawisze | Co robią |
 |---|---|
 | End lub Ctrl+Shift+Y | Włączają i wyłączają śledzenie głowy |
-| Delete lub Ctrl+Shift+R | Centrują kamerkę lub gogle VR |
+| Delete lub Ctrl+Shift+R | Centrują kamerkę |
 | Home lub Ctrl+Shift+V | Przełączają między VR a zwykłym obrazem, gdy choć raz włączysz VR |
 | ScrollLock lub Ctrl+Shift+B | Włączają i wyłączają widok z pierwszej osoby |
 | Insert lub Ctrl+Shift+U | Zmieniają tryb celowania |

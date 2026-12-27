@@ -5,8 +5,6 @@
 
 use openxr::{Posef, Quaternionf, Vector3f};
 
-use crate::head::{Centre, Matrix};
-
 /// The turn of `b`, then that of `a`.
 fn turns(a: Quaternionf, b: Quaternionf) -> Quaternionf {
     Quaternionf {
@@ -46,15 +44,6 @@ pub fn seen_from(from: &Posef, other: &Posef) -> Posef {
     let back = Quaternionf { x: -q.x, y: -q.y, z: -q.z, w: q.w };
     let (a, b) = (from.position, other.position);
     Posef { orientation: turns(back, other.orientation), position: turned(back, Vector3f { x: b.x - a.x, y: b.y - a.y, z: b.z - a.z }) }
-}
-
-/// The centre a head at `head` gives: where it is, level, and facing where it faces.
-pub fn centre(head: &Posef) -> Posef {
-    let (turn, at) = (rows(head.orientation), head.position);
-    let matrix: Matrix = [(turn[0], at.x), (turn[1], at.y), (turn[2], at.z)].map(|(r, p)| [r[0], r[1], r[2], p]);
-    let (left, at) = Centre::of(&matrix).place();
-    let (sin, cos) = (left / 2.0).sin_cos();
-    Posef { orientation: Quaternionf { x: 0.0, y: sin as f32, z: 0.0, w: cos as f32 }, position: Vector3f { x: at[0] as f32, y: at[1] as f32, z: at[2] as f32 } }
 }
 
 /// The turn that faces so many degrees to the left, and then up, with no roll.
@@ -113,13 +102,5 @@ pub(crate) mod tests {
         // One metre ahead of a head turned a quarter to the left is one metre to the left.
         let ahead = within(&at(0.0, 0.0, 0.0, about(UP, 90.0)), &at(0.0, 0.0, -1.0, Quaternionf::IDENTITY));
         assert_near(ahead.position, [-1.0, 0.0, 0.0]);
-    }
-
-    #[test]
-    fn the_centre_is_level_where_the_head_is_and_faces_where_it_faces() {
-        let head = at(1.0, 1.6, -2.0, turns(turns(about(UP, 130.0), about(RIGHT, -25.0)), about([0.0, 0.0, 1.0], 10.0)));
-        assert!(same(&centre(&head), &at(1.0, 1.6, -2.0, about(UP, 130.0))));
-        let screen = in_front(&centre(&at(5.0, 1.0, 3.0, about(UP, -90.0))), 2.0);
-        assert!(same(&screen, &at(7.0, 1.0, 3.0, about(UP, -90.0))), "{screen:?}");
     }
 }

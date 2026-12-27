@@ -22,8 +22,8 @@ through OpenXR, so your headset's software has to be this PC's OpenXR runtime. V
 both have a setting for that.
 
 Connect the headset to this PC and put it on, then start a game. Settings tells you what HeadStart is
-waiting for. The direction you face when the game comes up is straight ahead. Press the recenter key to
-make it the one you face now.
+waiting for. Your headset software sets the centre. Use its recenter control to change where straight
+ahead is. HeadStart's recenter key only affects the webcam.
 
 - Your head comes from the headset, so you don't need a tracker. A webcam stops while you are inside a
   game and starts again afterwards.
@@ -46,10 +46,8 @@ In some Unreal Engine 4 and 5 games, a part of the HUD is still wrong from the i
 
 Pick this as the **Headset view** in Settings to have every game on a screen. It needs SteamVR. Start
 SteamVR and put the headset on, then start a game. Settings tells you what HeadStart is waiting for. The
-screen stands where you were looking when it appeared. Press the recenter key to put it in front of you
-again. If SteamVR saw the headset lying off your head when the screen appeared, the screen also moves in
-front of you once, a few seconds after you put the headset on. While the game loads or is minimised, its
-last picture stays on the screen.
+screen sits in front of SteamVR's seated position. Use SteamVR to reset that position.
+While the game loads or is minimised, its last picture stays on the screen.
 
 With **Follow the headset** on, HeadStart also reads your head movement from SteamVR, so you don't need
 another tracker. A webcam stops while the headset shows a game and starts again afterwards. If another

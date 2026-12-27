@@ -9,9 +9,8 @@
 //! terminal says what is being waited for. In the headset:
 //!
 //! 1. The room comes up, on a panel in it a bar that is empty. Look straight ahead.
-//! 2. Three seconds after the runtime says that the headset is in use, the room jumps to where you
-//!    look then, and the bar begins to fill. From here on it is thirty seconds, and the room should
-//!    not move again.
+//! 2. Three seconds after the runtime says that the headset is in use, the bar begins to fill.
+//!    The room should stay in place for the whole thirty seconds.
 //! 3. For the ten seconds in the middle the bar is orange, and only thirty pictures are drawn a
 //!    second. Turning your head should look as steady as before; what is near may stutter as you
 //!    lean.
@@ -19,8 +18,8 @@
 //!
 //! What is in the room:
 //!
-//! - The floor is 1.6 m below where your eyes were at the jump, in squares of one metre. The yellow
-//!   line goes the way you faced.
+//! - The floor is 1.6 m below the runtime's local origin, in squares of one metre. The yellow
+//!   line points straight ahead from that origin.
 //! - A cube of one metre stands on it. Its near side is two metres away. It should look that big and
 //!   that far, and stay where it is as you turn, lean and walk round it.
 //! - A red mark for the left eye and a blue one for the right, side by side over the cube. With one
@@ -55,9 +54,9 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_VIEWPORT,
 };
 
-/// How long the room stands from the jump on.
+/// How long the bar takes to fill.
 const LONG: Duration = Duration::from_secs(30);
-/// From the headset being in use to the jump: it says so as soon as it is near the face.
+/// How long the headset must be in use before the bar starts to fill.
 const SETTLE: Duration = Duration::from_secs(3);
 /// How long it is waited for.
 const PUT_ON_WITHIN: Duration = Duration::from_secs(120);
@@ -219,15 +218,15 @@ fn stand(runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, device
     game.show(first, None);
 
     let (mut size, mut id) = ((64, 64), 0);
-    let (begun, mut used, mut jump) = (Instant::now(), None::<Instant>, None::<Instant>);
+    let (begun, mut used, mut started) = (Instant::now(), None::<Instant>, None::<Instant>);
     // Those in the seconds in the middle on their own.
     let (mut last, mut drawn, mut inside) = (Instant::now(), [0u32; 2], false);
     loop {
-        let share = jump.map_or(0.0, |at| at.elapsed().as_secs_f32() / long.as_secs_f32());
+        let share = started.map_or(0.0, |at| at.elapsed().as_secs_f32() / long.as_secs_f32());
         if share >= 1.0 {
             break;
         }
-        if jump.is_none() {
+        if started.is_none() {
             assert!(begun.elapsed() < PUT_ON_WITHIN, "the runtime did not say that the headset is in use: {:?}", vr.state());
             match (in_use.load(Ordering::Acquire), used) {
                 (false, _) => used = None,
@@ -236,15 +235,14 @@ fn stand(runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, device
                     used = Some(Instant::now());
                 }
                 (true, Some(at)) if at.elapsed() >= settle => {
-                    vr.recenter();
-                    println!("the room now stands where you look, for {} seconds", long.as_secs());
-                    jump = Some(Instant::now());
+                    println!("showing the room for {} seconds", long.as_secs());
+                    started = Some(Instant::now());
                 }
                 _ => {}
             }
         }
         let Some(view) = game.view().filter(|v| v.up && v.id > id) else {
-            assert!(jump.is_none() || last.elapsed() < Duration::from_secs(20), "the headset is not seen any more: {:?}", vr.state());
+            assert!(started.is_none() || last.elapsed() < Duration::from_secs(20), "the headset is not seen any more: {:?}", vr.state());
             std::thread::sleep(Duration::from_micros(200));
             continue;
         };
@@ -264,7 +262,7 @@ fn stand(runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, device
         room.draw(&game.slot(slot).both, size, &eyes);
         room.panel(&game.slot(slot).hud, share, slow);
         game.show(slot, Some(Drawn { id, fov: view.eyes.map(|e| e.fov), hud: Some(id) }));
-        if jump.is_some() {
+        if started.is_some() {
             drawn[slow as usize] += 1;
             inside |= vr.state() == State::Inside(pid);
         }
@@ -290,10 +288,10 @@ fn a_room_stands_around_the_player_for_thirty_seconds() {
 
 /// The same with no headset, on the runtime of the crate's own tests.
 #[test]
-fn the_room_waits_for_the_headset_to_be_put_on_and_then_stands_where_the_player_looks() {
+fn the_room_waits_for_focus_and_keeps_the_runtime_origin() {
     use testing::{Layer, Runtime, Said};
     let at = |x: f32, y: f32| Posef { position: openxr::Vector3f { x, y, z: 0.0 }, ..Posef::IDENTITY };
-    let (desk, put_on, settled) = (at(0.7, 0.7), at(0.1, 1.1), at(0.0, 1.2));
+    let (desk, put_on, settled) = (at(0.4, -0.5), at(0.1, -0.1), at(0.0, 0.05));
     let headset = Runtime::default();
     headset.script(|s| (s.by_itself, s.looks, s.size, s.head) = (false, false, (32, 24), desk));
     headset.run_free();
@@ -301,11 +299,14 @@ fn the_room_waits_for_the_headset_to_be_put_on_and_then_stands_where_the_player_
     for state in [S::IDLE, S::READY, S::SYNCHRONIZED, S::VISIBLE] {
         headset.say(Said::State(state));
     }
-    let panel_is_ahead_of = |head: Posef| {
-        let want = pose::in_front(&head, 2.0).position;
+    let panel_stays_put = |head: Posef| {
+        let want = pose::in_front(&Posef::IDENTITY, 2.0).position;
         let until = Instant::now() + Duration::from_secs(20);
         loop {
-            let seen = headset.last().and_then(|f| f.layers.into_iter().find_map(|l| if let Layer::Panel { pose, .. } = l { Some(pose.position) } else { None }));
+            let seen = headset.last().and_then(|f| {
+                let [Layer::World { eyes, .. }, Layer::Panel { pose, .. }] = f.layers.as_slice() else { return None };
+                ((eyes[0].0.position.y - head.position.y).abs() < 1e-3).then_some(pose.position)
+            });
             if seen.is_some_and(|p| [p.x - want.x, p.y - want.y, p.z - want.z].iter().all(|d| d.abs() < 1e-3)) {
                 return;
             }
@@ -317,18 +318,18 @@ fn the_room_waits_for_the_headset_to_be_put_on_and_then_stands_where_the_player_
     let (settle, long, entry) = (Duration::from_secs(2), Duration::from_secs(4), headset.entry());
     std::thread::scope(|scope| {
         let room = scope.spawn(move || stand(entry, device(D3D_DRIVER_TYPE_WARP), settle, long));
-        panel_is_ahead_of(desk);
+        panel_stays_put(desk);
         std::thread::sleep(settle + long);
         assert!(!room.is_finished(), "it is not on yet");
         headset.head(put_on);
         let from = Instant::now();
         headset.say(Said::State(S::FOCUSED));
-        panel_is_ahead_of(put_on);
+        panel_stays_put(put_on);
         headset.head(settled);
-        panel_is_ahead_of(settled);
+        panel_stays_put(settled);
         headset.head(put_on);
         std::thread::sleep(settle / 4);
-        panel_is_ahead_of(settled);
+        panel_stays_put(put_on);
         headset.script(|s| s.by_itself = true);
         room.join().unwrap();
         assert!(from.elapsed() >= settle + long);

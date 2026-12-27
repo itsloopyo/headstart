@@ -64,7 +64,7 @@ pub struct View {
     pub up: bool,
     /// Which one this is. It counts up, and 0 is no pose yet.
     pub id: u64,
-    /// From HeadStart's centre.
+    /// In the runtime's LOCAL reference space.
     pub head: Posef,
     pub eyes: [Eye; 2],
     /// Which way the HUD's panel is from the centre.

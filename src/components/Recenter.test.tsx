@@ -168,7 +168,7 @@ describe("the recenter key in the rail", () => {
     await render(<Rail />);
     expect(container.querySelector('[aria-label="Recenter keys"]')?.textContent).toBe("Home");
     expect(text()).not.toContain("No key is set");
-    expect(text()).not.toContain("recenters the webcam or a VR headset too");
+    expect(text()).not.toContain("recenters the webcam too");
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Add a key to Recenter"]')!.click());
     key(container.querySelector('[aria-label^="Press the new key for Recenter"]')!, { key: "F9", keyCode: 0x78 });
     await act(async () => undefined);
@@ -180,14 +180,14 @@ describe("the recenter key in the rail", () => {
     await withKey("");
     ipcMock.defaultsState.mockResolvedValue(defaults("End"));
     await render(<Rail />);
-    expect(text()).toContain("No key is set, so the webcam and a VR headset keep the centre they take by themselves.");
+    expect(text()).toContain("No key is set to recenter the webcam.");
   });
 
   it("warns when a key in Defaults.ini fires on the same press", async () => {
     await withKey("Ctrl+End", true);
     ipcMock.defaultsState.mockResolvedValue(defaults("End"));
     await render(<Rail />);
-    expect(text()).toContain("In games, End also turns head tracking on and off, so pressing it there recenters the webcam or a VR headset too.");
+    expect(text()).toContain("In games, End also turns head tracking on and off, so pressing it there recenters the webcam too.");
     expect(container.querySelector('[aria-label="Reset “Recenter key” to its default"]')).not.toBeNull();
   });
 
@@ -209,7 +209,7 @@ describe("the recenter key in the rail", () => {
     await withKey("Ctrl+End", true);
     ipcMock.defaultsState.mockResolvedValueOnce(defaults("Home"));
     await render(<Rail />);
-    expect(text()).not.toContain("recenters the webcam or a VR headset too");
+    expect(text()).not.toContain("recenters the webcam too");
     ipcMock.defaultsState.mockResolvedValueOnce(defaults("End"));
     await render(
       <>
@@ -224,7 +224,7 @@ describe("the recenter key in the rail", () => {
     await withKey("Ctrl+End", true);
     ipcMock.defaultsState.mockResolvedValue(defaults("Home"));
     await render(<Rail />);
-    expect(text()).not.toContain("recenters the webcam or a VR headset too");
+    expect(text()).not.toContain("recenters the webcam too");
     ipcMock.defaultsState.mockResolvedValue(defaults("End"));
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(text()).toContain("End also turns head tracking on and off");
@@ -276,7 +276,7 @@ describe("the recenter key on a game's page", () => {
   it("warns about a key the game's own file sets, not one it takes from Defaults.ini", async () => {
     await withKey("End");
     await render(<GameOptions game={{ pid: 1 }} options={options([row("ToggleKey", { state: "missing" }, null)])} onOptions={() => undefined} />);
-    expect(text()).not.toContain("recenters the webcam or a VR headset too");
+    expect(text()).not.toContain("recenters the webcam too");
     await render(
       <GameOptions
         game={{ pid: 1 }}
@@ -306,7 +306,7 @@ describe("the recenter key on a game's page", () => {
     const swoop = row("FirstPersonKey", { state: "missing" }, null, true);
     swoop.fallback = { from: "profile", text: "Delete", value: { kind: "hotkeys", value: [{ modifiers: [], key: "Delete" }] } };
     await render(<GameOptions game={{ pid: 1 }} options={options([swoop])} onOptions={() => undefined} />);
-    expect(text()).not.toContain("recenters the webcam or a VR headset too");
+    expect(text()).not.toContain("recenters the webcam too");
     await render(<GameOptions game={{ pid: 1 }} options={{ ...options([swoop]), firstPerson: true }} onOptions={() => undefined} />);
     expect(text()).toContain("In this game, Delete also switches to first person and back");
   });

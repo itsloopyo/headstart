@@ -16,7 +16,7 @@ use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, 
 
 use crate::head::Matrix;
 use crate::picture::Picture;
-use crate::screen::{Event, Link, Refused, SteamVr, Worn, WIDTH};
+use crate::screen::{Event, Link, Refused, SteamVr, WIDTH};
 use crate::vrpath;
 
 const CORE_VERSION: &CStr = c"IVRClientCore_003";
@@ -37,10 +37,7 @@ const FLAG_IGNORE_TEXTURE_ALPHA: u32 = 1 << 22;
 const TEXTURE_DXGI_SHARED_HANDLE: i32 = 5;
 const COLOR_SPACE_GAMMA: i32 = 1;
 
-/// TrackingUniverseStanding: from the play area, which resetting the seated position leaves alone.
-const STANDING: i32 = 1;
-/// k_unTrackedDeviceIndex_Hmd.
-const HEADSET: u32 = 0;
+const SEATED: i32 = 0;
 const EVENT_QUIT: u32 = 700;
 const EVENT_CHAPERONE_UNIVERSE_HAS_CHANGED: u32 = 801;
 const EVENT_SEATED_ZERO_POSE_RESET: u32 = 804;
@@ -64,7 +61,6 @@ mod slot {
     }
     pub mod system {
         pub const DEVICE_TO_ABSOLUTE_TRACKING_POSE: usize = 11;
-        pub const TRACKED_DEVICE_ACTIVITY_LEVEL: usize = 15;
         pub const POLL_NEXT_EVENT: usize = 29;
     }
 }
@@ -331,22 +327,10 @@ impl Joined {
         // SAFETY: IVROverlay_027's GetTransformForOverlayCoordinates, given a place for the answer.
         let error = unsafe {
             let find: unsafe extern "C" fn(u64, i32, Vector2, *mut Matrix) -> i32 = self.overlay.at(slot::overlay::TRANSFORM_FOR_COORDINATES);
-            find(self.screen, STANDING, Vector2 { x, y }, &mut at)
+            find(self.screen, SEATED, Vector2 { x, y }, &mut at)
         };
         self.ok("GetTransformForOverlayCoordinates", error)?;
         Ok(at.map(|row| row[3]))
-    }
-}
-
-/// From EDeviceActivityLevel.
-fn worn(activity: i32) -> Worn {
-    match activity {
-        // UserInteraction: moved, or the headset's sensor sees a face.
-        1 => Worn::Yes,
-        // Idle, Standby and Idle_Timeout.
-        0 | 3 | 4 => Worn::No,
-        // UserInteraction_Timeout, still in use to SteamVR after half a second of nothing, and Unknown.
-        _ => Worn::Unsure,
     }
 }
 
@@ -387,7 +371,7 @@ impl Link for Joined {
         // SAFETY: IVROverlay_027's SetOverlayTransformAbsolute, which reads the matrix before it returns.
         let error = unsafe {
             let set: unsafe extern "C" fn(u64, i32, *const Matrix) -> i32 = self.overlay.at(slot::overlay::SET_TRANSFORM_ABSOLUTE);
-            set(self.screen, STANDING, at)
+            set(self.screen, SEATED, at)
         };
         self.ok("SetOverlayTransformAbsolute", error)
     }
@@ -418,17 +402,9 @@ impl Link for Joined {
         // headset is always device 0.
         unsafe {
             let read: unsafe extern "C" fn(i32, f32, *mut DevicePose, u32) = self.system.at(slot::system::DEVICE_TO_ABSOLUTE_TRACKING_POSE);
-            read(STANDING, 0.0, &mut head, 1);
+            read(SEATED, 0.0, &mut head, 1);
         }
         (head.valid != 0).then_some(head.device_to_absolute)
-    }
-
-    fn worn(&mut self) -> Worn {
-        // SAFETY: IVRSystem_022's GetTrackedDeviceActivityLevel.
-        worn(unsafe {
-            let level: unsafe extern "C" fn(u32) -> i32 = self.system.at(slot::system::TRACKED_DEVICE_ACTIVITY_LEVEL);
-            level(HEADSET)
-        })
     }
 }
 
@@ -471,11 +447,6 @@ mod tests {
         assert_eq!(installed.join().err(), Some(Refused::Other("Process32FirstW".into())));
         let mut installed = Installed::new(std::env::temp_dir().join("headstart-no-such.vrpath"));
         assert_eq!(installed.join().err(), Some(Refused::NotInstalled));
-    }
-
-    #[test]
-    fn a_headset_is_worn_while_steamvr_sees_it_used_and_not_while_it_idles() {
-        assert_eq!([-1, 0, 1, 2, 3, 4, 5].map(worn), [Worn::Unsure, Worn::No, Worn::Yes, Worn::Unsure, Worn::No, Worn::No, Worn::Unsure]);
     }
 
     fn held() -> (u32, usize) {

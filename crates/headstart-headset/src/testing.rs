@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::head::Matrix;
 use crate::picture::{Block, Picture, Pictures, Unread};
-use crate::screen::{Event, Link, Refused, SteamVr, Worn, WIDTH};
+use crate::screen::{Event, Link, Refused, SteamVr, WIDTH};
 
 pub const LEVEL: Matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 /// Turned 90 degrees to the right of [`LEVEL`] and 10 cm to its left.
@@ -101,9 +101,6 @@ impl Link for Up {
     fn head(&mut self) -> Option<Matrix> {
         self.0.answer();
         Some(*self.0.head.lock().unwrap())
-    }
-    fn worn(&mut self) -> Worn {
-        Worn::Yes
     }
 }
 

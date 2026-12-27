@@ -53,7 +53,7 @@ Headtracker macht.
 | Tasten | Was sie machen |
 |---|---|
 | End oder Ctrl+Shift+Y | Headtracking ein- oder ausschalten |
-| Delete oder Ctrl+Shift+R | Webcam oder VR-Headset neu zentrieren |
+| Delete oder Ctrl+Shift+R | Webcam neu zentrieren |
 | Home oder Ctrl+Shift+V | Zwischen VR und normalem Bild wechseln, sobald du VR einmal eingeschaltet hast |
 | ScrollLock oder Ctrl+Shift+B | Egoperspektive ein- oder ausschalten |
 | Insert oder Ctrl+Shift+U | Zielmodus wechseln |

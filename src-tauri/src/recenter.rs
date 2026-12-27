@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! Headstart's recenter key. While the webcam runs or a VR headset shows a game, a thread reads it
+//! Headstart's recenter key. While the webcam runs, a thread reads it
 //! about 100 times a second with GetAsyncKeyState, the call core's hotkey poller uses, and a press
-//! recenters them whichever app is in front, so it works in a game the webcam reaches through
+//! recenters it whichever app is in front, so it works in a game the webcam reaches through
 //! OpenTrack too.
 //! In Headstart's own window a key typed into a text field or a key recorder is left to it.
 
@@ -130,8 +130,7 @@ const KEY_POLL: Duration = Duration::from_millis(10);
 /// How often the thread looks for something to recenter while there is nothing.
 const IDLE_POLL: Duration = Duration::from_millis(250);
 
-/// Reads the recenter key for as long as Headstart runs, and recenters the webcam and the headset
-/// on a press.
+/// Reads the recenter key for as long as Headstart runs, and recenters the webcam on a press.
 pub fn poll_recenter_key(app: AppHandle) {
     std::thread::Builder::new()
         .name("recenter-key".into())
@@ -143,10 +142,8 @@ pub fn poll_recenter_key(app: AppHandle) {
             loop {
                 std::thread::sleep(KEY_POLL);
                 let state = app.state::<App>();
-                // The key recenters only the webcam and the headset, so with neither the thread
-                // looks again in IDLE_POLL. Fresh edges keep a key held across the start from
-                // firing until it is let go and pressed again.
-                if !state.webcam.lock().as_ref().is_some_and(|r| r.running()) && !state.headset.lock().shows_a_game() {
+                // A key held across the webcam's start must be released before it fires.
+                if !state.webcam.lock().as_ref().is_some_and(|r| r.running()) {
                     edges = Edges::default();
                     std::thread::sleep(IDLE_POLL);
                     continue;
@@ -172,7 +169,6 @@ pub fn poll_recenter_key(app: AppHandle) {
                     if let Some(r) = state.webcam.lock().as_ref().filter(|r| r.running()) {
                         r.recenter();
                     }
-                    state.headset.lock().recenter();
                 }
             }
         })

@@ -154,14 +154,8 @@ pub fn installed() -> openxr::Result<Entry> {
     Entry::linked(&())
 }
 
-#[derive(Default)]
-struct Asked {
-    games: Vec<u32>,
-    recenter: bool,
-}
-
 struct Shared {
-    asked: Mutex<Asked>,
+    games: Mutex<Vec<u32>>,
     state: Mutex<State>,
     /// When the thread last came back from the runtime, None while it has no session.
     back: Mutex<Option<Instant>>,
@@ -185,7 +179,7 @@ impl Vr {
     }
 
     fn with(patience: Patience, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        let shared = Arc::new(Shared { asked: Mutex::new(Asked { games, recenter: false }), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
+        let shared = Arc::new(Shared { games: Mutex::new(games), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vr".into()).spawn(move || run(&mut Keeper::new(shared, log, patience), runtime))?
@@ -195,12 +189,7 @@ impl Vr {
 
     /// The games whose pictures may be shown, and which are told where the head is.
     pub fn games(&self, games: Vec<u32>) {
-        self.shared.asked.lock().unwrap().games = games;
-    }
-
-    /// Makes where the headset is now the centre.
-    pub fn recenter(&self) {
-        self.shared.asked.lock().unwrap().recenter = true;
+        *self.shared.games.lock().unwrap() = games;
     }
 
     pub fn state(&self) -> State {
@@ -315,7 +304,7 @@ impl Keeper {
 
     /// Whether no game has had a picture for long, and what to say of that.
     fn deserted(&mut self) -> Option<State> {
-        let games = self.shared.asked.lock().unwrap().games.clone();
+        let games = self.asked();
         self.mapped.keep_only(&games);
         let mut nothing = State::Waiting;
         for pid in games {
@@ -328,18 +317,16 @@ impl Keeper {
         self.pictured.is_none_or(|at| at.elapsed() >= self.patience.deserted).then_some(nothing)
     }
 
-    /// The games, and whether the player has asked for a new centre since the last look.
-    fn asked(&self) -> (Vec<u32>, bool) {
-        let mut asked = self.shared.asked.lock().unwrap();
-        (asked.games.clone(), std::mem::take(&mut asked.recenter))
+    fn asked(&self) -> Vec<u32> {
+        self.shared.games.lock().unwrap().clone()
     }
 
     /// Waits until a game starts that is not there now, for no longer than `most`.
     fn another_game(&self, most: Option<Duration>) {
         let until = most.map(|m| Instant::now() + m);
-        let mut before = self.asked().0;
+        let mut before = self.asked();
         while self.pause(LOOK_EVERY) {
-            let now = self.asked().0;
+            let now = self.asked();
             if now.iter().any(|pid| !before.contains(pid)) || until.is_some_and(|u| Instant::now() >= u) {
                 return;
             }
