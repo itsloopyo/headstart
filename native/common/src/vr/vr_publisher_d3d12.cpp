@@ -32,7 +32,7 @@ public:
     Progress12(ID3D12Device* device, stereo::Bridge12& bridge) : bridge_(bridge) {
         Check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "CreateFence");
     }
-    void Take(ID3D11Resource* const (&wrapped)[3], UINT count) {
+    void Take(ID3D11Resource* const (&wrapped)[4], UINT count) {
         std::copy(std::begin(wrapped), std::end(wrapped), wrapped_);
         count_ = count;
         bridge_.On12()->AcquireWrappedResources(wrapped_, count_);
@@ -53,7 +53,7 @@ public:
 private:
     stereo::Bridge12& bridge_;
     ComPtr<ID3D12Fence> fence_;
-    ID3D11Resource* wrapped_[3]{};
+    ID3D11Resource* wrapped_[4]{};
     UINT count_ = 0;
 };
 
@@ -66,7 +66,7 @@ PublisherD3D12::PublisherD3D12(ID3D12Device* device, ID3D12CommandQueue* queue, 
 
 PublisherD3D12::~PublisherD3D12() {
     publisher_.reset();
-    bridge_.LetGo({&eyes_[0], &eyes_[1], &screen_});
+    bridge_.LetGo({&eyes_[0], &eyes_[1], &magnified_, &screen_});
 }
 
 bool PublisherD3D12::Show(const Drawn12& drawn) {
@@ -76,6 +76,8 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
     const int pictures = !drawn.id ? 0 : drawn.together ? 1 : 2;
     bridge_.Match(screen_, drawn.screen, true);
     for (int i = 0; i < pictures; ++i) bridge_.Match(eyes_[i], drawn.eyes[i], true);
+    ID3D12Resource* const magnified = drawn.id ? drawn.magnified : nullptr;
+    if (magnified) bridge_.Match(magnified_, magnified, true);
     stereo::Bridge12::Submission* s = &bridge_.Open();
     bridge_.Copy(drawn.screen, drawn.screenState, screen_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
     if (drawnOn != presents) {
@@ -83,6 +85,10 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
         s = &bridge_.Open();
     }
     for (int i = 0; i < pictures; ++i) bridge_.Copy(drawn.eyes[i], drawn.eyesState, eyes_[i].texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+    if (magnified) {
+        bridge_.Copy(magnified, drawn.magnifiedState, magnified_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+        s->holds[2] = magnified;
+    }
     // Not the screen: a back buffer of ours held would keep the game from resizing its swap chain.
     for (int i = 0; i < pictures; ++i) s->holds[i] = drawn.eyes[i];
     bridge_.Submit(*s, drawnOn);
@@ -98,13 +104,16 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
     to.alphaSquared = drawn.alphaSquared;
     to.eyeBehind = drawn.eyeBehind;
     std::ranges::copy(drawn.inside, to.inside);
-    ID3D11Resource* wrapped[3] = {screen_.wrapped.Get()};
+    ID3D11Resource* wrapped[4] = {screen_.wrapped.Get()};
     for (int i = 0; i < pictures; ++i) wrapped[1 + i] = to.eyes[i] = eyes_[i].wrapped.Get();
     for (int eye = 0; eye < 2; ++eye) {
         to.fov[eye] = drawn.fov[eye];
         to.marks[eye] = drawn.marks[eye];
+        to.glass[eye] = drawn.glass[eye];
     }
-    progress_->Take(wrapped, 1 + static_cast<UINT>(pictures));
+    UINT count = 1 + static_cast<UINT>(pictures);
+    if (magnified) wrapped[count++] = to.magnified = magnified_.wrapped.Get();
+    progress_->Take(wrapped, count);
     const bool shown = publisher_->Show(to);
     progress_->GiveBack();
     if (drawn.eyeBehind) {

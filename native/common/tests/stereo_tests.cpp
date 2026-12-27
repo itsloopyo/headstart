@@ -1208,6 +1208,40 @@ void TestSplit12() {
     }
 }
 
+// Another picture that the engine draws in the same frames, whose state is known apart from the eyes'.
+void TestSplitAlso12() {
+    std::printf("-- the state of another picture\n");
+    constexpr D3D12_RESOURCE_STATES kDrawn = D3D12_RESOURCE_STATE_RENDER_TARGET, kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    Game12 g("Enabled=true\nOutput=half-side-by-side\n");
+    Gpu12& gpu = g.gpu12;
+    const auto split = std::make_unique<SplitD3D12>(g.presenter12);
+    const auto eyes = gpu.Texture(Image(kW * 2, kH, kWhite), kRead), also = gpu.Texture(Image(kW, kH, kWhite), kRead);
+    CHECK(!split->StateOfAlso());
+    split->Watch(eyes.Get());
+    split->WatchAlso(also.Get());
+    CHECK(!split->Presenting(gpu.device.Get(), gpu.queue.Get(), g.back.Get()));  // what is recorded is seen from here on
+    CHECK(!split->StateOfAlso());
+    const auto move = [&](D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
+        gpu.Run([&](ID3D12GraphicsCommandList* list) { Gpu12::Move(list, also.Get(), from, to); });
+    };
+    move(kRead, kDrawn);
+    CHECK(!split->StateOfAlso());  // recorded, and not known to be handed to the queue
+    split->Submitted(gpu.queue.Get(), 1, &gpu.last);
+    CHECK(split->StateOfAlso() == kDrawn);
+    move(kDrawn, kRead);
+    split->Submitted(gpu.queue.Get(), 1, &gpu.last);
+    CHECK(split->StateOfAlso() == kRead);
+    // Another one, which the engine never names: a render target for good.
+    const auto next = gpu.Texture(Image(kW, kH, kWhite), kDrawn);
+    split->WatchAlso(next.Get());
+    CHECK(!split->StateOfAlso());
+    int asked = 1;
+    while (!split->StateOfAlso() && asked < 20) ++asked;
+    CHECK(asked < 20 && split->StateOfAlso() == kDrawn);
+    split->WatchAlso(nullptr);
+    CHECK(!split->StateOfAlso() && gpu.Complaints() == 0);
+}
+
 // Lists are recorded in any order, and some never reach the queue. What counts is the order they are handed to it in.
 void TestListOrder() {
     std::printf("-- command lists recorded out of order\n");
@@ -1786,6 +1820,7 @@ int main() {
     Run("TestDirect3D12", TestDirect3D12);
     Run("TestCoarseHud", TestCoarseHud);
     Run("TestSplit12", TestSplit12);
+    Run("TestSplitAlso12", TestSplitAlso12);
     Run("TestListOrder", TestListOrder);
     Run("TestCopiedOver", [] { TestCopiedOver(true); });
     Run("TestCopiedOver, never named", [] { TestCopiedOver(false); });

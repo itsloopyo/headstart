@@ -692,6 +692,45 @@ void TestPictures() {
     CHECK(both.w == kW * 2 && Same(both.At(3, 5), kGreen) && Same(both.At(kW + 3, 5), kGreen) && Same(both.At(kW * 2 - 1, kH - 1), kRed));
     CHECK(U64(p.block.at, 48) == 0 && U64(p.block.at, 88) == 0 && U64(p.block.at, 40) == 0 && U32(p.block.at, 4) == 3);
 
+    // Glass 1 m straight ahead of the head, for eyes 3 cm to its sides: over both eyes' middles, red, blue, green and grey
+    // by its quarters, with a light dot on the shot, and nothing else of the eyes changed.
+    Image quarters(256, 256, kGreen);
+    quarters.Fill(128, 0, 256, 128, kBlue);
+    quarters.Fill(0, 128, 128, 256, kGrey);
+    quarters.Fill(128, 128, 256, 256, {250, 120, 0});
+    const auto inGlass = p.gpu.Texture(quarters);
+    Drawn through = World(bigLeft.Get(), bigRight.Get(), hud.Get());
+    for (int eye = 0; eye < 2; ++eye) through.glass[eye] = uht::vr::GlassAt({eye ? 0.03f : -0.03f, 0, 0}, {0, 0, -1}, {1, 0, 0}, {0, 1, 0});
+    CHECK(Same(p.Show(through).At(x0, y0), kRed));  // the engine has not drawn what is in it yet
+    through.magnified = inGlass.Get();
+    for (const bool upsideDown : {false, true}) {
+        through.upsideDown = upsideDown;
+        both = p.Show(through);
+        for (int eye = 0; eye < 2; ++eye) {
+            const Fov& f = through.fov[eye];
+            const float aside = eye ? -0.03f : 0.03f;
+            const auto at = [&](float right, float up) { return both.At(eye * kWide + column(f, right + aside), row(f, up)); };
+            const Px world = eye ? kBlue : kRed;
+            CHECK(Same(at(-0.1f, 0.1f), upsideDown ? kGrey : kGreen, 2) && Same(at(0.1f, 0.1f), upsideDown ? Px{250, 120, 0} : kBlue, 2));
+            CHECK(Same(at(-0.1f, -0.1f), upsideDown ? kGreen : kGrey, 2) && Same(at(0.1f, -0.1f), upsideDown ? kBlue : Px{250, 120, 0}, 2));
+            CHECK(at(0, 0).r > 200 && at(0, 0).g > 200 && at(0, 0).b > 200);
+            // Its rim, 15 degrees out, and the world beyond.
+            CHECK(at(0.268f, 0).r < 30 && at(0.268f, 0).b < 30 && Same(at(0.30f, 0), world) && Same(at(0.2f, 0.22f), world));
+        }
+    }
+    through.upsideDown = false;
+    // The black a flat scope lays over the screen is left off the HUD, and its own marks are not. Without glass it stays.
+    Image scope(kW, kH, {2, 0, 3, 255});
+    scope.Set(9, 9, {200, 100, 0, 255});
+    const auto flatScope = p.gpu.Texture(scope);
+    through.screen = flatScope.Get();
+    Image panel = p.Show(through, 88);
+    CHECK(panel.At(20, 20).a == 0 && Same(panel.At(9, 9), {200, 100, 0}) && panel.At(9, 9).a == 255);
+    through.glass[0].shown = through.glass[1].shown = false;
+    panel = p.Show(through, 88);
+    CHECK(panel.At(20, 20).a == 255);
+    CHECK(Same(p.Open(24).At(x0, y0), kRed));
+
     // More frames than there are pictures.
     for (int i = 0; i < 12; ++i) p.Show(d);
     CHECK(p.gpu.Complaints() == 0);
@@ -744,6 +783,20 @@ void TestPictures12() {
     CHECK(U32(block.at, 4) == 3 && U64(block.at, 48) == 42 && U64(block.at, 40) == 41 && F32(block.at, 56) == -0.9f && U32(block.at, 96) == kW);
     const Image panel = open(88);
     CHECK(Same(panel.At(9, 9), {200, 100, 0}) && panel.At(9, 9).a == 255 && panel.At(0, 0).a == 0);
+
+    // What is seen in the glass, in a state of its own, and left in it.
+    const auto inGlass = game.Texture(Image(64, 64, {250, 120, 0}), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    Drawn12 through = d;
+    through.magnified = inGlass.Get();
+    through.magnifiedState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    for (uht::vr::Glass& glass : through.glass) glass = uht::vr::GlassAt({}, {0, 0, -1}, {1, 0, 0}, {0, 1, 0});
+    both = show(through);
+    const float wide = std::tan(0.9f) + std::tan(0.7f);
+    const auto on = [&](float right) { return both.At(static_cast<int>(kW * (std::tan(0.9f) + right) / wide), kH / 2 - 6); };
+    CHECK(Same(on(-0.12f), {250, 120, 0}, 2) && Same(on(0.12f), {250, 120, 0}, 2) && Same(on(0.4f), kRed));
+    CHECK(Same(game.Read(inGlass.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE).At(3, 5), {250, 120, 0}));
+    through.magnified = nullptr;
+    CHECK(Same((both = show(through), on(0.12f)), kRed));
 
     // Both in one that the game copies into, whose first row is the bottom one, drawn on a queue of its own.
     ComPtr<ID3D12CommandQueue> other;
@@ -880,6 +933,34 @@ float Light(int v) {
     return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
 }
 int Stored(float light) { return static_cast<int>(std::lround(255 * (light <= 0.0031308f ? light * 12.92f : 1.055f * std::pow(light, 1 / 2.4f) - 0.055f))); }
+
+void TestZoom() {
+    std::printf("-- how much a scope magnifies\n");
+    uht::vr::Zoom zoom;
+    double now = 0;
+    const auto frame = [&](double fov, bool through, bool aiming) { return zoom.Update(fov, through, aiming, now += 16); };
+    CHECK(frame(40, true, true) == 1);  // nothing to compare with yet
+    for (int i = 0; i < 200; ++i) CHECK(frame(90, false, false) == 1);
+    // The game eases in. Iron sights are no glass and do not change what the zoom is measured from.
+    for (int i = 0; i < 400; ++i) CHECK(frame(70, false, true) == 1);
+    CHECK(frame(88, true, true) == 1);
+    CHECK(std::fabs(frame(40, true, true) - 1 / std::tan(20 * 3.14159265 / 180)) < 1e-3);
+    for (int i = 0; i < 2000; ++i) frame(40, true, true);
+    CHECK(std::fabs(frame(40, true, true) - 1 / std::tan(20 * 3.14159265 / 180)) < 1e-3);
+    // Out again it stays a little longer than it took to come, and a view that is widened has none.
+    CHECK(frame(82, true, true) > 1.1 && frame(86, true, true) == 1 && frame(82, true, true) == 1);
+    CHECK(frame(120, true, true) == 1 && frame(0, true, true) == 1 && frame(40, false, true) == 1);
+
+    // Through it, half a degree of the world is as many times wider as the game says.
+    CHECK(std::fabs(uht::vr::GlassLens(1) - std::tan(15 * 3.14159265f / 180)) < 1e-6 && std::fabs(uht::vr::GlassLens(4) * 4 - uht::vr::GlassLens(1)) < 1e-6);
+    uht::vr::View view{};
+    view.width = 2000;
+    view.eyes[0].fov = {-0.9f, 0.7f, 0.8f, -0.8f};
+    const int pixels = uht::vr::GlassPixels(view);
+    CHECK(pixels % 64 == 0 && pixels >= 508 && pixels < 508 + 64);
+    view.width = 9000;
+    CHECK(uht::vr::GlassPixels(view) == 1024);
+}
 
 void TestHud() {
     std::printf("-- the HUD's colour and cover\n");
@@ -1761,6 +1842,7 @@ int main(int argc, char** argv) {
     Run("TestPictures12", TestPictures12);
     Run("TestSplitPublished12", TestSplitPublished12);
     Run("TestHud", TestHud);
+    Run("TestZoom", TestZoom);
     Run("TestHeadsetBars", TestHeadsetBars);
     Run("TestEyeBehind", TestEyeBehind);
     Run("TestPresentUnsynced", TestPresentUnsynced);

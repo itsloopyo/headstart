@@ -94,6 +94,17 @@ void Headset::HudAt(int slot, std::uint64_t id) {
     frames_[static_cast<std::size_t>(slot)].hudId = id;
 }
 
+void Headset::GlassAt(int slot, const std::array<vr::Glass, 2>& glass) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    frames_[static_cast<std::size_t>(slot)].glass = glass;
+}
+
+bool Headset::ThroughGlass(int slot) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    const auto& glass = frames_[static_cast<std::size_t>(slot)].glass;
+    return glass[0].shown || glass[1].shown;
+}
+
 void Headset::InsideAt(int slot, const std::array<int, 4>& inside) {
     const std::lock_guard<std::mutex> hold(lock_);
     frames_[static_cast<std::size_t>(slot)].inside = inside;
@@ -119,12 +130,14 @@ void Tell(auto& picture, const auto& frame) {
     picture.together = true;
     std::ranges::copy(frame.fov, picture.fov);
     std::ranges::copy(frame.marks, picture.marks);
+    std::ranges::copy(frame.glass, picture.glass);
     std::ranges::copy(frame.inside, picture.inside);
 }
 
 }  // namespace
 
-void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::optional<stereo::SplitD3D11::Pictures>& drawn, int slot) {
+void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::optional<stereo::SplitD3D11::Pictures>& drawn, int slot,
+                   ID3D11Texture2D* magnified) {
     try {
         shows_ = true;
         view::PresentUnsynced(true);
@@ -135,6 +148,7 @@ void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::opt
             if (!frame) return;
             Tell(picture, *frame);
             picture.eyes[0] = drawn->eyes;
+            picture.magnified = magnified;
             picture.screen = drawn->hud;
         }
         if (device != device_.Get()) publisher_.reset();
@@ -148,7 +162,8 @@ void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::opt
     }
 }
 
-void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot) {
+void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot,
+                   ID3D12Resource* magnified, D3D12_RESOURCE_STATES magnifiedState) {
     try {
         shows_ = true;
         view::PresentUnsynced(true);
@@ -163,6 +178,8 @@ void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
             Tell(picture, *frame);
             picture.eyes[0] = drawn->eyes;
             picture.eyesState = drawn->eyesState;
+            picture.magnified = magnified;
+            picture.magnifiedState = magnifiedState;
             picture.drawnOn = drawn->drawnOn;
             picture.eyeBehind = true;
         }

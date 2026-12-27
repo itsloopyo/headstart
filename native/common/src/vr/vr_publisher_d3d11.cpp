@@ -126,7 +126,7 @@ void PublisherD3D11::Fit(Target& target, UINT width, UINT height) {
 }
 
 // Its stored values, whatever the game reads them as.
-PublisherD3D11::Source PublisherD3D11::Readable(ID3D11Texture2D* texture, bool snapshot) {
+PublisherD3D11::Source PublisherD3D11::Readable(ID3D11Texture2D* texture, Source& copy, bool snapshot) {
     D3D11_TEXTURE2D_DESC desc;
     texture->GetDesc(&desc);
     const DXGI_FORMAT raw = stereo::RawFormat(desc.Format), typeless = stereo::Typeless(desc.Format);
@@ -137,7 +137,6 @@ PublisherD3D11::Source PublisherD3D11::Readable(ID3D11Texture2D* texture, bool s
         Check(device_->CreateShaderResourceView(texture, &view, &source.view), "CreateShaderResourceView (what the game drew)");
         return source;
     }
-    Source& copy = snapshot ? hudCopy_ : copy_;
     D3D11_TEXTURE2D_DESC had{};
     if (copy.texture) copy.texture->GetDesc(&had);
     if (had.Width != desc.Width || had.Height != desc.Height || had.Format != typeless) {
@@ -181,13 +180,14 @@ bool PublisherD3D11::Show(const Drawn& drawn, const std::optional<stereo::Pointe
         // HUD in the shader, even on frames when the headset has no free slot.
         const bool snapshot = drawn.eyeBehind && (drawn.linearBlend || drawn.alphaSquared);
         if (free || snapshot) {
-            const Source screen = Readable(drawn.screen, snapshot);
+            const Source screen = Readable(drawn.screen, snapshot ? hudCopy_ : copy_, snapshot);
             if (free) DrawPanel(drawn, screen, slots_[*free], pointer);
         }
         if (drawn.eyeBehind) PutBehind(drawn);
         // Its view comes off here, as what the state is put back to may not name every place.
         ID3D11ShaderResourceView* const none = nullptr;
         c->PSSetShaderResources(0, 1, &none);
+        c->PSSetShaderResources(3, 1, &none);
     }
     if (!free) return false;
     Slot& slot = slots_[*free];
@@ -218,8 +218,9 @@ bool PublisherD3D11::Show(const Drawn& drawn, const std::optional<stereo::Pointe
 }
 
 void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
+    const std::optional<Source> magnified = drawn.magnified ? std::optional(Readable(drawn.magnified, glassCopy_)) : std::nullopt;
     for (int eye = 0; eye < 2; ++eye) {
-        const Source source = Readable(drawn.eyes[drawn.together ? 0 : eye]);
+        const Source source = Readable(drawn.eyes[drawn.together ? 0 : eye], copy_);
         const UINT width = drawn.together ? source.width / 2 : source.width;
         Fit(slot.world, width * 2, source.height);
         PassConstants k;
@@ -229,9 +230,18 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
         k.from = drawn.together ? static_cast<int>(width) * eye : 0;
         k.size[0] = static_cast<float>(width);
         k.size[1] = static_cast<float>(source.height);
+        const Fov& f = drawn.fov[eye];
+        const Edges e = EdgesOf(f.left, f.right, f.up, f.down);
+        if (const Glass& glass = drawn.glass[eye]; magnified && glass.shown) {
+            const float lens[4] = {e.left, e.right, e.up, e.down};
+            std::ranges::copy(lens, k.lens);
+            std::ranges::copy(glass.middle, k.glassMiddle);
+            std::ranges::copy(glass.right, k.glassRight);
+            std::ranges::copy(glass.up, k.glassUp);
+            const auto length = [](const Vec& v) { return std::hypot(v[0], v[1], v[2]); };
+            k.glassMiddle[3] = length(glass.right) / length(glass.middle) * k.size[0] / (e.right - e.left);
+        }
         if (const Mark& mark = drawn.marks[eye]; mark.shown) {
-            const Fov& f = drawn.fov[eye];
-            const Edges e = EdgesOf(f.left, f.right, f.up, f.down);
             const float across = k.size[0] / (e.right - e.left), tall = k.size[1] / (e.up - e.down);
             k.mark[0] = (mark.right - e.left) * across;
             k.mark[1] = (e.up - mark.up) * tall;
@@ -244,6 +254,8 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
         c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
         c->OMSetRenderTargets(1, slot.world.view.GetAddressOf(), nullptr);
         c->PSSetShaderResources(0, 1, source.view.GetAddressOf());
+        if (magnified) c->PSSetShaderResources(3, 1, magnified->view.GetAddressOf());
+        c->PSSetSamplers(0, 1, sampler_.GetAddressOf());
         const CD3D11_VIEWPORT half(k.origin, 0.0f, k.size[0], k.size[1]);
         c->RSSetViewports(1, &half);
         c->Draw(3, 0);
@@ -254,7 +266,7 @@ void PublisherD3D11::PutBehind(const Drawn& drawn) {
     ID3D11DeviceContext* const c = context_.Get();
     // The game may still have the eyes as its target, and then no shader reads them.
     c->OMSetRenderTargets(0, nullptr, nullptr);
-    const Source source = Readable(drawn.eyes[0]);
+    const Source source = Readable(drawn.eyes[0], copy_);
     // In place of the screen, which cannot be read and drawn into at once.
     c->PSSetShaderResources(0, 1, source.view.GetAddressOf());
     D3D11_TEXTURE2D_DESC desc;
@@ -294,6 +306,7 @@ void PublisherD3D11::DrawPanel(const Drawn& drawn, const Source& source, Slot& s
     PassConstants k;
     k.kind = static_cast<int>(world ? Pass::Hud : Pass::Screen);
     if (world) std::ranges::copy(drawn.inside, k.inside);
+    k.noBlack = world && drawn.magnified && (drawn.glass[0].shown || drawn.glass[1].shown);
     k.shrink = static_cast<int>(shrink);
     k.linearBlend = drawn.linearBlend;
     k.alphaSquared = drawn.alphaSquared;

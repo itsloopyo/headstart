@@ -189,7 +189,10 @@ void Bridge12::LetGo(std::initializer_list<Shared*> shared) {
         // The GPU will read these when it goes on, and Direct3D 11's device cannot be let go of before that
         // without waiting for as long as it takes. So they are left to the process.
         for (Shared* const s : shared) s->texture.Detach(), s->wrapped.Detach();
-        for (Submission& s : submissions_) s.allocator.Detach(), s.holds[0].Detach(), s.holds[1].Detach();
+        for (Submission& s : submissions_) {
+            s.allocator.Detach();
+            for (Com<ID3D12Resource>& held : s.holds) held.Detach();
+        }
         list_.Detach(), targets_.Detach(), fence_.Detach(), on12_.Detach(), context_.Detach(), d3d11_.Detach(), last_.Detach(), queue_.Detach(), device_.Detach();
         passed_ = nullptr;
     }

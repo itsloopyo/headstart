@@ -22,6 +22,9 @@ struct Drawn12 {
     bool upsideDown = false;
     Fov fov[2]{};
     Mark marks[2]{};
+    ID3D12Resource* magnified = nullptr;
+    D3D12_RESOURCE_STATES magnifiedState = D3D12_RESOURCE_STATE_COMMON;
+    Glass glass[2]{};
     int inside[4]{};
     ID3D12Resource* screen = nullptr;
     D3D12_RESOURCE_STATES screenState = D3D12_RESOURCE_STATE_PRESENT;
@@ -57,7 +60,7 @@ private:
     class Progress12;
 
     stereo::Bridge12 bridge_{"VR on Direct3D 12"};
-    stereo::Bridge12::Shared eyes_[2], screen_;
+    stereo::Bridge12::Shared eyes_[2], magnified_, screen_;
     Progress12* progress_ = nullptr;  // publisher_'s
     std::optional<PublisherD3D11> publisher_;
 };

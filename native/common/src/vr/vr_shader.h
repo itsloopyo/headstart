@@ -41,11 +41,17 @@ struct PassConstants {
     float markOpacity = 0;
     // How far out a ring round the mark lies, in reaches of the mark. 0 for no ring.
     float markRing = 0;
-    float padding[2]{};
+    // The HUD has a scope's black over it, which is left off.
+    int noBlack = 0;
+    float padding = 0;
     // Drawn::inside.
     int inside[4]{};
+    // The tangents to the left, right, upper and lower edge of the eye's picture.
+    float lens[4]{};
+    // Glass, with its radius in pixels behind the middle. That is 0 where there is none.
+    float glassMiddle[4]{}, glassRight[4]{}, glassUp[4]{};
 };
-static_assert(sizeof(PassConstants) == 112);
+static_assert(sizeof(PassConstants) == 176);
 
 inline constexpr char kPassShader[] = R"hlsl(
 cbuffer Constants : register(b0) {
@@ -63,12 +69,18 @@ cbuffer Constants : register(b0) {
     float4 pointerBox;
     float markOpacity;
     float markRing;
-    float2 padding;
+    int noBlack;
+    float padding;
     int4 inside;
+    float4 lens;
+    float4 glassMiddle;
+    float4 glassRight;
+    float4 glassUp;
 };
 Texture2D<float4> source : register(t0);
 Texture2D<float4> pointerImage : register(t1);
 Texture2D<float4> hud : register(t2);
+Texture2D<float4> magnified : register(t3);
 SamplerState smooth : register(s0);
 
 float4 VSMain(uint id : SV_VertexID) : SV_Position {
@@ -93,6 +105,7 @@ float4 Light(int2 at) {
     float4 c = source.Load(int3(min(at, int2(size) - 1), 0));
     if (kind == 2) return float4(Decode(saturate(c.rgb)), 1);
     if (Bar(at, c)) return 0;
+    if (noBlack && c.a >= 0.99 && all(c.rgb < 4.5 / 255)) return 0;
     float cover = saturate(c.a);
     if (alphaSquared) cover = sqrt(cover);
     if (linearBlend) return float4(Decode(saturate(c.rgb)), cover);
@@ -107,6 +120,28 @@ float4 Light(int2 at) {
     float3 behind = kBehind * saturate((c.rgb - cover) * 10);
     float3 glow = Decode(saturate(c.rgb + behind * (1 - cover))) - Decode(behind) * (1 - cover);
     return float4(c.rgb > cover ? max(held, glow) : held, cover);
+}
+
+// The glass over an eye's picture. `at` is in pixels from that one's left top corner.
+float3 Glass(float3 c, float2 at) {
+    float3 ray = float3(lerp(lens.x, lens.y, at.x / size.x), lerp(lens.z, lens.w, at.y / size.y), -1);
+    float3 faces = cross(glassRight.xyz, glassUp.xyz);
+    float along = dot(glassMiddle.xyz, faces) / dot(ray, faces);
+    if (!(along > 0)) return c;
+    float3 off = ray * along - glassMiddle.xyz;
+    float2 on = float2(dot(off, glassRight.xyz) / dot(glassRight.xyz, glassRight.xyz), dot(off, glassUp.xyz) / dot(glassUp.xyz, glassUp.xyz));
+    float reach = length(on), px = 1 / glassMiddle.w;
+    if (reach > 1.03 + px) return c;
+    float3 seen = saturate(magnified.SampleLevel(smooth, float2(on.x, upsideDown ? on.y : -on.y) * 0.5 + 0.5, 0).rgb);
+    // Four thin bars with a gap round a dot: light with a dark edge, to stand out from whatever is behind them.
+    float2 a = abs(on);
+    float across = min(a.x, a.y), down = max(a.x, a.y);
+    float bar = down > 0.05 && down < 0.3 ? across : 1;
+    float mid = min(bar, max(reach - 1.5 * px, 0));
+    float dark = 1 - smoothstep(1.5 * px, 2.5 * px, mid), light = 1 - smoothstep(0.25 * px, 1.25 * px, mid);
+    seen = lerp(lerp(seen, 0, dark * 0.7), 1, light);
+    seen = lerp(seen, 0.02, smoothstep(0.97 - px, 0.97 + px, reach));
+    return lerp(seen, c, smoothstep(1.03 - px, 1.03 + px, reach));
 }
 
 float4 PSMain(float4 position : SV_Position) : SV_Target {
@@ -127,6 +162,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target {
             }
             c = lerp(c, lerp(lerp(c, 0, dark * 0.7), 1, light), markOpacity);
         }
+        if (glassMiddle.w > 0) c = Glass(c, at);
         return float4(c, 1);
     }
     if (kind == 3) {

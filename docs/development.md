@@ -583,6 +583,15 @@ and leaves out of the picture what that doesn't hold, as ABZU does with its fish
 the eyes see. The log says when a game works out such a view and from where. Leave the key out where the game chooses
 what to lock on to, to use or to see an enemy by that frustum, for the same reason.
 
+Zoom in a headset magnifies inside the scope only: a round glass 30 degrees across, 1 m away, over what the clean aim
+meets, with the shot on the dot in its middle. The world round it stays as wide as the lenses have it.
+
+A backend draws the picture in the glass and `native/common` does the rest (`vr/vr_glass.h` explains the parts). Once a
+frame `vr::Zoom` turns the game's field of view into a magnification, or 1 for no glass. While there is one, the backend
+has the engine draw one more view, `GlassPixels` square and `GlassLens` wide, from the clean camera along the shot, says
+where each eye sees the glass (`GlassAt`, handed to `Headset::GlassAt` in place of the aim's mark), and hands the picture
+to `Headset::Show` with the eyes. The publishers draw it into both eyes, so the app needs to know nothing of it.
+
 ## Where everything is
 
 | Folder | What's in it |

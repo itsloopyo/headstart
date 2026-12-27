@@ -67,6 +67,11 @@ public:
     void MarkAt(int slot, const std::array<vr::Mark, 2>& marks);
     // The HUD of that frame was laid out for the panel of the View `id`, where that is known only once it is drawn.
     void HudAt(int slot, std::uint64_t id);
+    // The same: the player looks through glass in it, which is `glass` in each eye, and what is seen in it is handed to Show
+    // with the frame.
+    void GlassAt(int slot, const std::array<vr::Glass, 2>& glass);
+    // The presenting thread: whether that was said of the frame. What is seen in the glass is needed in no other.
+    bool ThroughGlass(int slot);
     // Where on the game's screen its own picture lies in that frame, as vr::Drawn::inside.
     void InsideAt(int slot, const std::array<int, 4>& inside);
     // The frame in `slot` is not fit to be seen. The last picture stays.
@@ -74,10 +79,12 @@ public:
 
     // Presenting thread, while Up: hands over a frame. `slot` is that of `drawn`; with nothing drawn the
     // picture is all of `screen`.
-    void Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::optional<stereo::SplitD3D11::Pictures>& drawn, int slot);
+    void Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::optional<stereo::SplitD3D11::Pictures>& drawn, int slot,
+              ID3D11Texture2D* magnified = nullptr);
     // The same on Direct3D 12, with `screen` the back buffer, in the PRESENT state. With no `slot` the picture is all
     // of `screen`. The eyes are known for taken after.
-    void Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot);
+    void Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot,
+              ID3D12Resource* magnified = nullptr, D3D12_RESOURCE_STATES magnifiedState = D3D12_RESOURCE_STATE_COMMON);
     // The same on Direct3D 9, with both eyes in one picture. With no `eyes` the frame is flat, and `screen` all of it.
     void Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3DSurface9* eyes, int slot);
     // The same on OpenGL, where the presenting thread is the one with the game's context current. The game takes vsync
@@ -104,6 +111,7 @@ private:
         std::uint64_t hudId = 0;
         vr::Fov fov[2]{};
         std::array<vr::Mark, 2> marks{};
+        std::array<vr::Glass, 2> glass{};
         std::array<int, 4> inside{};
     };
     void Fail(const std::string& why);

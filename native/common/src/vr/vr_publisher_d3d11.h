@@ -14,6 +14,7 @@
 
 #include "stereo/stereo_pointer.h"
 #include "stereo/stereo_share.h"
+#include "vr_glass.h"
 #include "vr_ring.h"
 #include "vr_view.h"
 
@@ -43,6 +44,9 @@ struct Drawn {
     bool upsideDown = false;
     Fov fov[2]{};
     Mark marks[2]{};
+    // What is seen in `glass`: square, and with its first row where the eyes have theirs. Without it there is no glass.
+    ID3D11Texture2D* magnified = nullptr;
+    Glass glass[2]{};
     // The game's screen: its HUD over nothing, or everything in a frame with no world.
     ID3D11Texture2D* screen = nullptr;
     // Where on `screen` the game's own picture lies: left, top, right and bottom, in pixels. An engine that keeps a shape
@@ -111,7 +115,8 @@ private:
     };
 
     void Fit(Target& target, UINT width, UINT height);
-    Source Readable(ID3D11Texture2D* texture, bool snapshot = false);
+    // `copy` is what a copy goes into, where the shader cannot read it as it is or it is `snapshot` that is wanted.
+    Source Readable(ID3D11Texture2D* texture, Source& copy, bool snapshot = false);
     void DrawEyes(const Drawn& drawn, Slot& slot);
     void DrawPanel(const Drawn& drawn, const Source& source, Slot& slot, const std::optional<stereo::PointerNow>& pointer);
     void PutBehind(const Drawn& drawn);
@@ -129,7 +134,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_;
     Microsoft::WRL::ComPtr<ID3D11BlendState> behind_;
     // A copy of a screen that the shader cannot read as it is.
-    Source copy_, hudCopy_;
+    Source copy_, hudCopy_, glassCopy_;
     stereo::PointerLayer pointer_;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> cursor_;
     std::uint64_t ticket_ = 0;
