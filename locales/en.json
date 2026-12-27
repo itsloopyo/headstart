@@ -972,6 +972,7 @@
   "status.why.no_player": "Head tracking is waiting: the game has no player character yet.",
   "status.why.not_playing": "Head tracking is waiting: you are not in play yet.",
   "status.why.other": "Head tracking is waiting.",
+  "status.why.others_server": "3D and VR are off: you are on someone else's server. HeadStart uses them only in games that run on your own computer.",
   "status.why.paused": "Head tracking is waiting: the game is paused.",
   "status.why.photo": "Head tracking is waiting: you are in photo mode.",
   "status.why.screen": "Head tracking is waiting: a screen is open in the game.",

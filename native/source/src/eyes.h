@@ -14,6 +14,8 @@
 
 #include "eyes_discovery.h"
 #include "eyes_math.h"
+#include "late_hooks.h"
+#include "lens_hooks.h"
 #include "stereo/stereo_presenter_d3d9.h"
 #include "stereo/stereo_turns_d3d9.h"
 #include "two_eyes.h"
@@ -30,13 +32,21 @@ struct EyesFound {
     ContextGetter context;
     CallQueue queue;
     Va vguiPaint = 0;
+    ConnectionFields connection;
+    std::optional<ListCalls> lists;  // null where nobody can stand inside the game
+    Va blur = 0;                     // or 0
 };
 
 class Eyes final : public TwoEyes::Screen {
 public:
-    // `between` runs as the engine draws its menus, when no frame of the player's is being drawn. Throws std::runtime_error
-    // where the hook on the engine's vgui does not go in.
-    Eyes(const EyesFound& found, double screenUnits, const std::string& notDeep, const std::string& notInside, void (*between)());
+    // Hooks nothing yet. `frames` is whose Screen this is.
+    Eyes(const EyesFound& found, double screenUnits, const std::string& notDeep, const std::string& notInside, TwoEyes& frames, std::wstring settingsFile);
+
+    ~Eyes() override;
+
+    // Any thread, a few times a second: puts the hooks in once they are wanted, for a menu with no world behind it, in which
+    // nothing of the game that was hooked before runs.
+    void Look() { hooks_.Look(); }
 
     const EyeFields& Fields() const override { return found_.fields; }
     bool FrameBegins() override;
@@ -55,6 +65,7 @@ public:
     void RightDrawn() override;
 
 private:
+    friend struct EyesTests;
     struct Step {
         bool right = false, inside = false;
         int slot = 0;
@@ -70,6 +81,7 @@ private:
     };
 
     void* Context();
+    bool Wanted();
     void Queue(const Step& step);
     void Run(const Step& step);
     static std::uintptr_t __fastcall OnPaint(void* self,
@@ -80,17 +92,20 @@ private:
     static bool Present9(IDirect3DDevice9* device, const view::Mark& mark);
     static void BeforeReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* parameters);
     bool PresentFrame(IDirect3DDevice9* device, const view::Mark& mark);
+    void LetGo(IDirect3DDevice9* device);
     bool PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, const view::Mark& mark);
 
     const EyesFound found_;
     const double screenUnits_;
     const std::string notDeep_;
-    void (*const between_)();
+    TwoEyes& frames_;
     stereo::PresenterD3D9 presenter_;
     headset::Headset headset_;
+    LateHooks hooks_;
+    std::atomic<bool> refused_{false};
 
     // The game thread only.
-    bool started_ = false, checked_ = false, refused_ = false;
+    bool started_ = false, checked_ = false;
     bool worldDrawn_ = false;  // since the engine last drew its menus
     std::optional<Step> right_;  // what is to be said once the HUD begins
     static constexpr std::size_t kFunctors = 64;
@@ -104,6 +119,7 @@ private:
     stereo::TurnsD3D9 turns_;
     IDirect3DDevice9* device_ = nullptr;
     std::optional<Step> frame_;
+    bool let_ = false;  // go of all it had for 3D and VR
 };
 
 }  // namespace uht::source

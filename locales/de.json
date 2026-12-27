@@ -972,6 +972,7 @@
   "status.why.no_player": "Headtracking wartet: Das Spiel hat noch keine Spielfigur.",
   "status.why.not_playing": "Headtracking wartet: Du bist noch nicht im Spiel.",
   "status.why.other": "Headtracking wartet.",
+  "status.why.others_server": "3D und VR sind aus: Du bist auf einem fremden Server. HeadStart nutzt sie nur in Spielen, die auf deinem eigenen PC laufen.",
   "status.why.paused": "Headtracking wartet: Das Spiel ist pausiert.",
   "status.why.photo": "Headtracking wartet: Du bist im Fotomodus.",
   "status.why.screen": "Headtracking wartet: Im Spiel ist ein Fenster offen.",

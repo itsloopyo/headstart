@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "check.h"
+#include "connection.h"
 #include "eyes_discovery.h"
 #include "eyes_math.h"
 #include "image.h"
@@ -441,6 +442,54 @@ void TestMotionBlur() {
     CHECK(!FindMotionBlur(none.Map(), why) && why.find("not one dev/motion_blur") != std::string::npos);
 }
 
+// The engine's client, whose state is where the globals are or behind one of them.
+void TestConnection() {
+    std::printf("-- where the engine has its connection to a server\n");
+    std::string why;
+    for (const bool behind : {false, true}) {
+        Fake f;
+        const Va data = f.Data(Bytes(0x100)), holder = f.Data(Bytes(kWord));
+        const auto load = [&](Va from) {  // mov eax, [from]
+            Asm a{f.Next(), {}};
+            if (kWord == 8) return a({0x48, 0x8B, 0x05}).Word(static_cast<std::uint32_t>(from - (a.at + 7)));
+            return a({0xA1}).Word(static_cast<std::uint32_t>(from));
+        };
+        const Va state = f.Code(load(holder)({0x83, 0xC0, 0x08, 0xC3}).b);  // add eax, 8; ret
+        const auto field = [&](std::uint8_t at) {
+            if (!behind) return f.Code(load(data + at)({0xC3}).b);
+            Asm a{f.Next(), {}};
+            return f.Code(a.Far(0xE8, state)({0x8B, 0x40, at, 0xC3}).b);  // call state; mov eax, [eax+at]; ret
+        };
+        const auto signedOn = [&](std::uint8_t how) {
+            Asm a{f.Next(), {}};
+            if (behind) a.Far(0xE8, state)({0x83, 0x78, 0x68, how});  // cmp dword [eax+0x68], how
+            else if (kWord == 8) a({0x83, 0x3D}).Word(static_cast<std::uint32_t>(data + 0x68 - (a.at + 7)))({how});
+            else a({0x83, 0x3D}).Word(static_cast<std::uint32_t>(data + 0x68))({how});
+            return f.Code(a({0x0F, 0x94, 0xC0, 0xC3}).b);  // sete al; ret
+        };
+        const Va inGame = signedOn(6), after = field(0x70), channel = field(0x10);
+        const auto asks = [&](std::uint8_t kind, std::uint32_t address) {
+            const Va kinds = f.Code({0x33, 0xC0, 0x83, 0x39, kind, 0x0F, 0x94, 0xC0, 0xC3});  // xor eax, eax; cmp dword [ecx], kind; sete al; ret
+            Asm a{f.Next(), {}};
+            if (kWord == 8) a({0x48});
+            return f.Code(a({0x81, 0xC1}).Word(address).Far(0xE9, kinds).b);  // add ecx, address; jmp kinds
+        };
+        const Va other = asks(3, 0x98), loops = asks(1, 0x98);
+        const Va table = f.Vtable(".?AVCNetChan@@", {after, other, loops});
+        const Image image = f.Map();
+        ConnectionFields c = FindConnection(image, {after, inGame, channel}, inGame, why);
+        CHECK(c.channelVtable == table && c.address == 0x98);
+        if (behind) CHECK(c.holder == holder && c.signon == 0x70 && c.channel == 0x18);
+        else CHECK(!c.holder && c.signon == data + 0x68 && c.channel == data + 0x10);
+        CHECK(!FindConnection(image, {after, inGame}, inGame, why).channelVtable && why.starts_with("0 methods"));
+        CHECK(!FindConnection(f.Map(), {channel, field(0x18)}, inGame, why).channelVtable && why.starts_with("2 methods"));
+        CHECK(!FindConnection(image, {channel}, channel, why).channelVtable && why.find("signed on") != std::string::npos);
+        // A second kind of channel.
+        f.Vtable(".?AVCNetChan@@", {loops});
+        CHECK(!FindConnection(f.Map(), {channel}, inGame, why).channelVtable && why.find("2 kinds") != std::string::npos);
+    }
+}
+
 // A lens like a headset's: further out than in, and further down than up.
 vr::View Lenses() {
     vr::View v;
@@ -551,6 +600,7 @@ void EyesTests() {
     TestVguiPaint();
     TestWorldLists();
     TestMotionBlur();
+    TestConnection();
     TestEyeParts();
     TestPutPart();
     TestPushedPart();

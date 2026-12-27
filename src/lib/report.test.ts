@@ -33,8 +33,8 @@ const status: GameStatus = {
     view: null,
     last_line: "backend: running, tracking on",
     features: [
-      { name: "head", off: null, renderer: null, failed: false },
-      { name: "crosshair", off: "none: ABZU has no crosshair", renderer: null, failed: false },
+      { name: "head", off: null, why: null, renderer: null, failed: false },
+      { name: "crosshair", off: "none: ABZU has no crosshair", why: null, renderer: null, failed: false },
     ],
   },
 };

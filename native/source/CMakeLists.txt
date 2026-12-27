@@ -40,6 +40,7 @@ add_library(uht_source_discovery STATIC
     src/view_setup.cpp
     src/profile.cpp
     src/netvars.cpp
+    src/connection.cpp
     src/eyes_discovery.cpp
     src/two_eyes.cpp
 )
@@ -57,6 +58,8 @@ add_library(UniversalHeadTracking.Source SHARED
     src/interfaces.cpp
     src/view_hook.cpp
     src/eyes.cpp
+    src/late_hooks.cpp
+    src/lens_hooks.cpp
     src/engine_trace.cpp
     src/reticle.cpp
     src/flashlight.cpp
@@ -93,12 +96,13 @@ add_custom_command(TARGET UniversalHeadTracking.Source POST_BUILD
 add_executable(uht_source_probe tools/probe.cpp)
 target_link_libraries(uht_source_probe PRIVATE uht_source_discovery)
 
-add_executable(uht_source_tests tests/source_tests.cpp tests/eyes_tests.cpp tests/two_eyes_tests.cpp)
+add_executable(uht_source_tests tests/source_tests.cpp tests/eyes_tests.cpp tests/two_eyes_tests.cpp tests/late_hooks_tests.cpp
+    src/eyes.cpp src/late_hooks.cpp src/lens_hooks.cpp)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_sources(uht_source_tests PRIVATE tests/discovery_x64_tests.cpp)
 endif()
 target_include_directories(uht_source_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
-target_link_libraries(uht_source_tests PRIVATE uht_source_discovery)
+target_link_libraries(uht_source_tests PRIVATE uht_source_discovery uht_common_stereo uht_common_marker cameraunlock_hooks minhook)
 target_compile_definitions(uht_source_tests PRIVATE UHT_PROFILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/profiles" UHT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src")
 uht_prerelease_profiles(uht_source_tests)
 add_test(NAME source COMMAND uht_source_tests)

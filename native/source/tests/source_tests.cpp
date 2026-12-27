@@ -29,6 +29,7 @@ void TestX64Discovery();
 #endif
 void EyesTests();
 void TwoEyesTests();
+void LateHooksTests();
 
 using namespace uht;
 using namespace uht::source;
@@ -2650,6 +2651,7 @@ void TestSplitScreen() {
 int main() {
     uht::test::Run("EyesTests", [] { EyesTests(); });
     uht::test::Run("TwoEyesTests", [] { TwoEyesTests(); });
+    uht::test::Run("LateHooksTests", [] { LateHooksTests(); });
 #ifdef _WIN64
     uht::test::Run("TestX64Discovery", [] { TestX64Discovery(); });
 #else

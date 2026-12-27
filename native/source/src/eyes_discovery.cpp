@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include "connection.h"
 #include "eyes_discovery.h"
 
 #include <Windows.h>
@@ -188,11 +189,13 @@ std::optional<std::int32_t> AnswersOwnField(const Image& image, Va at) {
     return base == kThis ? field : std::nullopt;
 }
 
+// `xor eax, eax`.
+bool IsNull(const Decoded& h) { return (h.opcode == 0x33 || h.opcode == 0x31) && h.modrm_mod == 3 && h.modrm_reg == 0 && h.modrm_rm == 0; }
+
 // `xor eax, eax; ret`.
 bool AnswersNull(const Image& image, Va at) {
     const std::vector<Op> ops = Read(image, at, 4);
-    return ops.size() >= 2 && (ops[0].h.opcode == 0x33 || ops[0].h.opcode == 0x31) && ops[0].h.modrm_mod == 3 && ops[0].h.modrm_reg == 0 &&
-           ops[0].h.modrm_rm == 0 && ops[1].h.opcode == 0xC3;
+    return ops.size() >= 2 && IsNull(ops[0].h) && ops[1].h.opcode == 0xC3;
 }
 
 }  // namespace
@@ -500,6 +503,107 @@ Va FindMotionBlur(const Image& client, std::string& why) {
     if (found.size() == 1) return *found.begin();
     why = std::to_string(found.size()) + " functions of the client draw with dev/motion_blur, not one";
     return 0;
+}
+
+namespace {
+
+// The address an instruction reads that names it outright.
+Va Names(const Op& op) {
+    if (!(op.h.flags & F_MODRM) || op.h.modrm_mod != 0 || op.h.modrm_rm != 5) return 0;
+#ifdef _WIN64
+    return op.next + static_cast<Va>(static_cast<std::intptr_t>(static_cast<std::int32_t>(op.h.disp.disp32)));
+#else
+    return op.h.disp.disp32;
+#endif
+}
+
+// mov eax, [address], as wide as a pointer.
+Va LoadsFrom(const Op& op) {
+#ifdef _WIN64
+    if (!op.h.rex_w) return 0;
+#else
+    if (op.h.opcode == 0xA1) return op.h.imm.imm32;
+#endif
+    return op.h.opcode == 0x8B && Register(op.h) == 0 ? Names(op) : 0;
+}
+
+// Where a function answers a field in what a global points at: `mov eax, [holder]; add eax, distance; ret`.
+bool AnswersInside(const Image& engine, Va at, Va& holder, Va& distance) {
+    const std::vector<Op> ops = UpToReturn(engine, at, 0x10);
+    if (ops.size() != 3 || !(holder = LoadsFrom(ops[0])) || !engine.InWritable(holder, kWord)) return false;
+    if (ops[1].h.opcode != 0x83 || ops[1].h.modrm_mod != 3 || ops[1].h.modrm_reg != 0 || Base(ops[1].h) != 0) return false;
+    distance = ops[1].h.imm.imm8;
+    return true;
+}
+
+// `[xor eax, eax]; cmp dword [ecx], 1; sete al; ret`.
+bool AsksForLoopback(const Image& engine, Va at) {
+    std::vector<Op> ops = UpToReturn(engine, at, 0x10);
+    if (ops.size() == 4 && IsNull(ops[0].h)) ops.erase(ops.begin());
+    if (ops.size() != 3) return false;
+    int base = 0;
+    const auto field = Field(ops[0].h, base);
+    return ops[0].h.opcode == 0x83 && ops[0].h.modrm_reg == 7 && ops[0].h.imm.imm8 == 1 && field && *field == 0 && base == kThis &&
+           ops[1].h.opcode == 0x0F && ops[1].h.opcode2 == 0x94;
+}
+
+// The client's state is no larger between its channel and how far it has signed on.
+constexpr Va kMostBetween = 0x200;
+constexpr std::size_t kChannelMethods = 16;
+
+}  // namespace
+
+ConnectionFields FindConnection(const Image& engine, const std::vector<Va>& methods, Va isInGame, std::string& why) {
+    ConnectionFields f;
+    Va state = 0;  // the function that answers the client's state, where there is one
+    for (const Op& op : UpToReturn(engine, isInGame, 0x20)) {
+        if (op.h.opcode == 0xE8) state = Target(op);
+        if (op.h.opcode != 0x83 || op.h.modrm_reg != 7 || op.h.imm.imm8 != 6) continue;
+        int base = 0;
+        if (const Va named = Names(op)) f.signon = named, state = 0;
+        else if (const auto field = Field(op.h, base); field && *field > 0) f.signon = static_cast<Va>(*field);
+        break;
+    }
+    Va inside = 0;
+    if (!f.signon || (state ? !AnswersInside(engine, state, f.holder, inside) : !engine.InWritable(f.signon, 4))) {
+        why = "how far the engine's client has signed on is not where IsInGame was expected to read it";
+        return {};
+    }
+    std::set<Va> channels;
+    for (const Va at : methods) {
+        const std::vector<Op> ops = UpToReturn(engine, at, 0x10);
+        Va field = 0;
+        if (!state && ops.size() == 2) {
+            field = LoadsFrom(ops[0]);
+        } else if (state && ops.size() == 3 && ops[0].h.opcode == 0xE8 && Target(ops[0]) == state && ops[1].h.opcode == 0x8B && Register(ops[1].h) == 0) {
+            int base = 1;
+            if (const auto distance = Field(ops[1].h, base); distance && base == 0 && *distance > 0) field = static_cast<Va>(*distance);
+        }
+        if (field && field < f.signon && f.signon - field <= kMostBetween) channels.insert(field);
+    }
+    if (channels.size() != 1) {
+        why = std::to_string(channels.size()) + " methods of the engine's client answer a pointer beside how far it has signed on, not one";
+        return {};
+    }
+    f.channel = *channels.begin() + inside, f.signon += inside;
+    std::vector<Va> tables;
+    for (const Image::Vtable& v : engine.AllVtables(".?AVCNetChan@@"))
+        if (!v.offset) tables.push_back(v.table);
+    std::set<std::uint32_t> addresses;
+    if (tables.size() == 1) {
+        for (const Va at : engine.Methods(tables[0], kChannelMethods)) {
+            // add ecx, address; jmp to what looks at it
+            const std::vector<Op> ops = Read(engine, at, 0x10);
+            if (ops.size() < 2 || ops[0].h.opcode != 0x81 || ops[0].h.modrm_mod != 3 || ops[0].h.modrm_reg != 0 || Base(ops[0].h) != kThis) continue;
+            if (ops[1].h.opcode == 0xE9 && engine.InCode(Target(ops[1])) && AsksForLoopback(engine, Target(ops[1]))) addresses.insert(ops[0].h.imm.imm32);
+        }
+    }
+    if (addresses.size() != 1) {
+        why = "the engine has " + std::to_string(tables.size()) + " kinds of channel to a server, with " + std::to_string(addresses.size()) + " addresses to ask for its own";
+        return {};
+    }
+    f.address = *addresses.begin(), f.channelVtable = tables[0];
+    return f;
 }
 
 }  // namespace uht::source

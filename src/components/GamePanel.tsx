@@ -167,6 +167,7 @@ export const GamePanel = memo(function GamePanel({
   const no3d = !works3d && !!view?.stereo.enabled;
   const noVr = !worksVr && onWindows() && !!view?.vr.enabled;
   const refused = no3d || noVr ? seen3d?.renderer : null;
+  const elsewhere = (no3d || noVr) && seen3d?.why === "others_server" ? "status.why.others_server" : null;
   const manual = manualAnticheat(game);
   // Auto inject's note for such a game says what the page already shows.
   const autoNote = manual && typeof game.auto_note === "object" && game.auto_note?.key === "auto.manual" ? null : game.auto_note;
@@ -390,8 +391,13 @@ export const GamePanel = memo(function GamePanel({
           <span>{t(status?.play_picks_renderer ? "game.renderer.unsupported" : "game.renderer.unusable", { renderer: refused })}</span>
         </div>
       )}
-      {!refused && no3d && <p className="text-sm text-muted">{t("game.stereo.unsupported")}</p>}
-      {!refused && noVr && <p className="text-sm text-muted">{t("game.vr.unsupported")}</p>}
+      {elsewhere && (
+        <p className="text-sm text-muted">
+          <Safety k={elsewhere} />
+        </p>
+      )}
+      {!refused && !elsewhere && no3d && <p className="text-sm text-muted">{t("game.stereo.unsupported")}</p>}
+      {!refused && !elsewhere && noVr && <p className="text-sm text-muted">{t("game.vr.unsupported")}</p>}
 
       {status && loaded && (
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">

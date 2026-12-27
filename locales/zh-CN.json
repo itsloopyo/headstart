@@ -943,6 +943,7 @@
   "status.why.no_player": "头部追踪等待中：游戏里还没有玩家角色。",
   "status.why.not_playing": "头部追踪等待中：还没进入游戏。",
   "status.why.other": "头部追踪等待中。",
+  "status.why.others_server": "3D 和 VR 已关闭：你正在别人的服务器上。HeadStart 只在你自己电脑上运行的游戏里使用 3D 和 VR。",
   "status.why.paused": "头部追踪等待中：游戏已暂停。",
   "status.why.photo": "头部追踪等待中：你在拍照模式里。",
   "status.why.screen": "头部追踪等待中：游戏里打开了界面。",

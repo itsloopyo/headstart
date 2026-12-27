@@ -943,6 +943,7 @@
   "status.why.no_player": "헤드 트래킹 대기 중: 아직 플레이어 캐릭터가 없습니다.",
   "status.why.not_playing": "헤드 트래킹 대기 중: 아직 플레이가 시작되지 않았습니다.",
   "status.why.other": "헤드 트래킹 대기 중입니다.",
+  "status.why.others_server": "3D와 VR 꺼짐: 다른 사람의 서버에 있습니다. HeadStart는 내 PC에서 실행되는 게임에서만 3D와 VR을 사용합니다.",
   "status.why.paused": "헤드 트래킹 대기 중: 게임이 일시 정지되었습니다.",
   "status.why.photo": "헤드 트래킹 대기 중: 포토 모드입니다.",
   "status.why.screen": "헤드 트래킹 대기 중: 게임에서 다른 화면이 열려 있습니다.",

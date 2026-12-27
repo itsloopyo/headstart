@@ -972,6 +972,7 @@
   "status.why.no_player": "Head tracking en espera: todavía no hay personaje en el juego.",
   "status.why.not_playing": "Head tracking en espera: todavía no estás jugando.",
   "status.why.other": "Head tracking en espera.",
+  "status.why.others_server": "3D y VR desactivados: estás en el servidor de otra persona. HeadStart los usa únicamente en partidas que se ejecutan en tu PC.",
   "status.why.paused": "Head tracking en espera: el juego está en pausa.",
   "status.why.photo": "Head tracking en espera: estás en el modo foto.",
   "status.why.screen": "Head tracking en espera: hay una pantalla abierta en el juego.",

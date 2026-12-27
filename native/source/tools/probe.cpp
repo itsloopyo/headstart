@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "connection.h"
 #include "discovery.h"
 #include "eyes_discovery.h"
 #include "image.h"
@@ -211,6 +212,12 @@ int wmain(int argc, wchar_t** argv) {
                 std::printf("motion blur at client RVA 0x%x\n", static_cast<unsigned>(blur - client.Base()));
             else
                 std::printf("no motion blur: %s\n", why.c_str());
+            if (const uht::source::ConnectionFields c = uht::source::FindConnection(engine, engineMethods, m.isInGame, why); c.channelVtable)
+                std::printf("connection: signed on at 0x%x, the channel at 0x%x%s, its address at +0x%x\n",
+                            c.holder ? static_cast<unsigned>(c.signon) : rva(c.signon), c.holder ? static_cast<unsigned>(c.channel) : rva(c.channel),
+                            c.holder ? " of the client's state" : "", c.address);
+            else
+                std::printf("no connection: %s\n", why.c_str());
             if (const auto f = uht::source::FindEyeFields(engine, why))
                 std::printf("CViewSetup off-centre edges: top +0x%x, bottom +0x%x, left +0x%x, right +0x%x, the flag 0x%x of the byte at +0x%x; "
                             "aspect +0x%x, fov +0x%x, zNear +0x%x\n",

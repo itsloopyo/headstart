@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// The hooks of 3D and VR on functions of this program that stand in for the game's, put in and out by MinHook as in a
+// game, and what they do there.
+
+#include <Windows.h>
+
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <regex>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <cameraunlock/hooks/hook_manager.h>
+
+#include "check.h"
+#include "connection.h"
+#include "eyes.h"
+#include "late_hooks.h"
+#include "lens_hooks.h"
+#include "method.h"
+#include "two_eyes_rig.h"
+
+namespace uht::source {
+
+struct EyesTests {
+    static bool Wanted(Eyes& e) { return e.Wanted(); }
+    static bool In(const Eyes& e) { return e.hooks_.In(); }
+    static stereo::PresenterD3D9& Presenter(Eyes& e) { return e.presenter_; }
+    // As if the overlay on the game's Present were in already.
+    static void Started(Eyes& e) { e.started_ = true; }
+};
+
+}  // namespace uht::source
+
+using namespace uht;
+using namespace uht::source;
+using namespace uht::source::rig;
+
+namespace {
+
+volatile int g_ran = 0;
+
+__declspec(noinline) std::uintptr_t __fastcall GamePaint(UHT_THIS, int mode) {
+    g_ran = g_ran + 1;
+    (void)self;
+#ifndef _WIN64
+    (void)edx;
+#endif
+    return static_cast<std::uintptr_t>(mode) + 40;
+}
+
+__declspec(noinline) std::uintptr_t __fastcall GameList(UHT_THIS, std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e, std::uintptr_t f) {
+    g_ran = g_ran + 100;
+#ifndef _WIN64
+    (void)edx;
+#endif
+    return a + 10 * b + 100 * c + 1000 * d + 10000 * e + 100000 * f + (self ? 0 : 1);
+}
+
+__declspec(noinline) const std::uint8_t* __fastcall GameTop(UHT_THIS) {
+#ifndef _WIN64
+    (void)edx;
+#endif
+    return static_cast<const std::uint8_t*>(self);
+}
+
+__declspec(noinline) void __cdecl GameBlur(std::uintptr_t a, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t h) {
+    g_ran = g_ran + static_cast<int>(a + h);
+}
+
+template <class F>
+Va Of(F f) {
+    return reinterpret_cast<Va>(f);
+}
+
+using Start = std::array<std::uint8_t, 16>;
+Start BytesOf(Va at) {
+    Start b;
+    std::memcpy(b.data(), reinterpret_cast<const void*>(at), b.size());
+    return b;
+}
+
+// The engine's own memory of a connection.
+struct Connection {
+    std::uint32_t signon = 0;
+    struct Channel {
+        const void* vtable;
+        std::uint32_t kind;
+    };
+    int vtable = 0;
+    Channel to{&vtable, 1};
+    Channel* channel = nullptr;
+
+    ConnectionFields Fields() const { return {0, Of(&signon), Of(&channel), Of(&vtable), offsetof(Channel, kind)}; }
+    void On(std::uint32_t state, std::uint32_t kind) { signon = state, to.kind = kind, channel = &to; }
+};
+
+void TestServerOf() {
+    std::printf("-- whose server the game is on\n");
+    Connection c;
+    const ConnectionFields at = c.Fields();
+    CHECK(ServerOf(at) == Server::None);
+    // A game of the player's own: the campaign, a local campaign with bots and a server others join on this machine all talk to
+    // themselves through memory. How many can play on it does not come into it.
+    for (const std::uint32_t state : {2u, 4u, 6u, 7u}) {
+        c.On(state, 1);
+        CHECK(ServerOf(at) == Server::Own);
+    }
+    // By the network, this machine's own address too: what is behind that can be a way to any other.
+    for (const std::uint32_t kind : {0u, 2u, 3u, 4u, 5u, 0xFFFFFFFFu}) {
+        c.On(6, kind);
+        CHECK(ServerOf(at) == Server::Others);
+    }
+    // On the way to one, and signed on with nothing to tell by.
+    c.On(1, 3);
+    CHECK(ServerOf(at) == Server::Others);
+    c.channel = nullptr;
+    CHECK(ServerOf(at) == Server::Unsettled);
+    c.signon = 6;
+    CHECK(ServerOf(at) == Server::Others);
+    CHECK(Allows(Server::None) && Allows(Server::Own) && !Allows(Server::Unsettled) && !Allows(Server::Others));
+
+    // What cannot be read, or is not what was found.
+    c.On(6, 1);
+    c.to.vtable = &c;
+    CHECK(ServerOf(at) == Server::Others);
+    c.to.vtable = &c.vtable, c.signon = 8;
+    CHECK(ServerOf(at) == Server::Others);
+    c.On(6, 1), c.channel = reinterpret_cast<Connection::Channel*>(0x10);
+    CHECK(ServerOf(at) == Server::Others);
+    CHECK(ServerOf({}) == Server::Others);
+    ConnectionFields nowhere = at;
+    nowhere.signon = 0x10;
+    CHECK(ServerOf(nowhere) == Server::Others);
+
+    // Behind a pointer.
+    c.On(6, 1);
+    const std::uint8_t* const state = reinterpret_cast<const std::uint8_t*>(&c);
+    ConnectionFields behind{Of(&state), offsetof(Connection, signon), offsetof(Connection, channel), Of(&c.vtable), at.address};
+    CHECK(ServerOf(behind) == Server::Own);
+    const std::uint8_t* const none = nullptr;
+    behind.holder = Of(&none);
+    CHECK(ServerOf(behind) == Server::Others);
+}
+
+std::vector<int> g_followed;
+int(__cdecl* g_deviceOriginal)(int) = nullptr;
+__declspec(noinline) int __cdecl Device(int a) { return g_ran = g_ran + a; }
+int __cdecl DeviceDetour(int a) {
+    g_followed.push_back(a);
+    return g_deviceOriginal(a);
+}
+
+int(__cdecl* g_firstOriginal)(int) = nullptr;
+__declspec(noinline) int __cdecl First(int a) { return g_ran = a * 3; }
+int __cdecl FirstDetour(int a) { return g_firstOriginal(a) + 1; }
+
+void TestLate() {
+    std::printf("-- when the hooks go in and out\n");
+    cameraunlock::hooks::InitializeHooksOrThrow();
+    bool wanted = false;
+    Server on = Server::None;
+    std::vector<bool> held;
+    std::vector<std::string> without;
+    LateHooks hooks([&] { return wanted; }, [&] { return on; }, [&](bool h) { held.push_back(h); });
+    hooks.Add({Of(&First), reinterpret_cast<void*>(&FirstDetour), reinterpret_cast<void**>(&g_firstOriginal), "the first", [&](const std::string& why) { without.push_back(why); }});
+    // One that cannot go in leaves the others.
+    void* never = nullptr;
+    hooks.Add({Of(&never), reinterpret_cast<void*>(&FirstDetour), &never, "no function", [&](const std::string& why) { without.push_back(why); }});
+    int(__cdecl* volatile first)(int) = &First;
+    const Start asMain = BytesOf(Of(&First));
+    const auto off = [&] { return !hooks.In() && BytesOf(Of(&First)) == asMain && first(5) == 15; };
+    const auto in = [&] { return hooks.In() && BytesOf(Of(&First)) != asMain && first(5) == 16; };
+
+    hooks.Look();
+    CHECK(!hooks.Check() && off() && !g_firstOriginal);
+    // On in a menu, and off again: the thread that is not the game's puts them in and leaves them.
+    wanted = true, hooks.Look();
+    CHECK(in() && without.size() == 1 && without[0].find("no function") != std::string::npos);
+    wanted = false, hooks.Look();
+    CHECK(in());
+    CHECK(!hooks.Check() && off());
+    wanted = true;
+    CHECK(hooks.Check() && in() && without.size() == 1);
+
+    // On the way to a server they are out before it is known whose it is, and nobody is told until it is another's.
+    on = Server::Unsettled;
+    CHECK(!hooks.Check() && off() && held.empty());
+    hooks.Look();
+    CHECK(off());
+    on = Server::Own, hooks.Look();
+    CHECK(in() && held.empty());
+    on = Server::Unsettled, hooks.Check();
+    on = Server::Others;
+    CHECK(!hooks.Check() && off() && held == std::vector<bool>{true});
+    hooks.Look();
+    CHECK(!hooks.Check() && off() && held.size() == 1);
+    on = Server::None;
+    CHECK(hooks.Check() && in() && (held == std::vector<bool>{true, false}));
+
+    // Hooks of other hands go out behind them, and in again with them.
+    int(__cdecl* volatile device)(int) = &Device;
+    cameraunlock::hooks::InstallHookOrThrow(&Device, &DeviceDetour, &g_deviceOriginal, "the device");
+    hooks.AlsoOut({reinterpret_cast<void*>(&Device)});
+    device(1);
+    CHECK(g_followed == std::vector<int>{1});
+    wanted = false, hooks.Check();
+    hooks.AlsoOut({reinterpret_cast<void*>(&Device), reinterpret_cast<void*>(&GameTop), nullptr});
+    device(2);
+    CHECK(g_followed == std::vector<int>{1});
+    wanted = true, hooks.Check();
+    device(3);
+    CHECK((g_followed == std::vector<int>{1, 3}));
+    wanted = false;
+    CHECK(!hooks.Check() && off());
+
+    // Never on another's server: nothing was ever put in.
+    LateHooks away([] { return true; }, [] { return Server::Others; }, [&](bool h) { held.push_back(h); });
+    void* original = nullptr;
+    const Start blur = BytesOf(Of(&GameBlur));
+    away.Add({Of(&GameBlur), reinterpret_cast<void*>(&DeviceDetour), &original, "", [](const std::string&) {}});
+    away.Look();
+    CHECK(!away.Check() && !original && BytesOf(Of(&GameBlur)) == blur && held.size() == 3 && held[2]);
+}
+
+// The settings as HeadStart writes them, and time for them to be looked at again.
+struct SettingsAt {
+    std::filesystem::path file = std::filesystem::temp_directory_path() / ("uht-source-" + std::to_string(GetCurrentProcessId()) + ".settings");
+    ~SettingsAt() {
+        std::error_code ignored;
+        std::filesystem::remove(file, ignored);
+    }
+    void Set(bool deep, bool headset) {
+        std::ofstream(file, std::ios::binary | std::ios::trunc) << "[Stereo]\nEnabled=" << (deep ? "true" : "false") << "\nHeadset=" << (headset ? "true" : "false") << "\n";
+        Sleep(300);
+    }
+};
+
+void TestEyes() {
+    std::printf("-- what of the game is hooked for 3D and VR\n");
+    Rig r;
+    Connection c;
+    SettingsAt settings;
+    settings.Set(false, false);
+    EyesFound found;
+    found.fields = r.screen.eye, found.vguiPaint = Of(&GamePaint), found.connection = c.Fields(), found.blur = Of(&GameBlur);
+    ListCalls calls;
+    calls.lists.build = Of(&GameList), calls.lists.current = Of(&GameTop), calls.lists.viewSize = 0x100, calls.lists.pushArguments = 5, calls.lists.popArguments = 1;
+    found.lists = calls;
+    const std::array<Va, 3> targets{Of(&GamePaint), Of(&GameList), Of(&GameBlur)};
+    const std::array<Start, 3> asMain{BytesOf(targets[0]), BytesOf(targets[1]), BytesOf(targets[2])};
+    const auto patched = [&] {
+        int n = 0;
+        for (std::size_t i = 0; i < targets.size(); ++i) n += BytesOf(targets[i]) != asMain[i];
+        return n;
+    };
+    Eyes eyes(found, 100, "", "", r.eyes, settings.file.wstring());
+    EyesTests::Started(eyes);
+    r.eyes.Show(&eyes);
+    const auto frame = [&] { return r.Next().size(); };
+
+    // With both off, a game has main's hooks and no more, whatever it does.
+    eyes.Look();
+    CHECK(patched() == 0 && frame() == 1 && patched() == 0);
+    c.On(6, 1);
+    eyes.Look();
+    CHECK(frame() == 1 && patched() == 0 && !EyesTests::Wanted(eyes));
+
+    // In 3D, in a menu and in play.
+    settings.Set(true, false);
+    eyes.Look();
+    CHECK(patched() == 3 && EyesTests::In(eyes));
+    CHECK(eyes.FrameBegins());
+    settings.Set(false, false);
+    CHECK(frame() == 1 && patched() == 0);
+
+    // In VR, onto another's server and home again. The frame there is flat, and drawn once.
+    settings.Set(false, true);
+    CHECK(eyes.FrameBegins() && patched() == 3);
+    c.On(1, 3), c.channel = nullptr;
+    std::uintptr_t(__fastcall* volatile paint)(UHT_THIS_TYPES, int) = &GamePaint;
+    CHECK(paint(UHT_ON(&r), 1) == 41 && patched() == 0);
+    c.On(6, 3);
+    eyes.Look();
+    CHECK(frame() == 1 && !eyes.FrameBegins() && patched() == 0 && r.game.stood == 0);
+    CHECK(paint(UHT_ON(&r), 2) == 42);
+    c.signon = 0, c.channel = nullptr;
+    eyes.Look();
+    CHECK(patched() == 3);
+    settings.Set(false, false);
+    CHECK(paint(UHT_ON(&r), 1) == 41 && patched() == 0);
+    r.eyes.Show(nullptr);
+}
+
+// What is hooked in a game with 3D and VR off is what was before they were: each call that hooks, in the backend's own code.
+void TestHooksOfOld() {
+    std::printf("-- the hooks that go in as the backend starts\n");
+    const std::multiset<std::string> old{
+        "flashlight.cpp targets[0]", "flashlight.cpp targets[1]", "flashlight.cpp light.updateLights[0]", "flashlight.cpp light.updateLights[0]",
+        "flashlight.cpp light.updateLights[i]", "flashlight.cpp update", "flashlight.cpp updateFlashlight", "reticle.cpp getDrawPosition",
+        "reticle.cpp found.getScreenSize", "reticle.cpp p.method", "reticle.cpp found.sizeGetters[0]", "reticle.cpp found.sizeGetters[1]",
+        "reticle.cpp found.paint", "reticle.cpp at", "reticle.cpp paint", "view_hook.cpp boundary.renderView", "view_hook.cpp carry.calcViewModelView",
+        "view_hook.cpp target",
+    };
+    std::multiset<std::string> now;
+    int late = 0;
+    const std::regex call(R"((?:InstallHookOrThrow|CreateHookOrThrow|MH_CreateHook\w*|CreateHook|ScopedHook|d3d9_reset::Listen|StartAimMarker|ComposeD3D9Frames)\(\s*([^,;)]+))");
+    for (const auto& entry : std::filesystem::directory_iterator(UHT_SOURCE_DIR)) {
+        std::ifstream in(entry.path(), std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const std::string name = entry.path().filename().string();
+        for (std::sregex_iterator m(text.begin(), text.end(), call), end; m != end; ++m) {
+            // eyes.cpp's are those on Direct3D, which wait for FrameBegins to find the late ones in.
+            if (name == "late_hooks.cpp" || name == "eyes.cpp") ++late;
+            else now.insert(name + " " + (*m)[1].str());
+        }
+    }
+    CHECK(now == old);
+    CHECK(late == 4);
+    if (now != old)
+        for (const std::string& n : now)
+            if (!old.contains(n)) std::printf("     new: %s\n", n.c_str());
+}
+
+}  // namespace
+
+void LateHooksTests() {
+    uht::test::Run("TestServerOf", [] { TestServerOf(); });
+    uht::test::Run("TestLate", [] { TestLate(); });
+    uht::test::Run("TestEyes", [] { TestEyes(); });
+    uht::test::Run("TestHooksOfOld", [] { TestHooksOfOld(); });
+}

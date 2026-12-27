@@ -18,9 +18,7 @@
 #include "d3d9_reset.h"
 #include "feature_log.h"
 #include "method.h"
-#include "paths.h"
 #include "stereo/d3d9_check.h"
-#include "stereo/stereo_settings.h"
 #ifdef UHT_DEV_INPUT
 #include "dev_frame9.h"
 #endif
@@ -34,16 +32,22 @@ namespace log = cameraunlock::logging;
 constexpr int kPaintUi = 1, kPaintInGame = 2;
 // How long the first Present may take before 3D says that it sees none.
 constexpr std::uint64_t kMostUnpresentedMs = 20000;
+// Where IDirect3DDevice9 and IDirect3DSwapChain9 have their Present.
+constexpr std::size_t kDevicePresent = 17, kChainPresent = 3;
+// crates/headstart-core/src/status_reasons.toml has it.
+constexpr const char* kOthersServer = "the game is on a server that is not its own";
 
 using Paint = std::uintptr_t(__fastcall*)(UHT_THIS_TYPES, int);
 Paint g_paint = nullptr;
 Eyes* g_eyes = nullptr;
 
+#ifdef UHT_DEV_INPUT
 HMODULE Self() {
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&Self), &self);
     return self;
 }
+#endif
 
 Va Slot(const void* object, int slot) { return (*static_cast<const Va* const*>(object))[slot]; }
 
@@ -53,24 +57,46 @@ void* Answer(void* object, int slot) {
 
 }  // namespace
 
-Eyes::Eyes(const EyesFound& found, double screenUnits, const std::string& notDeep, const std::string& notInside, void (*between)())
-    : found_(found), screenUnits_(screenUnits), notDeep_(notDeep), between_(between), presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn) {
+Eyes::Eyes(const EyesFound& found, double screenUnits, const std::string& notDeep, const std::string& notInside, TwoEyes& frames, std::wstring settingsFile)
+    : found_(found),
+      screenUnits_(screenUnits),
+      notDeep_(notDeep),
+      frames_(frames),
+      presenter_(std::move(settingsFile), {false, false}, &view::PresentOurOwn),
+      hooks_([this] { return Wanted(); }, [this] { return ServerOf(found_.connection); },
+             [this](bool held) {
+                 if (refused_) return;
+                 if (held) feature::Off("stereo", kOthersServer);
+                 else if (notDeep_.empty()) feature::On("stereo");
+                 else feature::Off("stereo", notDeep_);
+             }) {
     if (g_eyes) throw std::logic_error("a second Eyes");
     if (!notInside.empty()) headset_.CannotBe(notInside);
     g_eyes = this;
-    cameraunlock::hooks::InstallHookOrThrow(found.vguiPaint, Paint{&OnPaint}, &g_paint, "the engine's vgui Paint");
+    hooks_.Add({found.vguiPaint, reinterpret_cast<void*>(&OnPaint), reinterpret_cast<void**>(&g_paint), "the engine's vgui Paint",
+                [this](const std::string& why) { Refuse(why); }});
+    if (found.lists)
+        hooks_.Add(WorldListsHook(frames, *found.lists, [this](const std::string& why) { headset_.CannotBe(kPartsMissing + why); }));
+    if (found.blur)
+        hooks_.Add(NoBlurHook(frames, found.blur, [](const std::string& why) { log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", why.c_str()); }));
 }
 
+Eyes::~Eyes() { g_eyes = nullptr; }
+
+// A player who has 3D alone on wants nothing of a game that is not drawn in 3D.
+bool Eyes::Wanted() { return !refused_ && (presenter_.VrOn() || (notDeep_.empty() && presenter_.Wanted())); }
+
 void Eyes::Refuse(const std::string& why) {
-    if (!std::exchange(refused_, true)) feature::Off("stereo", why);
+    if (!refused_.exchange(true)) feature::Off("stereo", why);
     presenter_.Fail("3D: " + why);
     headset_.CannotBe(why);
 }
 
 bool Eyes::FrameBegins() {
     worldDrawn_ = true;
-    const bool up = headset_.Begin(presenter_.VrOn());
-    if (!up && !presenter_.Wanted()) {
+    const bool in = hooks_.Check();
+    const bool up = headset_.Begin(in && presenter_.VrOn());
+    if (!in || (!up && !presenter_.Wanted())) {
         waitingSinceMs_ = 0;
         return false;
     }
@@ -148,7 +174,8 @@ void Eyes::Queue(const Step& step) {
 void Eyes::Functor::Call() { g_eyes->Run(step); }
 
 void Eyes::Run(const Step& step) {
-    if (!device_) return;
+    // One that was queued before the hooks came out, and would put those on the device in again.
+    if (!device_ || !hooks_.In()) return;
     try {
         frame_.reset();
         if (!step.right) return turns_.LeftDone(device_);
@@ -175,11 +202,13 @@ std::uintptr_t __fastcall Eyes::OnPaint(void* self, void* edx, int mode) {
     if (mode & kPaintInGame) g_eyes->RightDrawn();
     // A menu or a load with no world behind it is shown flat, and VR is looked for all the same.
     if (mode & kPaintUi) {
-        g_eyes->between_();
+        g_eyes->frames_.Abandon();
         g_eyes->right_.reset();
         if (!std::exchange(g_eyes->worldDrawn_, false)) {
             g_eyes->FrameBegins();
             g_eyes->worldDrawn_ = false;
+        } else if (!g_eyes->hooks_.Check()) {
+            g_eyes->headset_.Begin(false);
         }
     }
     return g_paint(UHT_PASS, mode);
@@ -194,6 +223,11 @@ void Eyes::BeforeReset(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*) {
 }
 
 bool Eyes::PresentFrame(IDirect3DDevice9* device, const view::Mark& mark) {
+    if (!hooks_.In()) {
+        LetGo(device);
+        return false;
+    }
+    let_ = false;
     Microsoft::WRL::ComPtr<IDirect3DSurface9> screen;
     D3DSURFACE_DESC desc;
     if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &screen)) || FAILED(screen->GetDesc(&desc))) return false;
@@ -212,6 +246,19 @@ bool Eyes::PresentFrame(IDirect3DDevice9* device, const view::Mark& mark) {
     if (GetModuleFileNameW(Self(), dll, MAX_PATH)) dev::SaveFrameIfAsked(device, std::filesystem::path(dll).parent_path().wstring());
 #endif
     return drawn;
+}
+
+// The hooks on the device go out behind the game's own.
+void Eyes::LetGo(IDirect3DDevice9* device) {
+    if (std::exchange(let_, true)) return;
+    frame_.reset();
+    turns_.LetGo();
+    headset_.Down();
+    presenter_.LetGo();
+    void* const* const methods = *reinterpret_cast<void***>(device);
+    Microsoft::WRL::ComPtr<IDirect3DSwapChain9> chain;
+    void* const chainPresent = SUCCEEDED(device->GetSwapChain(0, &chain)) ? (*reinterpret_cast<void***>(chain.Get()))[kChainPresent] : nullptr;
+    hooks_.AlsoOut({methods[d3d9_reset::kResetSlot], methods[kDevicePresent], chainPresent});
 }
 
 bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, const view::Mark& mark) {

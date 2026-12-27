@@ -188,6 +188,8 @@ photo = ["NVIDIA Ansel's photo mode is up", "photo mode is open", "photo mode is
 toggled_off = ["head tracking toggled off", "tracking toggled off"]
 tracker = ["no tracker data", "no tracker data yet", "the tracker sent a pose that is not finite"]
 anticheat = ["anti-cheat found running"]
+# Said of 3D and VR alone (native/source/src/eyes.cpp). Head tracking has its own gates.
+others_server = ["the game is on a server that is not its own"]
 
 # How reasons in the backends' code start that go on with a name, a number or a cause.
 [starts]

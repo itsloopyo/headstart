@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <cameraunlock/logging/file_log.h>
@@ -361,19 +362,19 @@ void HookViewModelCarry(const source::ViewModelCarry& carry, bool weaponViewIn, 
     if (!noCarry.empty()) log::Line("weapon: the view model is not carried: %s", noCarry.c_str());
 }
 
-// Why nobody can stand inside the game, where a lens could not be given all that it sees.
-std::string HookWorldLists(const source::RendererPush& push) {
+// Nothing, with why nobody can stand inside the game, where a lens could not be given all that it sees.
+std::optional<source::ListCalls> FindListCalls(const source::RendererPush& push, std::string& notInside) {
     try {
         if (!push.holder) throw std::runtime_error("the renderer's Push3DView was not found");
-        source::InstallWorldLists(push, *g_engine);
-        return {};
+        return source::FindListCalls(push, *g_engine);
     } catch (const std::exception& e) {
-        return std::string("rooms seen through a doorway would have parts missing: ") + e.what();
+        notInside = source::kPartsMissing + std::string(e.what());
+        return std::nullopt;
     }
 }
 
 // 3D and VR are extras on top of tracking, as collision is: a game without what they take goes on flat.
-void InstallEyes(const std::string& notDeep, const std::string& notInside) {
+void InstallEyes(const std::string& notDeep, const std::string& notInside, std::optional<source::ListCalls> lists) {
     // A game that is not drawn in 3D can still have the player inside it, unless it says otherwise.
     std::string why = notInside.empty() ? std::string{} : notDeep;
     const auto found = [&]() -> std::optional<source::EyesFound> {
@@ -381,6 +382,8 @@ void InstallEyes(const std::string& notDeep, const std::string& notInside) {
         const auto fields = source::FindEyeFields(*g_engine, why);
         if (!fields) return std::nullopt;
         f.fields = *fields;
+        f.connection = source::FindConnection(*g_engine, g_engine->Methods(g_engineClient->Vtable(), source::kEngineClientSlots), g_engineClient->IsInGameAt(), why);
+        if (!f.connection.channelVtable) return std::nullopt;
         const source::Image materials(reinterpret_cast<std::uintptr_t>(WaitForModule(L"materialsystem.dll")));
         const char* name = nullptr;
         f.materials = source::Interface(L"materialsystem.dll", {"VMaterialSystem081", "VMaterialSystem080"}, name);
@@ -399,14 +402,12 @@ void InstallEyes(const std::string& notDeep, const std::string& notInside) {
     };
     try {
         if (why.empty())
-            if (const auto f = found()) {
+            if (auto f = found()) {
+                f->lists = std::move(lists);
                 std::string noBlur;
-                try {
-                    if (const source::Va blur = source::FindMotionBlur(*g_client, noBlur)) source::InstallNoBlur(blur, *g_client);
-                } catch (const std::exception& e) {
-                    noBlur = e.what();
-                }
-                if (!noBlur.empty()) log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());
+                f->blur = source::FindMotionBlur(*g_client, noBlur);
+                if (f->blur) log::Line("3d: the game's motion blur at client RVA 0x%x is to be left out while both eyes are drawn", Rva(*g_client, f->blur));
+                else log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());
                 source::InstallEyes(*f, notInside);
                 if (notDeep.empty()) feature::On("stereo");
                 else feature::Off("stereo", notDeep);
@@ -520,10 +521,11 @@ void RunBackend(HMODULE self) {
     InstallCrosshairs(crosshairs, crosshairWanted, marker, reticleCm);
     InstallLights(lights, config.light.multiplier);
     // Before the weapon's hook, as the renderer's Push3DView is read for it.
-    if (notInside.empty()) notInside = HookWorldLists(push);
+    std::optional<source::ListCalls> lists;
+    if (notInside.empty()) lists = FindListCalls(push, notInside);
     const bool weaponViewIn = HookWeaponView(push, noWeaponView, weaponDeclared);
     HookViewModelCarry(carry, weaponViewIn, noCarry);
-    InstallEyes(notDeep, notInside);
+    InstallEyes(notDeep, notInside, std::move(lists));
 #ifdef UHT_DEV_INPUT
     dev::StartIsolatedInputIfAsked(dir);
 #endif

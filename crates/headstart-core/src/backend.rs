@@ -94,6 +94,8 @@ pub enum Why {
     ToggledOff,
     Tracker,
     Anticheat,
+    /// 3D and VR are for games on the player's own computer, and this one is on another's server.
+    OthersServer,
     /// The player is inside the game with a VR headset on, whose view no tracker moves.
     Inside,
     /// The same, where the game shows something else than the scene around the player.
@@ -155,6 +157,8 @@ pub struct Feature {
     pub name: String,
     /// `None` when the feature is on; why not when it is off.
     pub off: Option<String>,
+    /// What `off` comes down to for the player, where status_reasons.toml has it.
+    pub why: Option<Why>,
     /// What the game draws with, where 3D is off because it does not go with that.
     pub renderer: Option<String>,
     /// It is off because something the profile counts on was not found or stopped working, not
@@ -179,8 +183,8 @@ fn unusable_renderer(why: &str) -> Option<String> {
 /// What follows `feature: ` in a log line: `<name> on` or `<name> off: <reason>`.
 fn parse_feature(rest: &str) -> Option<Feature> {
     match rest.split_once(' ') {
-        Some((name, "on")) => Some(Feature { name: name.to_string(), off: None, renderer: None, failed: false }),
-        Some((name, state)) => state.strip_prefix("off: ").map(|why| Feature { name: name.to_string(), off: Some(why.to_string()), renderer: unusable_renderer(why), failed: false }),
+        Some((name, "on")) => Some(Feature { name: name.to_string(), off: None, why: None, renderer: None, failed: false }),
+        Some((name, state)) => state.strip_prefix("off: ").map(|why| Feature { name: name.to_string(), off: Some(why.to_string()), why: Some(Why::of(why)).filter(|w| *w != Why::Other), renderer: unusable_renderer(why), failed: false }),
         None => None,
     }
 }
@@ -412,9 +416,9 @@ mod tests {
         assert_eq!(
             s.features,
             vec![
-                Feature { name: "crosshair".into(), off: Some("no profile names the game's crosshair".into()), renderer: None, failed: false },
-                Feature { name: "lean-collision".into(), off: Some("LineTraceSingle was not found".into()), renderer: None, failed: false },
-                Feature { name: "head".into(), off: Some("no profile names the character's head bones".into()), renderer: None, failed: false },
+                Feature { name: "crosshair".into(), off: Some("no profile names the game's crosshair".into()), why: None, renderer: None, failed: false },
+                Feature { name: "lean-collision".into(), off: Some("LineTraceSingle was not found".into()), why: None, renderer: None, failed: false },
+                Feature { name: "head".into(), off: Some("no profile names the character's head bones".into()), why: None, renderer: None, failed: false },
             ]
         );
     }
@@ -433,6 +437,17 @@ mod tests {
             }
         }
         assert_eq!(renderer("[1] feature: stereo off: this Unity does not say when a frame is drawn\n"), None);
+    }
+
+    #[test]
+    fn says_that_3d_is_off_for_anothers_server_until_the_player_has_left_it() {
+        let on = "[1] feature: stereo on\n";
+        let off = "[2] feature: stereo off: the game is on a server that is not its own\n";
+        let why = |log: &str| parse_status(log).features.remove(0).why;
+        assert_eq!(why(on), None);
+        assert_eq!(why(&format!("{on}{off}")), Some(Why::OthersServer));
+        assert_eq!(why(&format!("{on}{off}{on}")), None);
+        assert_eq!(why("[1] feature: stereo off: no code in engine.dll does that\n"), None);
     }
 
     #[test]

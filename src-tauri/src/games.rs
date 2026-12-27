@@ -543,7 +543,7 @@ pub(crate) mod tests {
     fn a_package_draws_for_vr_once_it_has_said_so() {
         let said = |features: &[(&str, Option<&str>)]| {
             let mut status = backend::Status::default();
-            status.features = features.iter().map(|(name, off)| backend::Feature { name: name.to_string(), off: off.map(Into::into), renderer: None, failed: false }).collect();
+            status.features = features.iter().map(|(name, off)| backend::Feature { name: name.to_string(), off: off.map(Into::into), why: None, renderer: None, failed: false }).collect();
             draws_for_vr(&status)
         };
         assert!(said(&[("head", None), ("vr", None)]));

@@ -107,9 +107,9 @@ describe("a game's page", () => {
 
   it("warns what an aim part that failed does to the game, and not about one the game lacks", async () => {
     const features = [
-      { name: "crosshair", off: "the HUD was not found", renderer: null, failed: true },
-      { name: "aim", off: "the fire routine was not found", renderer: null, failed: true },
-      { name: "pick", off: "the game has none", renderer: null, failed: false },
+      { name: "crosshair", off: "the HUD was not found", why: null, renderer: null, failed: true },
+      { name: "aim", off: "the fire routine was not found", why: null, renderer: null, failed: true },
+      { name: "pick", off: "the game has none", why: null, renderer: null, failed: false },
     ];
     const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features };
     ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
@@ -201,7 +201,7 @@ describe("a game's page", () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
     const info = { ...game(null).info!, stereo: true };
     const off = "the game draws with Vulkan, and 3D needs Direct3D 9, 11 or 12";
-    const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, renderer: "Vulkan", failed: false }] };
+    const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, why: null, renderer: "Vulkan", failed: false }] };
     ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", play_picks_renderer: true, closed: null });
     const turn = async (enabled: boolean) => {
       ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled }, vr: { ...vrOff(), enabled } } });
@@ -226,7 +226,7 @@ describe("a game's page", () => {
     const line = "3D does not work in this game yet.";
     const info = { ...game(null).info!, stereo: true };
     const found = (off: string | null) => {
-      const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, renderer: null, failed: false }] };
+      const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features: [{ name: "stereo", off, why: null, renderer: null, failed: false }] };
       ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
     };
     ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled: true }, vr: vrOff() } });
@@ -239,6 +239,26 @@ describe("a game's page", () => {
     await render(game(null, { pid: 4322, info, backend_loaded: true }));
     expect(container.textContent).not.toContain(line);
     expect(container.textContent).toContain("The game can be drawn in 3D");
+  });
+
+  it("says why 3D and VR are off on another's server, and not that they do not work", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    const info = { ...game(null).info!, stereo: true };
+    const features = [{ name: "stereo", off: "the game is on a server that is not its own", why: "others_server", renderer: null, failed: false }];
+    const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features };
+    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
+    const turn = async (deep: boolean, vr: boolean) => {
+      ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled: deep }, vr: { ...vrOff(), enabled: vr } } });
+      await act(() => loadSettings());
+    };
+    await turn(false, false);
+    await render(game(null, { info, backend_loaded: true }));
+    expect(container.textContent).not.toContain("someone else's server");
+    for (const [deep, vr] of [[true, false], [false, true], [true, true]] as const) {
+      await turn(deep, vr);
+      expect(container.textContent!.split("3D and VR are off: you are on someone else's server.")).toHaveLength(2);
+      expect(container.textContent).not.toContain("does not work in this game yet");
+    }
   });
 
   it("turns any other game on at once", async () => {

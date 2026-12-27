@@ -55,7 +55,7 @@ mod tests {
 
     fn stereo(off: Option<&str>, renderer: Option<&str>, play_picks_renderer: bool) -> Option<Read> {
         let mut status = Status::default();
-        status.features.push(Feature { name: "stereo".into(), off: off.map(Into::into), renderer: renderer.map(Into::into), failed: false });
+        status.features.push(Feature { name: "stereo".into(), off: off.map(Into::into), why: None, renderer: renderer.map(Into::into), failed: false });
         Some(Read::of(status, play_picks_renderer))
     }
 

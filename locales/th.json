@@ -943,6 +943,7 @@
   "status.why.no_player": "Head Tracking รออยู่: ยังไม่มีตัวละครของผู้เล่นในเกม",
   "status.why.not_playing": "Head Tracking รออยู่: คุณยังไม่ได้เริ่มเล่น",
   "status.why.other": "Head Tracking รออยู่",
+  "status.why.others_server": "3D และ VR ปิดอยู่: คุณอยู่ในเซิร์ฟเวอร์ของคนอื่น HeadStart ใช้ 3D และ VR เฉพาะในเกมที่รันบนคอมพิวเตอร์ของคุณเองเท่านั้น",
   "status.why.paused": "Head Tracking รออยู่: เกมหยุดชั่วคราว",
   "status.why.photo": "Head Tracking รออยู่: คุณอยู่ในโหมดถ่ายภาพ",
   "status.why.screen": "Head Tracking รออยู่: มีหน้าจออื่นเปิดอยู่ในเกม",

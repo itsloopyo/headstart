@@ -169,6 +169,7 @@ export type WhyKind =
   | "toggled_off"
   | "tracker"
   | "anticheat"
+  | "others_server"
   | "inside"
   | "inside_flat"
   | "other";
@@ -180,6 +181,8 @@ export interface Feature {
   name: string;
   /** Null when the feature is on; why not when it is off. */
   off: string | null;
+  /** What `off` comes down to, where the page says it in the player's language. */
+  why: WhyKind | null;
   /** What the game draws with, where 3D is off because it does not go with that. */
   renderer: string | null;
   /** Off because something the game's profile counts on was not found or stopped working. */

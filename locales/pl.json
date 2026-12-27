@@ -1001,6 +1001,7 @@
   "status.why.no_player": "Śledzenie głowy czeka: w grze nie ma jeszcze postaci gracza.",
   "status.why.not_playing": "Śledzenie głowy czeka: rozgrywka jeszcze się nie zaczęła.",
   "status.why.other": "Śledzenie głowy czeka.",
+  "status.why.others_server": "3D i VR są wyłączone: grasz na cudzym serwerze. HeadStart używa ich tylko w grach, które działają na twoim własnym komputerze.",
   "status.why.paused": "Śledzenie głowy czeka: gra jest wstrzymana.",
   "status.why.photo": "Śledzenie głowy czeka: jesteś w trybie foto.",
   "status.why.screen": "Śledzenie głowy czeka: w grze jest otwarty jakiś ekran.",

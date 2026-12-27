@@ -972,6 +972,7 @@
   "status.why.no_player": "Kafa takibi bekliyor: oyunda henüz oyuncu karakteri yok.",
   "status.why.not_playing": "Kafa takibi bekliyor: henüz oyuna girmedin.",
   "status.why.other": "Kafa takibi bekliyor.",
+  "status.why.others_server": "3D ve VR kapalı: başkasının sunucusundasın. HeadStart bunları yalnızca kendi bilgisayarında çalışan oyunlarda kullanır.",
   "status.why.paused": "Kafa takibi bekliyor: oyun duraklatıldı.",
   "status.why.photo": "Kafa takibi bekliyor: fotoğraf modundasın.",
   "status.why.screen": "Kafa takibi bekliyor: oyunda bir ekran açık.",

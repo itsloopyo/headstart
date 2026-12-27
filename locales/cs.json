@@ -1001,6 +1001,7 @@
   "status.why.no_player": "Head tracking čeká: ve hře zatím není tvoje postava.",
   "status.why.not_playing": "Head tracking čeká: ještě nehraješ.",
   "status.why.other": "Head tracking čeká.",
+  "status.why.others_server": "3D a VR jsou vypnuté: jsi na cizím serveru. HeadStart je používá jen ve hrách, které běží na tvém vlastním počítači.",
   "status.why.paused": "Head tracking čeká: hra je pozastavená.",
   "status.why.photo": "Head tracking čeká: jsi ve fotorežimu.",
   "status.why.screen": "Head tracking čeká: ve hře je otevřené nějaké okno.",

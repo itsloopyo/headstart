@@ -85,6 +85,7 @@ public:
     explicit EngineClient(const Image& engine);
     const char* Interface() const { return name_; }
     int IsInGameSlot() const { return inGameSlot_; }
+    Va IsInGameAt() const { return reinterpret_cast<Va>(isInGame_); }
     Va Vtable() const { return *static_cast<const Va*>(self_); }
     Va GetMaxClientsAt() const { return reinterpret_cast<Va>(getMaxClients_); }
     Va GetLocalPlayerAt() const { return reinterpret_cast<Va>(getLocalPlayer_); }

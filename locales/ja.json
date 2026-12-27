@@ -943,6 +943,7 @@
   "status.why.no_player": "ヘッドトラッキング待機中：プレイヤーキャラクターがまだいません。",
   "status.why.not_playing": "ヘッドトラッキング待機中：まだプレイが始まっていません。",
   "status.why.other": "ヘッドトラッキング待機中です。",
+  "status.why.others_server": "3DとVRはオフです：他の人のサーバーに接続しています。HeadStartが3DとVRを使うのは、自分のPCで動いているゲームだけです。",
   "status.why.paused": "ヘッドトラッキング待機中：ゲームがポーズ中です。",
   "status.why.photo": "ヘッドトラッキング待機中：フォトモード中です。",
   "status.why.screen": "ヘッドトラッキング待機中：ゲーム内で画面が開いています。",

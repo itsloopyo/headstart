@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -121,7 +122,7 @@ public:
     TwoEyes(const TwoEyes&) = delete;
     TwoEyes& operator=(const TwoEyes&) = delete;
 
-    void Show(Screen* screen) { screen_ = screen; }
+    void Show(Screen* screen) { screen_.store(screen); }
 
     // One RenderView of the game's, which `draw` is.
     void DrawFrame(std::uint8_t* setup, int whatToDraw, const Draw& draw);
@@ -171,7 +172,9 @@ private:
 
     Game& game_;
     const Scale scale_;
-    Screen* screen_ = nullptr;
+    Screen* Shown() const { return screen_.load(); }
+
+    std::atomic<Screen*> screen_{nullptr};
 
     const Drawing* outermost_ = nullptr;
     std::optional<EyeDrawn> eye_;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -24,6 +26,7 @@
 #include "feature_log.h"
 #include "game_fov.h"
 #include "method.h"
+#include "paths.h"
 #include "pose_applier.h"
 #include "two_eyes.h"
 #include "view_setup.h"
@@ -534,52 +537,6 @@ void* PushDetour(int arguments, int view) {
     return nullptr;
 }
 
-// The renderer's method that lists what the world draws.
-WorldLists g_lists;
-void* g_push3d = nullptr;  // the renderer's Push3DView, ours and all
-int g_pushedView = 0;      // which of its arguments is the view
-using List = std::uintptr_t(__fastcall*)(UHT_THIS_TYPES, Arg<0>, Arg<1>, Arg<2>, Arg<3>, Arg<4>, Arg<5>);
-List g_list = nullptr;
-
-template <std::size_t... I>
-void CallPush(void* renderer, const std::uintptr_t* arguments, std::index_sequence<I...>) {
-    reinterpret_cast<void(__fastcall*)(UHT_THIS_TYPES, Arg<I>...)>(g_push3d)(UHT_ON(renderer), arguments[I]...);
-}
-
-void PushWhole(void* renderer, const std::uint8_t* view) {
-    // With nothing drawn, the target and the depth texture are not looked at, nor is the context where there is one.
-    std::array<std::uintptr_t, 6> a{};
-    a[static_cast<std::size_t>(g_pushedView)] = reinterpret_cast<std::uintptr_t>(view);
-    a[static_cast<std::size_t>(g_pushedView) + 1] = kNoDraw;
-    if (g_lists.pushArguments == 6) CallPush(renderer, a.data(), std::make_index_sequence<6>{});
-    else CallPush(renderer, a.data(), std::make_index_sequence<5>{});
-}
-
-void PopWhole(void* renderer) {
-    // It answers the planes of the view below, which the caller has already. No branch's take more.
-    alignas(16) std::array<std::uint8_t, 0x400> planes;
-    const auto to = reinterpret_cast<std::uintptr_t>(planes.data());
-    if (g_lists.popArguments == 2) reinterpret_cast<void(__fastcall*)(UHT_THIS_TYPES, Arg<0>, Arg<1>)>(g_lists.pop)(UHT_ON(renderer), 0, to);
-    else reinterpret_cast<void(__fastcall*)(UHT_THIS_TYPES, Arg<0>)>(g_lists.pop)(UHT_ON(renderer), to);
-}
-
-std::uintptr_t __fastcall ListDetour(UHT_THIS, Arg<0> a, Arg<1> b, Arg<2> c, Arg<3> d, Arg<4> e, Arg<5> f) {
-    const auto* const top = reinterpret_cast<const std::uint8_t*(__fastcall*)(UHT_THIS_TYPES)>(g_lists.current)(UHT_ON(self));
-    std::uintptr_t answer = 0;
-    g.frames->ListWorld(
-        top, g_lists.viewSize, [&](const std::uint8_t* whole) { PushWhole(self, whole); }, [&] { PopWhole(self); },
-        [&] { answer = g_list(UHT_PASS, a, b, c, d, e, f); });
-    return answer;
-}
-
-// The view the client last blurred by is the other eye's.
-using Blur = void(__cdecl*)(Arg<0>, Arg<1>, Arg<2>, Arg<3>, Arg<4>, Arg<5>, Arg<6>, Arg<7>);
-Blur g_blur = nullptr;
-
-void __cdecl BlurDetour(Arg<0> a, Arg<1> b, Arg<2> c, Arg<3> d, Arg<4> e, Arg<5> f, Arg<6> h, Arg<7> i) {
-    if (!g.frames->Twice()) g_blur(a, b, c, d, e, f, h, i);
-}
-
 }  // namespace
 
 const std::optional<FrameViews>& LastFrame() {
@@ -667,25 +624,21 @@ Renderer RendererOf(const RendererPush& push, const Image& engine) {
 
 }  // namespace
 
-void InstallWorldLists(const RendererPush& push, const Image& engine) {
+ListCalls FindListCalls(const RendererPush& push, const Image& engine) {
     const Renderer renderer = RendererOf(push, engine);
     const std::size_t slot = push.offset / sizeof(Va);
     std::string why;
-    g_lists = FindWorldLists(engine, engine.Methods(reinterpret_cast<Va>(renderer.vtable), 64), slot, why);
-    if (!g_lists.build) throw std::runtime_error(why);
-    if (g_lists.viewSize > TwoEyes::kMostView) throw std::runtime_error("the renderer's views are " + Hex(g_lists.viewSize) + " bytes long");
-    g_push3d = reinterpret_cast<void*>(renderer.vtable[slot]);
-    g_pushedView = FindPushedView(engine, renderer.vtable[slot]);
-    if (g_lists.pushArguments != 5 + g_pushedView || g_pushedView > 1)
-        throw std::runtime_error("the renderer's Push3DView takes " + std::to_string(g_lists.pushArguments) + " arguments with the view argument " + std::to_string(g_pushedView + 1));
-    cameraunlock::hooks::InstallHookOrThrow(g_lists.build, List{&ListDetour}, &g_list, "the renderer's BuildWorldLists");
+    ListCalls c;
+    c.lists = FindWorldLists(engine, engine.Methods(reinterpret_cast<Va>(renderer.vtable), 64), slot, why);
+    if (!c.lists.build) throw std::runtime_error(why);
+    if (c.lists.viewSize > TwoEyes::kMostView) throw std::runtime_error("the renderer's views are " + Hex(c.lists.viewSize) + " bytes long");
+    c.push3d = renderer.vtable[slot];
+    c.pushedView = FindPushedView(engine, c.push3d);
+    if (c.lists.pushArguments != 5 + c.pushedView || c.pushedView > 1)
+        throw std::runtime_error("the renderer's Push3DView takes " + std::to_string(c.lists.pushArguments) + " arguments with the view argument " + std::to_string(c.pushedView + 1));
     log::Line("3d: what the world draws for a lens is listed by the whole view: the renderer's method at engine RVA 0x%x, with its views of 0x%x bytes",
-              static_cast<unsigned>(g_lists.build - engine.Base()), g_lists.viewSize);
-}
-
-void InstallNoBlur(Va blur, const Image& client) {
-    cameraunlock::hooks::InstallHookOrThrow(blur, Blur{&BlurDetour}, &g_blur, "the client's motion blur");
-    log::Line("3d: the game's motion blur at client RVA 0x%x is left out while both eyes are drawn", static_cast<unsigned>(blur - client.Base()));
+              static_cast<unsigned>(c.lists.build - engine.Base()), c.lists.viewSize);
+    return c;
 }
 
 void InstallWeaponView(const RendererPush& push, const Image& engine, bool declared) {
@@ -718,9 +671,26 @@ void InstallWeaponView(const RendererPush& push, const Image& engine, bool decla
               static_cast<unsigned>(target - engine.Base()), arguments, view + 1);
 }
 
+namespace {
+
+HMODULE ThisModule() {
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&ThisModule), &self);
+    return self;
+}
+
+}  // namespace
+
 void InstallEyes(const EyesFound& found, const std::string& notInside) {
-    g.eyes = new Eyes(found, g.profile.stereo.screenM * 100 / kInchToCm, g.profile.stereo.off, notInside, [] { g.frames->Abandon(); });
+    g.eyes = new Eyes(found, g.profile.stereo.screenM * 100 / kInchToCm, g.profile.stereo.off, notInside, *g.frames,
+                      stereo::SettingsFile(paths::ForModule(ThisModule())));
     g.frames->Show(g.eyes);
+    std::thread([] {
+        for (;;) {
+            g.eyes->Look();
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        }
+    }).detach();
 }
 
 }  // namespace uht::source
