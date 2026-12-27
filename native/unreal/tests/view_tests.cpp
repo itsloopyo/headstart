@@ -1549,11 +1549,11 @@ void TestAbzuLook() {
     CHECK(is(look, -80, 140));
     CHECK(!look.Start(false, {-88, 0, 0}, body(0)) && is(look, -80, 0));
 
-    abzu::BodyCheck check;
     const auto turned = [](bool x, bool y) { return abzu::TurnedBy({3, 2}, x, y); };
     CHECK(turned(false, true).right == 3 && turned(false, true).up == 2);
     CHECK(turned(true, true).right == -3 && turned(true, false).up == -2);
 
+    abzu::BodyCheck check;
     CHECK(!check.Passed() && !check.Broken());
     for (int i = 1; i < abzu::BodyCheck::kFailures; ++i) check.Seen(false);
     CHECK(!check.Passed() && !check.Broken());
@@ -1602,6 +1602,32 @@ void TestAbzuStep() {
     swim = 0.1f;
     abzu::Swim(body, before, stroke, view, {0, 0}, swim, 0.02, [] {});
     CHECK(swim == 0.1f);
+
+    // Who has the diver. In a mode that is not steered, and none of whose steps was found, the game has.
+    using abzu::Moves;
+    const abzu::Modes modes{1, 2, 3, 5}, waterOnly{1, 0, 0, 0};
+    CHECK(abzu::MovesIn(1, modes, false) == Moves::Swum && abzu::MovesIn(2, modes, false) == Moves::SwumLevel);
+    CHECK(abzu::MovesIn(3, modes, false) == Moves::Walked && abzu::MovesIn(5, modes, false) == Moves::Walked);
+    CHECK(abzu::MovesIn(4, modes, false) == Moves::ByGame);
+    CHECK(abzu::MovesIn(1, modes, true) == Moves::ByGame && abzu::MovesIn(3, modes, true) == Moves::ByGame);
+    CHECK(abzu::MovesIn(0, waterOnly, false) == Moves::ByGame && abzu::MovesIn(2, waterOnly, false) == Moves::ByGame);
+
+    // Walking to the view's left in an air pocket: the game turns the body that way, and it is drawn facing the view.
+    abzu::Turn(body, view);
+    bool walks = true;
+    const auto walk = [&] {
+        abzu::Walk(body, 90, 0.02, [&] {
+            CHECK(std::fabs(yaw(body) - 90) < 1e-3);
+            abzu::Turn(body, cu::QuatFromEulerDeg(0, 0, 0));
+        }, [&] { return walks; });
+    };
+    walk();
+    walk();
+    CHECK(std::fabs(yaw(body) - 90) < 1e-3);
+    // Climbing out, it is as the game has it.
+    walks = false;
+    walk();
+    CHECK(std::fabs(yaw(body)) < 1e-3);
 }
 
 void TestSeenVolume() {
@@ -2238,6 +2264,7 @@ int main() {
     uht::test::Run("TestStandingLens", [] { TestStandingLens(); });
     uht::test::Run("TestStandingMark", [] { TestStandingMark(); });
     uht::test::Run("TestAbzuStroke", [] { TestAbzuStroke(); });
+    uht::test::Run("TestCopyAround", [] { TestCopyAround(); });
     uht::test::Run("TestAbzuLook", [] { TestAbzuLook(); });
     uht::test::Run("TestAbzuStep", [] { TestAbzuStep(); });
     uht::test::Run("TestSeenVolume", [] { TestSeenVolume(); });

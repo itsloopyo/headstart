@@ -196,8 +196,35 @@ void Swim(Body& body, Before& before, Stroke& stroke, const cu::FQuat4d& view, c
     Turn(body, TurnedTo(turned, view, seconds));
 }
 
-// Whether the code in `bytes` reaches fields at every one of `offsets` from a register, which tells the open water
-// step from the rest of what its class can do.
+// The movement's own mode for each of these, null where it is not there to be steered.
+struct Modes {
+    std::uintptr_t openWater = 0, surface = 0, air = 0, afloat = 0;
+};
+
+// Who moves the diver, and how.
+enum class Moves { ByGame, Swum, SwumLevel, Walked };
+
+// By the mode the diver is in, and whether a script or something it is drawn to has it. In every other mode, as riding,
+// in a tunnel, tumbling or flipping, the game turns the body and the view goes round with it.
+inline Moves MovesIn(std::uintptr_t mode, const Modes& modes, bool taken) {
+    if (!mode || taken) return Moves::ByGame;
+    if (mode == modes.openWater) return Moves::Swum;
+    if (mode == modes.surface) return Moves::SwumLevel;
+    return mode == modes.air || mode == modes.afloat ? Moves::Walked : Moves::ByGame;
+}
+
+// The game's own `step` of `seconds` in an air pocket or afloat. It moves the diver by the view already, each way the
+// keys push, and turns the body that way from a heading it keeps apart. So only the body that is drawn is turned to the
+// view. `walks` says after the step that the diver does no more than walk or float along.
+template <class Step, class Walks>
+void Walk(Body& body, double viewYaw, double seconds, Step step, Walks walks) {
+    const cu::FQuat4d turned = TurnOf(body);
+    step();
+    if (walks()) Turn(body, TurnedTo(turned, cu::QuatFromEulerDeg(0, viewYaw, 0), seconds));
+}
+
+// Whether the code in `bytes` reaches fields at every one of `offsets` from a register, which tells a
+// mode's step from the rest of what its class can do.
 inline bool Reaches(const std::vector<std::uint8_t>& bytes, const std::vector<std::int32_t>& offsets) {
     return std::all_of(offsets.begin(), offsets.end(), [&](std::int32_t offset) {
         for (std::size_t i = 1; i + 4 <= bytes.size(); ++i) {
