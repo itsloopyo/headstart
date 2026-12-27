@@ -1357,7 +1357,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
             const auto sight = [&](const vr::View& of) {
                 return headset::SightOfHud(view, of.panel, base, head.at, static_cast<double>(window->cx) / window->cy);
             };
-            g_hudSight = {sight(*g_headset->OfHud()), sight(view), {clean, base}, g_frames[0]};
+            g_hudSight = {sight(*g_headset->OfHud()), sight(view), {clean, base}, view.head, g_frames[0]};
         }
         const std::array<headset::Place, 2>& eyes =
             g_standing.emplace(std::array{headset::EyeOf(view, 0, head, cmPerMetre), headset::EyeOf(view, 1, head, cmPerMetre)});

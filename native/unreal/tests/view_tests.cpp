@@ -1081,6 +1081,13 @@ void TestStandingPlaces() {
     head = headset::Head(v, base, clean, {0, 0, 0});
     CHECK(Is(cu::QuatRotateVec(head.turn, {1, 0, 0}), {1, 0, 0}));
     CHECK(Is(headset::EyeOf(v, 1, head, 100).at, {1000, 2003.2, 300}));
+    const auto tilted = headset::Base({30, 90, 0});
+    const auto pitched = headset::Head(v, tilted, clean, lean);
+    CHECK(Is(pitched.at, {990, 2030, 320}));
+    CHECK(Is(cu::QuatRotateVec(pitched.turn, {1, 0, 0}), {std::sqrt(0.75), 0, 0.5}));
+    CHECK(Is(cu::QuatRotateVec(pitched.turn, {0, 1, 0}), {0, 1, 0}));
+    const auto hud = headset::SightOfHud(v, v.head.turn, tilted, pitched.at, 1);
+    CHECK(Is(cu::QuatRotateVec(hud.from.turn, {1, 0, 0}), {std::sqrt(0.75), 0, 0.5}));
     // An eye that is turned out of the head's own direction, as in a headset with canted panels.
     SetTurn(v.eyes[1].fromHead, 1, -10);
     CHECK(Near(cu::QuatToRotator(headset::EyeOf(v, 1, head, 100).turn).Yaw, 10, 1e-2));
@@ -1149,7 +1156,7 @@ void TestHudSightCarried() {
     };
     const cu::FVector was{1000, 2000, 300}, now{1040, 1990, 320};
     const cu::FQuat4d base = headset::Base({-20, 90, 0}), turned = headset::Base({10, 130, 0});
-    const headset::Place got = headset::Carried(sight(was, base), {was, base}, {now, turned}), want = sight(now, turned);
+    const headset::Place got = headset::Carried(sight(was, base), {was, base}, {now, turned}, v.head), want = sight(now, turned);
     CHECK(Near(got.at.X, want.at.X, 1e-6) && Near(got.at.Y, want.at.Y, 1e-6) && Near(got.at.Z, want.at.Z, 1e-6));
     CHECK(Near(std::fabs(got.turn.X * want.turn.X + got.turn.Y * want.turn.Y + got.turn.Z * want.turn.Z + got.turn.W * want.turn.W), 1, 1e-9));
 }
@@ -1158,6 +1165,7 @@ void TestHudSightCarried() {
 void TestHudSights() {
     vr::View v = StandingView();
     v.head.at[0] = 0.3f, v.head.at[1] = -0.1f, v.head.at[2] = 0.2f;
+    SetTurn(v.head, 1, 60);
     vr::Pose before{}, own{};
     SetTurn(before, 0, -45);
     SetTurn(own, 1, 60);
@@ -1171,7 +1179,7 @@ void TestHudSights() {
                Near(a.aside[0], b.aside[0], 1e-9) && Near(a.aside[1], b.aside[1], 1e-9);
     };
     const headset::Place was{{1000, 2000, 300}, headset::Base({-20, 90, 0})}, now{{1040, 1990, 320}, headset::Base({10, 130, 0})};
-    const headset::HudSights sights{sight(before, was), sight(own, was), was, 7};
+    const headset::HudSights sights{sight(before, was), sight(own, was), was, v.head, 7};
     // The clean eye it is asked for has gone on in both.
     CHECK(same(sights.In(7, now), sight(before, was)) && !same(sights.In(7, now), sight(own, was)));
     CHECK(same(sights.In(8, now), sight(own, now)) && !same(sights.In(8, now), sight(before, now)));

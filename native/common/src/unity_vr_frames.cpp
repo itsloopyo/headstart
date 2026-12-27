@@ -320,15 +320,15 @@ float FieldOfView(int eye, float aspect) { return FieldAround(EdgesOf(eye), aspe
 
 Sight SightOf(bool hud, const Vector3& from, const Quaternion& level, float scale, float aspect) {
     const vr::View& v = g_frame.view;
+    if (hud) return SightOfHud(from, level, g_frame.panel, v.head, scale, aspect);
     const Vector3 head = FromOpenXr(v.head.at);
-    if (hud) return SightOfHud(from, level, g_frame.panel, head, scale, aspect);
     const Vector3 lean{head.x * scale, head.y * scale, head.z * scale};
     const Placed eyes[2]{EyeInWorld(from, level, lean, v.head, v.eyes[0].fromHead, scale), EyeInWorld(from, level, lean, v.head, v.eyes[1].fromHead, scale)};
     return SightOfEyes(eyes, {EdgesOf(0), EdgesOf(1)}, static_cast<float>(v.width) / static_cast<float>(v.height));
 }
 
 OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, float scale, float reach, float across) {
-    return unity::CanvasOnPanel(eye, from, level, g_frame.panel, scale, reach, across);
+    return unity::CanvasOnPanel(eye, from, level, g_frame.panel, g_frame.view.head, scale, reach, across);
 }
 
 EventFn Events() { return &Event; }

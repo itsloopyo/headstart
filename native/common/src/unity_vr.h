@@ -46,10 +46,15 @@ inline Quaternion Level(const Quaternion& q, const Vector3& up) {
     return Times(upright, {l[0], l[1], l[2], l[3]});
 }
 
+inline Quaternion WorldBasis(const Quaternion& level, const vr::Pose& head) {
+    const auto [z, x] = vr::WorldYaw(head.turn, level.z, level.x);
+    return {x, level.y, z, level.w};
+}
+
 // Where an eye is. `from` is the game's camera and `level` its Level; `lean` is how far the head has moved
 // from there in the camera's level frame, in the game's own units, which are `scale` to a metre.
 inline Placed EyeInWorld(const Vector3& from, const Quaternion& level, const Vector3& lean, const vr::Pose& head, const vr::Pose& fromHead, float scale) {
-    const Quaternion turn = Times(level, TurnFromOpenXr(head.turn));
+    const Quaternion turn = Times(WorldBasis(level, head), TurnFromOpenXr(head.turn));
     const Vector3 leaned = Turned(level, lean);
     const Vector3 eye = Turned(turn, FromOpenXr(fromHead.at));
     return {{from.x + leaned.x + eye.x * scale, from.y + leaned.y + eye.y * scale, from.z + leaned.z + eye.z * scale},
@@ -91,13 +96,12 @@ inline Sight SightOfEyes(const Placed (&eyes)[2], const vr::Edges (&edges)[2], f
 using vr::kHudDistance;
 using vr::kHudWidth;
 
-// How the player sees the HUD's panel, which is `panel` from `level` about the place they stand. `head` is how many
-// metres to the right of, above and ahead of there the head is, and `aspect` the shape of the game's picture. What is on
-// an edge of the picture is on that of the panel.
-inline Sight SightOfHud(const Vector3& from, const Quaternion& level, const Quaternion& panel, const Vector3& head, float scale, float aspect) {
+// Keep the panel in tracking space relative to the eyes. Lean stays in the game's frame.
+inline Sight SightOfHud(const Vector3& from, const Quaternion& level, const Quaternion& panel, const vr::Pose& pose, float scale, float aspect) {
+    const Vector3 head = FromOpenXr(pose.at);
     const Vector3 leaned = Turned(level, head), faces = Turned({-panel.x, -panel.y, -panel.z, panel.w}, head);
     const vr::Edges edges = vr::EdgesOfHud({faces.x, faces.y, faces.z}, aspect);
-    return {{{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale}, Times(level, panel)}, edges, FieldAround(edges, aspect)};
+    return {{{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale}, Times(WorldBasis(level, pose), panel)}, edges, FieldAround(edges, aspect)};
 }
 
 struct OnPanel {
@@ -109,10 +113,15 @@ struct OnPanel {
 // Where a canvas goes that the game has `reach` in front of its own camera, across all of that one's picture, for
 // `eye` to see it on the HUD's panel. It is as near to the eye as it was to the camera, so what it is drawn in front of
 // it still is. `across` is the first entry of the camera's projection; the rest is as in SightOfHud.
-inline OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, const Quaternion& panel, float scale, float reach,
-                             float across) {
-    const Quaternion turn = Times(level, panel);
-    const Vector3 ahead = Turned(turn, {0, 0, kHudDistance * scale});
+inline OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, const Quaternion& panel, const vr::Pose& pose,
+                             float scale, float reach, float across) {
+    const Quaternion basis = WorldBasis(level, pose);
+    const Quaternion turn = Times(basis, panel);
+    // Pivot the panel about the tracked head, which leaned in the original camera frame.
+    const Vector3 head = FromOpenXr(pose.at);
+    const Vector3 lean = Turned(level, head), offset = Turned(basis, head);
+    const Vector3 centre = Turned(turn, {0, 0, kHudDistance});
+    const Vector3 ahead{(centre.x + lean.x - offset.x) * scale, (centre.y + lean.y - offset.y) * scale, (centre.z + lean.z - offset.z) * scale};
     const float share = reach / (kHudDistance * scale);
     const auto along = [share](float e, float f, float a) { return e + (f + a - e) * share; };
     return {{{along(eye.x, from.x, ahead.x), along(eye.y, from.y, ahead.y), along(eye.z, from.z, ahead.z)}, turn}, across * (kHudWidth / 2) / kHudDistance};

@@ -158,6 +158,27 @@ void TestUnity() {
     eye = unity::EyeInWorld({10, 2, 5}, level, {0, 0, 0}, head, rightEye, 1);
     CHECK(at(eye.position, 10.032f, 2, 5) && at(unity::Turned(eye.rotation, ahead), 0, 0, 1));
 
+    const unity::Placed pitched = unity::EyeInWorld({}, upright, {}, head, rightEye, 1);
+    CHECK(at(unity::Turned(pitched.rotation, ahead), 0, -std::sin(40 * kDeg), std::cos(40 * kDeg)));
+    CHECK(at(pitched.position, 0.032f, 0, 0));
+    const unity::Sight hud = unity::SightOfHud({}, upright, unity::TurnFromOpenXr(head.turn), head, 1, 1);
+    CHECK(at(unity::Turned(hud.at.rotation, ahead), 0, -std::sin(40 * kDeg), std::cos(40 * kDeg)));
+
+    head.at[2] = -0.3f;
+    const auto facing = unity::TurnFromOpenXr(head.turn);
+    const auto sight = unity::SightOfHud({}, upright, facing, head, 2, 1);
+    const auto canvas = unity::CanvasOnPanel(sight.at.position, {}, upright, facing, head, 2, 4, 1);
+    const Mark middle = unity::MarkOn(sight.at, canvas.at.position);
+    CHECK(middle.shown && Near(middle.right, (sight.edges.left + sight.edges.right) / 2, 1e-5));
+    CHECK(Near(middle.up, (sight.edges.up + sight.edges.down) / 2, 1e-5));
+
+    for (float pitch : {89.9f, 90.0f, 90.1f}) {
+        q = Times(About(1, 90), About(0, pitch));
+        std::copy(q.begin(), q.end(), head.turn);
+        const auto up = unity::EyeInWorld({}, upright, {}, head, rightEye, 1);
+        CHECK(at(unity::Turned(up.rotation, ahead), 0, std::sin((pitch - 40) * kDeg), std::cos((pitch - 40) * kDeg)));
+    }
+
     // A point is where a camera with that projection has it.
     const Mark mark = unity::MarkOn(eye, {11.032f, 1, 9});
     CHECK(mark.shown && Near(mark.right, 0.25, 1e-5) && Near(mark.up, -0.25, 1e-5));
@@ -176,7 +197,7 @@ unity::Quaternion InUnity(const Quat& q) { return {q[0], q[1], q[2], q[3]}; }
 // Where on the HUD's panel a head that is there sees a point, from -1 at its left and bottom edges to 1 at the others.
 std::array<float, 2> OnHud(const unity::Quaternion& level, const unity::Quaternion& panel, const unity::Vector3& head, float scale,
                            const unity::Vector3& point) {
-    const unity::Sight s = unity::SightOfHud({10, 2, 5}, level, panel, head, scale, 16.0f / 9);
+    const unity::Sight s = unity::SightOfHud({10, 2, 5}, level, panel, {{head.x, head.y, -head.z}, {0, 0, 0, 1}}, scale, 16.0f / 9);
     const Mark m = unity::MarkOn(s.at, point);
     CHECK(m.shown);
     return {2 * (m.right - s.edges.left) / (s.edges.right - s.edges.left) - 1, 2 * (m.up - s.edges.down) / (s.edges.up - s.edges.down) - 1};
@@ -236,7 +257,7 @@ void TestSights() {
     const Edges wide = unity::SightOfHud({}, ahead, ahead, {}, 1, 32.0f / 9).edges, tv = unity::SightOfHud({}, ahead, ahead, {}, 1, 16.0f / 9).edges;
     CHECK(Near(wide.right, tv.right, 1e-6) && Near(2 * wide.up, tv.up, 1e-6) && Near(tv.down, -tv.up, 1e-6));
     // A head that leans through it.
-    const unity::Sight through = unity::SightOfHud({}, ahead, ahead, {0, 0, 3}, 1, 16.0f / 9);
+    const unity::Sight through = unity::SightOfHud({}, ahead, ahead, {{0, 0, -3}, {0, 0, 0, 1}}, 1, 16.0f / 9);
     CHECK(through.edges.right > through.edges.left && through.edges.up > through.edges.down && through.field < 180);
 
     // A canvas half as wide as its camera sees at that distance has its edge there, and each eye sees it on the panel's.
@@ -244,7 +265,7 @@ void TestSights() {
         for (const unity::Quaternion& turned : {ahead, InUnity(Times(About(1, 40), About(0, 50)))}) {
             constexpr float kReach = 0.2f, kAcross = 0.75f, kScale = 3;
             const unity::Vector3 from{10, 2, 5}, eye{x, 2.1f, 5.2f};
-            const unity::OnPanel on = unity::CanvasOnPanel(eye, from, right, turned, kScale, kReach, kAcross);
+            const unity::OnPanel on = unity::CanvasOnPanel(eye, from, right, turned, {}, kScale, kReach, kAcross);
             const float half = kReach / kAcross * on.grow;
             const unity::Vector3 side = unity::Turned(on.at.rotation, {half, 0, 0});
             const unity::Vector3 panel = unity::Turned(right, unity::Turned(turned, {0.8f * kScale, 0, 2 * kScale}));

@@ -28,6 +28,18 @@ inline Vec Turned(const Quat& q, const Vec& v) {
 
 inline constexpr float kAimMetres = 5.0f;
 
+// Conjugate the camera by headset yaw, so applying the full pose afterwards gives
+// yaw * camera * remaining tilt. Extract the twist about OpenXR Y so looking
+// through vertical won't reverse yaw. Both engines mirror the direction of rotation.
+template <typename T>
+inline std::array<T, 2> WorldYaw(const float (&head)[4], T along, T aside) {
+    const T y = head[1], w = head[3];
+    const T length = w * w + y * y;
+    if (length < 1e-12) return {along, aside};  // No unique twist upside down.
+    const T c = w * w - y * y, s = -2 * w * y;
+    return {(c * along - s * aside) / length, (s * along + c * aside) / length};
+}
+
 // Keep the game's yaw and pitch. The horizon rolls only with the headset.
 inline Quat Level(const Quat& q, std::size_t up) {
     const std::size_t along = (up + 1) % 3, aside = (up + 2) % 3;
