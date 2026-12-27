@@ -13,6 +13,7 @@
 #include <cameraunlock/unreal/ue_reflection.h>
 
 #include "headset_math.h"
+#include "view_settings.h"
 
 // What the engine draws over a view that does not go with eyes inside the scene: all that is centred on the
 // picture (a vignette, colour fringes, flares, dirt on a lens), grain, and what is blurred by a camera's focus or
@@ -35,6 +36,10 @@ public:
     // not to be seen.
     bool Quiet(std::uintptr_t view);
 
+    // What the last view was drawn with, without what is taken out of it, and the settings of the camera whose
+    // MinimalViewInfo.Location is `location`.
+    eyes::PlayersLook Look(std::uintptr_t location) const;
+
 private:
     struct Bit {
         std::int32_t byte = 0;
@@ -51,7 +56,9 @@ private:
     std::vector<Bit> plantedOverrides_;
     std::vector<std::size_t> off_;
     std::string names_;
+    std::size_t size_ = 0;
     std::optional<std::size_t> at_;  // where in an FSceneView they start
+    std::vector<std::uint8_t> drawn_;
     bool gaveUp_ = false;
     bool holds_ = false;  // the view about to be made has the planted values
     int tries_ = 0;

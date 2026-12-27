@@ -598,7 +598,8 @@ frame `vr::Zoom` turns the game's field of view into a magnification, or 1 for n
 has the engine draw one more view, `GlassPixels` square and `GlassLens` wide, from the clean camera along the shot, says
 where each eye sees the glass (`GlassAt`, handed to `Headset::GlassAt` in place of the aim's mark), and hands the picture
 to `Headset::Show` with the eyes. The publishers draw it into both eyes, so the app needs to know nothing of it. In
-Unreal 4 and 5 the extra view is a `SceneCapture2D` (`scope_capture.cpp`).
+Unreal 4 and 5 the extra view is a `SceneCapture2D` (`scope_capture.cpp`), drawn with the exposure and colours the eye's
+own view came out with in the frame before (`view_settings.h`).
 In Unity the game's own cameras draw a third time, after both eyes, without the ones that draw the held gun or lay something over the picture, and without
 the HUD (`DrawGlass` in `Seams/Vr.cs` and in `vr.cpp`). A game whose module puts the picture together itself has no glass.
 

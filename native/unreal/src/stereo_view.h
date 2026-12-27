@@ -138,7 +138,8 @@ public:
     bool ReadyScope(std::uintptr_t pawn, int pixels);
     // The same, once that is true: has the engine draw what is seen in the glass, from `from` along `facing`, `fovDeg` wide and
     // high, and both eyes show it in `glass`.
-    void Magnify(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, const std::array<vr::Glass, 2>& glass);
+    void Magnify(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, const std::array<vr::Glass, 2>& glass,
+                 std::uintptr_t location);
     // Game thread, inside a frame: it is not to be seen after all.
     void NotSeen() { seen_ = false; }
 

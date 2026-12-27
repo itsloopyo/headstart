@@ -63,6 +63,7 @@ Effects::Effects(const cu::Reflection& refl, const cameraunlock::memory::Memory&
         GiveUp("a camera has no settings that are reflected");
         return;
     }
+    size_ = static_cast<std::size_t>(in->size);
     settings_ = in->offset - location->offset;
     weight_ = weight->offset - location->offset;
     const auto bit = [&](const cu::Field& field) {
@@ -121,9 +122,17 @@ bool Effects::Quiet(std::uintptr_t view) {
         at_ = FindSettings(Bytes(mem_, view, kMostView), planted_);
         if (at_) log::Line("vr: each eye is drawn without the game's %s (at +0x%zx of a view)", names_.c_str(), *at_);
     }
-    if (at_)
+    if (at_) {
         for (const std::size_t at : off_) Float(view + *at_ + at) = 0;
+        const auto* const from = reinterpret_cast<const std::uint8_t*>(view + *at_);
+        // The planted values are in that one.
+        if (!held) drawn_.assign(from, from + size_);
+    }
     return held;
+}
+
+eyes::PlayersLook Effects::Look(std::uintptr_t location) const {
+    return {drawn_, location + static_cast<std::uintptr_t>(settings_), at_ ? Float(location + static_cast<std::uintptr_t>(weight_)) : 0.0f};
 }
 
 }  // namespace uht::headset

@@ -1426,7 +1426,7 @@ std::optional<AimedInside> AimInside(std::uintptr_t controller, const cu::FVecto
 
 // Whether both eyes see what the player looks at through glass. Game thread, in the left eye's.
 bool LooksThroughGlass(const Roots& roots, const vr::View& view, const std::array<headset::Place, 2>& eyes, const headset::Place& head,
-                       const cu::FVector& clean, const cu::FRotator& facing, const AimedInside& shot, double fov, double cmPerMetre) {
+                       const cu::FVector& clean, const cu::FRotator& facing, const AimedInside& shot, double fov, double cmPerMetre, std::uintptr_t viewInfo) {
     const bool ready = g_stereo->ReadyScope(roots.pawn, vr::GlassPixels(view));
     const bool aiming = g.profile.ads && g_scene->AnyTruthy(g.profile.ads->aiming, roots);
     const double times = g_vrZoom.Update(fov, g_scene->AllTruthy(g.profile.vr.glass, roots), aiming, NowMs(), ZoomBase(roots));
@@ -1436,7 +1436,7 @@ bool LooksThroughGlass(const Roots& roots, const vr::View& view, const std::arra
     const cu::FRotator along = headset::Along(shot.dir, facing);
     const auto glass = headset::GlassAt(eyes, head.at, aimed, cu::QuatFromEulerDeg(along.Pitch, along.Yaw, along.Roll), cmPerMetre);
     if (!glass[0].shown) return false;
-    g_stereo->Magnify(roots.pawn, clean, along, static_cast<float>(2 * std::atan(vr::GlassLens(times)) * ::cameraunlock::math::kRadToDeg), glass);
+    g_stereo->Magnify(roots.pawn, clean, along, static_cast<float>(2 * std::atan(vr::GlassLens(times)) * ::cameraunlock::math::kRadToDeg), glass, viewInfo);
     return true;
 }
 
@@ -1495,7 +1495,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         const double reach = vr::kFarAimMetres * cmPerMetre;
         const auto aimed = HasCrosshair() ? AimInside(controller, clean, facing, tan, reach, firstPerson) : std::nullopt;
         if (plays && !g.profile.vr.glass.empty() &&
-            LooksThroughGlass(roots, view, eyes, head, clean, facing, aimed ? *aimed : MetInside(clean, Forward(facing), reach), gameFov, cmPerMetre)) {
+            LooksThroughGlass(roots, view, eyes, head, clean, facing, aimed ? *aimed : MetInside(clean, Forward(facing), reach), gameFov, cmPerMetre, viewInfo)) {
             g_vrDepth = {};
         } else if (aimed) {
             g_stereo->MarkAt(headset::AimMarks(eyes, clean, aimed->dir, cmPerMetre, aimed->along, g_vrDepth, NowMs(), g.profile.vr.AimRing()));

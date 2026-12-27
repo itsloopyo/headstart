@@ -554,9 +554,10 @@ bool Stereo::FindScopeTexture() {
     });
 }
 
-void Stereo::Magnify(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, const std::array<vr::Glass, 2>& glass) {
+void Stereo::Magnify(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, const std::array<vr::Glass, 2>& glass,
+                     std::uintptr_t location) {
     magnifies_ = true;
-    scope_->Draw(pawn, from, facing, fovDeg, !magnifiedBefore_);
+    scope_->Draw(pawn, from, facing, fovDeg, !magnifiedBefore_, effects_->Look(location));
     headset_.GlassAt(HeadsetSlot(), glass);
     if (!std::exchange(saidScope_, true)) log::Line("vr: the game's zoom is seen in a round glass before the aim, %d pixels wide and %.1f degrees at first", glass_.width, fovDeg);
 }

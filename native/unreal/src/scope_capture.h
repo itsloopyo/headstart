@@ -15,6 +15,7 @@
 
 #include "body_copy_flag.h"
 #include "discovery.h"
+#include "view_settings.h"
 
 namespace uht::eyes {
 
@@ -33,8 +34,9 @@ public:
     bool Make(std::uintptr_t pawn, std::uintptr_t target);
 
     // Draws from `from` along `facing`, `fovDeg` wide and high, without `pawn` and what it owns. `first` is whether the last
-    // call was not in the frame before, as when a scope is raised.
-    void Draw(std::uintptr_t pawn, const cameraunlock::unreal::FVector& from, const cameraunlock::unreal::FRotator& facing, float fovDeg, bool first);
+    // call was not in the frame before, as when a scope is raised. It is exposed and coloured as `look` is.
+    void Draw(std::uintptr_t pawn, const cameraunlock::unreal::FVector& from, const cameraunlock::unreal::FRotator& facing, float fovDeg, bool first,
+              const PlayersLook& look);
 
 private:
     struct Ref {
@@ -54,11 +56,14 @@ private:
     std::size_t transform_;
     bool alsoChildActors_ = false;  // hide_ takes bIncludeFromChildActors
     std::uintptr_t statics_ = 0, class_ = 0;
-    std::int32_t component_ = 0, target_ = 0, fov_ = 0, source_ = 0, gamma_ = 0;
+    std::int32_t component_ = 0, target_ = 0, fov_ = 0, source_ = 0, gamma_ = 0, settings_ = 0, weight_ = 0;
     std::int32_t children_ = 0, root_ = 0, attached_ = 0;
     std::uint8_t finalColour_ = 0;
     first_person::Flag everyFrame_, onMovement_, persists_;
     std::optional<first_person::Flag> cut_;
+
+    std::optional<ViewSettings> look_;
+    bool saidLook_ = false;
 
     Ref actor_, capturing_, into_;
     std::vector<std::uintptr_t> held_;

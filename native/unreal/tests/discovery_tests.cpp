@@ -527,6 +527,22 @@ private:
             p = Property(settings, p, std::string("bOverride_") + name, "BoolProperty", 0, 1, BoolBits(static_cast<std::uint8_t>(1 << n)));
             p = Property(settings, p, name, "FloatProperty", 4 + 4 * n++, 4);
         }
+        // Of each sort a view's settings come in.
+        const std::uintptr_t looks = Struct("ViewsLook", engine);
+        p = 0;
+        n = 0;
+        for (const char* name : {"AutoExposureBias", "AutoExposureMethod", "ColorSaturation", "bLit", "ColorGradingLUT", "ColorGradingIntensity", "BloomDirtMask", "ScreenPercentage"})
+            p = Property(looks, p, std::string("bOverride_") + name, "BoolProperty", 0, 1, BoolBits(static_cast<std::uint8_t>(1 << n++)));
+        p = Property(looks, p, "AutoExposureBias", "FloatProperty", 0x04, 4);
+        p = Property(looks, p, "AutoExposureMethod", "ByteProperty", 0x08, 1);
+        p = Property(looks, p, "bLit", "BoolProperty", 0x09, 1, BoolBits(4));
+        p = Property(looks, p, "ColorSaturation", "StructProperty", 0x10, 4 * e, obj["Quat"]);
+        p = Property(looks, p, "ColorGradingIntensity", "FloatProperty", 0x0C, 4);
+        p = Property(looks, p, "ColorGradingLUT", "ObjectProperty", 0x30, 8);
+        p = Property(looks, p, "BloomDirtMask", "ObjectProperty", 0x38, 8);
+        p = Property(looks, p, "ScreenPercentage", "FloatProperty", 0x40, 4);
+        p = Property(looks, p, "Unswitched", "FloatProperty", 0x44, 4);
+        Property(looks, p, "WeightedBlendables", "StructProperty", 0x48, 16);
         Property(player, 0, "PlayerController", "ObjectProperty", kPlayerController, 8);
 
         // Two enums, one plain and one scoped, each with its Names at 0x40
@@ -1802,8 +1818,71 @@ void TestEffects() {
         // While one camera blends into another nothing is planted, and the view can be seen, with the game's effects.
         CHECK(!draw(0.5f) && drawn(0) == 0.5f && drawn(3) == 0.5f && at(camera, World::kBlendWeight) == 0.5f);
         CHECK(draw(0.0f) && at(camera, World::kBlendWeight) == 1 && drawn(0) == 0 && drawn(3) == 0);
+        // What it was drawn with is not to be had from one with values of ours in it.
+        const auto location = reinterpret_cast<std::uintptr_t>(camera.data());
+        CHECK(effects.Look(location).drawn.empty());
         // Found, so nothing is planted any more, whatever the weight.
-        for (const float weight : {0.0f, 0.5f, 1.0f}) CHECK(!draw(weight) && at(camera, World::kBlendWeight) == weight && drawn(0) == 0 && drawn(3) == 0);
+        for (const float weight : {0.0f, 0.5f, 1.0f}) {
+            CHECK(!draw(weight) && at(camera, World::kBlendWeight) == weight && drawn(0) == 0 && drawn(3) == 0);
+            const eyes::PlayersLook look = effects.Look(location);
+            CHECK(std::ranges::equal(look.drawn, std::span(view).subspan(kInView, kSettings)) && look.weight == weight && look.camera == location + World::kPostProcess);
+        }
+    }
+}
+
+// A scope's picture has what the player's own view was drawn with, all of it overridden, and nothing that the game may have
+// done away with since. Trepang2's was about a stop and a half darker than the world round it while it had none of the camera's.
+void TestViewSettings() {
+    std::printf("-- what a scope is exposed and coloured by\n");
+    for (const Generation& g : {kUE427, kUE5}) {
+        World w(g);
+        const DiscoveryResult r = Discover(w.arena, w.arena.module, w.arena);
+        CHECK(r.found.has_value());
+        if (!r.found) continue;
+        const Reflection refl(r.found->objects, r.found->layout);
+        const eyes::ViewSettings settings(refl, w.obj["ViewsLook"]);
+        using Block = std::array<std::uint8_t, 0x60>;
+        alignas(8) Block drawn{}, camera{}, capture{};
+        const auto put = [](Block& in, std::size_t at, auto value) { std::memcpy(in.data() + at, &value, sizeof(value)); };
+        const auto get = [&]<class T>(const Block& in, std::size_t at, T value) { std::memcpy(&value, in.data() + at, sizeof(value)); return value; };
+        put(drawn, 0x04, 11.5f);
+        put(drawn, 0x08, std::uint8_t{2});
+        put(drawn, 0x09, std::uint8_t{0xFF});
+        for (std::size_t i = 0; i < 4 * g.realSize; ++i) drawn[0x10 + i] = static_cast<std::uint8_t>(i + 1);
+        put(drawn, 0x30, std::uint64_t{0xDEAD});
+        put(drawn, 0x38, std::uint64_t{0xDEAD});
+        put(drawn, 0x40, 50.0f);
+        put(drawn, 0x44, 3.0f);
+        put(drawn, 0x48, std::uint64_t{0xDEAD});
+        put(camera, 0x0C, 0.5f);
+        put(camera, 0x30, std::uint64_t{0x1234});
+        put(camera, 0x48, std::uint64_t{0x5678});
+        put(camera, 0x50, std::uint64_t{0x0000000400000003});
+        const auto into = reinterpret_cast<std::uintptr_t>(capture.data());
+        eyes::PlayersLook look{drawn, reinterpret_cast<std::uintptr_t>(camera.data()), 1};
+        settings.Give(look, into);
+        CHECK(get(capture, 0x04, 0.0f) == 11.5f && capture[0x08] == 2 && capture[0x09] == 4);
+        CHECK(std::equal(drawn.begin() + 0x10, drawn.begin() + 0x10 + 4 * g.realSize, capture.begin() + 0x10));
+        // The bias, the method, the saturation and the bool. The camera's colour table is not overridden.
+        CHECK(capture[0] == 0x0F && get(capture, 0x30, std::uint64_t{}) == 0 && get(capture, 0x38, std::uint64_t{}) == 0);
+        CHECK(get(capture, 0x40, 0.0f) == 0 && get(capture, 0x44, 0.0f) == 0 && get(capture, 0x48, std::uint64_t{}) == 0);
+        camera[0] = 0x10;
+        look.weight = 0.5f;
+        settings.Give(look, into);
+        CHECK(capture[0] == 0x3F && get(capture, 0x30, std::uint64_t{}) == 0x1234 && get(capture, 0x0C, 0.0f) == 0.25f);
+        look.weight = 0;
+        settings.Give(look, into);
+        CHECK(capture[0] == 0x0F && get(capture, 0x30, std::uint64_t{}) == 0 && get(capture, 0x0C, 0.0f) == 0);
+        look.weight = 1;
+        {
+            const eyes::ViewSettings::LentMaterials lent(settings, look, into);
+            CHECK(get(capture, 0x48, std::uint64_t{}) == 0x5678 && get(capture, 0x50, std::uint64_t{}) == 0x0000000400000003);
+        }
+        // Whatever becomes of the capture, the camera's list is freed by the camera alone.
+        CHECK(get(capture, 0x48, std::uint64_t{}) == 0 && get(capture, 0x50, std::uint64_t{}) == 0 && get(camera, 0x48, std::uint64_t{}) == 0x5678);
+        CHECK(settings.Differences(drawn, into).empty());
+        CHECK(settings.Differences(drawn, look.camera).find("AutoExposureBias 11.500000 for 0.000000") != std::string::npos);
+        CHECK(Throws([&] { eyes::ViewSettings(refl, w.obj["Vector"]); }));
     }
 }
 
@@ -4866,6 +4945,7 @@ int main() {
     Run("TestStereoEngine", [] { TestStereoEngine(); });
     Run("TestSharedExposure", [] { TestSharedExposure(); });
     Run("TestEffects", [] { TestEffects(); });
+    Run("TestViewSettings", [] { TestViewSettings(); });
     Run("TestLeftOut", [] { TestLeftOut(); });
     Run("TestAbsentProfile", [] { TestAbsentProfile(); });
     Run("TestNewProfileKeys", [] { TestNewProfileKeys(); });

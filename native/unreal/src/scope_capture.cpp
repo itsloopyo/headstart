@@ -10,12 +10,14 @@
 #include <stdexcept>
 #include <utility>
 
+#include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/unreal/ue_object_sweep.h>
 
 namespace uht::eyes {
 namespace {
 
 namespace cu = ::cameraunlock::unreal;
+namespace log = ::cameraunlock::logging;
 
 constexpr std::size_t kObject = sizeof(std::uintptr_t);
 // ESpawnActorCollisionHandlingMethod::AlwaysSpawn, as body_copy.cpp has it.
@@ -72,6 +74,12 @@ ScopeCapture::ScopeCapture(const ue::Discovery& discovery, const cu::Reflection&
     target_ = offset(component, "TextureTarget", kObject);
     fov_ = offset(component, "FOVAngle", 4);
     source_ = offset(component, "CaptureSource", 1);
+    weight_ = offset(component, "PostProcessBlendWeight", 4);
+    const std::uintptr_t settings = object("/Script/Engine.PostProcessSettings");
+    const auto own = refl.Find(component, "PostProcessSettings"), cameras = refl.Find(object("/Script/Engine.MinimalViewInfo"), "PostProcessSettings");
+    if (!own || !cameras || own->size != cameras->size) throw std::runtime_error("SceneCaptureComponent2D has no PostProcessSettings as a camera has them");
+    settings_ = own->offset;
+    look_.emplace(refl, settings);
     gamma_ = offset(object("/Script/Engine.TextureRenderTarget2D"), "TargetGamma", 4);
     children_ = offset(object("/Script/Engine.Actor"), "Children", 16);
     root_ = offset(object("/Script/Engine.Actor"), "RootComponent", kObject);
@@ -178,8 +186,18 @@ void ScopeCapture::Call(std::uintptr_t function) {
     reinterpret_cast<ProcessEvent>(d_.processEvent)(capturing_.object, function, nullptr);
 }
 
-void ScopeCapture::Draw(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, bool first) {
-    const std::uintptr_t component = capturing_.object;
+void ScopeCapture::Draw(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, bool first,
+                        const PlayersLook& look) {
+    const std::uintptr_t component = capturing_.object, settings = component + static_cast<std::uintptr_t>(settings_);
+    const bool known = !look.drawn.empty();
+    if (!std::exchange(saidLook_, true)) {
+        if (!known) log::Line("vr: what the player's view is exposed and coloured by is not known, so a scope may be darker or brighter than what is round it");
+#ifdef UHT_DEV_INPUT
+        else log::Line("vr: the player's view, for a new capture's: camera weight %.2f, %s", look.weight, look_->Differences(look.drawn, settings).c_str());
+#endif
+    }
+    At<float>(component, weight_) = known ? 1.0f : 0.0f;
+    if (known) look_->Give(look, settings);
     if (first) fresh_ = kFreshFrames;
     Call(unhide_);
     if (pawn) HideHeld(pawn);
@@ -190,6 +208,8 @@ void ScopeCapture::Draw(std::uintptr_t pawn, const cu::FVector& from, const cu::
     Place(move, "NewLocation", from.X, from.Y, from.Z);
     Place(move, "NewRotation", facing.Pitch, facing.Yaw, facing.Roll);
     move.Call(component);
+    std::optional<ViewSettings::LentMaterials> lent;
+    if (known) lent.emplace(*look_, look, settings);
     Call(capture_);
 }
 
