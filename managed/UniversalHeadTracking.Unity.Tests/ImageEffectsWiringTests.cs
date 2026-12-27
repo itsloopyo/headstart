@@ -67,6 +67,15 @@ namespace UniversalHeadTracking.Unity.Tests
                 > finalizer.IndexOf("rig.Reapply(", StringComparison.Ordinal), "the effect goes on without the drawn view");
         }
 
+        [Fact]
+        public void Haze_is_drawn_through_the_eyes_own_lens_in_a_headset()
+        {
+            Assert.Matches(@"if \(vr\) Patch\(harmony, haze, nameof\(HazeOfEye\), before: true\);", Method("Seams/TemporalEffects.cs", "public TemporalEffects("));
+            string body = Method("Seams/TemporalEffects.cs", "void HazeOfEye(");
+            Assert.StartsWith("if (!EyeDrawing.Inside) return;", body.TrimStart());
+            Assert.Contains("Matrix4x4 lens = cam.projectionMatrix;", body);
+        }
+
         // The Forest crashed as it closed from full screen (2026-12-27): native/unity/src/quit.h.
         [Fact]
         public void The_window_is_kept_from_DPI_changes_while_the_game_quits_and_no_longer()

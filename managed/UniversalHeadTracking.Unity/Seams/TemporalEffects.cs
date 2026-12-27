@@ -16,7 +16,7 @@ namespace UniversalHeadTracking.Unity
     /// in for, and motion blur, which is off. One camera draws both eyes, so in 3D the frame before is
     /// the other eye's. Nothing here is touched until 3D is first drawn, and each choice of the game's
     /// is its own again once the frame is done, so its settings menu reads what the player chose. Inside a
-    /// VR headset what a camera's lens does is off as well. Reflections that go wrong for an eye are put right.
+    /// VR headset what a camera's lens does is off as well. Reflections and lit haze that go wrong for an eye are put right.
     /// </summary>
     internal sealed class TemporalEffects
     {
@@ -128,6 +128,8 @@ namespace UniversalHeadTracking.Unity
             Patch(harmony, types.Find("UnityEngine.PostProcessing.FxaaComponent"), "get_active", nameof(ForTaa));
             Patch(harmony, types.Find("UnityEngine.PostProcessing.ScreenSpaceReflectionComponent"), "PopulateCommandBuffer", nameof(ReflectFromEye));
             Patch(harmony, types.Find("CameraExtension")?.GetMethod("GetProjectionExtents", new[] { typeof(Camera), typeof(float), typeof(float) }), nameof(ExtentsOfEye));
+            MethodInfo haze = VolumetricLights.In(types.Find);
+            if (vr) Patch(harmony, haze, nameof(HazeOfEye), before: true);
             foreach (MethodInfo pass in MotionBlurs.In(types.Find)) Patch(harmony, pass, nameof(NoBlur), before: true);
             for (int i = 0; vr && i < Lens.GetLength(0); i++) Patch(harmony, types.Find(Lens[i, 0]), Lens[i, 1], nameof(NoLens));
             _lookedAt = Environment.TickCount - LookEveryMs;
@@ -191,6 +193,24 @@ namespace UniversalHeadTracking.Unity
             // The last two are an offset of so many of the picture's pixels.
             __result = new Vector4(x, y, StereoLayers.Middle(lens.m00, lens.m02) + __result.z * x / __result.x,
                 StereoLayers.Middle(lens.m11, lens.m12) + __result.w * y / __result.y);
+        }
+
+        // By itself, as a game that never calls it may be built without it. Not in the stubs the host builds against.
+        private static class Gpu
+        {
+            public static readonly Func<Matrix4x4, bool, Matrix4x4> Lens = (Func<Matrix4x4, bool, Matrix4x4>)Delegate.CreateDelegate(
+                typeof(Func<Matrix4x4, bool, Matrix4x4>), typeof(GL).GetMethod("GetGPUProjectionMatrix", new[] { typeof(Matrix4x4), typeof(bool) }));
+        }
+
+        // The public volumetric lights draw the haze about a lamp through a lens they make from the camera's field of
+        // view, which is centred. For an eye, whose lens is not, Pathologic 2's haze stood beside its lamp.
+        private static void HazeOfEye(Component __0, ref Matrix4x4 __1)
+        {
+            if (!EyeDrawing.Inside) return;
+            Camera cam = __0.GetComponent<Camera>();
+            Matrix4x4 lens = cam.projectionMatrix;
+            VolumetricLights.DepthOf(VolumetricLights.Near, cam.farClipPlane, out lens.m22, out lens.m23);
+            __1 = Gpu.Lens(lens, true) * cam.worldToCameraMatrix;
         }
 
         // The first stack's reflections read how far the lens is off the middle from two entries of its matrix that
