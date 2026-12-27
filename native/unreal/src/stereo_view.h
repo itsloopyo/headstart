@@ -215,6 +215,7 @@ private:
     void Unwatch();
     bool Splits();
     bool FindScopeTexture();
+    void LetGoOfScope();
     void* StandIn(int slot, void* viewport);
     void Stand(StandInViewport& s, void* viewport, const ue::HeldTexture& texture, std::array<std::int32_t, 2> size);
     // Where the right eye's view begins, as a share of the width of the picture it is worked out for.

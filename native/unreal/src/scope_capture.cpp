@@ -35,7 +35,7 @@ T& At(std::uintptr_t object, std::int32_t offset) {
 
 }  // namespace
 
-ScopeCapture::ScopeCapture(const ue::Discovery& discovery, const cu::Reflection& refl) : d_(discovery) {
+ScopeCapture::ScopeCapture(const ue::Discovery& discovery, const cu::Reflection& refl) : d_(discovery), refl_(refl) {
     const auto function = [&](const char* path, std::initializer_list<std::pair<const char*, std::size_t>> params) {
         cu::ScriptFunction f(refl, discovery.processEvent, path);
         for (const auto& [name, size] : params) f.Param(name, size);
@@ -62,6 +62,8 @@ ScopeCapture::ScopeCapture(const ue::Discovery& discovery, const cu::Reflection&
     };
     capture_ = object("/Script/Engine.SceneCaptureComponent2D:CaptureScene");
     unhide_ = object("/Script/Engine.SceneCaptureComponent:ClearHiddenComponents");
+    destroy_ = object("/Script/Engine.Actor:K2_DestroyActor");
+    actorClass_ = object("/Script/Engine.Actor");
     statics_ = object("/Script/Engine.Default__GameplayStatics");
     class_ = object("/Script/Engine.SceneCapture2D");
     const std::uintptr_t component = object("/Script/Engine.SceneCaptureComponent2D");
@@ -81,8 +83,7 @@ ScopeCapture::ScopeCapture(const ue::Discovery& discovery, const cu::Reflection&
     settings_ = own->offset;
     look_.emplace(refl, settings);
     gamma_ = offset(object("/Script/Engine.TextureRenderTarget2D"), "TargetGamma", 4);
-    children_ = offset(object("/Script/Engine.Actor"), "Children", 16);
-    root_ = offset(object("/Script/Engine.Actor"), "RootComponent", kObject);
+    root_ = offset(actorClass_, "RootComponent", kObject);
     attached_ = offset(object("/Script/Engine.SceneComponent"), "AttachChildren", 16);
     finalColour_ = cu::EnumByte(discovery.objects, "/Script/Engine.ESceneCaptureSource", "SCS_FinalColorLDR");
     const auto flag = [&](const char* name) -> std::optional<first_person::Flag> {
@@ -157,33 +158,46 @@ void ScopeCapture::Hide(std::uintptr_t actor) {
     f.Call(capturing_.object);
 }
 
-// The view is from within the player's head, and what they hold is before it: the pawn, what it owns, and what hangs on it.
-// The player may change weapons with the scope up.
-void ScopeCapture::HideHeld(std::uintptr_t pawn) {
-    const auto each = [](std::uintptr_t object, std::int32_t array, const auto& call) {
-        const auto data = At<std::uintptr_t>(object, array);
-        const auto count = At<std::int32_t>(object, array + static_cast<std::int32_t>(kObject));
-        for (std::int32_t i = 0; data && i < count && count <= kMostChildren; ++i)
-            if (const auto one = At<std::uintptr_t>(data, i * static_cast<std::int32_t>(kObject))) call(one);
-    };
-    held_.assign(1, pawn);
-    const auto add = [&](std::uintptr_t actor) {
-        if (!std::ranges::count(held_, actor)) held_.push_back(actor);
-    };
-    each(pawn, children_, add);
-    const auto hanging = [&](const auto& self, std::uintptr_t component, int deep) -> void {
-        each(component, attached_, [&](std::uintptr_t child) {
-            add(d_.objects.Outer(child));
-            if (deep < 16) self(self, child, deep + 1);
-        });
-    };
-    if (const auto root = At<std::uintptr_t>(pawn, root_)) hanging(hanging, root, 0);
-    for (const std::uintptr_t actor : held_) Hide(actor);
+std::vector<std::uintptr_t> ScopeCapture::AttachedTo(std::uintptr_t component) const {
+    const auto data = At<std::uintptr_t>(component, attached_);
+    const auto count = At<std::int32_t>(component, attached_ + static_cast<std::int32_t>(kObject));
+    std::vector<std::uintptr_t> all;
+    for (std::int32_t i = 0; data && i < count && count <= kMostChildren; ++i)
+        if (const auto one = At<std::uintptr_t>(data, i * static_cast<std::int32_t>(kObject))) all.push_back(one);
+    return all;
 }
 
-void ScopeCapture::Call(std::uintptr_t function) {
+std::vector<std::uintptr_t> HeldBy(std::uintptr_t pawn, std::uintptr_t root, const std::function<std::vector<std::uintptr_t>(std::uintptr_t)>& attachedTo,
+                                   const std::function<std::uintptr_t(std::uintptr_t)>& outerOf, const std::function<bool(std::uintptr_t)>& isActor) {
+    std::vector<std::uintptr_t> held{pawn}, parts;
+    if (root) parts.push_back(root);
+    for (std::size_t i = 0; i < parts.size(); ++i)
+        for (const std::uintptr_t part : attachedTo(parts[i])) {
+            if (std::ranges::count(parts, part)) continue;
+            parts.push_back(part);
+            std::uintptr_t actor = outerOf(part);
+            while (actor && !isActor(actor)) actor = outerOf(actor);
+            if (actor && !std::ranges::count(held, actor)) held.push_back(actor);
+        }
+    return held;
+}
+
+// The view is from within the player's head, and what they hold is before it. They may change weapons with the scope up.
+void ScopeCapture::HideHeld(std::uintptr_t pawn) {
+    for (const std::uintptr_t actor : HeldBy(
+             pawn, At<std::uintptr_t>(pawn, root_), [&](std::uintptr_t c) { return AttachedTo(c); }, [&](std::uintptr_t o) { return d_.objects.Outer(o); },
+             [&](std::uintptr_t o) { return refl_.IsA(d_.objects.Class(o), actorClass_); }))
+        Hide(actor);
+}
+
+void ScopeCapture::LetGo() {
+    if (Live(actor_)) Call(actor_.object, destroy_);
+    actor_ = capturing_ = into_ = {};
+}
+
+void ScopeCapture::Call(std::uintptr_t object, std::uintptr_t function) {
     using ProcessEvent = void(__fastcall*)(std::uintptr_t, std::uintptr_t, void*);
-    reinterpret_cast<ProcessEvent>(d_.processEvent)(capturing_.object, function, nullptr);
+    reinterpret_cast<ProcessEvent>(d_.processEvent)(object, function, nullptr);
 }
 
 void ScopeCapture::Draw(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, bool first,
@@ -199,7 +213,7 @@ void ScopeCapture::Draw(std::uintptr_t pawn, const cu::FVector& from, const cu::
     At<float>(component, weight_) = known ? 1.0f : 0.0f;
     if (known) look_->Give(look, settings);
     if (first) fresh_ = kFreshFrames;
-    Call(unhide_);
+    Call(component, unhide_);
     if (pawn) HideHeld(pawn);
     if (cut_) cut_->Set(component, fresh_ > 0);
     if (fresh_ > 0) --fresh_;
@@ -210,7 +224,7 @@ void ScopeCapture::Draw(std::uintptr_t pawn, const cu::FVector& from, const cu::
     move.Call(component);
     std::optional<ViewSettings::LentMaterials> lent;
     if (known) lent.emplace(*look_, look, settings);
-    Call(capture_);
+    Call(component, capture_);
 }
 
 }  // namespace uht::eyes

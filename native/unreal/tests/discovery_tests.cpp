@@ -68,6 +68,7 @@
 #include <cameraunlock/memory/word_scan.h>
 #include <cameraunlock/memory/process_memory.h>
 #include "ue3_profiles.h"
+#include "scope_capture.h"
 #include "screen_cover.h"
 #include "screen_position.h"
 #include "ue_frame.h"
@@ -1884,6 +1885,20 @@ void TestViewSettings() {
         CHECK(settings.Differences(drawn, look.camera).find("AutoExposureBias 11.500000 for 0.000000") != std::string::npos);
         CHECK(Throws([&] { eyes::ViewSettings(refl, w.obj["Vector"]); }));
     }
+}
+
+// What stands between the player's eye and a scope's view: the pawn, and what hangs on it.
+void TestHeldBy() {
+    std::printf("-- what a scope does not show\n");
+    enum : std::uintptr_t { kPawn = 1, kGun, kSight, kWorld, kPawnRoot = 10, kArm, kGunMesh, kSightMesh, kLoose, kOnComponent };
+    const std::map<std::uintptr_t, std::vector<std::uintptr_t>> under = {{kPawnRoot, {kArm, kLoose}}, {kArm, {kGunMesh, kPawnRoot}}, {kGunMesh, {kSightMesh, kOnComponent}}};
+    // The sight's is a component of a component, and the loose one has no actor at all.
+    const std::map<std::uintptr_t, std::uintptr_t> outers = {{kPawnRoot, kPawn}, {kArm, kPawn}, {kGunMesh, kGun}, {kSightMesh, kSight}, {kOnComponent, kGunMesh}, {kLoose, kWorld}};
+    const auto attachedTo = [&](std::uintptr_t c) { return under.contains(c) ? under.at(c) : std::vector<std::uintptr_t>{}; };
+    const auto outerOf = [&](std::uintptr_t o) { return outers.contains(o) ? outers.at(o) : std::uintptr_t{0}; };
+    const auto isActor = [](std::uintptr_t o) { return o == kPawn || o == kGun || o == kSight; };
+    CHECK((eyes::HeldBy(kPawn, kPawnRoot, attachedTo, outerOf, isActor) == std::vector<std::uintptr_t>{kPawn, kGun, kSight}));
+    CHECK((eyes::HeldBy(kPawn, 0, attachedTo, outerOf, isActor) == std::vector<std::uintptr_t>{kPawn}));
 }
 
 // [stereo] without: what is named, with what is attached to it, is in the player's list and comes out of it again.
@@ -4946,6 +4961,7 @@ int main() {
     Run("TestSharedExposure", [] { TestSharedExposure(); });
     Run("TestEffects", [] { TestEffects(); });
     Run("TestViewSettings", [] { TestViewSettings(); });
+    Run("TestHeldBy", [] { TestHeldBy(); });
     Run("TestLeftOut", [] { TestLeftOut(); });
     Run("TestAbsentProfile", [] { TestAbsentProfile(); });
     Run("TestNewProfileKeys", [] { TestNewProfileKeys(); });

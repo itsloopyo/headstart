@@ -537,6 +537,16 @@ bool Stereo::ReadyScope(std::uintptr_t pawn, int pixels) {
     }
 }
 
+void Stereo::LetGoOfScope() {
+    if (!glass_.object) return;
+    scope_->LetGo();
+    glass_ = {};
+    const std::lock_guard<std::mutex> hold(lock_);
+    split12_.WatchAlso(nullptr);
+    magnified_.Reset();
+    magnified12_.Reset();
+}
+
 bool Stereo::FindScopeTexture() {
     if (++glass_.looks > kTextureLooks) throw std::runtime_error("its render target has no Direct3D texture that can be found");
     const cameraunlock::memory::Memory& mem = *d_.objects.mem;
@@ -1074,6 +1084,7 @@ void Stereo::LetGo() {
     shared_.Off();
     kept_.LetGo();
     target_ = right_ = {};
+    LetGoOfScope();
     if (!PutLensBack() || !PutCalcBack()) return;
     checked_ = {};
     exposure_ = {};
