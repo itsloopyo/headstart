@@ -3274,13 +3274,23 @@ void TestTraceActionLineCheck() {
         0xF3, 0x0F, 0x10, 0x54, 0x24, 0x60,  // movss xmm2, [esp+60h]
         0xF3, 0x0F, 0x5C, 0x54, 0x24, 0x38,  // subss xmm2, [esp+38h]
     };
+    // Another compiler's, which keeps Location.X and measures a copy of it.
+    const Bytes measureCopy = {
+        0xF3, 0x0F, 0x10, 0x44, 0x24, 0x58,  // movss xmm0, [esp+58h]: Location.X
+        0xF3, 0x0F, 0x10, 0x4C, 0x24, 0x60,  // movss xmm1, [esp+60h]
+        0x0F, 0x28, 0xD0,                    // movaps xmm2, xmm0
+        0xF3, 0x0F, 0x5C, 0x54, 0x24, 0x30,  // subss xmm2, [esp+30h]: less Start.X
+        0xF3, 0x0F, 0x5C, 0x4C, 0x24, 0x38,  // subss xmm1, [esp+38h]
+        0xF3, 0x0F, 0x10, 0x44, 0x24, 0x5C,  // movss xmm0, [esp+5Ch]
+        0xF3, 0x0F, 0x5C, 0x44, 0x24, 0x34,  // subss xmm0, [esp+34h]
+    };
     const Bytes epilogue = {
         0xC3,  // ret
     };
     struct Planted {
         std::uintptr_t vtable = 0, lineCheck = 0, gWorld = 0;
     };
-    const auto plant = [&](Arena& a, bool measured) {
+    const auto plant = [&](Arena& a, const Bytes& measured) {
         Planted p;
         const Bytes callee = {
             0x31, 0xC0,        // xor eax, eax
@@ -3289,7 +3299,7 @@ void TestTraceActionLineCheck() {
         p.lineCheck = a.Function(callee);
         const std::uintptr_t stock = a.Function(callee);
         p.gWorld = a.Data(4);
-        const Bytes body = Cat({prologue, site, other, measured ? measure : Bytes{}, epilogue});
+        const Bytes body = Cat({prologue, site, other, measured, epilogue});
         const std::uintptr_t activated = a.Function(body);
         const std::size_t atSite = prologue.size(), atOther = atSite + site.size();
         a.Put<std::uint32_t>(activated + atSite + 28, static_cast<std::uint32_t>(p.gWorld));
@@ -3303,9 +3313,9 @@ void TestTraceActionLineCheck() {
                                                                                   0xC3})));       // ret
         return p;
     };
-    {
+    for (const Bytes& measured : {measure, measureCopy}) {
         Arena a;
-        const Planted p = plant(a, true);
+        const Planted p = plant(a, measured);
         const ue3::LineCheckResult r = ue3::FindTraceActionLineCheck(a, a.module, p.vtable);
         CHECK(r.found.has_value());
         if (r.found) {
@@ -3325,7 +3335,7 @@ void TestTraceActionLineCheck() {
     {
         // Nothing read from the hit tells where its Location is.
         Arena a;
-        const Planted p = plant(a, false);
+        const Planted p = plant(a, {});
         const ue3::LineCheckResult r = ue3::FindTraceActionLineCheck(a, a.module, p.vtable);
         CHECK(!r.found && r.why.find("measures 0 vectors") != std::string::npos);
     }
@@ -4334,7 +4344,8 @@ void TestLineCheckImages() {
 // 0x222150 and its FCheckResult Location +8, Normal +0x14 (that mod's
 // CheckResult). Activated seeds Item -1 at +0x24 and leaves Time at +0x20
 // zero, so the seed has no Time and says so; the mod's 1.0 there is its own
-// choice.
+// choice. Its build of November 2026 (6AF67D46): vtable 0x133AF44, the check at
+// RVA 0x3D6D10, and Item seeded with a store of 16 bytes, which is not read.
 void TestTraceActionImages() {
     const char* list = std::getenv("UE3_TRACE_ACTION_IMAGES");
     if (!list) {
@@ -4354,7 +4365,8 @@ void TestTraceActionImages() {
             if (used != vtableText.size()) throw std::runtime_error("the vtable VA " + vtableText + " is not a number");
             const GameImage image(path);
             std::printf("-- %s: TimeDateStamp %08X, SizeOfImage %08X\n", path.c_str(), image.stamp, image.size);
-            if (image.stamp != 0x627BE455u)
+            const bool legacy = image.stamp == 0x6AF67D46u;
+            if (image.stamp != 0x627BE455u && !legacy)
                 throw std::runtime_error("no line check is known for TimeDateStamp " + std::to_string(image.stamp));
             const ue3::LineCheckResult r = ue3::FindTraceActionLineCheck(image, image.module, vtable);
             if (!r.found) std::printf("   not found: %s\n", r.why.c_str());
@@ -4369,12 +4381,12 @@ void TestTraceActionImages() {
             std::printf("   line check RVA 0x%x, Location +0x%x, Normal +0x%x, seeded%s%s%s\n",
                         static_cast<unsigned>(r.found->fn - image.module.base), r.found->location, r.found->normal,
                         seed.c_str(), r.found->seedWhy.empty() ? "" : ": ", r.found->seedWhy.c_str());
-            CHECK_EQ(r.found->fn - image.module.base, 0x222150u);
+            CHECK_EQ(r.found->fn - image.module.base, legacy ? 0x3D6D10u : 0x222150u);
             CHECK(r.found->params);
             CHECK_EQ(r.found->location, 8);
             CHECK_EQ(r.found->normal, 0x14);
             const std::vector<std::pair<std::int32_t, std::uint32_t>> itemOnly = {{0x24, 0xFFFFFFFFu}};
-            CHECK(r.found->seed == itemOnly);
+            CHECK(legacy ? r.found->seed.empty() : r.found->seed == itemOnly);
             CHECK(r.found->seedWhy.find("not the one Time") != std::string::npos);
         } catch (const std::exception& e) {
             ++g_failures;

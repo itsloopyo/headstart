@@ -1394,6 +1394,8 @@ LineCheckResult FindTraceActionLineCheck(const cameraunlock::memory::Memory& mem
                             lessStart[*xmmHit[h.modrm_reg] - component].insert(component);
                     }
                 }
+                // movaps xmm, xmm: BioShock Infinite's build of November 2026 keeps Location.X as well as measuring it.
+                if (h.opcode == 0x0F && h.opcode2 == 0x28 && !h.p_66 && h.modrm_mod == 3) xmmHit[h.modrm_reg] = xmmHit[h.modrm_rm];
                 const std::array<std::uintptr_t, 8> before = global;
                 for (const int r : Dests(h)) global[r] = 0;
                 if (h.opcode == 0x8B && !h.p_66 && h.modrm_mod == 0 && h.modrm_rm == 5) global[h.modrm_reg] = h.disp.disp32;
