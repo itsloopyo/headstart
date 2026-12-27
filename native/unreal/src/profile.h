@@ -342,7 +342,7 @@ struct FirstPerson {
     // the body without it, and a shadow with it (body_copy.h). For a character that is one
     // mesh, with no head component for hide_components to name.
     std::string spareBone;
-    // keep_off_walls (UE4 and UE5): the eye is swept from the pawn's own place with [collision]'s sphere, for a head
+    // keep_off_walls (UE4 and UE5): the eye is swept from the pawn's own place by [collision], 2.5 times near_clip_m off, for a head
     // that goes into what the body is pressed against.
     bool keepOffWalls = false;
     // For a game that turns the character to where it moves (Arkham City),
