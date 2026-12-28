@@ -26,6 +26,8 @@ public:
     // Around the pass, which `effect` is, for eye 0 or 1. Throws std::runtime_error when Direct3D refuses a picture.
     void Before(void* effect, std::size_t eye, ID3D11Device* device, ID3D11DeviceContext* context);
     void After(void* effect, std::size_t eye);
+    // The engine's own back in the table, where After was not reached.
+    void PutBack();
     // Whether the pictures are the right eye's own for all of its view, and not only while anti-aliasing is drawn.
     bool OverView() const { return !found_.draw; }
     // The frames are drawn once again.

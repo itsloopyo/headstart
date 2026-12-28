@@ -89,6 +89,7 @@ struct Globals {
     std::optional<cameraunlock::unreal::FQuat4d> body;  // which way they last stood
     // The game's own edges of its frustum while the panel's are on the NiCamera, and those.
     std::optional<std::pair<std::array<float, 4>, std::array<float, 4>>> ownEdges;
+    std::uintptr_t edgesOf = 0;
     headset::FlatFor flatFor;
     cameraunlock::camera::LeanClamp standingLean;
     double stoodAtMs = 0;
@@ -302,6 +303,15 @@ ThroughPanel StandIn(const vr::View& lenses, const Transform& clean, const uht::
             edges(vr::EdgesOfHud({off[0], off[1], -off[2]}, static_cast<float>(eyes::Shape())))};
 }
 
+// The game's own edges back on the camera the panel's were put on, unless the game has set others since.
+void OwnEdgesBack() {
+    if (!g->ownEdges) return;
+    const std::uintptr_t at = g->edgesOf + g->d.layout.frustum;
+    if (std::array<float, 4> edges; g_mem.Read(at, edges.data(), sizeof edges) && edges == g->ownEdges->second)
+        cameraunlock::memory::SafeWriteBytes(at, g->ownEdges->first.data(), sizeof edges);
+    g->ownEdges.reset();
+}
+
 void Apply(std::uintptr_t camera) {
     if (g->orderWrong) return;
     const Layout& L = g->d.layout;
@@ -335,10 +345,7 @@ void Apply(std::uintptr_t camera) {
     // else is the game's own, placed since.
     if (!g->haveWritten || std::memcmp(raw, g->written, n) != 0) g->own = local;
 
-    if (std::array<float, 4> edges; g->ownEdges && g_mem.Read(node + L.frustum, edges.data(), sizeof edges)) {
-        if (edges == g->ownEdges->second) cameraunlock::memory::SafeWriteBytes(node + L.frustum, g->ownEdges->first.data(), sizeof edges);
-        g->ownEdges.reset();
-    }
+    OwnEdgesBack();
 
     const Transform clean = Compose(parent, g->own, o);
     const float right = L.frustum ? g_mem.Or0<float>(node + L.frustumRight) : 0.0f;
@@ -419,7 +426,7 @@ void Apply(std::uintptr_t camera) {
     std::memcpy(writeLocal.rot, newLocal.rot, sizeof(newLocal.rot));
     std::memcpy(writeLocal.t, newLocal.t, sizeof(newLocal.t));
     // The game looks its HUD's marks up by the NiCamera while no eye is being drawn, and the player sees them through the panel.
-    if (std::array<float, 4> edges; panel && g_mem.Read(node + L.frustum, edges.data(), sizeof edges)) g->ownEdges.emplace(edges, panel->edges);
+    if (std::array<float, 4> edges; panel && g_mem.Read(node + L.frustum, edges.data(), sizeof edges)) g->ownEdges.emplace(edges, panel->edges), g->edgesOf = node;
     // The local is written and kept under one lock, so a submission on the
     // render thread never reads a local whose own is not kept yet.
     AcquireSRWLockExclusive(&g_shotLock);
@@ -563,6 +570,7 @@ void DropPose(const char* menu) {
     const Shot shot = LastShot();
     if (!g || !g->node || !shot.valid) return;
     const Layout& L = g->d.layout;
+    OwnEdgesBack();
     const bool done = WriteTransform(g->node + L.world, shot.clean, L.storage) && WriteTransform(g->node + L.local, g->own, L.storage);
     g->haveWritten = false;
     Publish(Shot{true, shot.clean, shot.clean, shot.orientation, shot.right, shot.top});

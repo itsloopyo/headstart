@@ -200,6 +200,8 @@ private:
     bool begun_ = false, inside_ = false;  // of this frame
     bool wasInside_ = false;               // of the last
     bool twice_ = false, said_ = false;
+    bool reached_ = false;  // the engine has drawn a world for this view
+    bool holds_ = false;    // pictures for the eyes, or some of them
     bool paired_ = false, saidMore_ = false;  // both eyes were drawn since the last Present
 };
 
@@ -274,6 +276,8 @@ void Eyes::TakeOut() {
         if (const auto s = hm.DisableHook(reinterpret_cast<void*>(at)); s != hooks::HookStatus::Ok)
             log::Line("3d: a hook did not come out (%s); it passes everything on", hooks::HookStatusToString(s));
     in_ = false;
+    // No frame's start may come after the headset is off to do it.
+    KeepLock(true);
     log::Line("3d: the world's view is the game's own again");
 }
 
@@ -306,7 +310,7 @@ void Eyes::KeepLock(bool keep) {
 
 void Eyes::Draw(void* self, int marker) {
     const std::lock_guard<std::mutex> hold(hold_);
-    twice_ = false;
+    twice_ = reached_ = false;
     bool drawn = false;
     try {
         if (in_ && !refused_) {
@@ -316,7 +320,7 @@ void Eyes::Draw(void* self, int marker) {
         }
     } catch (const std::exception& e) {
         Refuse(e.what());
-        drawn = twice_;
+        drawn = reached_;
     }
     twice_ = false;
     if (!drawn) drawOriginal(self, marker);
@@ -325,6 +329,7 @@ void Eyes::Draw(void* self, int marker) {
 // The picture of both eyes, once a Present has shown what the game draws with.
 bool Eyes::Prepare() {
     if (!context_) return false;
+    holds_ = true;
     D3D11_TEXTURE2D_DESC have{};
     if (eyes_) eyes_->GetDesc(&have);
     if (!eyes_ || have.Width != screenDesc_.Width * 2 || have.Height != screenDesc_.Height || have.Format != screenDesc_.Format) {
@@ -429,7 +434,16 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     if (begin_ && drawn.at) BeginAgain();
     const bool own = histories_ && histories_->OverView();
     if (own) histories_->Before(nullptr, eye, device_.Get(), context_);
-    if (lightGrids_ && eye == 1) lightGrids_->Before(device_.Get(), context_);
+    if (lightGrids_ && eye == 1) {
+        try {
+            lightGrids_->Before(device_.Get(), context_);
+        } catch (const std::exception& e) {
+            lightGrids_->After();
+            lightGrids_.reset();
+            log::Line("3d: the right eye has no volumetric light of its own (%s), so shafts of light mix the two eyes; turn it off in the game", e.what());
+        }
+    }
+    reached_ = true;
     drawOriginal(self, marker);
     if (lightGrids_) lightGrids_->After();
     if (own) histories_->After(nullptr, eye);
@@ -441,6 +455,7 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
 void Eyes::PutBack(const Camera& camera) {
     edges_ = nullptr;
     if (lightGrids_) lightGrids_->After();
+    if (histories_) histories_->PutBack();
     ArmsBack();
     // A flat frame after this one starts from the left eye's, whose pictures are the engine's own.
     PutViews(0);
@@ -594,7 +609,7 @@ bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
     std::optional<stereo::SplitD3D11::Pictures> frame;
     bool drawn = up;
     try {
-        if (!in_ && eyes_) {
+        if (!in_ && std::exchange(holds_, false)) {
             split_.Unwatch();
             eyesView_.Reset(), eyes_.Reset();
             aimDepth_.LetGo();

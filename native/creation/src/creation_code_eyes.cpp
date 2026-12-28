@@ -164,6 +164,7 @@ bool FindLightGrids(const Image& img, const Analysis& an, std::array<std::uint32
                 }
             }
         if (entries.size() != 1) return fail("two eyes: expected one place for %s, found %zu", kNames[grid], entries.size());
+        if (!img.Data().Contains(*entries.begin(), 0x18)) return fail("two eyes: %s would be at %s, outside the game's data", kNames[grid], Hex(*entries.begin()).c_str());
         out[grid] = *entries.begin();
     }
     return true;
@@ -212,6 +213,12 @@ bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, S
         if (IsDirectCall(img, an.Function(s.frame)[k])) s.size = StaticArgs(site).first;
     out = s;
     return true;
+}
+
+bool SameTargets(const ScreenSize& screen, const History& history) {
+    constexpr std::uint64_t kEntry = 0x30, kRead = 0x18;
+    return screen.targets && history.depthBytes && screen.targetsAt == history.readAt &&
+           screen.targetsAt + screen.targets * kEntry <= history.depthAt + kRead;
 }
 
 bool FindHistory(const Image& img, const Analysis& an, std::uint32_t view, History& out, Fail& fail) {

@@ -622,6 +622,15 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
     if (std::array<std::uint32_t, 2> grids; code::FindLightGrids(img, an, grids, gridsFail)) {
         f.lightGrids = grids;
         log::Line("3d: volumetric light adds up in the grids at RVA 0x%X and 0x%X", grids[0], grids[1]);
+    } else {
+        log::Line("3d: volumetric light, if the game has it, mixes the two eyes: %s", noGrids.c_str());
+    }
+    if (f.history && code::SameTargets(f.screen, *f.history)) {
+        log::Line("vr: the renderer has %u targets, read from 0x%llX on", f.screen.targets, static_cast<unsigned long long>(f.screen.targetsAt));
+    } else {
+        log::Line("vr: the renderer's targets were not read as the size changes%s, so what the engine loses of them then stays in memory",
+                  f.screen.targets ? " in the same way twice" : "");
+        f.screen.targets = 0;
     }
     eyes::Install(d.layout, d.orientation, f, base, kScreenMetres * d.layout.unitsPerMetre, stereo::SettingsFile(paths::ForModule(self)));
     feature::On("stereo");

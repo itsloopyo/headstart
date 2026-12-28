@@ -747,6 +747,10 @@ struct History {
     std::uint64_t depthAt = 0, depthBytes = 0;
 };
 bool FindHistory(const Image& img, const Analysis& an, std::uint32_t view, History& out, Fail& fail);
+// Whether the renderer's targets are where both say, and end before the depth buffers. A member off, the engine's own pictures
+// would be taken for ones it has lost.
+struct ScreenSize;
+bool SameTargets(const ScreenSize& screen, const History& history);
 // Fallout 4's, which keeps one pair and turns it by what the eyes' `begin` counts: there are no `flips`, and `draw` is 0.
 // The pair is what ImageSpaceEffectTemporalAA reads, and what it is made from may be drawn outside it. `draw` here is the
 // function that draws the world's view.

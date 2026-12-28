@@ -3822,7 +3822,7 @@ void TestHistory() {
 }
 
 // FindLightGrids on Skyrim's shape: what makes both hands a third function the renderer and a number. 0: so. 1: the second
-// grid is made nowhere. 2: the first one is made in two places.
+// grid is made nowhere. 2: the first one is made in two places. 3: they would be outside the game's data.
 void TestLightGrids() {
     std::string why;
     std::array<std::uint32_t, 2> found{};
@@ -3833,8 +3833,9 @@ void TestLightGrids() {
         const std::uint32_t first = s.String("VOLUMETRIC_LIGHTING_ACCUMULATION"), second = s.String("VOLUMETRIC_LIGHTING_ACCUMULATION_COPY");
         Asm entry{s.Next()};
         entry.Bytes({0x89, 0xD7, 0x48, 0xC1, 0xE7, 0x05, 0x48, 0x01, 0xCF});  // mov edi, edx; shl rdi, 5; add rdi, rcx
-        entry.Bytes({0x4C, 0x8D, 0x8F, 0x78, 0x27, 0, 0});                    // lea r9, [rdi + 0x2778]
-        entry.Bytes({0x4C, 0x8D, 0x8F, 0x88, 0x27, 0, 0});                    // lea r9, [rdi + 0x2788]
+        const std::uint8_t high = shape == 3 ? 0x27 : 0x07;
+        entry.Bytes({0x4C, 0x8D, 0x8F, 0x78, high, 0, 0});  // lea r9, [rdi + 0x778]
+        entry.Bytes({0x4C, 0x8D, 0x8F, 0x88, high, 0, 0});  // lea r9, [rdi + 0x788]
         const std::uint32_t makes = s.Function(entry.Ret().out);
         const auto make = [&](bool copy) {
             Asm a{s.Next()};
@@ -3850,9 +3851,10 @@ void TestLightGrids() {
         return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindLightGrids(img, an, found, fail); }, why);
     };
     CHECK(run(0));
-    CHECK(found[0] == renderer + 0x2778 && found[1] == renderer + 0x2798);
+    CHECK(found[0] == renderer + 0x778 && found[1] == renderer + 0x798);
     CHECK(!run(1) && why.find("COPY, found 0") != std::string::npos);
     CHECK(!run(2) && why.find("found 2") != std::string::npos);
+    CHECK(!run(3) && why.find("outside") != std::string::npos);
 }
 
 // FindScreenSize on Skyrim's shape. 0: so. 1: what resizes the back buffers has Direct3D let go of nothing. 2: the
@@ -4547,6 +4549,12 @@ void InstalledGame(std::string entry) {
         CHECK((history.targets == std::set<std::uint32_t>{0x51, 0x52, 0x53, 0x54, 0x56, 0x57}));
         same("the renderer's targets at", history.table, 0x3331F40);
         same("the first target to read at", history.readAt, 0xA70);
+        CHECK(code::SameTargets(screen, history));
+        code::ScreenSize off = screen;
+        off.targetsAt -= 8;
+        CHECK(!code::SameTargets(off, history));
+        off = screen, off.targets += 4;
+        CHECK(!code::SameTargets(off, history));
         same("the depth buffers to read at", history.depthAt, 0x20A0);
         same("bytes a depth buffer", history.depthBytes, 0x98);
     }

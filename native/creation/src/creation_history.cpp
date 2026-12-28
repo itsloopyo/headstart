@@ -93,6 +93,10 @@ void Histories::After(void* effect, std::size_t eye) {
     // What the engine counts goes on as the left eye's, which its own pictures are.
     if (eye == 1 && flips_[0])
         for (const auto& [at, value] : *flips_[0]) Flip(effect, at) = value;
+    PutBack();
+}
+
+void Histories::PutBack() {
     if (std::exchange(swapped_, false))
         for (auto& [target, twin] : twins_) At(target) = twin.of;
 }
