@@ -88,6 +88,7 @@ void Apply(jvmtiEnv* jvmti, jclass host, jmethodID transform, const std::vector<
     g_transforming.host = host;
     g_transforming.transform = transform;
     g_transforming.targets = targets;
+    g_transforming.error.clear();
     Retransform(jvmti, targets, true);
     if (!g_transforming.error.empty()) {
         // Classes whose patch went in are put back, so the game is as it was.
