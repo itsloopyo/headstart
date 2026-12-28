@@ -298,6 +298,7 @@ bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, S
 
     for (const auto& [k, site] : Calls(an.Function(s.frame)))
         if (IsDirectCall(img, an.Function(s.frame)[k])) s.size = StaticArgs(site).first;
+    if (!img.Data().Contains(s.size, 8)) s.size = 0;
     out = s;
     return true;
 }
@@ -393,7 +394,7 @@ bool ReadViews(const Image& img, const Analysis& an, const Insns& caller, EyePas
     std::set<std::array<std::uint64_t, 3>> kept;
     for (const auto& [k, site] : Calls(caller)) {
         const Insn* const state = site.writer[kRcx];
-        if (!IsDirectCall(img, caller[k]) || !state || state->opcode != 0x8D || !state->IsRipRelative()) continue;
+        if (!IsDirectCall(img, caller[k]) || !state || state->opcode != 0x8D || !state->IsRipRelative() || !img.Data().Contains(state->RipTarget(), 8)) continue;
         if (GlobalInto(img, site.writer[kRdx], kRdx) != e.armsCamera) continue;
         std::set<std::int64_t> lists, strides;
         Regs regs = Regs::Entry();

@@ -7,6 +7,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -114,9 +115,15 @@ public:
     void SetSearch(void* manager, void* camera);
     // Whether what the drawing tells the engine's other threads is kept from them, as it is the first eye's.
     bool Holds(bool isSafe, std::uint32_t with) {
-        if (GetCurrentThreadId() != holder_) return false;
-        held_.push_back({isSafe, with});
-        return true;
+        const DWORD thread = GetCurrentThreadId();
+        if (thread == holder_) {
+            held_.push_back({isSafe, with});
+            return true;
+        }
+        if (thread == teller_)
+            if (const auto same = std::find_if(held_.begin(), held_.end(), [&](const Told& t) { return t.isSafe == isSafe && t.with == with; }); same != held_.end())
+                held_.erase(same);
+        return false;
     }
     void MovieShown(void* movie) { movies_->Shown(movie); }
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
@@ -214,7 +221,7 @@ private:
     headset::Headset headset_;
     stereo::SplitD3D11 split_;
     std::atomic<bool> refused_{false}, in_{false};
-    std::atomic<DWORD> holder_{0};  // the thread that is drawing the first eye
+    std::atomic<DWORD> holder_{0}, teller_{0};  // the thread that is drawing the first eye, and the second
     std::atomic<bool> gone_{false};  // the headset, in frames that draw no world, where nothing else finds it out
     std::mutex hold_;  // over a frame drawn twice, and over the hooks going out
     bool made_ = false, composes_ = false;
@@ -333,7 +340,7 @@ void Eyes::PutIn() {
         }
         for (const std::uintptr_t at : hooked_) {
             if (movieStays_ && at == base_ + found_.movies->shown) continue;
-            if (const auto s = hm.EnableHook(reinterpret_cast<void*>(at)); s != hooks::HookStatus::Ok)
+            if (const auto s = hm.EnableHook(reinterpret_cast<void*>(at)); s != hooks::HookStatus::Ok && s != hooks::HookStatus::ErrorEnabled)
                 throw std::runtime_error(std::string("a hook that 3D needs did not go in: ") + hooks::HookStatusToString(s));
         }
         if (!std::exchange(composes_, true)) uht::view::ComposeD3D11Frames(&PresentFrame);
@@ -529,12 +536,12 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
         }
     }
     reached_ = true;
-    if (eye == 0) holder_ = GetCurrentThreadId();
+    (eye == 0 ? holder_ : teller_) = GetCurrentThreadId();
     drawOriginal(self, marker);
     if (finishOriginal) Finish();
     holder_ = 0;
-    // The second has told them all of it by now.
-    if (eye == 1) held_.clear();
+    // What the second had no cause to tell again, of something that is done once a frame.
+    if (eye == 1) TellHeld();
     if (lightGrids_) lightGrids_->After();
     if (own) histories_->After(nullptr, eye);
     KeepViews(eye);
@@ -559,7 +566,7 @@ void Eyes::PutBack(const Camera& camera) {
 }
 
 void Eyes::TellHeld() {
-    holder_ = 0;
+    holder_ = teller_ = 0;
     for (const Told& t : held_) t.isSafe ? safeOriginal(t.with != 0) : signalOriginal(t.with);
     held_.clear();
 }
@@ -743,7 +750,8 @@ bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
     const bool inside = std::exchange(inside_, false), begun = std::exchange(begun_, false);
     const bool up = headset_.Up() && headset_.KeepsTime(begun);
     gone_ = !up;
-    paired_ = false;
+    paired_ = finished_ = false;
+    if (holds_ && device_ && device != device_.Get()) Refuse("the game made its Direct3D device anew");
     standing_.reset();
     wasInside_ = inside;
     device_ = device;

@@ -156,6 +156,13 @@ void TestEachEyeHasItsOwnLastPicture() {
     CHECK(frame(0).second == 0);
     CHECK(t.effect[3] == 7);
 
+    // Flat frames in between turn the engine's own, and the left eye goes on from there.
+    CHECK(frame(1).second != againFlip);
+    t.effect[1] = 1 - t.effect[1];
+    const std::uint32_t turned = t.effect[1];
+    CHECK(frame(0).second == turned);
+    frame(1);
+
     // A flat frame after the right eye goes on as the left eye's.
     const std::uint32_t lefts = t.effect[1];
     frame(1);
@@ -216,15 +223,13 @@ void TestTheDepthBufferIsTheOneOfTheScreensSize() {
     CHECK(h.Depth(16, 4) == right.Get() && h.Depth(8, 8) == little.Get() && !h.Depth(16, 8));
 }
 
-// A direction through a frustum that is not centred, as the HUD's panel is seen from a head that has moved.
 // One camera behind two eyes has in view what either has, whichever way they face and however their edges differ.
 void TestOneCameraCoversBothEyes() {
-    for (const Orientation o : {Orientation::AxesInColumns, Orientation::AxesInRows}) {
+    // The lenses turned out by `cant` radians in all, each eye seeing `outer` to its own side.
+    const auto looking = [](Orientation o, double cant, float outer) {
         std::array<Lens, 2> eyes;
-        const double turn = 0.6, cant = 0.1;
         for (int i = 0; i < 2; ++i) {
-            const double yaw = turn + (i ? cant : 0);
-            for (auto& row : eyes[i].at.rot) std::fill(std::begin(row), std::end(row), 0.0);
+            const double yaw = 0.6 - (i ? cant : 0);
             SetAxis(eyes[i].at.rot, o, 0, {std::cos(yaw), std::sin(yaw), 0});
             SetAxis(eyes[i].at.rot, o, 1, {0, 0, 1});
             SetAxis(eyes[i].at.rot, o, 2, {std::sin(yaw), -std::cos(yaw), 0});
@@ -232,25 +237,35 @@ void TestOneCameraCoversBothEyes() {
             Axis(eyes[0].at.rot, o, 2, right);
             for (int k = 0; k < 3; ++k) eyes[i].at.t[k] = 100 * k + (i ? 4 * right[k] : 0);
         }
-        eyes[0].edges = {-1.3f, 0.9f, 1.1f, -1.2f}, eyes[1].edges = {-0.9f, 1.3f, 1.1f, -1.2f};
-        const Lens cover = CoverOf(eyes, o);
-        CHECK(cover.edges[1] < 1.8f && cover.edges[0] > -1.8f && cover.edges[2] < 1.4f);
-        for (const Lens& eye : eyes)
-            for (const int x : {0, 1})
-                for (const int y : {2, 3})
-                    for (const double off : {0.0, 10.0, 5000.0}) {
-                        const double corner[3] = {off, eye.edges[y] * off, eye.edges[x] * off};
-                        double at[3], seen[3];
-                        Rotate(eye.at.rot, o, corner, at);
-                        for (int k = 0; k < 3; ++k) at[k] += eye.at.t[k] - cover.at.t[k];
-                        RotateInverse(cover.at.rot, o, at, seen);
-                        constexpr double kSlack = 1e-3;
-                        CHECK(seen[0] > 0 && seen[2] >= cover.edges[0] * seen[0] - kSlack && seen[2] <= cover.edges[1] * seen[0] + kSlack &&
-                              seen[1] <= cover.edges[2] * seen[0] + kSlack && seen[1] >= cover.edges[3] * seen[0] - kSlack);
-                    }
-    }
+        eyes[0].edges = {-outer, 0.9f, 1.1f, -1.2f}, eyes[1].edges = {-0.9f, outer, 1.1f, -1.2f};
+        return eyes;
+    };
+    for (const Orientation o : {Orientation::AxesInColumns, Orientation::AxesInRows})
+        for (const double cant : {0.0, 0.1, 0.6}) {
+            const std::array<Lens, 2> eyes = looking(o, cant, 1.3f);
+            const Lens cover = CoverOf(eyes, o);
+            const auto side = static_cast<float>(std::tan(std::atan(1.3) + cant / 2));
+            CHECK(std::abs(cover.edges[1] - side) < 1e-3f && std::abs(cover.edges[0] + side) < 1e-3f);
+            for (const Lens& eye : eyes)
+                for (const int x : {0, 1})
+                    for (const int y : {2, 3})
+                        for (const double off : {0.0, 10.0, 5000.0}) {
+                            const double corner[3] = {off, eye.edges[y] * off, eye.edges[x] * off};
+                            double at[3], seen[3];
+                            Rotate(eye.at.rot, o, corner, at);
+                            for (int k = 0; k < 3; ++k) at[k] += eye.at.t[k] - cover.at.t[k];
+                            RotateInverse(cover.at.rot, o, at, seen);
+                            constexpr double kSlack = 2e-3;
+                            CHECK(seen[0] > 0 && seen[2] >= cover.edges[0] * seen[0] - kSlack && seen[2] <= cover.edges[1] * seen[0] + kSlack &&
+                                  seen[1] <= cover.edges[2] * seen[0] + kSlack && seen[1] >= cover.edges[3] * seen[0] - kSlack);
+                        }
+        }
+    // Past a quarter turn to the side no flat edge has it all, and it stays on its own side.
+    const Lens wide = CoverOf(looking(Orientation::AxesInColumns, 0.8, 3.1f), Orientation::AxesInColumns);
+    CHECK(wide.edges[1] > 11 && wide.edges[1] < 12 && wide.edges[0] < -11 && wide.edges[0] > -12);
 }
 
+// A direction through a frustum that is not centred, as the HUD's panel is seen from a head that has moved.
 void TestAMarkGoesThroughThePanel() {
     Transform camera{};
     for (int k = 0; k < 3; ++k) camera.rot[k][k] = 1;
@@ -585,8 +600,8 @@ void TestDepthBuffersAfterAGapAreLetGoOf() {
         renderer.kept[i] = PictureOf(made.Get()).Detach(), renderer.kept[i + 1] = ComPtr<IUnknown>(made).Detach();
         for (const std::size_t member : {i, i + 1}) static_cast<ID3D11DeviceChild*>(renderer.kept[member])->SetPrivateDataInterface(kNote, &notes[member]);
     }
-    // Somebody else has the cube map as well, and keeps it.
-    const ComPtr<IUnknown> held = renderer.kept[7];
+    // Somebody else has the cube map as well, and one that the engine lets go of itself, and keeps them.
+    const ComPtr<IUnknown> held = renderer.kept[7], heldToo = renderer.kept[1];
     code::ScreenSize found;
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
@@ -596,8 +611,8 @@ void TestDepthBuffersAfterAGapAreLetGoOf() {
     screen.Want(2064, 2208);
     screen.FrameStarts(&renderer, 0, &EngineFrame);
     g_context->Flush();
-    for (const std::size_t i : {0, 1, 4, 5}) CHECK(notes[i].references == 1);
-    CHECK(notes[7].references == 2);
+    for (const std::size_t i : {4, 5}) CHECK(notes[i].references == 1);
+    CHECK(notes[7].references == 2 && notes[1].references == 2 && References(heldToo.Get()) == 1);
     for (IUnknown* const now : renderer.kept)
         if (now) now->Release();
 }

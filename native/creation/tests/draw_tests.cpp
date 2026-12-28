@@ -106,6 +106,7 @@ __declspec(noinline) std::uintptr_t EngineSafe(bool drawing) {
 }
 std::uintptr_t (*volatile g_safe)(bool) = &EngineSafe;
 bool g_drawThrows = false;
+bool g_onceAFrame = false;
 
 // Fallout 4's way: the world is drawn into a target of the engine's own, and brought to the back buffer after it.
 ComPtr<ID3D11Texture2D> g_own;
@@ -158,6 +159,7 @@ __declspec(noinline) void EngineDraw(void*, int marker) {
     ID3D11RenderTargetView* const to = g_ownTarget ? g_ownTarget.Get() : g_target.Get();
     g_gpu->context->OMSetRenderTargets(1, &to, nullptr);
     g_gpu->context->ClearRenderTargetView(to, colour[g_drawn.size() % 2 ? 0 : 1]);
+    if (g_onceAFrame && g_drawn.size() == 1) g_signal(11);
     g_signal(7);
     g_safe(false);
     if (std::exchange(g_drawThrows, false)) throw std::runtime_error("a test's");
@@ -289,16 +291,21 @@ struct Game {
 const char* const k3D = "Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n";
 
 void TestNothingIsHookedUntilItIsWanted() {
-    const auto draw = CodeOf(&EngineDraw), frustum = CodeOf(&EngineFrustum), frame = CodeOf(&EngineFrame);
-    const auto own = [&] { return CodeOf(&EngineDraw) == draw && CodeOf(&EngineFrustum) == frustum && CodeOf(&EngineFrame) == frame; };
-    Game game("Enabled=false\n");
+    const auto now = [] {
+        return std::array{CodeOf(&EngineDraw),   CodeOf(&EngineFrustum), CodeOf(&EngineFrame),  CodeOf(&EngineSignal),
+                          CodeOf(&EngineSafe),   CodeOf(&EngineFinish),  CodeOf(&EngineSearch)};
+    };
+    const auto before = now();
+    const auto own = [&] { return now() == before; };
+    Game game("Enabled=false\n", true);
     game.eyes->Look();
     CHECK(own());
     game.Frame();
     CHECK(g_drawn.size() == 1);
     game.Set(k3D);
     game.eyes->Look();
-    CHECK(!own());
+    const auto during = now();
+    for (std::size_t i = 0; i < before.size(); ++i) CHECK(during[i] != before[i]);
     game.Set("Enabled=false\n");
     game.eyes->Look();
     CHECK(own());
@@ -360,6 +367,11 @@ void TestTheEnginesThreadsAreToldByTheSecondEye() {
     // Nothing while the left eye is drawn, and each once as the right eye is.
     const float right = g_drawn.size() == 2 ? g_drawn[1].camera : 0;
     CHECK((g_told == std::vector<Told>{{5, 1, right}, {7, 2, right}, {kSafe, 2, right}}));
+    // One that only the first drawing of a frame sets is not lost.
+    g_onceAFrame = true;
+    game.Frame();
+    g_onceAFrame = false;
+    CHECK(g_told.size() == 4 && g_told[2].with == kSafe && g_told[3].with == 11);
     // Another thread's are not the drawing's, and the drawing's own are only held while it draws.
     g_told.clear();
     CHECK(g_signal(9) == 1 && g_safe(true) == 2 && g_told.size() == 2);

@@ -122,14 +122,20 @@ void Screen::Resize(void* renderer, int window) {
             for (std::uint32_t i = 0; i < found_.kept; ++i)
                 if (Microsoft::WRL::ComPtr<ID3D11View> view; kept[i] && SUCCEEDED(kept[i]->QueryInterface(IID_PPV_ARGS(&view))) == views) lost.emplace_back(kept[i]);
     }
+    // Where somebody else has one too, the engine may let go of its own and leave theirs.
+    std::vector<bool> enginesAlone;
+    for (const auto& was : lost) {
+        was->AddRef();
+        enginesAlone.push_back(was->Release() == 2);
+    }
     resize_(renderer, window);
     int left = 0;
-    for (auto& was : lost) {
-        IUnknown* const old = was.Detach();
+    for (std::size_t i = 0; i < lost.size(); ++i) {
+        IUnknown* const old = lost[i].Detach();
         const auto has = [old](const Entry& now) { return std::find(now.begin(), now.end(), old) != now.end(); };
         const bool gone = std::none_of(first, first + found_.targets, has) && std::find(kept, kept + found_.kept, old) == kept + found_.kept;
         // One more than ours, which nobody has the address of any longer.
-        if (old->Release() == 1 && gone) old->Release(), ++left;
+        if (old->Release() == 1 && gone && enginesAlone[i]) old->Release(), ++left;
     }
     if (left && !std::exchange(saidLeft_, true)) log::Line("vr: the engine kept %d of the pictures and views it made anew, and they were let go of for it", left);
 }

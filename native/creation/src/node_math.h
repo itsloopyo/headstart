@@ -215,16 +215,42 @@ inline void Axis(const double m[3][3], Orientation o, int axis, double out[3]) {
     for (int k = 0; k < 3; ++k) out[k] = o == Orientation::AxesInColumns ? m[k][axis] : m[axis][k];
 }
 
+inline void SetAxis(double m[3][3], Orientation o, int axis, const cu::FVector& v) {
+    const double a[3] = {v.X, v.Y, v.Z};
+    for (int k = 0; k < 3; ++k) (o == Orientation::AxesInColumns ? m[k][axis] : m[axis][k]) = a[k];
+}
+
 // A camera's place and its edges, left, right, top and bottom, one unit ahead.
 struct Lens {
     Transform at;
     std::array<float, 4> edges{};
 };
 
-// One camera that has in view all that either of two has. It faces as the first does, from behind the middle of the two.
+inline cu::FVector Unit(const double v[3]) {
+    const double n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    return {v[0] / n, v[1] / n, v[2] / n};
+}
+
+// One camera that has in view all that either of two has, up to five degrees short of a half turn. It faces between the two,
+// from behind the middle of them.
 inline Lens CoverOf(const std::array<Lens, 2>& eyes, Orientation o) {
+    constexpr double kWidest = 11.4;
     Lens cover{eyes[0].at, {0, 0, 0, 0}};
-    std::array<std::array<double, 3>, 2> from;  // each eye from the middle, along the first one's ahead, up and right
+    double axes[3][3];
+    for (int axis = 0; axis < 3; ++axis) {
+        double a[3], b[3];
+        Axis(eyes[0].at.rot, o, axis, a);
+        Axis(eyes[1].at.rot, o, axis, b);
+        for (int k = 0; k < 3; ++k) axes[axis][k] = a[k] + b[k];
+    }
+    const cu::FVector ahead = Unit(axes[0]);
+    const double lean = axes[1][0] * ahead.X + axes[1][1] * ahead.Y + axes[1][2] * ahead.Z;
+    const double upright[3] = {axes[1][0] - lean * ahead.X, axes[1][1] - lean * ahead.Y, axes[1][2] - lean * ahead.Z};
+    const cu::FVector up = Unit(upright);
+    SetAxis(cover.at.rot, o, 0, ahead);
+    SetAxis(cover.at.rot, o, 1, up);
+    SetAxis(cover.at.rot, o, 2, {ahead.Y * up.Z - ahead.Z * up.Y, ahead.Z * up.X - ahead.X * up.Z, ahead.X * up.Y - ahead.Y * up.X});
+    std::array<std::array<double, 3>, 2> from;  // each eye from the middle, along ahead, up and right
     for (std::size_t i = 0; i < 2; ++i) {
         double off[3];
         for (int k = 0; k < 3; ++k) off[k] = (eyes[i].at.t[k] - eyes[1 - i].at.t[k]) / 2;
@@ -235,22 +261,19 @@ inline Lens CoverOf(const std::array<Lens, 2>& eyes, Orientation o) {
                 double world[3], seen[3];
                 Rotate(eyes[i].at.rot, o, corner, world);
                 RotateInverse(cover.at.rot, o, world, seen);
-                const auto across = static_cast<float>(seen[2] / seen[0]), up = static_cast<float>(seen[1] / seen[0]);
-                cover.edges = {std::fmin(cover.edges[0], across), std::fmax(cover.edges[1], across), std::fmax(cover.edges[2], up), std::fmin(cover.edges[3], up)};
+                const auto slope = [&](double aside) {
+                    return static_cast<float>(seen[0] * kWidest <= std::fabs(aside) ? std::copysign(kWidest, aside) : aside / seen[0]);
+                };
+                cover.edges = {std::fmin(cover.edges[0], slope(seen[2])), std::fmax(cover.edges[1], slope(seen[2])), std::fmax(cover.edges[2], slope(seen[1])),
+                               std::fmin(cover.edges[3], slope(seen[1]))};
             }
     }
     double back = 0;
-    for (const auto& [ahead, up, right] : from)
-        back = std::fmax(back, std::fmax(std::fmax(right / cover.edges[1], right / cover.edges[0]), std::fmax(up / cover.edges[2], up / cover.edges[3])) - ahead);
-    double way[3];
-    Axis(cover.at.rot, o, 0, way);
+    for (const auto& [on, high, right] : from)
+        back = std::fmax(back, std::fmax(std::fmax(right / cover.edges[1], right / cover.edges[0]), std::fmax(high / cover.edges[2], high / cover.edges[3])) - on);
+    const double way[3] = {ahead.X, ahead.Y, ahead.Z};
     for (int k = 0; k < 3; ++k) cover.at.t[k] = (eyes[0].at.t[k] + eyes[1].at.t[k]) / 2 - way[k] * back;
     return cover;
-}
-
-inline void SetAxis(double m[3][3], Orientation o, int axis, const cu::FVector& v) {
-    const double a[3] = {v.X, v.Y, v.Z};
-    for (int k = 0; k < 3; ++k) (o == Orientation::AxesInColumns ? m[k][axis] : m[axis][k]) = a[k];
 }
 
 inline cu::FVector Flip(const double v[3]) { return {v[0], -v[1], v[2]}; }

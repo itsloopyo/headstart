@@ -22,14 +22,14 @@
 // beside what was written so the pose never compounds.
 namespace uht::creation::view {
 
-// The player camera as the last frame left it, for what must keep to the
-// clean aim (the crosshair pick) or show it on the tracked view (the HUD).
 // The camera a player who stands inside the game sees the HUD's panel by.
 struct ThroughPanel {
     Transform at;
     std::array<float, 4> edges{};  // left, right, up and down
 };
 
+// The player camera as the last frame left it, for what must keep to the
+// clean aim (the crosshair pick) or show it on the tracked view (the HUD).
 struct Shot {
     bool valid = false;  // false until a frame was seen, and when the NiCamera went away
     Transform clean{};   // the game's own camera

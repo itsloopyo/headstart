@@ -82,9 +82,9 @@ void Histories::Before(void* effect, std::size_t eye, ID3D11Device* device, ID3D
         }
         for (auto& [target, twin] : twins_) At(target) = twin.own;
         swapped_ = true;
+        if (flips_[1])
+            for (const auto& [at, value] : *flips_[1]) Flip(effect, at) = value;
     }
-    if (flips_[eye])
-        for (const auto& [at, value] : *flips_[eye]) Flip(effect, at) = value;
 }
 
 void Histories::After(void* effect, std::size_t eye) {
