@@ -80,6 +80,17 @@ yaw_mode = "camera"
 # The player's own body, which stands on the ground of whatever planet it is on and turns with the ship.
 [vr]
 up = "Locator.GetPlayerTransform().up"
+# What turns the player without the mouse: their seat in the ship, the ship's log and the training ground's cameras (each puts
+# them on a PlayerAttachPoint with _matchRotation), what a conversation or a scene has them look at (PlayerLockOnTargeting)
+# and a hand that grabs them (GhostGrabController). Without it the ship stood 42 degrees to one side in a headset (rig,
+# 2026-12-28). A lift has an attach point too, but leaves the player to turn by the mouse.
+carried = [
+    "PlayerState.AtFlightConsole()",
+    "PlayerState.UsingShipComputer()",
+    "PlayerState.IsPlayerCameraLockingOn()",
+    "PlayerState.IsGrabbedByGhost()",
+    "OWInput.IsInputMode(\"StationaryProbeLauncher\")",
+]
 
 # Map markers and fog-light glare project through Camera.WorldToScreenPoint
 # (MapMarker, FogLight); interaction and the translator ray read the transform,

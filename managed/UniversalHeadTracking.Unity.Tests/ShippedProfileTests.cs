@@ -37,6 +37,12 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Equal(new[] { "Player.main.IsPiloting()", "Player.main.cinematicModeActive", "MainCameraControl.main.cinematicMode" },
                 FirstPersonHoldTests.Shipped(profile).Vr.Carried.ConvertAll(p => p.ToString()));
 
+        // The ship stood 42 degrees to one side of the view while it was flown (2026-12-28).
+        [Fact]
+        public void Outer_Wilds_view_turns_with_the_ship_and_with_what_the_game_looks_at() =>
+            Assert.Equal(new[] { "PlayerState.AtFlightConsole()", "PlayerState.UsingShipComputer()", "PlayerState.IsPlayerCameraLockingOn()", "PlayerState.IsGrabbedByGhost()", "OWInput.IsInputMode(\"StationaryProbeLauncher\")" },
+                FirstPersonHoldTests.Shipped("OuterWilds.toml").Vr.Carried.ConvertAll(p => p.ToString()));
+
         [Fact]
         public void Every_shipped_profile_parses_and_names_its_exe()
         {
