@@ -188,6 +188,7 @@ bool LargerD3D9::Make(IDirect3DDevice9* device, const D3DSURFACE_DESC& screen, U
     log::Line("vr: each eye is drawn %s, with %s; the game's window is %s", Size(width, height).c_str(),
               whole_ ? (std::to_string(static_cast<int>(screen.MultiSampleType)) + "x antialiasing as in the game").c_str() : "no multisampling, as in the game",
               Size(screen.Width, screen.Height).c_str());
+    said_.clear();  // or a refusal after this line would not be in the log
     return true;
 }
 
@@ -241,7 +242,15 @@ HRESULT LargerD3D9::BindOurs() {
 
 HRESULT LargerD3D9::SetTarget(DWORD index, IDirect3DSurface9* target) {
     if (index) {
-        if (bound_ && target) GiveUp("the game draws its scene into two pictures at once");
+        if (target) {
+            D3DSURFACE_DESC desc;
+            if (bound_) {
+                GiveUp("the game draws its scene into two pictures at once");
+            } else if (SUCCEEDED(target->GetDesc(&desc)) && desc.Width == screenDesc_.Width && desc.Height == screenDesc_.Height) {
+                // A deferred renderer's: it draws the scene into those first, and then lights the screen from them, pixel by pixel.
+                GiveUp("the game draws its scene into several pictures of its own first, the size of its screen");
+            }
+        }
         return g_setTarget(device_, index, target);
     }
     if (target && (target == screen_ || target == color_.Get())) return BindOurs();

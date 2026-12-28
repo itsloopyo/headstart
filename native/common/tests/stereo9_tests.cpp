@@ -1846,7 +1846,7 @@ void TestLargerSceneGoes() {
     ComPtr<IDirect3DSurface9> second;
     CHECK(SUCCEEDED(d->CreateDepthStencilSurface(kW, kH, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, FALSE, &second, nullptr)));
     const auto depth = g.Depth();
-    const auto copied = g.gpu.Target(kW, kH);
+    const auto copied = g.gpu.Target(kW, kH), another = g.gpu.Target(kW, kH);
     const std::function<void()> strange[] = {
         [&] {
             d->SetDepthStencilSurface(second.Get());
@@ -1857,6 +1857,17 @@ void TestLargerSceneGoes() {
             d->SetRenderTarget(1, copied.Get());
             CHECK(g.Bound() == g.Screen() && g.Depth() == depth);
             d->SetRenderTarget(1, nullptr);
+        },
+        // A deferred renderer, with a depth buffer of its own for its own pictures.
+        [&] {
+            d->SetRenderTarget(0, copied.Get());
+            d->SetDepthStencilSurface(second.Get());
+            d->SetRenderTarget(1, another.Get());
+            CHECK(g.Bound() == copied && g.Depth() == second);
+            d->SetRenderTarget(1, nullptr);
+            d->SetRenderTarget(0, g.Screen().Get());
+            d->SetDepthStencilSurface(depth.Get());
+            CHECK(g.Bound() == g.Screen() && g.Depth() == depth);
         },
         [&] {
             d->StretchRect(depth.Get(), nullptr, second.Get(), nullptr, D3DTEXF_NONE);
@@ -1874,6 +1885,15 @@ void TestLargerSceneGoes() {
         g.turns.ScreenSized();
         CHECK(width(g.Frame()) == 200);
     }
+    // Several smaller pictures of the game's own are no scene.
+    const auto half1 = g.gpu.Target(kW / 2, kH / 2), half2 = g.gpu.Target(kW / 2, kH / 2);
+    CHECK(width(g.Frame([&] {
+        d->SetRenderTarget(0, half1.Get());
+        d->SetRenderTarget(1, half2.Get());
+        d->SetRenderTarget(1, nullptr);
+        d->SetRenderTarget(0, g.Screen().Get());
+        d->SetDepthStencilSurface(depth.Get());
+    })) == 200);
     // A scene that can be drawn, with no room for both eyes side by side.
     g.turns.LeftBegins(d, 9000, 16);
     CHECK(g.Bound() == g.Screen() && g.Depth() == depth);
