@@ -16,7 +16,11 @@
 //!   frame, and how many pictures the game had shown by then. Every fourth frame is kept, that many
 //!   each way, as `there<n>` and `back<n>`. Reading a frame's pixels holds the headset's clock up,
 //!   so each comes from a swing of its own that ends with it.
-//! - `run:<seconds>`: says how many of the headset's frames had a new picture.
+//! - `run:<seconds>`: says how many of the headset's frames had a new picture, which are the ones HeadStart
+//!   took and not the ones the game made. `trace.json` has of each picture the game made in that time how long
+//!   after its view it was done, and how long after the game was last told where the head is. HeadStart looks
+//!   for a picture at that moment and, where there is no new one, for a third of a frame after it. This keeps a
+//!   processor core busy, and another run in the same folder writes over the file.
 //! - `wait:<seconds>`, and `off` and `on` for VR.
 //!
 //! `handed.json` says of each what it was drawn for. With no steps, it is [`STEPS`].
@@ -33,6 +37,7 @@ fn main() {
 mod on_windows {
     use std::ffi::{c_char, CStr};
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{fence, AtomicU32, Ordering};
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
@@ -77,6 +82,9 @@ mod on_windows {
         view: u64,
         drawn: u64,
         frames: u64,
+        /// The newest picture, and the one HeadStart took last.
+        newest: u64,
+        taken: u64,
     }
 
     struct Blocks {
@@ -109,7 +117,23 @@ mod on_windows {
         }
 
         fn seen(&self) -> Seen {
-            Seen { at: Instant::now(), view: Self::number(self.view, 16), drawn: Self::number(self.picture, 48), frames: Self::number(self.picture, 32) }
+            let sequence = || {
+                // SAFETY: in the picture's block, which the game writes.
+                let at = unsafe { AtomicU32::from_ptr(self.picture.add(8).cast_mut().cast()) };
+                at.load(Ordering::Acquire)
+            };
+            loop {
+                let before = sequence();
+                let seen = self.copied();
+                fence(Ordering::Acquire);
+                if before % 2 == 0 && sequence() == before {
+                    return seen;
+                }
+            }
+        }
+
+        fn copied(&self) -> Seen {
+            Seen { at: Instant::now(), view: Self::number(self.view, 16), drawn: Self::number(self.picture, 48), frames: Self::number(self.picture, 32), newest: Self::number(self.picture, 24), taken: Self::number(self.view, 168) }
         }
     }
 
@@ -294,26 +318,58 @@ mod on_windows {
         said
     }
 
-    fn run(seconds: f64) -> Value {
+    /// Each picture the game says it has within `seconds`: as it was found, and when, against the views it was given.
+    fn trace(pid: u32, seconds: f64) -> (Vec<Seen>, Vec<Value>) {
+        let blocks = Blocks::open(pid).expect("the game has both blocks");
+        let (from, ms) = (Instant::now(), |d: Duration| d.as_secs_f64() * 1000.0);
+        let (mut told, mut found, mut pictures) = (std::collections::BTreeMap::new(), Vec::new(), Vec::new());
+        let mut last = blocks.seen();
+        while from.elapsed().as_secs_f64() < seconds {
+            let now = blocks.seen();
+            if now.view != last.view {
+                told.insert(now.view, now.at);
+            }
+            if now.frames != last.frames {
+                found.push(now);
+                let since = |view: u64| told.get(&view).map(|at| ms(now.at - *at));
+                pictures.push(json!({ "at_ms": ms(now.at - from), "picture": now.frames, "after_its_view_ms": since(now.drawn), "after_the_last_view_ms": since(now.view) }));
+            }
+            last = now;
+            std::thread::yield_now();
+        }
+        (found, pictures)
+    }
+
+    fn run(pid: u32, folder: &Path, seconds: f64) -> Value {
         CLOCK.lock().unwrap().as_mut().unwrap().seen.clear();
-        std::thread::sleep(Duration::from_secs_f64(seconds));
+        let (found, pictures) = trace(pid, seconds);
         let seen = std::mem::take(&mut CLOCK.lock().unwrap().as_mut().unwrap().seen);
         let (first, last) = (seen.first().expect("the headset has frames"), seen.last().unwrap());
         let long = (last.at - first.at).as_secs_f64();
         let mut new: Vec<Instant> = Vec::new();
-        let mut before = first.frames;
-        for s in &seen {
-            if s.frames != before {
-                new.push(s.at);
+        for (before, now) in seen.iter().zip(&seen[1..]) {
+            // The game never draws over the one that is held, so another has another handle.
+            if now.taken != before.taken {
+                new.push(now.at);
             }
-            before = s.frames;
         }
         let longest = new.windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0).fold(0.0, f64::max);
-        let mut behind: Vec<u64> = seen.iter().filter(|s| s.drawn != 0).map(|s| s.view.saturating_sub(s.drawn)).collect();
+        let mut behind: Vec<u64> = seen
+            .iter()
+            .filter_map(|s| {
+                let taken = found.iter().rev().find(|f| f.at <= s.at && f.newest == s.taken && f.drawn != 0)?;
+                Some(s.view.saturating_sub(taken.drawn))
+            })
+            .collect();
         behind.sort_unstable();
         let at = |share: f64| behind.get((share * behind.len() as f64) as usize).copied();
+        let mut takes: Vec<f64> = pictures.iter().filter_map(|p| p["after_its_view_ms"].as_f64()).collect();
+        takes.sort_unstable_by(f64::total_cmp);
+        let taking = |share: f64| takes.get((share * takes.len() as f64) as usize).copied();
+        std::fs::write(folder.join("trace.json"), serde_json::to_string_pretty(&pictures).unwrap()).unwrap();
         let said = json!({
             "seconds": long,
+            "a_picture_takes_ms_5_50_95": [taking(0.05), taking(0.5), taking(0.95)],
             "headset_frames_per_second": (seen.len() - 1) as f64 / long,
             "game_pictures_per_second": (last.frames - first.frames) as f64 / long,
             "headset_frames_with_a_new_picture": new.len(),
@@ -354,7 +410,7 @@ mod on_windows {
                 "off" => worn.take().expect("VR is on").take_off(),
                 "on" => worn = Some(put_on(pid, size, rate)),
                 "wait" => std::thread::sleep(Duration::from_secs_f32(numbers[0])),
-                "run" => handed.push(json!({ "name": "run", "run": run(numbers[0].into()) })),
+                "run" => handed.push(json!({ "name": "run", "run": run(pid, &folder, numbers[0].into()) })),
                 "flip" => {
                     let worn = worn.as_ref().expect("VR is on");
                     let mut kept = Vec::new();
