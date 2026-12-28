@@ -181,6 +181,14 @@ std::uintptr_t FindLayerAbove(const void* type) {
     return *found;
 }
 
+std::uintptr_t FindMetering() {
+    // It looks at its mode and its last flag before anything else.
+    const std::vector<std::uintptr_t> found = rt::ScanAll(
+        "40 55 56 57 41 54 41 56 48 8D 6C 24 D9 48 81 EC 00 01 00 00 48 8B 05 ? ? ? ? 48 33 C4 48 89 45 E7 83 7D 77 01 4D 8B E1 4D 8B F0 48 8B F2 48 8B F9 75 40 80 7D 7F 00");
+    if (found.size() != 1) throw std::runtime_error("the function that measures how bright a picture is was found " + std::to_string(found.size()) + " times");
+    return found.front();
+}
+
 std::uintptr_t FindClear() {
     // It keeps the target (rdx), the colour (r8) and the flag (r9b), and asks for room for command 0, of 38h bytes.
     const std::vector<std::uintptr_t> found = rt::ScanAll("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B FA 49 8B E8 33 D2 41 0F B6 F1 48 8B D9 44 8D 42 38 E8");

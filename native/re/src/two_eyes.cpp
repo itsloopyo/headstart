@@ -130,6 +130,16 @@ void* OnSceneAbove(void* layer) {
     return nullptr;
 }
 
+// The automatic exposure belongs to the camera, whichever layer is drawn, and moves on with every picture measured. With
+// the right eye's measured as well, Resident Evil 7 settles on a darker picture than its flat one wherever there is a bright
+// window (half as light in run x25). So the left eye's is measured alone, as the flat one is, and both have the exposure it gives.
+void (*g_metering)(void* mapping, void* list, void* scene, void* frame, int mode, bool resized) = nullptr;
+
+void OnMetering(void* mapping, void* list, void* scene, void* frame, int mode, bool resized) {
+    if (t_owner >= 0 && t_owner != 1 && !resized) return;
+    g_metering(mapping, list, scene, frame, mode, resized);
+}
+
 ReadFn g_view = nullptr, g_projection = nullptr;
 // What a thread was last answered for an eye.
 thread_local std::optional<Mat4> t_view, t_projection;
@@ -536,17 +546,19 @@ void TwoEyes::HookCamera(void* layer) {
     void* const projection = Source("get_ProjectionMatrix", "get_ViewMatrix", update);
     const auto typeOf = reinterpret_cast<const void* (*)(void*)>((*static_cast<void***>(layer))[kTypeSlot]);
     void* const above = reinterpret_cast<void*>(code::FindLayerAbove(typeOf(layer)));
+    void* const metering = reinterpret_cast<void*>(code::FindMetering());
     void* const clear = reinterpret_cast<void*>(code::FindClear());
     void* const matrices = reinterpret_cast<void*>(code::FindMatrices(update, reinterpret_cast<std::uintptr_t>(view), reinterpret_cast<std::uintptr_t>(projection)));
     if (MH_CreateHook(matrices, reinterpret_cast<void*>(&OnMatrices), reinterpret_cast<void**>(&g_matrices)) != MH_OK || MH_QueueEnableHook(matrices) != MH_OK ||
         MH_CreateHook(view, reinterpret_cast<void*>(&OnView), reinterpret_cast<void**>(&g_view)) != MH_OK ||
         MH_CreateHook(projection, reinterpret_cast<void*>(&OnProjection), reinterpret_cast<void**>(&g_projection)) != MH_OK ||
         MH_CreateHook(above, reinterpret_cast<void*>(&OnSceneAbove), reinterpret_cast<void**>(&g_sceneAbove)) != MH_OK || MH_QueueEnableHook(above) != MH_OK ||
+        MH_CreateHook(metering, reinterpret_cast<void*>(&OnMetering), reinterpret_cast<void**>(&g_metering)) != MH_OK || MH_QueueEnableHook(metering) != MH_OK ||
         MH_CreateHook(clear, reinterpret_cast<void*>(&OnClear), reinterpret_cast<void**>(&g_clear)) != MH_OK || MH_QueueEnableHook(clear) != MH_OK ||
         MH_QueueEnableHook(view) != MH_OK || MH_QueueEnableHook(projection) != MH_OK || MH_ApplyQueued() != MH_OK)
-        throw std::runtime_error("the functions a scene layer has its camera's view and projection from, or the ones that fill in its matrices, answer the scene above a layer and clear a target, could not be hooked");
+        throw std::runtime_error("the functions a scene layer has its camera's view and projection from, or the ones that fill in its matrices, answer the scene above a layer, measure a picture and clear a target, could not be hooked");
     const auto from = [](void* f) { return static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(f) - rt::Game().base); };
-    log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx, the scene above a layer is answered at exe+%llx, and a target is cleared at exe+%llx", from(view), from(projection), from(above), from(clear));
+    log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx, the scene above a layer is answered at exe+%llx, a picture is measured at exe+%llx, and a target is cleared at exe+%llx", from(view), from(projection), from(above), from(metering), from(clear));
 }
 
 void TwoEyes::LetGo() {
