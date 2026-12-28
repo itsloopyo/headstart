@@ -255,7 +255,7 @@ void Set(std::uintptr_t object, const std::string& name, const std::string& text
             } else if (f.type == "BoolProperty") {
                 first_person::Flag bit;
                 if (!g_refl->BoolBit(f, bit.byte, bit.mask)) throw std::invalid_argument(name + ": its bit does not read");
-                bit.Set(object, text == "1");
+                bit.Set(object, text == "1" || IEq(text, "true"));
             } else {
                 throw std::invalid_argument(name + " is a " + f.type + ", which set does not write");
             }
@@ -573,7 +573,7 @@ void Command(const std::string& line, const view::Roots& r) {
     const std::size_t space = line.find(' ');
     const std::string verb = line.substr(0, space);
     const std::string rest = space == std::string::npos ? std::string{} : line.substr(space + 1);
-    // exec, call, props, funcs and tree: ue_dev_console.h.
+    // exec, call, props, funcs, tree and set: ue_dev_console.h.
     if (Run(line, r.controller, r.pawn)) return;
     if (verb == "find") {
         int shown = 0;
@@ -634,7 +634,7 @@ void Command(const std::string& line, const view::Roots& r) {
         if (verb == "bones" && !g_scene->ClassMatches(object, {"SkinnedMeshComponent"}))
             throw std::invalid_argument(rest + " is " + Brief(object) + ", not a SkinnedMeshComponent");
     } else {
-        throw std::invalid_argument("not a command: find, named, in, refs, show, showat, bones, exec, call, props, funcs or tree");
+        throw std::invalid_argument("not a command: find, named, in, refs, show, showat, bones, exec, call, props, funcs, tree or set");
     }
     if (verb == "bones") {
         const cu::ScriptFunction getName(*g_refl, g_d->processEvent, "/Script/Engine.SkinnedMeshComponent:GetBoneName");

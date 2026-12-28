@@ -1397,7 +1397,7 @@ forbid = ["*"]
             if (name == "AbzuGame-Win64-Shipping.toml") {
                 const auto gated = [&](double session) {
                     return std::any_of(shippedProfile.gates.begin(), shippedProfile.gates.end(), [&](const profile::Gate& g) {
-                        return g.path.text == "game_instance.SessionMode" && g.value == session;
+                        return g.path.text == "game_instance.SessionMode" && g.kind == profile::Gate::Kind::WhileEquals && g.value == session;
                     });
                 };
                 // Loading, the intro and the menu, and not play (4).

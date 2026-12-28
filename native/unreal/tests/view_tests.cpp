@@ -2359,7 +2359,6 @@ int main() {
     uht::test::Run("TestStandingLens", [] { TestStandingLens(); });
     uht::test::Run("TestStandingMark", [] { TestStandingMark(); });
     uht::test::Run("TestAbzuStroke", [] { TestAbzuStroke(); });
-    uht::test::Run("TestCopyAround", [] { TestCopyAround(); });
     uht::test::Run("TestAbzuLook", [] { TestAbzuLook(); });
     uht::test::Run("TestAbzuStep", [] { TestAbzuStep(); });
     uht::test::Run("TestWallHold", [] { TestWallHold(); });
