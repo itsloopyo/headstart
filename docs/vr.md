@@ -4,7 +4,7 @@ HeadStart can put you inside a game with a VR headset, or show the game on a big
 Turn on **VR** at the top left of the window, next to Auto inject. It works on Windows only.
 
 It's for the games that work in 3D: some of those made with Unity, with Unreal Engine 3, 4 and 5 or with Valve's Source engine, and
-the truck simulators. While VR is on, the Games page lists only the games known to work in it, with a button to show the others. If you have
+Euro Truck Simulator 2. While VR is on, the Games page lists only the games known to work in it, with a button to show the others. If you have
 VR show games on a screen, those are the ones known to work in 3D. A game's page
 in HeadStart says when VR is on and doesn't work in that game.
 
