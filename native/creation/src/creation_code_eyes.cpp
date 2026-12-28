@@ -125,16 +125,23 @@ constexpr int kClearState = 110, kFlush = 111, kResizeBuffers = 13;
 
 }  // namespace
 
-bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t draw, ScreenSize& out, Fail& fail) {
+bool FindFrameLock(const Image& img, const Analysis& an, std::uint32_t& out, Fail& fail) {
+    std::uint32_t setting = 0;
+    if (!SettingObject(img, an, "bLockFramerate:Display", setting, fail)) return false;
+    out = setting + 8;
+    return true;
+}
+
+bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, ScreenSize& out, Fail& fail) {
     ScreenSize s;
     std::set<std::uint32_t> firsts;
-    for (const auto& ref : an.RelTo(draw))
+    for (const auto& ref : an.RelTo(frame))
         if (const std::uint32_t fn = an.PrimaryOf(ref.site)) firsts.merge(Callees(img, an.Function(fn)));
     std::set<std::pair<std::uint32_t, std::uint32_t>> found;
-    for (const std::uint32_t frame : firsts)
-        for (const std::uint32_t fn : Callees(img, an.Body(frame)))
+    for (const std::uint32_t first : firsts)
+        for (const std::uint32_t fn : Callees(img, an.Body(first)))
             if (const Insns& body = an.Body(fn); CallsSlot(body, kFlush) && CallsSlot(body, kClearState) && CallsSlot(body, kResizeBuffers))
-                found.insert({frame, fn});
+                found.insert({first, fn});
     if (found.size() != 1) return fail("two eyes: expected one function that starts a frame and has the back buffers resized, found %zu", found.size());
     s.frame = found.begin()->first;
     s.resize = found.begin()->second;
@@ -150,7 +157,6 @@ bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t draw, Sc
 
     for (const auto& [k, site] : Calls(an.Function(s.frame)))
         if (IsDirectCall(img, an.Function(s.frame)[k])) s.size = StaticArgs(site).first;
-    if (!s.size) return fail("two eyes: where %s puts the size it draws at was not read", Hex(s.frame).c_str());
     out = s;
     return true;
 }
@@ -173,6 +179,152 @@ bool FindHistory(const Image& img, const Analysis& an, std::uint32_t view, Histo
     }
     if (found.size() != 1) return fail("two eyes: expected one function that swaps the pictures it keeps, found %zu", found.size());
     out = found.front();
+    return true;
+}
+
+bool FindKeptPictures(const Image& img, const Analysis& an, std::uint32_t draw, History& out, Fail& fail) {
+    History h;
+    std::uint32_t vtable = 0;
+    if (!FindVtable(img, MangledClass("ImageSpaceEffectTemporalAA"), vtable, fail)) return false;
+    const std::vector<std::uint32_t> virtuals = Virtuals(img, vtable);
+    constexpr std::size_t kDraw = 1, kSetup = 3;
+    if (virtuals.size() <= kSetup) return fail("two eyes: temporal anti-aliasing has %zu virtuals", virtuals.size());
+
+    // mov [rcx + 0x10], edx, first.
+    const auto takesTarget = [&](std::uint32_t fn) {
+        const Insns& body = an.Body(fn);
+        return !body.empty() && body[0].map == 0 && body[0].opcode == 0x89 && body[0].reg == kRdx && body[0].HasMemory() && body[0].base == kRcx && body[0].disp == 0x10;
+    };
+    std::set<std::uint32_t> reads;
+    const Insns& setup = an.Function(virtuals[kSetup]);
+    for (const auto& [k, site] : Calls(setup))
+        if (const Insn* const id = site.writer[kRdx]; IsDirectCall(img, setup[k]) && id && id->map == 0 && id->opcode == 0xB8 + kRdx && takesTarget(setup[k].target))
+            reads.insert(static_cast<std::uint32_t>(id->imm));
+    for (const std::uint32_t target : reads)
+        if (reads.count(target + 1)) h.targets.insert({target, target + 1});
+    if (h.targets.size() != 2) return fail("two eyes: expected temporal anti-aliasing to read one pair of targets, found %zu", h.targets.size());
+
+    const Insns& body = an.Function(virtuals[kDraw]);
+    std::set<std::uint32_t> tables;
+    for (std::size_t i = 0; i + 1 < body.size(); ++i) {
+        const Insn &lea = body[i], &load = body[i + 1];
+        if (lea.map == 0 && lea.opcode == 0x8D && lea.IsRipRelative() && load.map == 0 && load.opcode == 0x8B && load.rex_w && load.HasMemory() &&
+            load.base == lea.reg && load.index != Insn::kNone && load.scale == 8 && load.disp == 0)
+            tables.insert(lea.RipTarget());
+    }
+    if (tables.size() != 1) return fail("two eyes: expected temporal anti-aliasing to look one target up, found %zu", tables.size());
+    h.table = *tables.begin();
+    // It is the views to draw into that are looked up there.
+    h.readAt = 8;
+
+    // mov or lea r9, [a depth buffer's view]; imul rax, rcx, bytes; in a leaf that what `draw` calls calls.
+    std::set<std::pair<std::uint32_t, std::uint64_t>> depths;
+    for (const std::uint32_t part : Callees(img, an.Body(draw)))
+        for (const std::uint32_t leaf : Callees(img, an.Body(part))) {
+            if (an.PrimaryOf(leaf)) continue;
+            std::uint32_t at = 0;
+            for (const Insn& in : an.Leaf(leaf)) {
+                if (in.map != 0) continue;
+                if (in.opcode == 0x8D && in.IsRipRelative()) at = in.RipTarget();
+                if (at && in.opcode == 0x69 && in.has_imm && in.imm == 0x98) depths.insert({at, static_cast<std::uint64_t>(in.imm)});
+            }
+        }
+    if (depths.size() == 1) {
+        h.depthAt = depths.begin()->first - h.table;
+        h.depthBytes = depths.begin()->second;
+    }
+    out = h;
+    return true;
+}
+
+namespace {
+
+// Where the views are kept, by the one function that `caller` hands a static and the arms' camera, and that looks through
+// an array of the static's.
+bool ReadViews(const Image& img, const Analysis& an, const Insns& caller, EyePasses& e, Fail& fail) {
+    std::set<std::array<std::uint64_t, 3>> kept;
+    for (const auto& [k, site] : Calls(caller)) {
+        const Insn* const state = site.writer[kRcx];
+        if (!IsDirectCall(img, caller[k]) || !state || state->opcode != 0x8D || !state->IsRipRelative()) continue;
+        if (GlobalInto(img, site.writer[kRdx], kRdx) != e.armsCamera) continue;
+        std::set<std::int64_t> lists, strides;
+        Regs regs = Regs::Entry();
+        for (const Insn& in : an.Body(caller[k].target)) {
+            if (in.map == 0 && in.opcode == 0x8D && in.HasMemory() && in.base >= 0 && in.base < 16 && regs.off[in.base] && *regs.off[in.base] == 0 && in.disp > 0)
+                lists.insert(in.disp);
+            if (in.map == 0 && in.opcode == 0x69 && in.has_imm) strides.insert(in.imm);
+            regs.Step(in);
+        }
+        if (lists.size() == 1 && strides.size() == 1)
+            kept.insert({state->RipTarget(), static_cast<std::uint64_t>(*lists.begin()), static_cast<std::uint64_t>(*strides.begin())});
+    }
+    if (kept.size() != 1) return fail("two eyes: expected one array that keeps the arms' camera's view, found %zu", kept.size());
+    const auto& [state, at, bytes] = *kept.begin();
+    e.viewState = static_cast<std::uint32_t>(state);
+    e.viewsAt = at;
+    e.viewBytes = bytes;
+    return true;
+}
+
+// The three floats in a row that `body` copies to a camera's translation at `at`.
+std::uint32_t EyeCopied(const Image& img, const Insns& body, std::int64_t at) {
+    std::array<std::uint32_t, 16> from{};
+    std::array<std::uint32_t, 3> eye{};
+    for (const Insn& in : body) {
+        if (IsFloatLoad(in) && in.reg < 16) from[in.reg] = in.IsRipRelative() ? in.RipTarget() : 0;
+        else if (IsFloatStore(in) && in.reg < 16 && !in.IsRipRelative())
+            for (int i = 0; i < 3; ++i)
+                if (in.disp == at + i * 4 && from[in.reg]) eye[i] = from[in.reg];
+    }
+    return img.Data().Contains(eye[0], 12) && eye[1] == eye[0] + 4 && eye[2] == eye[0] + 8 ? eye[0] : 0;
+}
+
+// Every function that `body` hands the object in the global `camera` first.
+std::set<std::uint32_t> HandedCamera(const Image& img, const Insns& body, std::uint32_t camera) {
+    std::set<std::uint32_t> out;
+    for (const auto& [k, site] : Calls(body))
+        if (IsDirectCall(img, body[k]) && GlobalInto(img, site.writer[kRcx], kRcx) == camera) out.insert(body[k].target);
+    return out;
+}
+
+}  // namespace
+
+bool FindEyePasses(const Image& img, const Analysis& an, const FirstPersonPass& arms, std::uint64_t translateAt, EyePasses& out, Fail& fail) {
+    EyePasses e;
+    std::set<std::uint32_t> found;
+    std::vector<std::uint32_t> copies;
+    for (const std::uint32_t text : Strings(img, "CopyMainToMenuBG"))
+        for (const auto& ref : an.RipTo(text))
+            if (const std::uint32_t fn = an.PrimaryOf(ref.site)) found.insert(fn), copies.push_back(ref.site);
+    if (copies.size() != 1) return fail("two eyes: expected one place that queues \"CopyMainToMenuBG\", found %zu", copies.size());
+    e.frame = *found.begin();
+
+    // The arms' camera is set up inside `draw`, and the world's gets its frustum by the same function in `begin`.
+    const std::set<std::uint32_t> sets = HandedCamera(img, an.Function(arms.setup), arms.world);
+    std::set<std::uint32_t> begins;
+    std::uint32_t last = 0;
+    for (const Insn& in : an.Function(e.frame)) {
+        if (!IsDirectCall(img, in)) continue;
+        if (in.rva < copies[0]) last = in.target;
+        for (const std::uint32_t set : HandedCamera(img, an.Body(in.target), arms.world))
+            if (sets.count(set)) begins.insert(in.target), e.setFrustum = set;
+    }
+    if (begins.size() != 1) return fail("two eyes: expected one function that %s calls to set the world's camera, found %zu", Hex(e.frame).c_str(), begins.size());
+    e.begin = *begins.begin();
+    e.draw = e.view = last;
+    std::uint32_t passes = 0;
+    for (const std::uint32_t fn : Callees(img, an.Body(e.draw)))
+        if (Callees(img, an.Body(fn)).count(arms.setup)) passes = fn;
+    if (!passes) return fail("two eyes: %s, which should draw the world, does not set the arms' camera up", Hex(e.draw).c_str());
+
+    e.armsCamera = arms.pass;
+    e.armsEye = EyeCopied(img, an.Function(arms.setup), static_cast<std::int64_t>(translateAt));
+    if (!e.armsEye) return fail("two eyes: where %s takes the arms' eye from was not read", Hex(arms.setup).c_str());
+    for (const Insn& in : an.Body(e.setFrustum))
+        if (IsDirectCall(img, in)) e.update = in.target;
+    if (!e.update) return fail("two eyes: %s, which sets a camera's frustum, updates no camera", Hex(e.setFrustum).c_str());
+    if (!ReadViews(img, an, an.Function(passes), e, fail)) return false;
+    out = e;
     return true;
 }
 
@@ -217,26 +369,8 @@ bool FindEyePasses(const Image& img, const Analysis& an, std::uint64_t frustumAt
         if (IsDirectCall(img, in)) e.update = in.target;
     if (!e.update) return fail("two eyes: %s, which sets a camera's frustum, updates no camera", Hex(e.setFrustum).c_str());
 
-    std::set<std::pair<std::uint32_t, std::uint32_t>> kept;
-    for (const auto& [k, site] : Calls(view)) {
-        const Insn* const state = site.writer[kRcx];
-        if (!IsDirectCall(img, view[k]) || !state || state->opcode != 0x8D || !state->IsRipRelative()) continue;
-        if (GlobalInto(img, site.writer[kRdx], kRdx) == e.armsCamera) kept.insert({state->RipTarget(), view[k].target});
-    }
-    if (kept.size() != 1) return fail("two eyes: expected one function that keeps the arms' camera's view, found %zu", kept.size());
-    e.viewState = kept.begin()->first;
-    std::set<std::int64_t> lists, strides;
-    Regs regs = Regs::Entry();
-    for (const Insn& in : an.Body(kept.begin()->second)) {
-        if (in.map == 0 && in.opcode == 0x8D && in.HasMemory() && in.base >= 0 && in.base < 16 && regs.off[in.base] && *regs.off[in.base] == 0 && in.disp > 0)
-            lists.insert(in.disp);
-        if (in.map == 0 && in.opcode == 0x69 && in.has_imm) strides.insert(in.imm);
-        regs.Step(in);
-    }
-    if (lists.size() != 1 || strides.size() != 1)
-        return fail("two eyes: the list of views in %s was not read (%zu members, %zu sizes)", Hex(kept.begin()->second).c_str(), lists.size(), strides.size());
-    e.viewsAt = static_cast<std::uint64_t>(*lists.begin());
-    e.viewBytes = static_cast<std::uint64_t>(*strides.begin());
+    if (!ReadViews(img, an, view, e, fail)) return false;
+    e.frame = e.draw;
     out = e;
     return true;
 }

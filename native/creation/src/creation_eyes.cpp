@@ -44,11 +44,12 @@ namespace log = cameraunlock::logging;
 namespace hooks = cameraunlock::hooks;
 using Microsoft::WRL::ComPtr;
 
+using BeginFn = void (*)();
 using DrawFn = void (*)(void* self, int marker);
 using FrustumFn = void (*)(void* camera, float fov, float nearPlane, float farPlane, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
                            std::uintptr_t);
 using UpdateFn = void (*)(void* node, float* time);
-using HistoryFn = int (*)(void* effect, int from, int to);
+using HistoryFn = std::uintptr_t (*)(void* effect, std::uintptr_t from, std::uintptr_t to);
 
 // Nothing nearer than this along the aim is what it lands on: it is the player's own hands.
 constexpr double kNearestAimMetres = 0.75;
@@ -70,6 +71,7 @@ public:
           o_(orientation),
           found_(found),
           update_(reinterpret_cast<UpdateFn>(base + found.passes.update)),
+          begin_(found.passes.begin ? reinterpret_cast<BeginFn>(base + found.passes.begin) : nullptr),
           armsEye_(reinterpret_cast<float*>(base + found.passes.armsEye)),
           armsCamera_(reinterpret_cast<void**>(base + found.passes.armsCamera)),
           views_(reinterpret_cast<ViewArray*>(base + found.passes.viewState + found.passes.viewsAt)),
@@ -85,7 +87,7 @@ public:
     void Draw(void* self, int marker);
     void SetFrustum(void* camera);
     std::uintptr_t FrameStarts(void* renderer, int window);
-    int DrawHistory(void* effect, int from, int to);
+    std::uintptr_t DrawHistory(void* effect, std::uintptr_t from, std::uintptr_t to);
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
 
     bool HeadsetUp() const { return in_ && headset_.Up(); }
@@ -125,7 +127,10 @@ private:
     // How far along the clean aim what it meets was drawn, in the game's units, with a look at it in the picture just drawn.
     double AimedAt(const Camera& camera, const Transform& eye, const std::array<float, 4>& edges, const Transform& clean);
     void Place(std::uintptr_t node, const Transform& parent, const Transform& world);
+    void KeepLock(bool keep);
+    void ArmsAside();
     void ArmsBack();
+    void BeginAgain();
     void KeepViews(std::size_t eye);
     void PutViews(std::size_t eye);
     void Take(UINT eye);
@@ -135,6 +140,7 @@ private:
     const Orientation o_;
     const Found found_;
     const UpdateFn update_;
+    const BeginFn begin_;
     float* const armsEye_;
     void** const armsCamera_;
     ViewArray* const views_;
@@ -159,6 +165,7 @@ private:
     std::array<std::vector<std::uint8_t>, 2> kept_;
     std::optional<Histories> histories_;
     Screen size_;
+    std::optional<std::uint8_t> lock_;  // the frame lock's own value while the headset is up
     std::size_t eye_ = 0;
     std::array<float, 3> armsBy_{};               // the eye being drawn is this far from the game's own camera
     std::optional<std::array<float, 3>> armsAt_;  // what was written there for it
@@ -184,7 +191,7 @@ void FrustumDetour(void* camera, float fov, float nearPlane, float farPlane, std
     g->SetFrustum(camera);
 }
 
-int HistoryDetour(void* effect, int from, int to) { return g->DrawHistory(effect, from, to); }
+std::uintptr_t HistoryDetour(void* effect, std::uintptr_t from, std::uintptr_t to) { return g->DrawHistory(effect, from, to); }
 
 std::uintptr_t FrameDetour(void* renderer, int window) { return g->FrameStarts(renderer, window); }
 
@@ -219,8 +226,9 @@ void Eyes::PutIn() {
             };
             make(found_.passes.draw, &DrawDetour, &drawOriginal, "what draws the world's view");
             make(found_.passes.setFrustum, &FrustumDetour, &frustumOriginal, "what sets a camera's frustum");
-            if (histories_) make(found_.history->draw, &HistoryDetour, &historyOriginal, "temporal anti-aliasing");
-            else log::Line("3d: what temporal anti-aliasing keeps from frame to frame was not found (%s), so it mixes the two eyes; turn it off in the game",
+            if (histories_ && !histories_->OverView()) make(found_.history->draw, &HistoryDetour, &historyOriginal, "temporal anti-aliasing");
+            if (!histories_)
+                log::Line("3d: what temporal anti-aliasing keeps from frame to frame was not found (%s), so it mixes the two eyes; turn it off in the game",
                            found_.noHistory.c_str());
             make(found_.screen.frame, &FrameDetour, &frameOriginal, "what starts a frame");
             made_ = true;
@@ -257,11 +265,20 @@ std::uintptr_t Eyes::FrameStarts(void* renderer, int window) {
         const vr::View* const view = headset_.Up() && !refused_ ? headset_.Now() : nullptr;
         if (view) size_.Want(view->width, view->height);
         else if (!headset_.Up() || refused_) size_.Want(0, 0);
+        KeepLock(!view && (!headset_.Up() || refused_));
     }
     const std::uintptr_t result = size_.FrameStarts(renderer, window, frameOriginal);
     // A back buffer made anew is known from its own Present on.
     if (window == 0 && context_ && !size_.Has(renderer, screen_, screenDesc_.Width, screenDesc_.Height)) context_ = nullptr;
     return result;
+}
+
+// The headset asks for more frames than the game lets itself draw.
+void Eyes::KeepLock(bool keep) {
+    if (!found_.frameLock || keep == !lock_) return;
+    auto* const lock = reinterpret_cast<std::uint8_t*>(base_ + found_.frameLock);
+    if (keep) *lock = *std::exchange(lock_, std::nullopt);
+    else lock_ = std::exchange(*lock, std::uint8_t{0});
 }
 
 void Eyes::Draw(void* self, int marker) {
@@ -376,9 +393,15 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     node_ = camera.node;
     edges_ = drawn.edges;
     for (int k = 0; k < 3; ++k) armsBy_[k] = static_cast<float>(drawn.arms[k]);
+    if (edges_ && !cameraunlock::memory::SafeWriteBytes(camera.node + L_.frustum, edges_->data(), sizeof *edges_))
+        throw std::runtime_error("the camera could not be given an eye's own edges");
     if (drawn.at) Place(camera.node, camera.parent, *drawn.at);
     PutViews(eye);
+    if (begin_ && drawn.at) BeginAgain();
+    const bool own = histories_ && histories_->OverView();
+    if (own) histories_->Before(nullptr, eye, device_.Get(), context_);
     drawOriginal(self, marker);
+    if (own) histories_->After(nullptr, eye);
     KeepViews(eye);
     ArmsBack();
     Take(static_cast<UINT>(eye));
@@ -439,7 +462,7 @@ void Eyes::Place(std::uintptr_t node, const Transform& parent, const Transform& 
     update_(reinterpret_cast<void*>(node), time);
 }
 
-int Eyes::DrawHistory(void* effect, int from, int to) {
+std::uintptr_t Eyes::DrawHistory(void* effect, std::uintptr_t from, std::uintptr_t to) {
     if (!twice_ || !device_) return historyOriginal(effect, from, to);
     bool own = false;
     try {
@@ -448,7 +471,7 @@ int Eyes::DrawHistory(void* effect, int from, int to) {
     } catch (const std::exception& e) {
         Refuse(e.what());
     }
-    const int result = historyOriginal(effect, from, to);
+    const std::uintptr_t result = historyOriginal(effect, from, to);
     if (own) histories_->After(effect, eye_);
     return result;
 }
@@ -470,9 +493,22 @@ void Eyes::SetFrustum(void* camera) {
         float time[2] = {};
         update_(camera, time);
     }
-    if (!arms || (armsAt_ && std::memcmp(armsEye_, armsAt_->data(), 12) == 0)) return;
+    if (arms) ArmsAside();
+}
+
+void Eyes::ArmsAside() {
+    if (armsAt_ && std::memcmp(armsEye_, armsAt_->data(), 12) == 0) return;
     armsAt_.emplace();
     for (int k = 0; k < 3; ++k) (*armsAt_)[k] = armsEye_[k] += armsBy_[k];
+}
+
+// The game has begun this frame's view already, for its own camera. The frame it counts stays the same one.
+void Eyes::BeginAgain() {
+    ArmsAside();
+    auto* const state = reinterpret_cast<std::uint8_t*>(base_ + found_.passes.viewState);
+    const std::vector<std::uint8_t> counted(state, state + found_.passes.viewsAt);
+    begin_();
+    std::memcpy(state, counted.data(), counted.size());
 }
 
 void Eyes::ArmsBack() {

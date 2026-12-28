@@ -3691,6 +3691,7 @@ void TestEyePasses() {
     };
     CHECK(run(0));
     CHECK(found.draw == want.draw && found.view == want.view && found.armsEye == want.armsEye && found.armsCamera == want.armsCamera);
+    CHECK(found.frame == want.draw && !found.begin);
     CHECK(found.setFrustum == want.setFrustum && found.update == want.update);
     CHECK(found.viewState == want.viewState && found.viewsAt == want.viewsAt && found.viewBytes == want.viewBytes);
     CHECK(!run(1) && why.find("queues") != std::string::npos);
@@ -3698,6 +3699,87 @@ void TestEyePasses() {
     CHECK(!run(3) && why.find("static eye") != std::string::npos);
     CHECK(!run(4) && why.find("frustum for the arms' camera") != std::string::npos);
     CHECK(!run(5) && why.find("keeps the arms' camera's view") != std::string::npos);
+}
+
+// FindEyePasses on Fallout 4's shape, whose view is begun and drawn by two functions of a frame that queues
+// "CopyMainToMenuBG". 0: so. 1: nothing in the frame sets the world's camera. 2: the function before the copy draws no
+// arms. 3: the arms' eye is not three floats in a row. 4: a second place queues the copy.
+void TestEyePassesInTwo() {
+    std::string why;
+    code::EyePasses found, want;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        want = {};
+        code::FirstPersonPass arms;
+        arms.world = s.Data(), arms.pass = want.armsCamera = s.Data();
+        want.armsEye = s.Data(), want.viewState = s.Data();
+        want.viewsAt = 0x140, want.viewBytes = 0x250;
+        const std::uint32_t text = s.String("CopyMainToMenuBG");
+        const std::uint32_t other = s.Function(Asm{s.Next()}.Ret().out);
+        want.update = s.Function(Asm{s.Next()}.Ret().out);
+        want.setFrustum = s.Function(Asm{s.Next()}.Call(want.update).Ret().out);
+        Asm setup{s.Next()};
+        setup.Call(other);
+        for (std::uint32_t k = 0; k < 3; ++k) {
+            setup.LoadFloat(want.armsEye + (shape == 3 && k == 2 ? 12 : k * 4));
+            setup.Bytes({0xF3, 0x0F, 0x11, 0x80, static_cast<std::uint8_t>(0xA0 + k * 4), 0, 0, 0});  // movss [rax + 0xA0 + 4k], xmm0
+        }
+        arms.setup = s.Function(setup.LoadRcx(arms.world).Call(want.setFrustum).Ret().out);
+        Asm keep{s.Next()};
+        keep.Bytes({0x48, 0x8D, 0xB1, 0x40, 0x01, 0x00, 0x00});  // lea rsi, [rcx + 0x140]
+        keep.Bytes({0x48, 0x69, 0xC8, 0x50, 0x02, 0x00, 0x00});  // imul rcx, rax, 0x250
+        const std::uint32_t keeps = s.Function(keep.Ret().out);
+        Asm passes{s.Next()};
+        passes.Call(shape == 2 ? other : arms.setup).Bytes({0x48, 0x8B, 0x15}).Rel32(arms.pass);  // mov rdx, [rip + pass]
+        const std::uint32_t prepares = s.Function(passes.LeaRcx(want.viewState).Call(keeps).Ret().out);
+        want.begin = s.Function(Asm{s.Next()}.LoadRcx(shape == 1 ? arms.pass : arms.world).Call(want.setFrustum).Ret().out);
+        want.draw = want.view = s.Function(Asm{s.Next()}.Call(prepares).Ret().out);
+        want.frame = s.Function(Asm{s.Next()}.Call(want.begin).Call(want.draw).LeaRcx(text).Call(other).Ret().out);
+        if (shape == 4) s.Function(Asm{s.Next()}.LeaRcx(text).Ret().out);
+        found = {};
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindEyePasses(img, an, arms, 0xA0, found, fail); }, why);
+    };
+    CHECK(run(0));
+    CHECK(found.frame == want.frame && found.begin == want.begin && found.draw == want.draw && found.view == want.view);
+    CHECK(found.armsEye == want.armsEye && found.armsCamera == want.armsCamera && found.setFrustum == want.setFrustum && found.update == want.update);
+    CHECK(found.viewState == want.viewState && found.viewsAt == want.viewsAt && found.viewBytes == want.viewBytes);
+    CHECK(!run(1) && why.find("set the world's camera") != std::string::npos);
+    CHECK(!run(2) && why.find("does not set the arms' camera up") != std::string::npos);
+    CHECK(!run(3) && why.find("arms' eye") != std::string::npos);
+    CHECK(!run(4) && why.find("one place that queues") != std::string::npos);
+}
+
+// FindKeptPictures on Fallout 4's shape. 0: so. 1: the pictures it reads are no pair. 2: it looks up no target.
+void TestKeptPictures() {
+    std::string why;
+    code::History found;
+    std::uint32_t targets = 0;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        targets = s.Data();
+        const std::uint32_t vtable = s.Class("ImageSpaceEffectTemporalAA");
+        s.String("room for the fourth slot");
+        const std::uint32_t takes = s.Function(Asm{s.Next()}.Bytes({0x89, 0x51, 0x10}).Ret().out);  // mov [rcx + 0x10], edx
+        const std::uint32_t none = s.Function(Asm{s.Next()}.Ret().out);
+        Asm setup{s.Next()};
+        for (const int id : {0x3A, shape == 1 ? 0x40 : 0x3B, 0x1E}) setup.Bytes({0xBA, static_cast<std::uint8_t>(id), 0, 0, 0}).Call(takes);  // mov edx, id
+        setup.Bytes({0xBA, 0x1F, 0, 0, 0}).Call(none);
+        const std::uint32_t sets = s.Function(setup.Ret().out);
+        Asm draws{s.Next()};
+        draws.LeaRcx(targets);
+        if (shape != 2) draws.Bytes({0x48, 0x8B, 0x0C, 0xC1});  // mov rcx, [rcx + rax*8]
+        const std::uint32_t effect = s.Function(draws.Ret().out);
+        for (const int slot : {0, 1, 2}) s.Slot(vtable, slot, slot == 1 ? effect : none);
+        s.Slot(vtable, 3, sets);
+        const std::uint32_t view = s.Function(Asm{s.Next()}.Call(none).Ret().out);
+        found = {};
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindKeptPictures(img, an, view, found, fail); }, why);
+    };
+    CHECK(run(0));
+    CHECK((found.targets == std::set<std::uint32_t>{0x3A, 0x3B}) && found.flips.empty() && !found.draw);
+    CHECK(found.table == targets && found.readAt == 8 && !found.depthBytes);
+    CHECK(!run(1) && why.find("one pair of targets") != std::string::npos);
+    CHECK(!run(2) && why.find("look one target up") != std::string::npos);
 }
 
 // FindHistory on Skyrim's shape: what swaps two pairs, by the dword at 0x34 or 0x38. 0: so. 1: nothing turns. 2: two
@@ -3740,7 +3822,7 @@ void TestHistory() {
 }
 
 // FindScreenSize on Skyrim's shape. 0: so. 1: what resizes the back buffers has Direct3D let go of nothing. 2: the
-// window's size is not two dwords beside each other. 3: the frame puts no size anywhere.
+// window's size is not two dwords beside each other. 3: the frame puts no size anywhere, as Fallout 4's does not.
 void TestScreenSize() {
     std::string why;
     code::ScreenSize found, want;
@@ -3769,7 +3851,7 @@ void TestScreenSize() {
     CHECK(found.swapAt == want.swapAt && found.windowAt == want.windowAt);
     CHECK(!run(1) && why.find("found 0") != std::string::npos);
     CHECK(!run(2) && why.find("keeps its window's size") != std::string::npos);
-    CHECK(!run(3) && why.find("puts the size it draws at") != std::string::npos);
+    CHECK(run(3) && found.size == 0);
 }
 
 // Starfield's render passes: a SceneSetupRenderPass virtual reads the
@@ -4360,6 +4442,33 @@ void InstalledGame(std::string entry) {
         read("world camera global at", fp.world, 0x3E62210);
         read("first-person camera global at", fp.pass, 0x3E622D0);
         read("same frustum byte at", fp.sameFrustum, 0x3E62250);
+        if (nextGen) {
+            code::EyePasses eyes;
+            CHECK(step("what draws the world's view", [&] { return code::FindEyePasses(img, an, fp, 0xA0, eyes, fail); }));
+            read("a frame's world and menus drawn at", eyes.frame, 0xC38240);
+            read("the world's view begun at", eyes.begin, 0x21F0AC0);
+            read("the world's view drawn at", eyes.draw, 0x21F9C90);
+            read("the arms' eye at", eyes.armsEye, 0x3E622B8);
+            read("a camera's frustum set at", eyes.setFrustum, 0x21C8EE0);
+            read("a node's update at", eyes.update, 0x16C8570);
+            read("the view state at", eyes.viewState, 0x3D871A0);
+            read("its views at", eyes.viewsAt, 0x140);
+            read("bytes a view", eyes.viewBytes, 0x250);
+            code::ScreenSize screen;
+            CHECK(step("how the window's size is taken on", [&] { return code::FindScreenSize(img, an, eyes.frame, screen, fail); }));
+            read("a frame started at", screen.frame, 0x1818300);
+            read("the back buffers resized at", screen.resize, 0x18179C0);
+            read("a size drawn at each frame at", screen.size, 0);
+            read("the first window's swap chain at", screen.swapAt, 0x80);
+            read("the size its pictures are for at", screen.windowAt, 0x78);
+            code::History kept;
+            CHECK(step("the pictures kept from frame to frame", [&] { return code::FindKeptPictures(img, an, eyes.draw, kept, fail); }));
+            CHECK((kept.targets == std::set<std::uint32_t>{0x3A, 0x3B}) && kept.flips.empty() && !kept.draw);
+            read("the renderer's targets at", kept.table, 0x3A26778);
+            read("the first target to read at", kept.readAt, 8);
+            read("the depth buffers to read at", kept.table + kept.depthAt, 0x3A27AE0);
+            read("bytes a depth buffer", kept.depthBytes, 0x98);
+        }
     }
     // Skyrim's world view, as read off its exe by hand.
     if (img.TimeDateStamp() == 0x6A8C7046) {
@@ -4380,6 +4489,9 @@ void InstalledGame(std::string entry) {
         same("the size drawn at", screen.size, 0x3335600);
         same("the first window's swap chain at", screen.swapAt, 0x70);
         same("the size its pictures are for at", screen.windowAt, 0x68);
+        std::uint32_t lock = 0;
+        CHECK(step("the frame lock", [&] { return code::FindFrameLock(img, an, lock, fail); }));
+        same("the frame lock's byte at", lock, 0x20D0200);
         code::History history;
         CHECK(step("the pictures kept from frame to frame", [&] { return code::FindHistory(img, an, eyes.view, history, fail); }));
         same("temporal anti-aliasing drawn at", history.draw, 0x1544DA0);
@@ -4937,6 +5049,8 @@ int main() {
     Run("TestFirstPersonPassMath", [] { TestFirstPersonPassMath(); });
     Run("TestFirstPersonPassFinder", [] { TestFirstPersonPassFinder(); });
     Run("TestEyePasses", [] { TestEyePasses(); });
+    Run("TestEyePassesInTwo", [] { TestEyePassesInTwo(); });
+    Run("TestKeptPictures", [] { TestKeptPictures(); });
     Run("TestHistory", [] { TestHistory(); });
     Run("TestScreenSize", [] { TestScreenSize(); });
     Run("TestWeaponPassFinder", [] { TestWeaponPassFinder(); });

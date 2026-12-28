@@ -717,7 +717,11 @@ bool FindFirstPersonPass(const Image& img, const Analysis& an, std::uint64_t fru
 // at `armsEye` say. `setFrustum` gives a camera its frustum by the field of view each time a view is drawn, and hands it
 // to `update`, void(node, float time[2]), which works its world out from its local. The matrices of every view drawn, last
 // frame's among them, are in the array (data, u32 room, u32 count at +0x10) `viewsAt` into the static at `viewState`.
+// Fallout 4's `frame`, which queues "CopyMainToMenuBG", calls `begin`, void(), which hands the view its camera and moves
+// what comes before the array in that static on by a frame, and then `draw`, void(bool). Skyrim has no `begin`, and its
+// `frame` is `draw`.
 struct EyePasses {
+    std::uint32_t frame = 0, begin = 0;
     std::uint32_t draw = 0, view = 0;
     std::uint32_t armsEye = 0, armsCamera = 0;
     std::uint32_t setFrustum = 0, update = 0;
@@ -725,6 +729,8 @@ struct EyePasses {
     std::uint64_t viewsAt = 0, viewBytes = 0;
 };
 bool FindEyePasses(const Image& img, const Analysis& an, std::uint64_t frustumAt, std::uint64_t translateAt, EyePasses& out, Fail& fail);
+// Fallout 4's, by where its arms' camera is set up.
+bool FindEyePasses(const Image& img, const Analysis& an, const FirstPersonPass& arms, std::uint64_t translateAt, EyePasses& out, Fail& fail);
 
 // The temporal anti-aliasing `view` ends in, int(effect, int from, int to), which mixes the picture with the last one.
 // It keeps pictures in pairs and swaps the two each time it runs: the dword at one of `flips` into the effect turns from 0
@@ -740,17 +746,26 @@ struct History {
     std::uint64_t depthAt = 0, depthBytes = 0;
 };
 bool FindHistory(const Image& img, const Analysis& an, std::uint32_t view, History& out, Fail& fail);
+// Fallout 4's, which keeps one pair and turns it by what the eyes' `begin` counts: there are no `flips`, and `draw` is 0.
+// The pair is what ImageSpaceEffectTemporalAA reads, and what it is made from may be drawn outside it. `draw` here is the
+// function that draws the world's view.
+bool FindKeptPictures(const Image& img, const Analysis& an, std::uint32_t draw, History& out, Fail& fail);
+
+// The byte of the setting that holds the game to 60 frames a second, bLockFramerate:Display. Skyrim's, which waits for it
+// ahead of each Present.
+bool FindFrameLock(const Image& img, const Analysis& an, std::uint32_t& out, Fail& fail);
 
 // How the engine takes on its window's size. `resize`, void(renderer, int window), has Direct3D let go of everything it has
 // bound (ClearState, Flush) and resizes the back buffers (ResizeBuffers), all three told by their slots; it makes every
 // picture anew, and does so only once the window is no longer of the size the renderer keeps at `windowAt` (two dwords).
-// `frame`, void(renderer, int window), calls it. What calls `draw` calls `frame` first, which puts the window's size into the
-// two dwords at `size`, which is how large the picture is drawn. The renderer's first window has its swap chain at `swapAt`.
+// `frame`, void(renderer, int window), calls it, and is itself called by what calls the eyes' own `frame`. In Skyrim it also
+// puts the window's size into the two dwords at `size`, which is how large the picture is drawn; Fallout 4 has none, and
+// draws at the back buffer's. The renderer's first window has its swap chain at `swapAt`.
 struct ScreenSize {
     std::uint32_t frame = 0, resize = 0;
     std::uint32_t size = 0;
     std::uint64_t swapAt = 0, windowAt = 0;
 };
-bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t draw, ScreenSize& out, Fail& fail);
+bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, ScreenSize& out, Fail& fail);
 
 }  // namespace uht::creation::code

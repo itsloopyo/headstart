@@ -49,6 +49,7 @@ struct Found {
     std::optional<code::History> history;
     std::string noHistory;
     code::ScreenSize screen;
+    std::uint32_t frameLock = 0;  // 0 where the game has none
 };
 
 // Once per process. `screenUnits` is how far off, in the game's units, what sits on the screen is.

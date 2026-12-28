@@ -592,11 +592,13 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
         feature::Off("stereo", "the NiCamera's frustum was not found");
         return;
     }
-    if (!code::FindEyePasses(img, an, d.layout.frustum, d.layout.world + TranslateAt(d.layout.storage), f.passes, fail)) {
-        feature::Off("stereo", why);
-        return;
-    }
-    if (!code::FindScreenSize(img, an, f.passes.draw, f.screen, fail)) {
+    const std::uint64_t translateAt = d.layout.world + TranslateAt(d.layout.storage);
+    code::FirstPersonPass arms;
+    std::string noArms;
+    code::Fail armsFail(noArms);
+    const bool two = code::FindFirstPersonPass(img, an, d.layout.frustum, d.layout.world, arms, armsFail);
+    if (!(two ? code::FindEyePasses(img, an, arms, translateAt, f.passes, fail) : code::FindEyePasses(img, an, d.layout.frustum, translateAt, f.passes, fail)) ||
+        !code::FindScreenSize(img, an, f.passes.frame, f.screen, fail)) {
         feature::Off("stereo", why);
         return;
     }
@@ -606,10 +608,14 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
               e.draw, e.armsEye, e.setFrustum, e.update, static_cast<unsigned long long>(e.viewsAt), e.viewState, static_cast<unsigned long long>(e.viewBytes));
     log::Line("3d: a frame starts in RVA 0x%X, the back buffers are resized by RVA 0x%X, and the size drawn at is at RVA 0x%X", f.screen.frame,
               f.screen.resize, f.screen.size);
+    std::string noLock;
+    code::Fail lockFail(noLock);
+    if (code::FindFrameLock(img, an, f.frameLock, lockFail)) log::Line("vr: the setting that holds the game to 60 frames a second is at RVA 0x%X", f.frameLock);
     code::Fail noHistory(f.noHistory);
-    if (code::History h; code::FindHistory(img, an, e.view, h, noHistory)) {
+    if (code::History h; e.begin ? code::FindKeptPictures(img, an, e.draw, h, noHistory) : code::FindHistory(img, an, e.view, h, noHistory)) {
         f.history = h;
-        log::Line("3d: temporal anti-aliasing is drawn by RVA 0x%X, and the renderer's targets are at RVA 0x%X", h.draw, h.table);
+        log::Line("3d: temporal anti-aliasing is drawn by RVA 0x%X (0 where that does not matter), it keeps %zu pictures, and the renderer's targets are at RVA 0x%X",
+                  h.draw, h.targets.size(), h.table);
     }
     eyes::Install(d.layout, d.orientation, f, base, kScreenMetres * d.layout.unitsPerMetre, stereo::SettingsFile(paths::ForModule(self)));
     feature::On("stereo");
