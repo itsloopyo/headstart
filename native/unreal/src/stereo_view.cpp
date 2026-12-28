@@ -1007,9 +1007,12 @@ bool Stereo::Prepare(void* viewport, std::optional<std::array<int, 2>> eye) {
     const std::array<std::int32_t, 2> size = eye ? *eye : ReadAt<std::array<std::int32_t, 2>>(at + *sizeAt_);
     if (size[0] < 16 || size[1] < 16) return false;
     const bool settled = size_.Is(size[0], size[1], GetTickCount64());
-    if (target_.object && Outdated({target_.width, target_.height}, {size[0], size[1]}, cu::Live(d_.objects, target_.object, target_.index))) {
+    const bool live = target_.object && cu::Live(d_.objects, target_.object, target_.index);
+    if (target_.object && Outdated({target_.width, target_.height}, {size[0], size[1]}, live)) {
         Unwatch();
         target_ = right_ = {};
+        // The headset's size is a new one for good, where a window's may be one of many, and the game is flat until it has it.
+        if (eye && live) MakeTarget(size[0], size[1]);
     }
     if (!target_.object) {
         if (settled) MakeTarget(size[0], size[1]);
