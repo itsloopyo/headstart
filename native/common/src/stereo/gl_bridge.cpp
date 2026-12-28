@@ -204,9 +204,9 @@ struct BridgeGl::Parts {
     HANDLE device = nullptr;
     GLuint framebuffers[3]{};  // read from, drawn into, and the one Here knows the context by
     GLuint mark = 0;
-    Shared eyes, screen;
-    // The three that were measured last.
-    std::array<GlPicture, 3> measured{};
+    Shared eyes, screen, magnified;
+    // The four that were measured last.
+    std::array<GlPicture, 4> measured{};
 
     Parts() {
         const Saved saved(gl);
@@ -385,6 +385,14 @@ struct BridgeGl::Parts {
     void Copy(const GlPicture& p, int left) const {
         gl.blitFramebuffer(0, 0, p.width, p.height, left, p.height, left + p.width, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
+    void Whole(Shared& to, const GlPicture& from, std::size_t which, const char* what) {
+        Measure(from, what);
+        Make(to, from.width, from.height, kWriteDiscard);
+        const Locked locked(*this, to);
+        Read(from, which, what);
+        Into(to);
+        Copy(from, 0);
+    }
     void Into(const Shared& s) const {
         gl.framebufferTexture2D(kDrawFramebuffer, kColour0, GL_TEXTURE_2D, s.name, 0);
         if (gl.checkFramebufferStatus(kDrawFramebuffer) != kComplete) throw std::runtime_error("a picture shared with OpenGL cannot be drawn into");
@@ -393,6 +401,7 @@ struct BridgeGl::Parts {
     ~Parts() {
         Drop(eyes);
         Drop(screen);
+        Drop(magnified);
         Forget();
         CloseCard();
     }
@@ -414,9 +423,10 @@ BridgeGl::~BridgeGl() {
 bool BridgeGl::Here() const { return parts_->Here(); }
 ID3D11Texture2D* BridgeGl::Eyes() const { return parts_->eyes.texture.Get(); }
 ID3D11Texture2D* BridgeGl::Screen() const { return parts_->screen.texture.Get(); }
+ID3D11Texture2D* BridgeGl::Magnified() const { return parts_->magnified.texture.Get(); }
 ID3D11Device* BridgeGl::Device() const { return parts_->device11.Get(); }
 
-void BridgeGl::Carry(const GlPicture* eyes, const GlPicture& screen) {
+void BridgeGl::Carry(const GlPicture* eyes, const GlPicture& screen, const GlPicture* magnified) {
     Parts& p = *parts_;
     const Saved saved(p.gl);
     p.gl.bindFramebuffer(kReadFramebuffer, p.framebuffers[0]);
@@ -432,12 +442,8 @@ void BridgeGl::Carry(const GlPicture* eyes, const GlPicture& screen) {
         p.Read(eyes[1], 1, "the right eye's picture");
         p.Copy(eyes[1], eyes[0].width);
     }
-    p.Measure(screen, "the screen's picture");
-    p.Make(p.screen, screen.width, screen.height, kWriteDiscard);
-    const Parts::Locked locked(p, p.screen);
-    p.Read(screen, 2, "the screen's picture");
-    p.Into(p.screen);
-    p.Copy(screen, 0);
+    p.Whole(p.screen, screen, 2, "the screen's picture");
+    if (magnified) p.Whole(p.magnified, *magnified, 3, "the picture seen through glass");
 }
 
 }  // namespace uht::stereo

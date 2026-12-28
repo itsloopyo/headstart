@@ -108,24 +108,28 @@ void TestPictures(GlContext::Kind kind) {
     game.genBuffers(1, &buffer);
     const GLuint bound = GlContext::Texture(Image(4, 4));
     game.activeTexture(gl::kTexture0 + 3);
+    int size = 64;
     for (const GLint format : {GL_RGBA8, static_cast<int>(gl::kSrgb8Alpha8), static_cast<int>(gl::kRgba16F)}) {
+        const Image scoped = Pattern(size, size, 150);
+        size += 64;
         // GL's own conversion of what is uploaded has no part in it, so it says what is stored.
-        const GLuint l = GlContext::Texture(left, format), r = GlContext::Texture(right, format), h = GlContext::Texture(hud, format);
+        const GLuint l = GlContext::Texture(left, format), r = GlContext::Texture(right, format), h = GlContext::Texture(hud, format), g = GlContext::Texture(scoped, format);
         game.bindBuffer(gl::kPixelPackBuffer, buffer);
         glBindTexture(GL_TEXTURE_2D, bound);
         CHECK(glGetError() == GL_NO_ERROR);
         const std::vector<GLint> before = State();
         const GlPicture eyes[2]{Of(l, left), Of(r, right)};
-        for (int frame = 0; frame < 3; ++frame) bridge.Carry(eyes, Of(h, hud));
+        const GlPicture glass = Of(g, scoped);
+        for (int frame = 0; frame < 3; ++frame) bridge.Carry(eyes, Of(h, hud), &glass);
         CHECK(State() == before);
         CHECK(glGetError() == GL_NO_ERROR);
         // The game may delete them at once.
-        for (const GLuint t : {l, r, h}) glDeleteTextures(1, &t);
-        const Image both = gpu.Read(bridge.Eyes()), screen = gpu.Read(bridge.Screen());
-        CHECK(both.w == kW * 2 && both.h == kH && screen.w == 200 && screen.h == 100);
-        const int off[3] = {Off(both, left), Off(both, right, kW), Off(screen, hud)};
-        CHECK(off[0] == 0 && off[1] == 0 && off[2] == 0);
-        if (off[0] + off[1] + off[2]) std::printf("format 0x%x: %d, %d and %d pixels are off\n", format, off[0], off[1], off[2]);
+        for (const GLuint t : {l, r, h, g}) glDeleteTextures(1, &t);
+        const Image both = gpu.Read(bridge.Eyes()), screen = gpu.Read(bridge.Screen()), magnified = gpu.Read(bridge.Magnified());
+        CHECK(both.w == kW * 2 && both.h == kH && screen.w == 200 && screen.h == 100 && magnified.w == scoped.w && magnified.h == scoped.h);
+        const int off[4] = {Off(both, left), Off(both, right, kW), Off(screen, hud), Off(magnified, scoped)};
+        CHECK(off[0] == 0 && off[1] == 0 && off[2] == 0 && off[3] == 0);
+        if (off[0] + off[1] + off[2] + off[3]) std::printf("format 0x%x: %d, %d, %d and %d pixels are off\n", format, off[0], off[1], off[2], off[3]);
         game.bindBuffer(gl::kPixelPackBuffer, 0);
     }
 }
@@ -141,15 +145,16 @@ void TestRefused() {
     glBindTexture(gl::kTexture2DMultisample, many);
     game.texImage2DMultisample(gl::kTexture2DMultisample, 4, GL_RGBA8, kW, kH, GL_TRUE);
     glBindTexture(gl::kTexture2DMultisample, 0);
-    const auto refused = [&](const GlPicture& left, const GlPicture& right, const GlPicture& screen) {
+    const auto refused = [&](const GlPicture& left, const GlPicture& right, const GlPicture& screen, const GlPicture* magnified = nullptr) {
         const GlPicture eyes[2]{left, right};
         const std::vector<GLint> before = State();
-        const std::string why = Refusal([&] { bridge.Carry(eyes, screen); });
+        const std::string why = Refusal([&] { bridge.Carry(eyes, screen, magnified); });
         CHECK(State() == before);
         CHECK(glGetError() == GL_NO_ERROR);
         // The next one is shown all the same.
         const GlPicture right2[2]{Of(good, i), Of(good, i)};
-        bridge.Carry(right2, Of(good, i));
+        const GlPicture whole = Of(good, i);
+        bridge.Carry(right2, whole, magnified ? &whole : nullptr);
         CHECK(glGetError() == GL_NO_ERROR);
         return why;
     };
@@ -178,6 +183,8 @@ void TestRefused() {
     CHECK(glGetError() == GL_NO_ERROR);
     CHECK(refused(ok, ok, {whole, kW, kH}).ends_with("is of an integer format"));
     CHECK(refused(ok, ok, {good, kW, kH - 1}).ends_with("is 80 x 60"));
+    const GlPicture glass{good + 500, kW, kH};
+    CHECK(refused(ok, ok, ok, &glass).starts_with("the picture seen through glass"));
 }
 
 struct Published {
@@ -223,6 +230,24 @@ void TestPublisher() {
     Image both = player->Open(24);
     CHECK(both.w == kW * 2 && both.h == kH && Same(both.At(3, 5), kGreen) && Same(both.At(3, kH - 6), kRed) && Same(both.At(kW + 3, 5), kGrey) && Same(both.At(kW, 5), kBlue));
     CHECK(Same(player->Open(88).At(9, 7), {200, 100, 0}) && player->Open(88).At(9, 7).a == 255 && player->Open(88).At(9, 6).a == 0);
+
+    // What is seen through glass goes out with its own frame and no other: green over blue, as the eyes have it.
+    Drawn through = World();
+    for (Glass& glass : through.glass) glass = GlassAt({}, {0, 0, -1}, {1, 0, 0}, {0, 1, 0});
+    Image scene(64, 64, kBlue);
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x) scene.Set(x, y, kGreen);
+    GlPictures scoped = pictures();
+    scoped.magnified = Of(GlContext::Texture(scene), scene);
+    CHECK(player->Show(through, scoped));
+    both = player->Open(24);
+    // The lens' middle, where the edges are -0.8 and 0.7 across and 0.6 and -0.7 down.
+    const Edges lens = EdgesOf(-0.8f, 0.7f, 0.6f, -0.7f);
+    const int cx = static_cast<int>(-lens.left / (lens.right - lens.left) * kW), cy = static_cast<int>(lens.up / (lens.up - lens.down) * kH);
+    for (const int from : {0, kW}) CHECK(Same(both.At(from + cx + 4, cy - 5), kGreen, 3) && Same(both.At(from + cx + 4, cy + 5), kBlue, 3));
+    CHECK(player->Show(through, pictures()));
+    both = player->Open(24);
+    CHECK(Same(both.At(cx + 4, cy - 5), kRed) && Same(both.At(kW + cx + 4, cy + 5), kBlue));
 
     // A menu, whose alpha says nothing.
     CHECK(player->Show({}, pictures()));

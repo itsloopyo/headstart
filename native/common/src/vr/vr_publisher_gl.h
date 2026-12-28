@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "stereo/gl_bridge.h"
 #include "vr_publisher_d3d11.h"
 
@@ -13,6 +15,8 @@ struct GlPictures {
     stereo::GlPicture eyes[2];
     // As Drawn::screen has it.
     stereo::GlPicture screen;
+    // As Drawn::magnified.
+    std::optional<stereo::GlPicture> magnified{};
 };
 
 // PublisherD3D11 for a game on OpenGL. On the thread that has the game's context current, and in that context alone.
@@ -23,7 +27,9 @@ public:
 
     // `drawn` has all of the frame but its pictures. False when every picture is still on its way. Throws as BridgeGl::Carry does.
     bool Show(Drawn drawn, const GlPictures& pictures) {
-        bridge_.Carry(drawn.id ? pictures.eyes : nullptr, pictures.screen);
+        const bool glass = drawn.id && pictures.magnified;
+        bridge_.Carry(drawn.id ? pictures.eyes : nullptr, pictures.screen, glass ? &*pictures.magnified : nullptr);
+        drawn.magnified = glass ? bridge_.Magnified() : nullptr;
         if (drawn.id) drawn.eyes[0] = bridge_.Eyes();
         drawn.together = true;
         drawn.screen = bridge_.Screen();

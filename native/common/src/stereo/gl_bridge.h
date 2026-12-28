@@ -43,10 +43,12 @@ public:
     bool Here() const;
 
     // Both eyes, of one size, side by side in one picture, and the screen. All have their first row at the top. Without
-    // `eyes` they stay as they were. Throws NoGlPicture, and std::runtime_error for what is wrong for good.
-    void Carry(const GlPicture* eyes, const GlPicture& screen);
+    // `eyes` they stay as they were, and so does what is seen through glass without `magnified`. Throws NoGlPicture, and
+    // std::runtime_error for what is wrong for good.
+    void Carry(const GlPicture* eyes, const GlPicture& screen, const GlPicture* magnified = nullptr);
     ID3D11Texture2D* Eyes() const;
     ID3D11Texture2D* Screen() const;
+    ID3D11Texture2D* Magnified() const;
     ID3D11Device* Device() const;
 
 private:
