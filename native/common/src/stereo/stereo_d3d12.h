@@ -34,6 +34,10 @@ struct Pictures12 {
     bool wipes = false;
     // The queue the engine draws these on, where that is not the one the swap chain presents on.
     ID3D12CommandQueue* drawnOn = nullptr;
+    // The back buffer has this HUD over something opaque, so it has to be taken from here for the VR headset as well.
+    bool hudOnlyHere = false;
+    // HudLayer::linear, for the VR headset: 3D has it from the plan.
+    bool hudLinear = false;
 };
 
 // Whatever shows a game's pictures, which SplitD3D12 has clear what the engine draws the next ones into.

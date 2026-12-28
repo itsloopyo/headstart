@@ -79,7 +79,12 @@ bool PublisherD3D12::Show(const Drawn12& drawn) {
     ID3D12Resource* const magnified = drawn.id ? drawn.magnified : nullptr;
     if (magnified) bridge_.Match(magnified_, magnified, true);
     stereo::Bridge12::Submission* s = &bridge_.Open();
-    bridge_.Copy(drawn.screen, drawn.screenState, screen_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+    if (drawn.hud) {
+        bridge_.Copy(drawn.hud, drawn.hudState, screen_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+        s->holds[3] = drawn.hud;
+    } else {
+        bridge_.Copy(drawn.screen, drawn.screenState, screen_.texture.Get(), D3D12_RESOURCE_STATE_COMMON);
+    }
     if (drawnOn != presents) {
         bridge_.Submit(*s, presents);
         s = &bridge_.Open();

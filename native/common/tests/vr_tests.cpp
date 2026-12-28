@@ -878,6 +878,26 @@ void TestPictures12() {
     const Image panel = open(88);
     CHECK(Same(panel.At(9, 9), {200, 100, 0}) && panel.At(9, 9).a == 255 && panel.At(0, 0).a == 0);
 
+    // A HUD that is over nothing only in a picture of its own, and over black on the screen (Resident Evil 7).
+    Image opaque = hud;
+    for (int y = 0; y < kH; ++y)
+        for (int x = 0; x < kW; ++x)
+            if (opaque.At(x, y).a == 0) opaque.Set(x, y, {0, 0, 0, 255});
+    const auto screen = game.Texture(opaque, D3D12_RESOURCE_STATE_PRESENT);
+    const auto alone = game.Texture(hud, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    Drawn12 apart = d;
+    apart.screen = screen.Get();
+    apart.hud = alone.Get();
+    apart.hudState = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    apart.eyeBehind = apart.linearBlend = true;
+    both = show(apart);
+    CHECK(Same(both.At(3, 5), kGreen) && Same(both.At(kW, 0), kBlue));
+    const Image without = open(88);
+    CHECK(without.At(0, 0).a == 0 && without.At(9, 9).a == 255);
+    const Image mirror = game.Read(screen.Get(), D3D12_RESOURCE_STATE_PRESENT);
+    CHECK(Same(mirror.At(9, 9), {200, 100, 0}, 2) && Same(mirror.At(0, 0), kRed, 2));
+    CHECK(Same(game.Read(alone.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET).At(9, 9), {200, 100, 0}));
+
     // What is seen in the glass, in a state of its own, and left in it.
     const auto inGlass = game.Texture(Image(64, 64, {250, 120, 0}), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     Drawn12 through = d;
@@ -889,8 +909,19 @@ void TestPictures12() {
     const auto on = [&](float right) { return both.At(static_cast<int>(kW * (std::tan(0.9f) + right) / wide), kH / 2 - 6); };
     CHECK(Same(on(-0.12f), {250, 120, 0}, 2) && Same(on(0.12f), {250, 120, 0}, 2) && Same(on(0.4f), kRed));
     CHECK(Same(game.Read(inGlass.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE).At(3, 5), {250, 120, 0}));
+    // With the HUD as well a submission holds four pictures, and lets go of all of them.
+    const auto refs = [](ID3D12Resource* r) { return r->AddRef(), r->Release(); };
+    const ULONG before[2] = {refs(alone.Get()), refs(inGlass.Get())};
+    apart.magnified = inGlass.Get();
+    apart.magnifiedState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    std::ranges::copy(through.glass, apart.glass);
+    both = show(apart);
+    CHECK(Same(on(0.12f), {250, 120, 0}, 2));
+    CHECK(refs(alone.Get()) > before[0] && refs(inGlass.Get()) > before[1]);
     through.magnified = nullptr;
     CHECK(Same((both = show(through), on(0.12f)), kRed));
+    for (int i = 0; i < 40; ++i) show(d);
+    CHECK(refs(alone.Get()) == 1 && refs(inGlass.Get()) == 1);
 
     // Both in one that the game copies into, whose first row is the bottom one, drawn on a queue of its own.
     ComPtr<ID3D12CommandQueue> other;

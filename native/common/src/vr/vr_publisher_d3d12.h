@@ -28,6 +28,9 @@ struct Drawn12 {
     int inside[4]{};
     ID3D12Resource* screen = nullptr;
     D3D12_RESOURCE_STATES screenState = D3D12_RESOURCE_STATE_PRESENT;
+    // The HUD over nothing, where `screen` has it over something opaque. As large as that one, and of its format's family.
+    ID3D12Resource* hud = nullptr;
+    D3D12_RESOURCE_STATES hudState = D3D12_RESOURCE_STATE_COMMON;
     bool linearBlend = false, alphaSquared = false;
     // The left eye is put behind the HUD in `screen`.
     bool eyeBehind = false;

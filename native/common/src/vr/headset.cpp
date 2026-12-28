@@ -174,7 +174,7 @@ void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
         if (publisher12_ && !publisher12_->On(device, queue)) publisher12_.reset();
         if (!publisher12_) publisher12_ = std::make_unique<vr::PublisherD3D12>(device, queue, reader_);
         vr::Drawn12 picture;
-        // Whichever picture the engine drew its HUD into, all of it is in the back buffer by now.
+        // Whichever picture the engine drew its HUD into, all of it is in the back buffer by now, but for hudOnlyHere.
         picture.screen = screen;
         std::optional<Frame> frame;
         if (drawn && slot) frame = Drawn(*slot);
@@ -186,6 +186,11 @@ void Headset::Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
             picture.magnifiedState = magnifiedState;
             picture.drawnOn = drawn->drawnOn;
             picture.eyeBehind = true;
+            picture.linearBlend = drawn->hudLinear;
+            if (drawn->hudOnlyHere) {
+                picture.hud = drawn->hud;
+                picture.hudState = drawn->hudState;
+            }
         }
         if (frame || !slot) publisher12_->Show(picture);
         if (drawn) publisher12_->ClearEyes(drawn->eyes, drawn->eyesState, drawn->drawnOn);

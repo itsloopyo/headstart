@@ -29,7 +29,7 @@ public:
     // One submission's allocator, and what the GPU still reads until it is done.
     struct Submission {
         Com<ID3D12CommandAllocator> allocator;
-        Com<ID3D12Resource> holds[3];
+        Com<ID3D12Resource> holds[4];
         UINT64 done = 0;
     };
 
