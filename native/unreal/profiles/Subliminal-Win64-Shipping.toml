@@ -46,6 +46,13 @@ radius_cm = 20
 [[follow]]
 component = "pawn.FlashlightLightSpot"
 
+# The camera zoom (C, held) shows in a round glass in a headset. The character's own
+# "Zoomed Out / In" (SubliminalCharacter_C) is true while C is held and false after, as
+# its view goes from 90 degrees to 40.5, 2.7 times larger (read in the game, 2026-12-28);
+# it is the only property that begins with "Zoomed". Seen in both eyes the same day.
+[vr]
+glass = ["pawn.Zoomed*:BoolProperty"]
+
 # The game's input set has no aim and no fire action; BP_ToyGun_C and
 # BP_WaterGun_C are physics pickups with no camera, FOV or aim member. IA_Zoom
 # (C) narrows the view to 39 degrees, which zoom compensation scales the head
