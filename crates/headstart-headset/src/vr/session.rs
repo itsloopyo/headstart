@@ -371,6 +371,7 @@ impl<'a> Session<'a> {
         let space = |kind| session.create_reference_space(kind, Posef::IDENTITY).map_err(ended("xrCreateReferenceSpace"));
         let (local, viewer) = (space(ReferenceSpaceType::LOCAL)?, space(ReferenceSpaceType::VIEW)?);
         // By this session's clock from now on, which may be another runtime's.
+        keeper.asked.retain(|pid, _| picture::runs(*pid));
         for asked in keeper.asked.values_mut() {
             asked.changed = None;
         }
@@ -675,14 +676,14 @@ impl<'a> Session<'a> {
         self.views.retain(|pid, _| games.contains(pid));
         self.keeper.asked.retain(|pid, _| games.contains(pid) || picture::runs(*pid));
         let resolution = self.keeper.resolution();
+        if resolution != Resolution::Automatic {
+            self.keeper.asked.values_mut().for_each(|a| a.automatic = None);
+        }
         let up = self.looked.is_some_and(|at| at.elapsed() < self.keeper.patience.unseen);
         for &pid in games {
             let asked = self.keeper.asked.entry(pid).or_default();
             let percent = match resolution {
-                Resolution::Percent(percent) => {
-                    asked.automatic = None;
-                    percent
-                }
+                Resolution::Percent(percent) => percent,
                 Resolution::Automatic => asked.automatic.get_or_insert_default().percent(),
             };
             let size = size::part_of(self.view.size, percent);
@@ -738,7 +739,7 @@ impl<'a> Session<'a> {
                 unread(why);
             }
             let card = card.as_mut().map_or((0, None), |c| c.of(*pid));
-            if let Some(why) = automatic.next(size::Frame { step, goal, new, card }) {
+            if let Some(why) = automatic.next(size::Frame { step, goal, told: self.rate.0.is_some(), new, card }) {
                 log(&format!("vr: process {pid} is asked for pictures of another size: {why}"));
             }
         }
@@ -854,8 +855,7 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let hud = picture.world.and_then(|w| w.hud);
-        let resized = self.wide.as_ref().is_none_or(|c| c.size != both);
-        if resized {
+        if self.wide.as_ref().is_some_and(|c| c.size != both) {
             self.gpu.close();
         }
         let opened = self.gpu.opened(picture.both.handle, both).and_then(|wide| Ok((wide, hud.map(|h| self.gpu.opened(h.handle, (h.width, h.height)).map(|t| (t, (h.width, h.height)))).transpose()?)));
@@ -881,7 +881,7 @@ impl<'a> Session<'a> {
         }
         self.gpu.copies_given();
         // The eyes of the new size are here, and a flat picture after them is one the game means.
-        if let Some(asked) = self.keeper.asked.get_mut(&pid).filter(|_| world.is_some() && resized) {
+        if let Some(asked) = self.keeper.asked.get_mut(&pid).filter(|a| world.is_some() && both == (a.size.0 * 2, a.size.1)) {
             asked.changed = None;
         }
         self.shown = Some(Shown { pid, frames: picture.both.frames, follows: picture.follows, world });

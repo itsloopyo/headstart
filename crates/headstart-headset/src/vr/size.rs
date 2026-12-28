@@ -88,7 +88,7 @@ const FULL_CARD: f64 = 0.85;
 const HELPS: f64 = 1.04;
 /// The next larger size is tried once the card would be no busier than this at it.
 const ROOM: f64 = 0.85;
-/// How long a game keeps up before that, and how long a size that did not help is not tried again. Each is twice as long after
+/// How long it has to have that room, and how long a size that did not help is not tried again. Each is twice as long after
 /// each time in a row it came to nothing.
 const CALM: i64 = 20 * SECOND;
 const RESTS: i64 = 60 * SECOND;
@@ -106,8 +106,9 @@ const IN_VAIN: u32 = 3;
 pub struct Frame {
     /// Since the last one, in nanoseconds.
     pub step: i64,
-    /// How long one is at the headset's own rate.
+    /// How long one is at the headset's own rate, and whether the runtime says so.
     pub goal: i64,
+    pub told: bool,
     /// It has a new picture of the game's.
     pub new: bool,
     /// How often the card's load has been read, and what the last reading was.
@@ -175,8 +176,7 @@ pub struct Automatic {
     /// The last window, where the game did not keep up in it.
     held: Option<Seen>,
     trial: Option<Trial>,
-    /// How long it has kept up, and has to before a larger size is tried.
-    calm: i64,
+    /// How long the card has to have room before a larger size is tried.
     calms: i64,
     /// How long no smaller size is tried, and how long that will be the next time.
     rest: i64,
@@ -195,11 +195,17 @@ pub struct Automatic {
     /// As many are taken for one, once it has kept to that whatever the size.
     slower: i64,
     in_vain: u32,
+    /// The runtime says what the headset's rate is, so that no other is guessed.
+    told: bool,
+    /// How long that is held to: a game the card holds up has its rate back only after it is made smaller. And for how long the
+    /// next time.
+    lapse: i64,
+    lapses: i64,
 }
 
 impl Default for Automatic {
     fn default() -> Automatic {
-        Automatic { at: 0, settles: 0, window: Window::default(), held: None, trial: None, calm: 0, calms: CALM, rest: 0, rests: RESTS, roomy: 0, smaller: None, reads: 0, unread: 0, watched: 0, each: 1, slower: 1, in_vain: 0 }
+        Automatic { at: 0, settles: 0, window: Window::default(), held: None, trial: None, calms: CALM, rest: 0, rests: RESTS, roomy: 0, smaller: None, reads: 0, unread: 0, watched: 0, each: 1, slower: 1, in_vain: 0, told: false, lapse: 0, lapses: AT_MOST }
     }
 }
 
@@ -216,6 +222,13 @@ impl Automatic {
     /// Answers why the size is another from here on, where it is.
     pub fn next(&mut self, frame: Frame) -> Option<String> {
         self.rest = (self.rest - frame.step).max(0);
+        self.told = frame.told;
+        if self.slower > 1 {
+            self.lapse -= frame.step;
+            if self.lapse <= 0 {
+                self.slower = 1;
+            }
+        }
         self.smaller = self.smaller.map(|ago| ago + frame.step);
         if self.smaller.is_some_and(|ago| ago >= PROVES) {
             (self.smaller, self.rests) = (None, RESTS);
@@ -277,16 +290,18 @@ impl Automatic {
         if w.nanos < JUDGED || w.cards.len() < READINGS || w.since_new > HITCHES {
             return None;
         }
-        let w = std::mem::take(w);
+        // What may become a hitch goes with the window it ends in.
+        (w.nanos, w.frames) = (w.nanos - w.since_new, w.frames - w.stale);
+        let next = Window { goal, nanos: w.since_new, frames: w.stale, since_new: w.since_new, stale: w.stale, ..Window::default() };
+        let w = std::mem::replace(w, next);
         let pace = (f64::from(w.new) * w.goal as f64 / w.nanos as f64).min(1.0);
-        self.calm = if pace >= KEEPS { self.calm + w.nanos } else { 0 };
         if let Some(Trial::Larger { left, .. } | Trial::Smaller { left, .. }) = &mut self.trial {
             *left -= w.nanos;
         }
         (self.watched, self.each) = (w.nanos, ((w.nanos / w.frames.max(1) + f.goal / 2) / f.goal).max(1));
         if self.each < self.slower {
             // The runtime has gone back to more of them.
-            (self.slower, self.in_vain) = (1, 0);
+            (self.slower, self.in_vain, self.lapses) = (1, 0, AT_MOST);
             return None;
         }
         Some(Seen { pace, card: w.cards.iter().sum::<f64>() / w.cards.len() as f64 })
@@ -301,6 +316,7 @@ impl Automatic {
                     return None;
                 }
                 if before.skips() && seen.needs() > KEEPS && self.at + 1 < STEPS.len() {
+                    self.trial = Some(Trial::Smaller { from, before, left: NOTICES });
                     return Some(self.go_as_seen(self.at + 1, seen, "it still has a picture for every second frame or third only"));
                 }
                 if before.skips() && left > 0 {
@@ -308,13 +324,15 @@ impl Automatic {
                 }
                 self.trial = None;
                 self.rests();
-                self.in_vain = if self.each > self.slower { self.in_vain + 1 } else { 0 };
+                self.in_vain = if self.each > self.slower && !self.told { self.in_vain + 1 } else { 0 };
                 if self.in_vain >= IN_VAIN {
-                    (self.slower, self.in_vain) = (self.each, 0);
+                    // Once more in vain is enough the next time.
+                    (self.slower, self.in_vain) = (self.each, IN_VAIN - 1);
+                    (self.lapse, self.lapses) = (self.lapses, self.lapses.saturating_mul(2));
                 }
                 Some(self.go_as_seen(from, seen, "smaller ones did not help"))
             }
-            Some(Trial::Larger { before, .. }) if !seen.keeps_up() && (before.keeps_up() || seen.pace * HELPS <= before.pace) => {
+            Some(Trial::Larger { before, .. }) if !seen.keeps_up() && (before.keeps_up() || (seen.pace * HELPS <= before.pace && seen.held_by_card())) => {
                 self.trial = None;
                 self.calms = (self.calms * 2).min(AT_MOST);
                 Some(self.go_as_seen(self.at + 1, seen, "it does not keep up with larger ones"))
@@ -337,9 +355,6 @@ impl Automatic {
                     return Some(self.go_as_seen(larger, seen, "the graphics card has room for larger ones"));
                 }
                 if seen.keeps_up() {
-                    if self.calm >= CALM && self.rest <= AT_MOST {
-                        self.rest = 0;
-                    }
                     return None;
                 }
                 // Twice in a row, so that a moment does not count.
@@ -373,7 +388,7 @@ impl Automatic {
 
     fn go(&mut self, to: usize, why: &str) -> String {
         (self.at, self.settles) = (to, SETTLES);
-        (self.calm, self.roomy, self.unread) = (0, 0, 0);
+        (self.roomy, self.unread) = (0, 0);
         self.away();
         why.into()
     }
@@ -444,7 +459,7 @@ mod tests {
                 self.due -= f64::from(u8::from(new));
                 self.at += step / 1000.0;
                 self.read = self.at as u64;
-                let frame = Frame { step: self.goal * each, goal: self.goal, new, card: (self.read, Some((card / takes).min(1.0) * 0.97)) };
+                let frame = Frame { step: self.goal * each, goal: self.goal, told: false, new, card: (self.read, Some((card / takes).min(1.0) * 0.97)) };
                 if let Some(why) = self.size.next(frame) {
                     self.said.push(why);
                     self.sizes.push((self.at, self.size.percent()));
@@ -496,8 +511,8 @@ mod tests {
     }
 
     /// No two moments of a game are alike: what the card and the processor need is up to `by` more or less in each `every` seconds.
-    fn uneven(game: Game, by: f64, every: f64, seconds: f64, seed: u64) -> Played {
-        let (mut p, mut state) = (Played::new(), seed);
+    fn uneven(mut p: Played, game: Game, by: f64, every: f64, seconds: f64, seed: u64) -> Played {
+        let mut state = seed;
         while p.at < seconds {
             let mut times = || {
                 // xorshift, for the same numbers in every run.
@@ -518,7 +533,7 @@ mod tests {
     fn an_uneven_game_that_the_processor_holds_up_keeps_its_size() {
         for (by, every) in UNEVEN {
             for seed in 1..=10 {
-                let p = uneven(Game { processor: 16.0, ..HEAVY }.at_card(8.0), by, every, 3600.0, seed * 7919);
+                let p = uneven(Played::new(), Game { processor: 16.0, ..HEAVY }.at_card(8.0), by, every, 3600.0, seed * 7919);
                 assert_eq!(p.percents(), [100], "{by} {every} {seed}: {:?}", p.said);
             }
         }
@@ -529,9 +544,9 @@ mod tests {
         for (name, game) in [("heavy", HEAVY), ("just", HEAVY.at_card(13.0)), ("both", Game { processor: 15.0, ..HEAVY }.at_card(15.0))] {
             for (by, every) in UNEVEN {
                 for seed in 1..=10 {
-                    let p = uneven(game, by, every, 3600.0, seed * 7919);
+                    let p = uneven(Played::new(), game, by, every, 3600.0, seed * 7919);
                     // Where both hold it up as much, only trying shows which.
-                    let most = if name == "both" { 32 } else { 13 };
+                    let most = if name == "both" { 36 } else { 13 };
                     assert!(p.sizes.len() <= most, "{name} {by} {every} {seed}: {:?} {:?}", p.sizes, p.said);
                 }
             }
@@ -550,7 +565,7 @@ mod tests {
                 let still = hitch > 0.0 && at - hitch < 0.4;
                 let new = due >= 1.0 - 1e-9 && !still;
                 due = if due >= 1.0 - 1e-9 { due - 1.0 } else { due };
-                size.next(Frame { step: PERIOD, goal: PERIOD, new, card: (at as u64, Some(if still { 0.5 } else { 0.96 })) });
+                size.next(Frame { step: PERIOD, goal: PERIOD, told: true, new, card: (at as u64, Some(if still { 0.5 } else { 0.96 })) });
             }
             assert!(size.percent() <= 70, "{every}: {}", size.percent());
         }
@@ -562,13 +577,13 @@ mod tests {
         p.play(HEAVY.at_card(26.0), 8.0);
         assert!(p.size.percent() < 100 && p.size.trial.is_some(), "{:?}", p.said);
         for i in 0..90 * 20 {
-            p.size.next(Frame { step: PERIOD, goal: PERIOD, new: i % 3 == 0, card: (p.read, Some(0.9)) });
+            p.size.next(Frame { step: PERIOD, goal: PERIOD, told: true, new: i % 3 == 0, card: (p.read, Some(0.9)) });
         }
         assert_eq!(p.size.percent(), 100);
         // One that is known to help stays.
         let mut p = Played::new();
         p.play(HEAVY, 60.0);
-        assert!((0..90 * 60).all(|_| p.size.next(Frame { step: PERIOD, goal: PERIOD, new: true, card: (p.read, None) }).is_none()));
+        assert!((0..90 * 60).all(|_| p.size.next(Frame { step: PERIOD, goal: PERIOD, told: true, new: true, card: (p.read, None) }).is_none()));
         assert_eq!(p.size.percent(), 60);
     }
 
@@ -578,7 +593,7 @@ mod tests {
         let mut p = Played { goal: 8_333_333, ..Played::new() };
         let game = Game { always: 4.0, pixels: 6.0, ..GAME };
         p.halved(game, 3600.0, 2);
-        assert!(p.sizes.len() <= 10 && p.sizes.last().unwrap().0 < 600.0 && p.size.percent() == 100, "{:?} {:?}", p.sizes, p.said);
+        assert!(p.sizes.len() <= 16 && p.sizes[10].0 > 800.0 && p.size.percent() == 100, "{:?} {:?}", p.sizes, p.said);
         p.play(game, 60.0);
         assert!(p.size.percent() < 100, "{:?}", p.sizes);
     }
@@ -631,6 +646,58 @@ mod tests {
     }
 
     #[test]
+    fn a_game_the_card_holds_up_at_half_the_rate_is_not_left_there_after_the_processor_held_it_up_too() {
+        let game = Game { always: 4.0, pixels: 10.0, ..GAME };
+        let mut p = Played::new();
+        p.halved(Game { processor: 14.0, ..game }, 900.0, 2);
+        assert_eq!((p.size.percent(), p.size.slower), (100, 2), "{:?}", p.sizes);
+        p.halved(game, 2700.0, 2);
+        assert!(p.sizes.iter().any(|(at, s)| *at > 900.0 && *s < 100), "{:?} {:?}", p.sizes, p.said);
+    }
+
+    #[test]
+    fn a_runtime_slow_to_go_back_to_every_frame_is_waited_for_at_each_size() {
+        let game = Game { always: 7.0, pixels: 7.0, ..GAME };
+        let mut p = Played::new();
+        let mut fits = 0.0;
+        while p.at < 600.0 {
+            let part = f64::from(p.size.percent()) / 100.0;
+            fits = if game.always + game.pixels * part * part < 10.6 { fits + 0.5 } else { 0.0 };
+            p.halved(game, 0.5, if fits > 11.0 { 1 } else { 2 });
+        }
+        assert_eq!(p.size.percent(), 70, "{:?} {:?}", p.sizes, p.said);
+        assert!(p.sizes.len() <= 4, "{:?}", p.sizes);
+    }
+
+    #[test]
+    fn one_hitch_in_a_game_that_keeps_up_is_nothing_whenever_it_comes() {
+        for long in [0.2, 0.3, 0.35, 0.4, 0.45, 0.6] {
+            for start in 0..60 {
+                let (mut size, from) = (Automatic::default(), 20.0 + f64::from(start) * 0.05);
+                for i in 0..90 * 60u64 {
+                    let at = i as f64 * 0.011_111;
+                    let new = !(from..from + long).contains(&at);
+                    assert!(size.next(Frame { step: PERIOD, goal: PERIOD, told: true, new, card: (at as u64, Some(0.95)) }).is_none(), "{long} {start}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_game_the_processor_holds_up_unevenly_after_the_card_did_has_its_size_back() {
+        for (by, every) in [(0.1, 1.0), (0.1, 5.0), (0.2, 1.0), (0.2, 5.0)] {
+            for seed in 1..=10 {
+                let mut p = Played::new();
+                p.play(HEAVY, 120.0);
+                assert_eq!(p.size.percent(), 60);
+                let p = uneven(p, Game { processor: 16.0, ..HEAVY }.at_card(6.0), by, every, 1800.0, seed * 7919);
+                assert_eq!(p.size.percent(), 100, "{by} {every} {seed}: {:?} {:?}", p.sizes, p.said);
+                assert!(p.sizes.len() <= 9, "{by} {every} {seed}: {:?}", p.sizes);
+            }
+        }
+    }
+
+    #[test]
     fn it_grows_again_with_room_to_spare_and_one_step_at_a_time() {
         let mut p = Played::new();
         p.play(HEAVY, 120.0);
@@ -650,6 +717,13 @@ mod tests {
             p.play(HEAVY.at_card(13.0), 30.0).play(GAME, 30.0);
         }
         assert!(p.sizes.len() <= 5, "{:?}", p.sizes);
+        for (heavy, light) in [(30.0, 30.0), (60.0, 60.0), (20.0, 40.0)] {
+            let mut p = Played::new();
+            while p.at < 3600.0 {
+                p.play(Game { processor: 16.0, ..HEAVY }.at_card(15.5), heavy).play(GAME, light);
+            }
+            assert!(p.sizes.len() <= 20, "{heavy} {light}: {:?}", p.sizes);
+        }
         // At one load there is one size, which is found and kept.
         for card in 100..=200 {
             let mut p = Played::new();
@@ -667,7 +741,7 @@ mod tests {
             at += PERIOD;
             read += u64::from(at / SECOND != (at - PERIOD) / SECOND);
             let new = size.percent() == 90 || read % 2 == 0 || at / PERIOD % 2 == 0;
-            if size.next(Frame { step: PERIOD, goal: PERIOD, new, card: (read, Some(0.6)) }).is_some() && size.percent() == 100 {
+            if size.next(Frame { step: PERIOD, goal: PERIOD, told: true, new, card: (read, Some(0.6)) }).is_some() && size.percent() == 100 {
                 tries.push(at / SECOND);
             }
         }
@@ -680,7 +754,7 @@ mod tests {
         let mut size = Automatic::default();
         // A picture now and then, with the card at work.
         for i in 0..20_000u64 {
-            let frame = Frame { step: PERIOD, goal: PERIOD, new: i % 40 == 0, card: (i / 90, Some(0.95)) };
+            let frame = Frame { step: PERIOD, goal: PERIOD, told: true, new: i % 40 == 0, card: (i / 90, Some(0.95)) };
             assert_eq!(size.next(frame), None);
         }
     }
@@ -693,7 +767,7 @@ mod tests {
             if i % 360 == 0 {
                 size.away();
             }
-            let frame = Frame { step: PERIOD, goal: PERIOD, new: i % 2 == 0, card: (i / 90, Some(0.95)) };
+            let frame = Frame { step: PERIOD, goal: PERIOD, told: true, new: i % 2 == 0, card: (i / 90, Some(0.95)) };
             assert_eq!(size.next(frame), None);
         }
     }
@@ -702,10 +776,10 @@ mod tests {
     fn without_readings_of_the_card_the_size_stays() {
         for card in [(0, None), (7, Some(0.95))] {
             let mut size = Automatic::default();
-            assert!((0..20_000).all(|i| size.next(Frame { step: PERIOD, goal: PERIOD, new: i % 2 == 0, card }).is_none()));
+            assert!((0..20_000).all(|i| size.next(Frame { step: PERIOD, goal: PERIOD, told: true, new: i % 2 == 0, card }).is_none()));
         }
         let mut size = Automatic::default();
-        assert!((0..20_000).all(|i| size.next(Frame { step: PERIOD, goal: PERIOD, new: i % 2 == 0, card: (i / 90, None) }).is_none()));
+        assert!((0..20_000).all(|i| size.next(Frame { step: PERIOD, goal: PERIOD, told: true, new: i % 2 == 0, card: (i / 90, None) }).is_none()));
     }
 
     #[test]

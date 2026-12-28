@@ -255,20 +255,28 @@ fn the_world_stays_round_the_player_while_a_game_makes_pictures_of_another_size(
 
 #[test]
 fn a_flat_picture_is_shown_at_once_after_the_eyes_of_the_new_size_are_there() {
+    // 80% of it is what assert_flat looks for.
     let mut rig = Rig::with(|s| s.size = (160, 120));
-    rig.game.resize((12, 9));
-    let view = rig.look(Posef::IDENTITY);
-    rig.draw(view.id);
-    rig.headset.frame();
-    rig.is(State::Inside(rig.pid()));
+    let draw = |rig: &mut Rig, size| {
+        rig.game.resize(size);
+        let view = rig.look(Posef::IDENTITY);
+        rig.draw(view.id);
+        rig.headset.frame();
+        rig.is(State::Inside(rig.pid()));
+    };
+    draw(&mut rig, (160, 120));
     rig.vr.draw_at(Resolution::Percent(80));
     rig.headset.frame();
-    let view = rig.look(Posef::IDENTITY);
-    rig.game.resize(EYE);
-    rig.draw(view.id);
-    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    // One that is still of the old size, and what the game has between the two.
+    draw(&mut rig, (160, 120));
     rig.draw_flat();
-    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.headset.frame();
+    rig.is(State::Inside(rig.pid()));
+    draw(&mut rig, (128, 96));
+    rig.draw_flat();
+    rig.headset.frame();
+    rig.headset.frame();
+    rig.is(State::Flat(rig.pid()));
     rig.end();
 }
 
