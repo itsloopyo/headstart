@@ -15,7 +15,9 @@ namespace uht::saber::gs::eyes {
 namespace {
 
 constexpr int kKeptPresents = 8;
-constexpr int kMostRows = 256;
+// Each takes as much memory as the game's own, and none is taken away while the game runs.
+constexpr int kMostAdded = 6;
+int g_added = 0;
 
 using AddRowFn = void(__fastcall*)(std::uint8_t* pictures, int width, int height);
 using TransitionFn = void(__fastcall*)(std::uint8_t* picture, void* context, unsigned state, int, int, int, bool, bool);
@@ -43,9 +45,11 @@ int RowFor(const EyesCode& code, std::uintptr_t base, int width, int height, int
         for (int k = 0; k < count(); ++k)
             if (is(k)) hidden.push_back(k), Write(row(k), 0, -1);
         const int had = count();
+        if (g_added == kMostAdded) throw std::runtime_error("the window or the headset was made another size too many times; start the game again");
         reinterpret_cast<AddRowFn>(base + code.addRow)(pictures, width, height);
         for (const int k : hidden) Write(row(k), 0, width);
-        if (count() != had + 1 || count() > kMostRows) throw std::runtime_error("the engine made no pictures for the other eye");
+        if (count() != had + 1) throw std::runtime_error("the engine made no pictures for the other eye");
+        ++g_added;
         cameraunlock::logging::Line("3d: a set of %d x %d pictures was added for an eye, and the game has %d now", width, height, count());
     }
 }

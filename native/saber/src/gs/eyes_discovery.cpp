@@ -121,9 +121,10 @@ void FindKept(const Image& image, EyesCode& out) {
     Require(at != build.end() && kept(at->second), "what the scene keeps between frames was not found");
     out.hasKept = static_cast<unsigned>(at->second.Disp());
     const int scene = at->second.Base();
-    for (int left = 8; left-- > 0 && at != build.end() && !out.kept; ++at) {
+    for (int left = 8; left-- > 0 && at != build.end(); ++at) {
         const Instruction& i = at->second;
-        if (i.h.opcode == 0x0f && i.h.opcode2 == 0x10 && i.Base() == scene) out.kept = static_cast<unsigned>(i.Disp());
+        if (i.h.opcode == 0x0f && i.h.opcode2 == 0x10 && i.Base() == scene && i.Disp() > 0 && (!out.kept || i.Disp() < static_cast<int>(out.kept)))
+            out.kept = static_cast<unsigned>(i.Disp());
     }
     Require(out.kept && out.kept < out.hasKept && out.hasKept - out.kept < 0x1000, "what the scene keeps between frames was not found");
 
@@ -218,16 +219,17 @@ void FindFrameSteps(const Image& image, EyesCode& out) {
     }
     Require(most >= 8 && next * 3 <= most, "the time step was not found");
 
-    // The time step is the fourth argument, after the commands and the view, of the first call that has it there.
+    // The time step is the fourth argument, after the commands and the view, of the one call that has it there last.
     std::set<unsigned> lights;
-    for (auto at = view.begin(); at != view.end() && lights.empty(); ++at) {
+    for (auto at = view.begin(); at != view.end(); ++at) {
         const Instruction& i = at->second;
         if (!(i.h.opcode == 0x0f && i.h.opcode2 == 0x10 && i.Rip() && Global(i) == out.timeStep && i.Reg() == 3)) continue;
         auto call = at;
         for (int k = 0; k < 8 && call != view.end() && !call->second.Call(); ++k) ++call;
         if (call == view.end() || !call->second.Call()) continue;
         const auto owner = Before(view, call, 8, [](const Instruction& x) { return LoadsGlobal(x, kRcx); });
-        if (owner) lights.insert(Target(call->second));
+        const auto fifth = Before(view, call, 8, [](const Instruction& x) { return Is(x, 0x89) && x.Base() == 4 && x.Disp() == 0x20; });
+        if (owner && !fifth) lights.insert(Target(call->second));
     }
     out.stepLight = Only(lights, "the step of the bounced light");
 

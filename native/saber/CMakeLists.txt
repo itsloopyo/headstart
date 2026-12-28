@@ -50,6 +50,7 @@ add_library(UniversalHeadTracking.Saber SHARED
     src/combine/dialog_gate.cpp
     src/combine/eyes.cpp
     src/gs/eyes.cpp
+    src/gs/skip.cpp
     src/gs/eye_pictures.cpp
     src/combine/eyes_size.cpp
     src/combine/mirror/mirror_renderer.cpp
@@ -100,6 +101,10 @@ add_test(NAME saber_eyes_size COMMAND uht_saber_eyes_size_tests)
 add_executable(uht_saber_gs_eye_pictures_tests tests/gs_eye_pictures_tests.cpp src/gs/eye_pictures.cpp)
 target_include_directories(uht_saber_gs_eye_pictures_tests PRIVATE tests src)
 target_link_libraries(uht_saber_gs_eye_pictures_tests PRIVATE uht_saber_discovery uht_common uht_common_stereo cameraunlock d3d12 dxgi)
+add_executable(uht_saber_gs_skip_tests tests/gs_skip_tests.cpp src/gs/skip.cpp)
+target_include_directories(uht_saber_gs_skip_tests PRIVATE tests src)
+target_link_libraries(uht_saber_gs_skip_tests PRIVATE uht_saber_discovery cameraunlock cameraunlock_hooks minhook)
+add_test(NAME saber_gs_skip COMMAND uht_saber_gs_skip_tests)
 add_test(NAME saber_gs_eye_pictures COMMAND uht_saber_gs_eye_pictures_tests)
 target_compile_definitions(uht_saber_profile_tests PRIVATE UHT_SABER_PROFILES="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 uht_prerelease_profiles(uht_saber_profile_tests)
