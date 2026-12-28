@@ -31,6 +31,7 @@ endif()
 # against the game's exe with no game running.
 add_library(uht_creation_discovery STATIC
     src/creation_code_common.cpp
+    src/creation_code_eyes.cpp
     src/creation_code_aim.cpp
     src/creation_code_camera.cpp
     src/creation_code_cell_pick.cpp
@@ -56,6 +57,7 @@ add_library(UniversalHeadTracking.Creation SHARED
     src/creation_ship_reticle.cpp
     src/creation_ship_lock.cpp
     src/creation_reticle.cpp
+    src/creation_eyes.cpp
     src/creation_menus.cpp
     src/creation_follow.cpp
     src/creation_head.cpp
@@ -72,6 +74,8 @@ target_link_libraries(UniversalHeadTracking.Creation PRIVATE
     cameraunlock_hooks
     minhook
     ws2_32
+    uht_common_marker
+    uht_common_stereo
 )
 target_link_options(UniversalHeadTracking.Creation PRIVATE /MAP)
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)

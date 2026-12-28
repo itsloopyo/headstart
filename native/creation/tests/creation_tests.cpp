@@ -3640,6 +3640,66 @@ void TestFirstPersonPassFinder() {
     CHECK(!run(4, world, pass, same, setup) && why.find("found 2") != std::string::npos);
 }
 
+// FindEyePasses on Skyrim's shape. 0: so. 1: a second function queues "Clear Lists". 2: the view has two callers. 3: the
+// eye's third float is not beside the others. 4: nothing the view calls sets the arms' camera's frustum. 5: the view
+// hands another camera to the function that keeps the views.
+void TestEyePasses() {
+    std::string why;
+    code::EyePasses found, want;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        want = {};
+        want.armsEye = s.Data();
+        want.armsCamera = s.Data();
+        want.viewState = s.Data();
+        want.viewsAt = 0xB8;
+        want.viewBytes = 0x290;
+        const std::uint32_t world = s.Data(), text = s.String("Clear Lists");
+        want.update = s.Function(Asm{s.Next()}.Ret().out);
+        Asm frustum{s.Next()};
+        frustum.Bytes({0x0F, 0x11, 0x81, 0x50, 0x01, 0x00, 0x00});  // movups [rcx + 0x150], xmm0
+        want.setFrustum = s.Function(frustum.Call(want.update).Ret().out);
+        Asm arms{s.Next()};
+        const std::uint32_t setsArms = s.Function(arms.LoadRcx(shape == 4 ? world : want.armsCamera).Call(want.setFrustum).Ret().out);
+        Asm eye{s.Next()};
+        for (std::uint32_t k = 0; k < 3; ++k) {
+            eye.LoadFloat(want.armsEye + (shape == 3 && k == 2 ? 12 : k * 4));
+            eye.Bytes({0x48, 0x8B, 0x05}).Rel32(want.armsCamera);                               // mov rax, [rip + armsCamera]
+            eye.Bytes({0xF3, 0x0F, 0x11, 0x80, static_cast<std::uint8_t>(0xA0 + k * 4), 0, 0, 0});  // movss [rax + 0xA0 + 4k], xmm0
+        }
+        const std::uint32_t putsEye = s.Function(eye.Ret().out);
+        Asm keep{s.Next()};
+        keep.Bytes({0x48, 0x8D, 0x81, 0xB8, 0x00, 0x00, 0x00});  // lea rax, [rcx + 0xB8]
+        keep.Bytes({0x48, 0x69, 0xC2, 0x90, 0x02, 0x00, 0x00});  // imul rax, rdx, 0x290
+        const std::uint32_t keeps = s.Function(keep.Ret().out);
+        Asm view{s.Next()};
+        view.LeaRcx(text).Call(setsArms).LeaRcx(want.viewState);
+        view.Bytes({0x48, 0x8B, 0x15}).Rel32(shape == 5 ? world : want.armsCamera);  // mov rdx, [rip + camera]
+        want.view = s.Function(view.Call(keeps).Ret().out);
+        Asm draw{s.Next()};
+        want.draw = s.Function(draw.Call(putsEye).Call(want.view).Ret().out);
+        if (shape == 1) {
+            Asm other{s.Next()};
+            s.Function(other.LeaRcx(text).Ret().out);
+        }
+        if (shape == 2) {
+            Asm other{s.Next()};
+            s.Function(other.Call(want.view).Ret().out);
+        }
+        found = {};
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindEyePasses(img, an, 0x150, 0xA0, found, fail); }, why);
+    };
+    CHECK(run(0));
+    CHECK(found.draw == want.draw && found.view == want.view && found.armsEye == want.armsEye && found.armsCamera == want.armsCamera);
+    CHECK(found.setFrustum == want.setFrustum && found.update == want.update);
+    CHECK(found.viewState == want.viewState && found.viewsAt == want.viewsAt && found.viewBytes == want.viewBytes);
+    CHECK(!run(1) && why.find("queues") != std::string::npos);
+    CHECK(!run(2) && why.find("one caller") != std::string::npos);
+    CHECK(!run(3) && why.find("static eye") != std::string::npos);
+    CHECK(!run(4) && why.find("frustum for the arms' camera") != std::string::npos);
+    CHECK(!run(5) && why.find("keeps the arms' camera's view") != std::string::npos);
+}
+
 // Starfield's render passes: a SceneSetupRenderPass virtual reads the
 // renderer's registry global and calls the pass builder, which another function
 // calls for the world, weapon and overlay passes (mov byte [rsp + 0x30], pass);
@@ -4229,6 +4289,19 @@ void InstalledGame(std::string entry) {
         read("first-person camera global at", fp.pass, 0x3E622D0);
         read("same frustum byte at", fp.sameFrustum, 0x3E62250);
     }
+    // Skyrim's world view, as read off its exe by hand.
+    if (img.TimeDateStamp() == 0x6A8C7046) {
+        code::EyePasses eyes;
+        CHECK(step("what draws the world's view", [&] { return code::FindEyePasses(img, an, frustum, 0xA0, eyes, fail); }));
+        same("the world's view drawn at", eyes.draw, 0x656D10);
+        same("the arms' eye at", eyes.armsEye, 0x34362C0);
+        same("the arms' camera global at", eyes.armsCamera, 0x3436220);
+        same("a camera's frustum set at", eyes.setFrustum, 0xEF17A0);
+        same("a node's update at", eyes.update, 0xEE0930);
+        same("the view state at", eyes.viewState, 0x33363A0);
+        same("its views at", eyes.viewsAt, 0xB8);
+        same("bytes a view", eyes.viewBytes, 0x290);
+    }
     if (prof->fire) {
         std::uint64_t worldToCam = 0;
         CHECK(step("the NiCamera world to camera matrix", [&] { return code::FindWorldToCam(img, an, "NiCamera", frustum, worldToCam, fail); }));
@@ -4775,6 +4848,7 @@ int main() {
     Run("TestTimerFloor", [] { TestTimerFloor(); });
     Run("TestFirstPersonPassMath", [] { TestFirstPersonPassMath(); });
     Run("TestFirstPersonPassFinder", [] { TestFirstPersonPassFinder(); });
+    Run("TestEyePasses", [] { TestEyePasses(); });
     Run("TestWeaponPassFinder", [] { TestWeaponPassFinder(); });
     Run("TestWeaponPassMath", [] { TestWeaponPassMath(); });
     Run("TestLaserBeamFinder", [] { TestLaserBeamFinder(); });

@@ -710,4 +710,19 @@ struct FirstPersonPass {
 bool FindFirstPersonPass(const Image& img, const Analysis& an, std::uint64_t frustumAt, std::uint64_t worldAt, FirstPersonPass& out,
                          Fail& fail);
 
+// What draws the player's view of the world, for 3D and VR, which have it drawn once for each eye. `draw` is
+// void(main, int) and draws all of the scene but no menu; `view`, its body, is the one function that queues "Clear Lists".
+// The first-person arms have a camera of their own, in the global `armsCamera`, which `view` puts where the three floats
+// at `armsEye` say. `setFrustum` gives a camera its frustum by the field of view each time a view is drawn, and hands it
+// to `update`, void(node, float time[2]), which works its world out from its local. The matrices of every view drawn, last
+// frame's among them, are in the array (data, u32 room, u32 count at +0x10) `viewsAt` into the static at `viewState`.
+struct EyePasses {
+    std::uint32_t draw = 0, view = 0;
+    std::uint32_t armsEye = 0, armsCamera = 0;
+    std::uint32_t setFrustum = 0, update = 0;
+    std::uint32_t viewState = 0;
+    std::uint64_t viewsAt = 0, viewBytes = 0;
+};
+bool FindEyePasses(const Image& img, const Analysis& an, std::uint64_t frustumAt, std::uint64_t translateAt, EyePasses& out, Fail& fail);
+
 }  // namespace uht::creation::code
