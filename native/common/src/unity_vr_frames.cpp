@@ -27,6 +27,7 @@
 #include "stereo/stereo_d3d12.h"
 #include "vr/vr_publisher_d3d12.h"
 #include "vr/vr_publisher_d3d9.h"
+#include "vr/vr_slow_glass.h"
 
 namespace uht::unity::vr_frames {
 namespace {
@@ -83,6 +84,7 @@ Vector3 g_aimFrom{};
 float g_aimScale = 1;
 vr::AimDepth g_aimDepth;
 vr::Zoom g_zoom;
+vr::SlowGlass g_slowGlass;
 vr::GlassDepth g_glassDepth;
 int g_next = 0;
 // The writing of the View that the last picture was drawn from.
@@ -380,7 +382,7 @@ EventFn Events() { return &Event; }
 
 float GlassField(float field, bool through, bool aiming, float setting) {
     const double times = g_zoom.Update(field, through, aiming, NowMs(), setting);
-    return times > 1 ? 2 * std::atan(vr::GlassLens(times)) * 57.29577951f : 0;
+    return vr::KeepsGlass(g_slowGlass, times > 1, g_reader, g_frame.view, NowMs()) ? 2 * std::atan(vr::GlassLens(times)) * 57.29577951f : 0;
 }
 
 int GlassPixels() { return vr::GlassPixels(g_frame.view); }

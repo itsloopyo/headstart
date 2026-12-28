@@ -20,6 +20,7 @@
 #include "vr/vr_publisher_d3d12.h"
 #include "vr/vr_publisher_d3d9.h"
 #include "vr/vr_publisher_gl.h"
+#include "vr/vr_slow_glass.h"
 #include "vr/vr_view.h"
 
 // The player inside the game with a VR headset on: which of HeadStart's Views a frame is drawn from, and what
@@ -48,6 +49,9 @@ public:
     bool Up() const { return up_.load(std::memory_order_acquire); }
     // Game thread: what the frame is to be drawn from. Null while no pose is known, and its picture is flat.
     const vr::View* Now() const { return view_ && view_->id ? &*view_ : nullptr; }
+    // Game thread, once a frame that is drawn from Now(): whether to draw the glass that the player looks `through`, as
+    // vr::SlowGlass has it.
+    bool KeepsGlass(bool through);
     // Game thread: whose panel the frame's HUD is laid out for. That is the frame before's, as a game may put marks on
     // it before the frame begins; the first frame has its own.
     const vr::View* OfHud() const { return before_ ? &*before_ : Now(); }
@@ -128,6 +132,7 @@ private:
 
     // The game thread only.
     std::optional<vr::View> view_, before_;
+    vr::SlowGlass slowGlass_;
     int next_ = 0;
 
     // The presenting thread only.

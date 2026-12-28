@@ -67,6 +67,8 @@ void Headset::Fail(const std::string& why) {
     log::Line("vr: %s; the headset gets nothing more from this game until it is started again", why.c_str());
 }
 
+bool Headset::KeepsGlass(bool through) { return vr::KeepsGlass(slowGlass_, through, reader_, *view_, NowMs()); }
+
 int Headset::Draw() { return Draw({view_->eyes[0].fov, view_->eyes[1].fov}); }
 
 int Headset::DrawWithHud() { return Queue({view_->eyes[0].fov, view_->eyes[1].fov}, view_->id); }

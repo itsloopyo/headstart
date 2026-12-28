@@ -112,7 +112,18 @@ public:
     // picture is and asking this there has to be a full fence.
     std::uint64_t Holds() const;
 
+    // The graphics card has finished a picture drawn from the View `id`, 0 for none, which the app is then told of. Any one thread.
+    void Finished(std::uint64_t id) const {
+        if (id && finishedOf_.exchange(id) != id) finished_.fetch_add(1);
+    }
+    // How many of those there have been, with those drawn from the same View as the one before left out: the headset has
+    // nothing new to show in them. Any thread.
+    std::uint64_t Pictures() const { return finished_.load(); }
+    // How often Read has found VR on after it was not. The thread of Read.
+    std::uint64_t Ups() const { return ups_; }
+
 private:
+    std::optional<View> Newest(double nowMs);
     bool Open(double nowMs);
     bool Copy(ViewBlock& to) const;
     void Found(std::uint32_t version);
@@ -129,6 +140,9 @@ private:
     ViewBlock last_{};
     bool read_ = false;
     std::optional<double> changed_;
+    mutable std::atomic<std::uint64_t> finishedOf_{0}, finished_{0};
+    std::uint64_t ups_ = 0;
+    bool up_ = false;
 };
 
 }  // namespace uht::vr

@@ -106,6 +106,7 @@ void PublisherD3D11::Watch() {
         const std::optional<int> slot = ring_.Finished(done);
         if (!slot) continue;
         const Slot& s = slots_[*slot];
+        view_.Finished(s.inside.id);
         if (s.plain) share_.Shown(s.shown->handle, s.shown->width, s.shown->height);
         else share_.Shown(s.shown->handle, s.shown->width, s.shown->height, s.inside);
     }

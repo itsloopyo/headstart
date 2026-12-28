@@ -45,6 +45,7 @@
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_publisher_d3d12.h"
 #include "vr/vr_ring.h"
+#include "vr/vr_slow_glass.h"
 #include "vr/vr_view.h"
 #include "vr_blocks.h"
 #include "wine.h"
@@ -462,9 +463,11 @@ void TestView() {
 
     // It stands still: a second later the app is gone.
     CHECK(reader.Read(1600).has_value());
+    CHECK(reader.Ups() == 1);
     CHECK(!reader.Read(1601));
     app.Write(1, 7);
     CHECK(reader.Read(5000).has_value());
+    CHECK(reader.Ups() == 2);
     // Half written: what was read before, for as long as it is new enough.
     app.Put<std::uint32_t>(8, ++app.sequence_);
     app.Put<std::uint64_t>(16, 8);
@@ -585,11 +588,14 @@ struct Player {
     std::unique_ptr<PublisherD3D11> publisher = std::make_unique<PublisherD3D11>(gpu.device.Get(), view);
     Shown block;
     std::uint64_t frames = U64(block.at, 32);
+    std::uint64_t last = 0, pictures = 0;
     // Shows it and answers the picture at `handle` once the app may read it.
     Image Show(const Drawn& d, std::size_t handle = 24, std::optional<uht::stereo::PointerNow> pointer = std::nullopt) {
         CHECK(publisher->Show(d, pointer));
         CHECK(block.After(frames));
         ++frames;
+        if (d.id != last) pictures += d.id != 0;
+        if (d.id) last = d.id;
         return Open(handle);
     }
     Image Open(std::size_t handle) {
@@ -766,6 +772,12 @@ void TestPictures() {
     // More frames than there are pictures.
     for (int i = 0; i < 12; ++i) p.Show(d);
     CHECK(p.gpu.Complaints() == 0);
+    // Counted once for each View they were drawn from.
+    CHECK(p.pictures > 0 && p.view.Pictures() == p.pictures);
+    const std::uint64_t before = p.view.Pictures();
+    d.id += 1;
+    p.Show(d);
+    CHECK(p.view.Pictures() == before + 1);
 
     p.publisher.reset();
     CHECK(U32(p.block.at, 4) == 1 && U64(p.block.at, 24) == 0);
@@ -965,6 +977,123 @@ float Light(int v) {
     return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
 }
 int Stored(float light) { return static_cast<int>(std::lround(255 * (light <= 0.0031308f ? light * 12.92f : 1.055f * std::pow(light, 1 / 2.4f) - 0.055f))); }
+
+// A game under a headset of 90 frames a second, with a clock that is the test's.
+struct Paced {
+    SlowGlass slow;
+    double now = 5000;
+    double frame = 1e6;
+    std::uint64_t pictures = 0, ups = 1;
+    int drops = 0;
+    std::optional<SlowGlass::Drop> last;
+
+    bool Step(bool through, double ms) {
+        now += ms;
+        frame += ms * 0.09;
+        ++pictures;
+        const bool draws = slow.Update(through, static_cast<std::uint64_t>(frame), pictures, ups, now);
+        if (slow.Dropped()) {
+            ++drops;
+            last = slow.Dropped();
+        }
+        return draws;
+    }
+    // Whether the last frame had the glass.
+    bool For(double seconds, bool through, double ms) {
+        bool draws = false;
+        for (const double end = now + seconds * 1000; now < end;) draws = Step(through, ms);
+        return draws;
+    }
+};
+
+void TestSlowGlass() {
+    std::printf("-- a scope that the game cannot draw in time\n");
+    {
+        Paced fast;
+        CHECK(!fast.For(3, false, 1000 / 90.0) && fast.For(20, true, 1000 / 90.0) && !fast.For(1, false, 1000 / 90.0));
+        // 50 of 90 is no pleasure, but over half.
+        CHECK(fast.For(20, true, 20) && fast.drops == 0);
+    }
+    {
+        Paced slow;
+        slow.For(3, false, 11);
+        // It stays through what it takes to start and one whole second.
+        CHECK(slow.For(1.4, true, 85) && slow.drops == 0);
+        CHECK(!slow.For(0.6, true, 85) && slow.drops == 1 && !slow.last->forGood);
+        CHECK(std::fabs(slow.last->pictures - 1000 / 85.0) < 2 && std::fabs(slow.last->frames - 90) < 2);
+        // Without the glass it is fast again, and the glass stays away until the scope is lowered.
+        CHECK(!slow.For(5, true, 11) && slow.drops == 1);
+        slow.For(2, false, 11);
+        CHECK(slow.Step(true, 11));
+        CHECK(!slow.For(3, true, 85) && slow.drops == 2 && slow.last->forGood);
+        for (int i = 0; i < 3; ++i) {
+            slow.For(2, false, 11);
+            CHECK(!slow.For(3, true, 11));
+        }
+        // VR off and on.
+        ++slow.ups;
+        slow.For(2, false, 11);
+        CHECK(slow.For(3, true, 11) && slow.drops == 2);
+        slow.For(2, false, 11);
+        CHECK(!slow.For(3, true, 85) && slow.drops == 3 && !slow.last->forGood);
+    }
+    {
+        // Only two in a row are for good, and a scope that is up for a moment says nothing.
+        Paced now_and_then;
+        for (int i = 0; i < 4; ++i) {
+            now_and_then.For(2, false, 11);
+            now_and_then.For(3, true, 85);
+            CHECK(now_and_then.drops == i + 1 && !now_and_then.last->forGood);
+            now_and_then.For(2, false, 11);
+            CHECK(now_and_then.For(4, true, 11));
+        }
+        now_and_then.For(2, false, 11);
+        now_and_then.For(3, true, 85);
+        now_and_then.For(2, false, 11);
+        now_and_then.For(0.3, true, 11);
+        now_and_then.For(2, false, 11);
+        now_and_then.For(3, true, 85);
+        CHECK(now_and_then.last->forGood);
+    }
+    {
+        Paced hitches;
+        hitches.For(3, false, 11);
+        hitches.For(1, true, 11);
+        for (int i = 0; i < 5; ++i) {
+            CHECK(hitches.Step(true, 900));
+            CHECK(hitches.For(1, true, 11));
+        }
+        // A menu with the scope up, and a headset that nobody wears.
+        CHECK(hitches.Step(true, 20000) && hitches.For(2, true, 11));
+        for (int i = 0; i < 200; ++i) CHECK(hitches.slow.Update(true, 0, hitches.pictures, 1, hitches.now += 85));
+        CHECK(hitches.For(2, true, 11) && hitches.drops == 0);
+    }
+    {
+        // As slow with the scope down.
+        Paced always;
+        always.For(5, false, 85);
+        CHECK(always.For(10, true, 85) && always.drops == 0);
+    }
+    {
+        // One hitch just before the scope goes up does not make a game that is fast enough a slow one.
+        Paced hitch;
+        hitch.For(3, false, 1000 / 60.0);
+        hitch.Step(false, 600);
+        hitch.For(0.9, false, 1000 / 60.0);
+        CHECK(!hitch.For(3, true, 85) && hitch.drops == 1);
+        // A slow glass that is left alone, as the game was slow before it, is not one that kept up.
+        hitch.For(3, false, 85);
+        CHECK(hitch.For(3, true, 85) && hitch.drops == 1);
+        hitch.For(3, false, 11);
+        CHECK(!hitch.For(3, true, 85) && hitch.last->forGood);
+    }
+    {
+        // Many pictures of few Views are not many new ones.
+        ViewReader reader{NoProcess(5)};
+        for (const std::uint64_t id : {0, 7, 7, 7, 8, 0, 8, 9}) reader.Finished(id);
+        CHECK(reader.Pictures() == 3 && reader.Ups() == 0);
+    }
+}
 
 void TestZoom() {
     std::printf("-- how much a scope magnifies\n");
@@ -1716,6 +1845,27 @@ void TestUnityFrames12() {
     drawn(27);
     CHECK(present(1) && g_stoodAside == 2 && block.After(before) && U64(block.at, 48) == 27);
 
+    // A second of new pictures for every frame of the headset, and then of one for eight of them: the glass goes.
+    {
+        const auto play = [&](std::uint64_t& id, std::uint64_t step, int ms, double seconds, bool through) {
+            float across = 0;
+            for (const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds); std::chrono::steady_clock::now() < end;) {
+                CHECK(look(id += step));
+                across = frames::GlassField(through ? 20.0f : 60.0f, through, false, 60);
+                frames::Events()(frames::World(eyes, nullptr, false, {}));
+                CHECK(present(1));
+                std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+            }
+            return across;
+        };
+        std::uint64_t id = 1000;
+        play(id, 1, 11, 1.6, false);
+        CHECK(play(id, 1, 11, 1.8, true) > 0);
+        play(id, 1, 11, 1.6, false);
+        CHECK(play(id, 8, 85, 2.2, true) == 0);
+        CHECK(frames::GlassField(60, false, false, 60) == 0);
+    }
+
     // Pictures of another size: the old ones stay for as long as a frame may still use them.
     eyes->AddRef();
     ID3D12Resource* const larger = frames::MakeEyes12(any.Get(), kW * 2, kH);
@@ -2006,6 +2156,7 @@ int main(int argc, char** argv) {
     Run("TestSplitPublished12", TestSplitPublished12);
     Run("TestHud", TestHud);
     Run("TestZoom", TestZoom);
+    Run("TestSlowGlass", TestSlowGlass);
     Run("TestHeadsetBars", TestHeadsetBars);
     Run("TestEyeBehind", TestEyeBehind);
     Run("TestPresentUnsynced", TestPresentUnsynced);

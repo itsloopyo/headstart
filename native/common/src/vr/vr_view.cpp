@@ -60,6 +60,13 @@ void ViewReader::Found(std::uint32_t version) {
 }
 
 std::optional<View> ViewReader::Read(double nowMs) {
+    const std::optional<View> view = Newest(nowMs);
+    if (view && !up_) ++ups_;
+    up_ = view.has_value();
+    return view;
+}
+
+std::optional<View> ViewReader::Newest(double nowMs) {
     if (!Open(nowMs)) return std::nullopt;
     // The app takes well under a microsecond to write it. One that died half way leaves it odd, and what was
     // read before goes on until it is too old.

@@ -1448,7 +1448,7 @@ bool LooksThroughGlass(const Roots& roots, const vr::View& view, const std::arra
     const bool ready = g_stereo->ReadyScope(roots.pawn, vr::GlassPixels(view));
     const bool aiming = g.profile.ads && g_scene->AnyTruthy(g.profile.ads->aiming, roots);
     const double times = g_vrZoom.Update(fov, g_scene->AllTruthy(g.profile.vr.glass, roots), aiming, NowMs(), ZoomBase(roots));
-    if (times <= 1 || !ready) return false;
+    if (!g_headset->KeepsGlass(times > 1 && ready)) return false;
     const double depth = g_glassDepth.Update(static_cast<float>(shot.along / cmPerMetre), NowMs()) * cmPerMetre;
     const cu::FVector aimed{clean.X + shot.dir.X * depth, clean.Y + shot.dir.Y * depth, clean.Z + shot.dir.Z * depth};
     const cu::FRotator along = headset::Along(shot.dir, facing);
