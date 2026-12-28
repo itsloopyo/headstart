@@ -86,7 +86,7 @@ void Look() {
                 continue;
             }
             g_widgets.push_back({object, cls, i, seen->second});
-            log::Line("vr: %s %s", seen->second == Kind::Marker ? "the objective marker goes on its target:" : "the crosshair is hidden:", o.PathName(object).c_str());
+            log::Line("vr: %s %s", seen->second == Kind::Marker ? "found the objective marker, to go on its target:" : "found the crosshair, hidden while our mark shows the aim:", o.PathName(object).c_str());
         }
     });
     if (!ended) return;
@@ -152,12 +152,12 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl) {
     g_d = &discovery;
 }
 
-void Update(bool inside, bool gamepad) {
+void Update(bool inside, bool marked, bool gamepad) {
     if (!g_d || (!inside && !g_inside)) return;
     const auto gone = std::erase_if(g_widgets, [](const Widget& w) { return !cu::Live(g_d->objects, w.at, w.index) || g_d->objects.Class(w.at) != w.cls; });
     if (std::exchange(g_gamepad, gamepad) != gamepad || gone) LookAtOnce();
     if (inside) Look();
-    for (Widget& w : g_widgets) Apply(w, inside);
+    for (Widget& w : g_widgets) Apply(w, inside && (marked || w.kind == Kind::Marker));
     if (!inside) log::Line("vr: the crosshairs and objective markers are the game's again, %zu of them", g_widgets.size());
     g_inside = inside;
     if (inside) return;

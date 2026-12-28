@@ -31,6 +31,9 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl);
 // player is on a pad, since the game builds new ones from time to time.
 void Place(std::uintptr_t controller, bool onPad, bool valid, double x, double y);
 
+// Game thread, in a frame `controller` is on a pad: whether the game shows them its pad crosshair.
+bool Shown(std::uintptr_t controller);
+
 // Game thread, the first frame `controller`'s view is the game's again: its
 // crosshair goes back where the game lays it out.
 void Release(std::uintptr_t controller);

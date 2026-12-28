@@ -292,6 +292,18 @@ void Place(std::uintptr_t controller, bool onPad, bool valid, double x, double y
     }
 }
 
+bool Shown(std::uintptr_t controller) {
+    if (!g_ready && (GetTickCount64() - g_triedAt < kTryAgainMs || !TryReady())) return false;
+    Look(controller, true);
+    for (std::size_t i = 0; i < g_count; ++i) {
+        if (g_crosshairs[i].owner != controller || !Live(g_crosshairs[i])) continue;
+        cu::ScriptFunction::Frame visible(g_isVisible);
+        visible.Call(g_crosshairs[i].widget);
+        if (visible.Get<std::uint8_t>("ReturnValue") & 1u) return true;
+    }
+    return false;
+}
+
 void Release(std::uintptr_t controller) {
     for (std::size_t i = 0; i < g_count; ++i) {
         Crosshair& c = g_crosshairs[i];

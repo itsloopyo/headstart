@@ -80,7 +80,7 @@ void Apply(bool hide) {
     f.Set("InOpacity", *write);
     f.Call(g_widget);
     static bool said = false;
-    if (hide && !said) log::Line("pointer: hidden in first person (its opacity was %.2f)", g_hidden.game);
+    if (hide && !said) log::Line("pointer: hidden, as the shot is marked without it (its opacity was %.2f)", g_hidden.game);
     said = said || hide;
 }
 

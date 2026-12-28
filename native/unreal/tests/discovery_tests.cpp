@@ -3199,8 +3199,30 @@ void TestAscentInside() {
     CHECK(search.Due(4101));
     search.Ended(4200, true);
     CHECK(!search.Due(4201));
-    // With first person off the shot goes to the cursor's ring, and a second mark would show where it does not.
-    CHECK(!ascent::MarkInWorld(true, false) && ascent::MarkInWorld(true, true) && ascent::MarkInWorld(false, false));
+    // With first person off the mark is on the gun's own line, as far as the cursor on the mouse and to its end on a pad.
+    {
+        const cu::FVector gun{100, 200, 353}, end{2600, 200, 353};
+        const auto at = [](const cu::FVector& a, double x, double y, double z) { return std::hypot(a.X - x, a.Y - y, a.Z - z) < 1e-6; };
+        CHECK(at(ascent::ShotUpTo(gun, end, std::nullopt), 2600, 200, 353));
+        CHECK(at(ascent::ShotUpTo(gun, end, cu::FVector{600, 200, 353}), 600, 200, 353));
+        // The assist turned the shot off the cursor: the mark goes with the shot.
+        CHECK(at(ascent::ShotUpTo(gun, end, cu::FVector{100, 700, 353}), 600, 200, 353));
+        // Past the weapon's reach, and a gun that reaches nowhere.
+        CHECK(at(ascent::ShotUpTo(gun, end, cu::FVector{9000, 200, 353}), 2600, 200, 353));
+        CHECK(at(ascent::ShotUpTo(gun, gun, cu::FVector{600, 200, 353}), 100, 200, 353));
+    }
+    {
+        const auto shows = [](bool plays, bool gun, bool gamepad, bool ring, bool flying) {
+            const ascent::FromAbove s = ascent::ShowsFromAbove(plays, gun, gamepad, ring, flying);
+            return std::array{s.ringAway, s.mark};
+        };
+        CHECK((shows(true, true, false, false, false) == std::array{true, true}) && (shows(true, true, true, true, false) == std::array{true, true}));
+        // In flight either way: the ring stays away and the mark waits.
+        CHECK((shows(true, true, false, false, true) == std::array{true, false}));
+        // In a menu, with no gun out, and on a pad the game shows no ring to, it is all the game's.
+        CHECK((shows(false, true, false, false, false) == std::array{false, false}) && (shows(true, false, false, false, false) == std::array{false, false}));
+        CHECK((shows(true, true, true, false, false) == std::array{false, false}));
+    }
     // One the game shows on its target itself is given back as it was.
     bool own = false;
     CHECK(!LetOntoTarget(own, true, false) && !LetOntoTarget(own, false, false));

@@ -131,6 +131,7 @@ std::uintptr_t g_layoutLibrary = 0;
 std::uintptr_t g_playerController = 0;
 cu::ScriptFunction g_setLastKeyWasGamepad;
 cu::ScriptFunction g_laserPoint;
+cu::ScriptFunction g_fireStart, g_fireEnd;
 cu::ScriptFunction g_stringToName;
 std::uintptr_t g_stringLibrary = 0;
 cu::ScriptFunction g_setVec3;
@@ -154,6 +155,8 @@ std::atomic<CameraArgument> g_cameraArgument{CameraArgument::Unchecked};
 // person, and read by the aim point query it ran inside.
 thread_local bool t_viewAim = false;
 thread_local Vec3f t_viewAimPoint{};
+// What the game itself last answered for where a weapon is aimed.
+thread_local std::optional<Vec3f> t_gameAim;
 
 using MoveDirectionFn = Vec3f*(__fastcall*)(void* handler, Vec3f* out, const float* input, void* camera);
 using AimYawFn = float(__fastcall*)(void* handler, const float* input, void* pawnLocation, void* camera);
@@ -292,8 +295,10 @@ void __fastcall AimEndPointDetour(void* context, void* stack, void* result) {
     const auto user = reinterpret_cast<std::uintptr_t>(context);
     Vec3f point{};
     if (!WithActiveSeat([&](const Seat& s) { return user >= s.pawn && user < s.pawn + s.pawnSize; },
-                        [&](const Seat& s) { point = s.aimPoint; }))
+                        [&](const Seat& s) { point = s.aimPoint; })) {
+        std::memcpy(&t_gameAim.emplace(), result, sizeof(Vec3f));
         return;
+    }
     std::memcpy(result, &point, sizeof(point));
     t_viewAim = true;
     t_viewAimPoint = point;
@@ -572,6 +577,11 @@ void FindScriptFunctions(std::uintptr_t pe) {
     g_componentRotation = cu::ScriptFunction(*g_refl, pe, "/Script/Engine.SceneComponent:K2_GetComponentRotation");
     g_actorRotation = cu::ScriptFunction(*g_refl, pe, "/Script/Engine.Actor:K2_GetActorRotation");
     g_viewportScale = cu::ScriptFunction(*g_refl, pe, "/Script/UMG.WidgetLayoutLibrary:GetViewportScale");
+    g_fireStart = cu::ScriptFunction(*g_refl, pe, "/Script/TheAscent.TheAscentGunWeaponBase:GetFireStartPoint");
+    g_fireStart.Param("ReturnValue", sizeof(Vec3f));
+    g_fireEnd = cu::ScriptFunction(*g_refl, pe, "/Script/TheAscent.TheAscentGunWeaponBase:GetFireEndPoint");
+    g_fireEnd.Param("StartPoint", sizeof(Vec3f));
+    g_fireEnd.Param("ReturnValue", sizeof(Vec3f));
     g_laserPoint = cu::ScriptFunction(*g_refl, pe, "/Script/TheAscent.TheAscentGunWeaponBase:GetLaserPointWorldLocation");
     g_stringToName = cu::ScriptFunction(*g_refl, pe, "/Script/Engine.KismetStringLibrary:Conv_StringToName");
     g_setVec3 = cu::ScriptFunction(*g_refl, pe, "/Script/Niagara.NiagaraComponent:SetVariableVec3");
@@ -746,9 +756,37 @@ void PutCursorAhead(Frame frame, double yaw) {
     }
 }
 
+std::optional<cu::FVector> g_shotFromAbove;
+
+// Where the shot of `gun` lands, as the game fires it: from the gun at a height of its own, along the way it answers for
+// the cursor or the stick, with what its aim assist picked.
+cu::FVector ShotOf(std::uintptr_t gun, bool gamepad, const Trace& trace) {
+    cu::ScriptFunction::Frame from(g_fireStart);
+    from.Call(gun);
+    const Vec3f start = from.Get<Vec3f>("ReturnValue");
+    t_gameAim.reset();
+    cu::ScriptFunction::Frame to(g_fireEnd);
+    to.Set("StartPoint", start);
+    to.Call(gun);
+    const Vec3f end = to.Get<Vec3f>("ReturnValue");
+    const auto wide = [](const Vec3f& v) { return cu::FVector{v.X, v.Y, v.Z}; };
+    const cu::FVector upTo = ShotUpTo(wide(start), wide(end), !gamepad && t_gameAim ? std::optional(wide(*t_gameAim)) : std::nullopt);
+    const cu::FVector lands = trace(wide(start), upTo).value_or(upTo);
+#ifdef UHT_DEV_INPUT
+    static ULONGLONG said = 0;
+    if (const ULONGLONG now = GetTickCount64(); now - said >= 1000) {
+        said = now;
+        log::Line("steering probe: from above on the %s: the gun's line (%.0f %.0f %.0f) to (%.0f %.0f %.0f), the game aims at (%.0f %.0f %.0f), marked at (%.0f %.0f %.0f)",
+                  gamepad ? "pad" : "mouse", start.X, start.Y, start.Z, end.X, end.Y, end.Z, t_gameAim ? t_gameAim->X : 0, t_gameAim ? t_gameAim->Y : 0,
+                  t_gameAim ? t_gameAim->Z : 0, lands.X, lands.Y, lands.Z);
+    }
+#endif
+    return lands;
+}
+
 // The view went back to the game's camera: the mouse and the aim are the
 // game's again, and the character is as the game had it.
-void Released(const Frame& frame, Seat& seat, const std::function<bool()>& playing) {
+void Released(const Frame& frame, Seat& seat, const Trace& trace, const std::function<bool()>& playing) {
     if (seat.active) {
         if (frame.player == 0) mouse_look::Take(false);
         pad_crosshair::Release(frame.controller);
@@ -765,13 +803,21 @@ void Released(const Frame& frame, Seat& seat, const std::function<bool()>& playi
         playing())
         PutCursorAhead(frame, seat.kept.last);
     if (frame.player == 0) {
-        pointer::Release();
-        inside::Update(false, seat.gamepad);
+        const bool plays = frame.inside && playing();
+        const std::uintptr_t gun = plays && frame.pawn ? CarriedGun(frame.pawn) : 0;
+        const FromAbove shows = ShowsFromAbove(plays, gun != 0, seat.gamepad, gun && seat.gamepad && pad_crosshair::Shown(frame.controller),
+                                               seat.kept.yaw.has_value());
+        g_shotFromAbove = shows.mark ? std::optional(ShotOf(gun, seat.gamepad, trace)) : std::nullopt;
+        if (shows.ringAway) pointer::Update(frame.pawn, true);
+        else pointer::Release();
+        inside::Update(plays, shows.ringAway, seat.gamepad);
     }
     rig::Undress(frame.player);
 }
 
 }  // namespace
+
+std::optional<cu::FVector> ShotFromAbove() { return g_shotFromAbove; }
 
 bool Rejected() { return g_cameraArgument.load(std::memory_order_relaxed) == CameraArgument::Other; }
 
@@ -882,7 +928,7 @@ void Settled(const Frame& frame, const Trace& trace, const std::function<bool()>
     if (frame.player == 0) ReleaseGone();
     seat.settledFrame = coop::PlayerOneFrames();
     if (!frame.drawn) {
-        Released(frame, seat, playing);
+        Released(frame, seat, trace, playing);
         return;
     }
     const cu::FVector& eye = frame.eye;
@@ -913,8 +959,9 @@ void Settled(const Frame& frame, const Trace& trace, const std::function<bool()>
     const bool mouse = !gamepad && frame.player == 0;
     ReleaseSRWLockExclusive(&g_lock);
     if (frame.player == 0) {
+        g_shotFromAbove.reset();
         pointer::Update(frame.pawn, frame.inside);
-        inside::Update(frame.inside, gamepad);
+        inside::Update(frame.inside, frame.inside, gamepad);
     }
     rig::Dress({frame.player, frame.pawn, weapon, eye, frame.facing, aim});
 #ifdef UHT_DEV_INPUT

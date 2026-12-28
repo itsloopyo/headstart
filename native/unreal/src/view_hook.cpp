@@ -1397,6 +1397,30 @@ void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRot
     g_panelView->Aside(viewInfo, sight);
 }
 
+// Where the shot of a player who stands inside the game lands, from the clean view: the way there and how far it is.
+// Nothing where no mark of ours shows it.
+struct AimedInside {
+    cu::FVector dir;
+    double along = 0;
+};
+std::optional<AimedInside> AimInside(std::uintptr_t controller, const cu::FVector& clean, const cu::FRotator& facing, double tan, double reach, bool firstPerson) {
+    const auto to = [&](const cu::FVector& at) { return cu::FVector{at.X - clean.X, at.Y - clean.Y, at.Z - clean.Z}; };
+    if (!firstPerson && HasModule(ascent::kModuleName)) {
+        const std::optional<cu::FVector> lands = ascent::ShotFromAbove();
+        if (!lands) return std::nullopt;
+        const cu::FVector way = to(*lands);
+        const double along = std::hypot(way.X, way.Y, way.Z);
+        return AimedInside{{way.X / along, way.Y / along, way.Z / along}, along};
+    }
+    const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan);
+    if (!rays) return std::nullopt;
+    const cu::FVector& dir = rays->shot;
+    const auto hit = LeanLine(clean, {clean.X + dir.X * reach, clean.Y + dir.Y * reach, clean.Z + dir.Z * reach});
+    if (!hit) return AimedInside{dir, reach};
+    const cu::FVector way = to(*hit);
+    return AimedInside{dir, std::hypot(way.X, way.Y, way.Z)};
+}
+
 // Player one's view in a frame that is drawn for the eyes of a player who stands inside the game. A call for an eye
 // gets that eye's place, and any other the clean view, which the game picks and aims by: the head is laid on the way
 // it faces, and nothing of the head goes back into it. Only what lays out the HUD's marks gets the panel's.
@@ -1449,13 +1473,10 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         CarryWithView(0, roots, applier, firstPerson, true, eyeKept, clean, facing, head.at, turned, headset::HalfWidth(view.eyes[0].fov));
         PutCrosshairAway(controller, clean, facing);
         const double tan = HorizontalTan(fov, measure);
-        if (const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan); rays && HasCrosshair() && ascent::MarkInWorld(HasModule(ascent::kModuleName), firstPerson)) {
-            const auto& dir = rays->shot;
-            const double reach = vr::kFarAimMetres * cmPerMetre;
-            const auto hit = LeanLine(clean, {clean.X + dir.X * reach, clean.Y + dir.Y * reach, clean.Z + dir.Z * reach});
-            const double along = hit ? std::hypot(hit->X - clean.X, hit->Y - clean.Y, hit->Z - clean.Z) : reach;
-            g_stereo->MarkAt(headset::AimMarks(eyes, clean, dir, cmPerMetre, along, g_vrDepth, NowMs(), g.profile.vr.AimRing()));
-        } else g_vrDepth = {};
+        const double reach = vr::kFarAimMetres * cmPerMetre;
+        if (const auto aimed = HasCrosshair() ? AimInside(controller, clean, facing, tan, reach, firstPerson) : std::nullopt)
+            g_stereo->MarkAt(headset::AimMarks(eyes, clean, aimed->dir, cmPerMetre, aimed->along, g_vrDepth, NowMs(), g.profile.vr.AimRing()));
+        else g_vrDepth = {};
         // After all that reads where the game has the gun, as a laser sight's start.
         GrowHands(roots, clean);
     }

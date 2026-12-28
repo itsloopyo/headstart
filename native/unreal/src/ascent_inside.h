@@ -58,8 +58,9 @@ private:
 // When the build lacks a field or function this needs, the log says so and the HUD stays as the game has it.
 void Install(const ue::Discovery& discovery, const cu::Reflection& refl);
 
-// Game thread, every frame of player one: whether they stand inside the game and it is drawn from the eye, and whether
-// they are on a pad. The first frame that is not inside gives the HUD back to the game.
-void Update(bool inside, bool gamepad);
+// Game thread, every frame of player one: whether they stand inside the game and play, whether a mark in the world shows
+// their aim in place of the crosshairs, and whether they are on a pad. The first frame that is not inside gives the HUD
+// back to the game.
+void Update(bool inside, bool marked, bool gamepad);
 
 }  // namespace uht::ascent::inside

@@ -44,12 +44,11 @@ inline std::optional<float> Step(Hidden& h, bool hide, float now) {
 // arrow stays on screen.
 void Install(const ue::Discovery& discovery, const cu::Reflection& refl);
 
-// Game thread, every frame player one's view is drawn from the eye of `pawn`. With the
+// Game thread, every frame player one's view is drawn from the eye of `pawn`, or a mark in the world shows their aim. With the
 // player `inside` the game it is hidden throughout: where it would be on the HUD's panel is not where they aim.
 void Update(std::uintptr_t pawn, bool inside);
 
-// Game thread, every frame player one's view is the game's: the arrow is the
-// game's again, for its menus and its own camera.
+// Game thread, every other frame of player one: the arrow is the game's again, for its menus and its own camera.
 void Release();
 
 }  // namespace uht::ascent::pointer

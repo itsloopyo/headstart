@@ -5,6 +5,7 @@
 
 #include <Windows.h>
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -33,9 +34,34 @@ namespace cu = ::cameraunlock::unreal;
 
 inline constexpr const char* kModuleName = "unreal.the_ascent.steering";
 
-// Whether a mark in the world shows a player who stands inside the game where they aim. Only the view from the eye aims
-// along itself: over the shoulder the shot goes to the cursor, which the game's own ring is at.
-constexpr bool MarkInWorld(bool steered, bool fromTheEye) { return !steered || fromTheEye; }
+// How far a shot from `start`, whose line ends at `end`, is followed for a mark in the world. A player on the mouse aims at
+// `cursor`, the point under it at the height of the gun, and the game's own ring is there however far the shot goes on.
+inline cu::FVector ShotUpTo(const cu::FVector& start, const cu::FVector& end, const std::optional<cu::FVector>& cursor) {
+    if (!cursor) return end;
+    const double whole = std::hypot(end.X - start.X, end.Y - start.Y, end.Z - start.Z);
+    const double wanted = std::hypot(cursor->X - start.X, cursor->Y - start.Y, cursor->Z - start.Z);
+    if (!(wanted < whole)) return end;
+    const double part = wanted / whole;
+    return {start.X + (end.X - start.X) * part, start.Y + (end.Y - start.Y) * part, start.Z + (end.Z - start.Z) * part};
+}
+
+// What shows the aim of a player who stands inside the game and sees it by the game's own camera.
+struct FromAbove {
+    bool ringAway = false;  // the game's ring and arrow are hidden
+    bool mark = false;
+};
+// `gun` is whether one is out, `ring` whether the game shows its pad ring. A mark takes the ring's place at all times but
+// while the camera flies to the eye or back, when the cursor lies where neither view aims.
+constexpr FromAbove ShowsFromAbove(bool plays, bool gun, bool gamepad, bool ring, bool flying) {
+    const bool aims = plays && gun && (!gamepad || ring);
+    return {aims, aims && !flying};
+}
+
+// Game thread, after Settled: where player one's shot lands while they stand inside the game and see it by its own camera. The
+// game's ring is on the HUD's panel, which hangs level, while its camera looks down at the floor: they were 31 degrees
+// apart in the game's first room. So a mark in the world shows it and the ring is hidden. Nothing with no gun out, and on
+// a pad while the game shows no ring.
+std::optional<cu::FVector> ShotFromAbove();
 
 // Finds every function it detours and installs the detours. Throws when the
 // build lacks a class, field or function, a search does not find exactly one,
