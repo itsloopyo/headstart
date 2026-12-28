@@ -4034,6 +4034,51 @@ void TestHudReticle() {
     CHECK(std::fabs(mx + 150) < 1e-6f && std::fabs(my - 20) < 1e-6f);
     const auto [ux, uy] = reticle::PositionMove(Quad{632, 352, 16, 16, 2, false}, -300, 40);
     CHECK(std::fabs(ux + 300) < 1e-6f && std::fabs(uy - 40) < 1e-6f);
+
+    // In VR a mark of ours stands for the crosshair, so the game's is off the canvas, and comes back when VR ends.
+    for (const Quad& q : {Quad{632, 352, 16, 16, 1, false}, Quad{316, 176, 8, 8, 2, true}, Quad{632, 352, 0, 0, 0.5f, true}}) {
+        const auto [ox, oy] = reticle::MoveOffCanvas(q, 1280, 720);
+        const float k = q.scalePosition ? q.scale : 1.0f;
+        CHECK((q.x + ox) * k > 1280 && (q.y + oy) * k > 720);
+    }
+    using reticle::HudAim;
+    HudAim aim;
+    CHECK(aim.Now(1000) == HudAim::By::Game);
+    aim.PutAway(1000);
+    CHECK(aim.Now(1000) == HudAim::By::Away && aim.Now(1000 + HudAim::kStaleMs) == HudAim::By::Away);
+    CHECK(aim.Now(1001 + HudAim::kStaleMs) == HudAim::By::Game);
+    aim.PutAway(2000);
+    aim.Set({1, 2, 3}, 2010);
+    CHECK(aim.Now(2010) == HudAim::By::Aim && aim.Aim().Y == 2);
+    CHECK(aim.Now(2011 + HudAim::kStaleMs) == HudAim::By::Game);
+    aim.PutAway(3000);
+    aim.Clear();
+    CHECK(aim.Now(3000) == HudAim::By::Game);
+}
+
+// [reticle] screen_position: what the HUD's asks for the crosshair's place are answered with.
+void TestHudAnswer() {
+    std::printf("-- hud answer\n");
+    using reticle::HudAnswer;
+    using At = std::array<double, 2>;
+    constexpr std::uintptr_t kMine = 0x1000, kOther = 0x2000;
+    HudAnswer answer;
+    CHECK(!answer.For(kMine, 1000) && !answer.LastPlaced());
+    answer.Set(kMine, {0.4, 0.6}, 1000);
+    CHECK(answer.For(kMine, 1000) == At({0.4, 0.6}) && !answer.For(kOther, 1000));
+    CHECK(!answer.For(kMine, 1001 + HudAnswer::kStaleMs) && answer.LastPlaced() == At({0.4, 0.6}));
+    // In VR a mark of ours stands for the crosshair, so the HUD's is past the edges, and that is no place it was seen at.
+    answer.PutAway(kMine, 2000);
+    const std::optional<At> away = answer.For(kMine, 2000);
+    CHECK(away && (*away)[0] > 1.5 && (*away)[1] > 1.5 && !answer.For(kOther, 2000));
+    CHECK(!answer.LastPlaced());
+    // It comes back when VR ends: with the head's next frame, with a menu, or with nothing said for a while.
+    CHECK(!answer.For(kMine, 2001 + HudAnswer::kStaleMs));
+    answer.Set(kMine, {0.5, 0.575}, 2010);
+    CHECK(answer.For(kMine, 2010) == At({0.5, 0.575}));
+    answer.PutAway(kMine, 3000);
+    answer.Clear();
+    CHECK(!answer.For(kMine, 3000));
 }
 
 // A native thunk's call to the function it wraps is told from its calls into
@@ -5230,6 +5275,7 @@ int main() {
     Run("TestUe3", [&] { TestUe3(true, false); });
     Run("TestNotUe3", [] { TestNotUe3(); });
     Run("TestHudReticle", [] { TestHudReticle(); });
+    Run("TestHudAnswer", [] { TestHudAnswer(); });
     Run("TestMovieReticle", [] { TestMovieReticle(); });
     Run("TestThisCalls", [] { TestThisCalls(); });
     Run("TestGettersOf", [] { TestGettersOf(); });

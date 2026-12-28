@@ -39,8 +39,6 @@ using SimpleFn = void(__fastcall*)(std::uintptr_t hud, void* texture, float x, f
 DrawFn g_draw = nullptr;
 SimpleFn g_simple = nullptr;
 
-// An aim older than this is not drawn to: the frame that made it has gone.
-constexpr std::uint64_t kStaleMs = 250;
 // Draws by the named HUD that are not the crosshair, logged to tell which
 // quad is, the first this many.
 constexpr int kUnmatchedLogged = 8;
@@ -57,8 +55,7 @@ struct State {
     // By class address, with the name it had: a class unloaded with its map
     // can leave its address to another.
     std::unordered_map<std::uintptr_t, std::pair<std::string, bool>> classMatches;
-    cu::FVector aim{0, 0, 0};
-    std::uint64_t aimMs = 0;
+    HudAim aim;
     int unmatched = 0;
     bool loggedMove = false, loggedBehind = false;
     std::uint64_t sampleMs = 0;
@@ -102,12 +99,18 @@ bool MoveOntoAim(std::uintptr_t hud, Quad& q, const char* how) {
         }
         return false;
     }
-    if (!g->aimMs || GetTickCount64() - g->aimMs > kStaleMs) return false;
+    const HudAim::By by = g->aim.Now(GetTickCount64());
+    if (by == HudAim::By::Game) return false;
+    if (by == HudAim::By::Away) {
+        const auto [mx, my] = MoveOffCanvas(q, clipX, clipY);
+        q.x += mx, q.y += my;
+        return true;
+    }
 
     // The HUD's own Project: through the scene view the canvas draws, which
     // is the tracked view, in canvas pixels; depth 0 behind the eye.
     cu::ScriptFunction::Frame f(g->project);
-    cu::SetVector(f, "Location", g->projectReal, g->aim);
+    cu::SetVector(f, "Location", g->projectReal, g->aim.Aim());
     f.Call(hud);
     const AimMove move = MoveToAim(cu::GetVector(f, "ReturnValue", g->projectReal), clipX, clipY);
     const float dx = move.dx, dy = move.dy;
@@ -262,14 +265,19 @@ HudTexture::HudTexture(const ue::Discovery& discovery, const cu::Reflection& ref
 
 void HudTexture::Update(const cu::FVector& aim) {
     AcquireSRWLockExclusive(&g_lock);
-    g->aim = aim;
-    g->aimMs = GetTickCount64();
+    g->aim.Set(aim, GetTickCount64());
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
+void HudTexture::PutAway() {
+    AcquireSRWLockExclusive(&g_lock);
+    g->aim.PutAway(GetTickCount64());
     ReleaseSRWLockExclusive(&g_lock);
 }
 
 void HudTexture::Clear() {
     AcquireSRWLockExclusive(&g_lock);
-    g->aimMs = 0;
+    g->aim.Clear();
     ReleaseSRWLockExclusive(&g_lock);
 }
 

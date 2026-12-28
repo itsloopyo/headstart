@@ -1371,8 +1371,8 @@ void MakeReticleAway() {
 void PutCrosshairAway(std::uintptr_t controller, const cu::FVector& location, const cu::FRotator& rotation) {
     constexpr double kFarDeg = 87;
     const PlacingCrosshair placing;
-    if (g_screen) g_screen->Clear();
-    if (g_hudTexture) g_hudTexture->Clear();
+    if (g_screen) g_screen->PutAway(controller);
+    if (g_hudTexture) g_hudTexture->PutAway();
     if (g_im2d) g_im2d->PutAway(controller);
     if (g_movie) g_movie->PutAway(controller);
     if (g_marker) g_marker->Hide();

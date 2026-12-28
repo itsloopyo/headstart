@@ -66,9 +66,9 @@ struct AimMove {
     float dx = 0, dy = 0;
     bool behind = false;
 };
+// Behind the drawn eye, or put away: this many canvases off, where nothing reads as the aim.
+constexpr float kOffCanvas = 4;
 inline AimMove MoveToAim(const cameraunlock::unreal::FVector& screen, float clipX, float clipY) {
-    // Behind the drawn eye: this many canvases off, where nothing reads as the aim.
-    constexpr float kOffCanvas = 4;
     if (!(screen.Z > 0) || !std::isfinite(screen.X) || !std::isfinite(screen.Y))
         return {kOffCanvas * clipX, kOffCanvas * clipY, true};
     // Out of view in front: held at the edge it went out by.
@@ -76,6 +76,30 @@ inline AimMove MoveToAim(const cameraunlock::unreal::FVector& screen, float clip
     const double y = screen.Y < 0 ? 0 : screen.Y > clipY ? clipY : screen.Y;
     return {static_cast<float>(x - clipX / 2), static_cast<float>(y - clipY / 2), false};
 }
+
+// The same for a crosshair no part of which is to be on a canvas `clipX` by `clipY`.
+inline std::pair<float, float> MoveOffCanvas(const Quad& q, float clipX, float clipY) {
+    return PositionMove(q, kOffCanvas * clipX, kOffCanvas * clipY);
+}
+
+// What the crosshair's quad is drawn by at a time: the game, the aim, or nothing on the canvas. Holds no lock.
+class HudAim {
+public:
+    enum class By { Game, Aim, Away };
+    // What was said longer ago than this is not drawn by: the frame that said it has gone.
+    static constexpr std::uint64_t kStaleMs = 250;
+
+    void Set(const cameraunlock::unreal::FVector& aim, std::uint64_t nowMs) { aim_ = aim, by_ = By::Aim, saidMs_ = nowMs; }
+    void PutAway(std::uint64_t nowMs) { by_ = By::Away, saidMs_ = nowMs; }
+    void Clear() { by_ = By::Game; }
+    By Now(std::uint64_t nowMs) const { return nowMs - saidMs_ <= kStaleMs ? by_ : By::Game; }
+    const cameraunlock::unreal::FVector& Aim() const { return aim_; }
+
+private:
+    cameraunlock::unreal::FVector aim_{0, 0, 0};
+    By by_ = By::Game;
+    std::uint64_t saidMs_ = 0;
+};
 
 class HudTexture {
 public:
@@ -87,6 +111,9 @@ public:
     // Game thread, once a frame after the view is decided: the world point the
     // clean aim reaches, which the HUD's next draws are moved onto.
     void Update(const cameraunlock::unreal::FVector& aim);
+    // Game thread, once a frame that shows a mark of ours instead: the crosshair is drawn off the canvas until the next
+    // Update or Clear, or HudAim::kStaleMs without a call.
+    void PutAway();
     // Game thread: the HUD draws the crosshair where it does until the next Update.
     void Clear();
 

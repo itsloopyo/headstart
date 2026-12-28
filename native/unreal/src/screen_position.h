@@ -55,6 +55,36 @@ inline cameraunlock::unreal::FVector ShotDirection(const cameraunlock::unreal::F
     return {dir.X / len, dir.Y / len, dir.Z / len};
 }
 
+// What the HUD's asks are answered with, in fractions of the view across and down. Holds no lock.
+class HudAnswer {
+public:
+    // An answer older than this is not given: the frame that made it has gone.
+    static constexpr std::uint64_t kStaleMs = 250;
+    // Put away: this far across and down the view, whose right and bottom edges are at 1.
+    static constexpr double kPutAway = 4;
+
+    void Set(std::uintptr_t controller, const std::array<double, 2>& at, std::uint64_t nowMs) {
+        controller_ = controller, at_ = at, madeMs_ = nowMs, placed_ = true;
+    }
+    void PutAway(std::uintptr_t controller, std::uint64_t nowMs) {
+        controller_ = controller, at_ = {kPutAway, kPutAway}, madeMs_ = nowMs, placed_ = false;
+    }
+    void Clear() { *this = {}; }
+    // For an ask of `controller`'s, or nothing where the game's own answer stands.
+    std::optional<std::array<double, 2>> For(std::uintptr_t controller, std::uint64_t nowMs) const {
+        if (!controller_ || controller != controller_ || nowMs - madeMs_ > kStaleMs) return std::nullopt;
+        return at_;
+    }
+    // Where the crosshair was last put on the screen, however long ago.
+    std::optional<std::array<double, 2>> LastPlaced() const { return placed_ ? std::optional(at_) : std::nullopt; }
+
+private:
+    std::uintptr_t controller_ = 0;
+    std::array<double, 2> at_{};
+    std::uint64_t madeMs_ = 0;
+    bool placed_ = false;
+};
+
 class ScreenPosition {
 public:
     using Trace = std::function<std::optional<cameraunlock::unreal::FVector>(const cameraunlock::unreal::FVector&,
@@ -71,6 +101,9 @@ public:
     void Update(std::uintptr_t controller, const cameraunlock::unreal::FVector& cleanLocation,
                 const cameraunlock::unreal::FRotator& cleanRotation, const cameraunlock::unreal::FVector& location,
                 const cameraunlock::unreal::FRotator& rotation, const Trace& trace);
+    // Game thread, once a frame that shows a mark of ours instead: the HUD's crosshair for `controller` is off the screen
+    // until the next Update or Clear, or HudAnswer::kStaleMs without a call. The aim's asks keep the game's answer.
+    void PutAway(std::uintptr_t controller);
     // Game thread: the HUD gets the game's own answer until the next Update.
     void Clear();
 

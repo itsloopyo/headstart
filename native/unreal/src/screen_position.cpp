@@ -31,8 +31,6 @@ using GetterFn = void*(__fastcall*)(std::uintptr_t controller, void* out);
 // How many callers up the stack the asked_by class's code is looked for: the
 // HUD's data collector asks from a helper its own virtuals call.
 constexpr DWORD kCallerDepth = 3;
-// An answer older than this is not given: the frame that made it has gone.
-constexpr std::uint64_t kStaleMs = 250;
 // A point this far in front of the drawn eye, and this far off its axis, is
 // projected to read the drawn view's lens off the engine.
 constexpr double kProbeForward = 1000.0, kProbeSide = 100.0;
@@ -47,13 +45,8 @@ std::size_t g_real = 4;  // the Vector2D's component size
 std::atomic<bool> g_loggedFirst{false};
 
 // What the HUD's next ask is given; written and read on the game thread.
-struct Answer {
-    std::uintptr_t controller = 0;
-    double x = 0, y = 0;
-    std::uint64_t madeMs = 0;
-};
 SRWLOCK g_lock = SRWLOCK_INIT;
-Answer g_answer;
+HudAnswer g_answer;
 
 // Not inlined, so the two frames skipped are its own and the detour's.
 __declspec(noinline) bool AskedByHud() {
@@ -70,19 +63,18 @@ __declspec(noinline) bool AskedByHud() {
 __declspec(noinline) void* __fastcall Getter(std::uintptr_t controller, void* out) {
     void* const r = g_original(controller, out);
     AcquireSRWLockShared(&g_lock);
-    const Answer a = g_answer;
+    const std::optional<std::array<double, 2>> at = g_answer.For(controller, GetTickCount64());
     ReleaseSRWLockShared(&g_lock);
-    if (!a.controller || a.controller != controller || GetTickCount64() - a.madeMs > kStaleMs) return r;
-    if (!AskedByHud()) return r;
+    if (!at || !AskedByHud()) return r;
     if (g_real == 8) {
         auto* v = static_cast<double*>(out);
-        v[0] = a.x, v[1] = a.y;
+        v[0] = (*at)[0], v[1] = (*at)[1];
     } else {
         auto* v = static_cast<float*>(out);
-        v[0] = static_cast<float>(a.x), v[1] = static_cast<float>(a.y);
+        v[0] = static_cast<float>((*at)[0]), v[1] = static_cast<float>((*at)[1]);
     }
-    if (!g_loggedFirst.exchange(true))
-        log::Line("crosshair: the HUD's first ask got %.4f %.4f, from RVA 0x%llx", a.x, a.y,
+    if ((*at)[0] <= 1 && !g_loggedFirst.exchange(true))
+        log::Line("crosshair: the HUD's first ask got %.4f %.4f, from RVA 0x%llx", (*at)[0], (*at)[1],
                   static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - g_code->Map().base));
     return r;
 }
@@ -163,9 +155,15 @@ void ScreenPosition::Report(const char* why, const char* detail) {
     else log::Line("crosshair: the HUD gets the game's own crosshair position: %s%s", why, detail);
 }
 
+void ScreenPosition::PutAway(std::uintptr_t controller) {
+    AcquireSRWLockExclusive(&g_lock);
+    g_answer.PutAway(controller, GetTickCount64());
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
 void ScreenPosition::Clear() {
     AcquireSRWLockExclusive(&g_lock);
-    g_answer = {};
+    g_answer.Clear();
     ReleaseSRWLockExclusive(&g_lock);
 }
 
@@ -228,24 +226,23 @@ void ScreenPosition::Update(std::uintptr_t controller, const cu::FVector& cleanL
     const cu::FVector end{cleanLocation.X + dir.X * d, cleanLocation.Y + dir.Y * d, cleanLocation.Z + dir.Z * d};
     const std::optional<cu::FVector> hit = trace ? trace(cleanLocation, end) : std::nullopt;
 
-    Answer a{controller, 0, 0, GetTickCount64()};
+    std::array<double, 2> to{};
     if (const auto at = screen_.Project(controller, hit ? *hit : end)) {
         // An aim the head has turned out of view holds the mark at the edge.
-        a.x = std::clamp((*at)[0] / w, 0.0, 1.0);
-        a.y = std::clamp((*at)[1] / h, 0.0, 1.0);
+        to = {std::clamp((*at)[0] / w, 0.0, 1.0), std::clamp((*at)[1] / h, 0.0, 1.0)};
     } else {
         // Behind the drawn eye: where it was last, at the edge it went out by.
         AcquireSRWLockShared(&g_lock);
-        const Answer last = g_answer;
+        const std::optional<std::array<double, 2>> last = g_answer.LastPlaced();
         ReleaseSRWLockShared(&g_lock);
-        if (!last.controller) {
+        if (!last) {
             Clear();
             return Report("the aim is behind the drawn view");
         }
-        a.x = last.x, a.y = last.y;
+        to = *last;
     }
     AcquireSRWLockExclusive(&g_lock);
-    g_answer = a;
+    g_answer.Set(controller, to, GetTickCount64());
     ReleaseSRWLockExclusive(&g_lock);
     Report("");
 }
