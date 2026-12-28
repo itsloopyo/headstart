@@ -81,6 +81,8 @@ public:
         // The frame's depth where 3D is on, and after it what the crosshair is on.
         virtual std::optional<stereo::Plan> BeginDeep() = 0;
         virtual stereo::Depth AimAt(int slot, float x, float y, double distance) = 0;
+        // Before the left eye's RenderView of a frame for the lenses.
+        virtual void LeftDraws() = 0;
         // After the left eye's RenderView, before the right one's, and after that.
         virtual void LeftDrawn() = 0;
         virtual void RightDraws(int slot, bool inside, double shape) = 0;

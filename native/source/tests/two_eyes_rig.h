@@ -124,6 +124,7 @@ struct Pictures final : TwoEyes::Screen {
         said.push_back("aim " + std::to_string(std::lround(x * 1000)));
         return {0.02, 100};
     }
+    void LeftDraws() override { said.push_back("begins"); }
     void LeftDrawn() override { said.push_back("left"); }
     void RightDraws(int s, bool inside, double) override { said.push_back("right of " + std::to_string(s) + (inside ? " inside" : "")); }
     void RightDrawn() override { said.push_back("done"); }

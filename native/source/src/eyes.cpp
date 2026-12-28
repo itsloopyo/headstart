@@ -6,8 +6,10 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <utility>
 
@@ -46,6 +48,21 @@ HMODULE Self() {
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&Self), &self);
     return self;
+}
+
+// How much of the headset's size an eye is drawn at, for a run that measures: HeadStartEyePart.txt beside the DLL. 0 is the
+// window's size.
+double EyePart() {
+    static std::uint64_t asked = 0;
+    static double part = 1;
+    const std::uint64_t now = GetTickCount64();
+    if (now - asked < 1000) return part;
+    asked = now;
+    wchar_t dll[MAX_PATH];
+    if (!GetModuleFileNameW(Self(), dll, MAX_PATH)) return part;
+    std::ifstream file(std::filesystem::path(dll).parent_path() / L"HeadStartEyePart.txt");
+    if (double read = 1; file >> read) part = read;
+    return part;
 }
 #endif
 
@@ -178,7 +195,8 @@ void Eyes::Run(const Step& step) {
     if (!device_ || !hooks_.In()) return;
     try {
         frame_.reset();
-        if (!step.right) return turns_.LeftDone(device_);
+        if (step.at == Step::At::LeftBegins) return turns_.LeftBegins(device_, step.width, step.height);
+        if (step.at == Step::At::LeftDone) return turns_.LeftDone(device_);
         turns_.RightDone(device_);
         frame_ = step;
     } catch (const std::exception& e) {
@@ -186,9 +204,22 @@ void Eyes::Run(const Step& step) {
     }
 }
 
+void Eyes::LeftDraws() {
+    const vr::View* const view = headset_.Now();
+    if (!view || !view->width || !view->height) return;
+    Step step;
+    step.at = Step::At::LeftBegins, step.width = view->width, step.height = view->height;
+#ifdef UHT_DEV_INPUT
+    const double part = EyePart();
+    if (part <= 0) return;
+    step.width = static_cast<UINT>(std::lround(step.width * part)), step.height = static_cast<UINT>(std::lround(step.height * part));
+#endif
+    Queue(step);
+}
+
 void Eyes::LeftDrawn() { Queue({}); }
 
-void Eyes::RightDraws(int slot, bool inside, double shape) { right_ = Step{true, inside, slot, shape}; }
+void Eyes::RightDraws(int slot, bool inside, double shape) { right_ = Step{Step::At::RightDone, inside, slot, shape}; }
 
 void Eyes::RightDrawn() {
     if (const std::optional<Step> step = std::exchange(right_, std::nullopt)) Queue(*step);
@@ -292,6 +323,7 @@ bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, 
         return true;
     }
     headset_.Down();
+    turns_.ScreenSized();
     if (!whole && !presenter_.Wanted()) turns_.LetGo();
     return (whole && !deep) || presenter_.Present(device, mark);
 }

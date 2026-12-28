@@ -60,6 +60,7 @@ public:
     std::optional<stereo::Plan> BeginDeep() override;
     stereo::Depth AimAt(int slot, float x, float y, double distance) override { return presenter_.AimAt(slot, x, y, distance); }
 
+    void LeftDraws() override;
     void LeftDrawn() override;
     void RightDraws(int slot, bool inside, double shape) override;
     void RightDrawn() override;
@@ -67,9 +68,11 @@ public:
 private:
     friend struct EyesTests;
     struct Step {
-        bool right = false, inside = false;
+        enum class At { LeftBegins, LeftDone, RightDone } at = At::LeftDone;
+        bool inside = false;
         int slot = 0;
         double shape = 1;  // of what the left lens shows
+        UINT width = 0, height = 0;  // for LeftBegins, of one of the headset's pictures
     };
     // As the engine's CFunctor.
     struct Functor {

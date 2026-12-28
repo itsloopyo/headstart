@@ -9,6 +9,7 @@
 #include <optional>
 #include <vector>
 
+#include "stereo_larger_d3d9.h"
 #include "stereo_split_d3d9.h"
 
 namespace uht::stereo {
@@ -23,7 +24,7 @@ namespace uht::stereo {
 class TurnsD3D9 {
 public:
     struct Pictures {
-        IDirect3DSurface9* eyes = nullptr;  // the left eye's on the left half, each as large as the back buffer
+        IDirect3DSurface9* eyes = nullptr;  // the left eye's on the left half, each as large as it was drawn
         IDirect3DSurface9* hud = nullptr;
     };
 
@@ -32,6 +33,11 @@ public:
     TurnsD3D9(const TurnsD3D9&) = delete;
     TurnsD3D9& operator=(const TurnsD3D9&) = delete;
 
+    // Before the left eye's scene, for a frame whose scenes are to be drawn `width` x `height` and not the back buffer's
+    // size. Where that cannot be, they have the back buffer's.
+    void LeftBegins(IDirect3DDevice9* device, UINT width, UINT height);
+    // No scene is to be of another size any more.
+    void ScreenSized() { larger_.LetGo(); }
     // The back buffer has all of the left eye's scene.
     void LeftDone(IDirect3DDevice9* device);
     // It has all of the right one's, and what comes now is the HUD.
@@ -39,7 +45,7 @@ public:
     // In Present: the frame's pictures, or nothing for a frame without both steps, and the back buffer is bound again where
     // the game has bound it. They are good until the next LeftDone.
     std::optional<Pictures> Presenting(IDirect3DDevice9* device);
-    // After Presenting: the `seen` part of the left eye's picture, over all of the back buffer.
+    // After Presenting: the `seen` part of the left eye's picture, in the back buffer's pixels, over all of the back buffer.
     void ShowLeft(const RECT& seen);
     // Before the device is reset, which fails while a surface is held, and once nothing is drawn for two eyes any more.
     void LetGo();
@@ -48,6 +54,7 @@ private:
     static HRESULT STDMETHODCALLTYPE OnSetTarget(IDirect3DDevice9* device, DWORD index, IDirect3DSurface9* target);
     static HRESULT STDMETHODCALLTYPE OnSetState(IDirect3DDevice9* device, D3DRENDERSTATETYPE state, DWORD value);
     void Match(IDirect3DDevice9* device);
+    void MakeEyes(UINT width, UINT height);
     void CopyTo(int eye);
     void Blend(const Blend9& blend);
     void Lay();
@@ -58,6 +65,9 @@ private:
     IDirect3DDevice9* device_ = nullptr;
     IDirect3DSurface9* screen_ = nullptr;  // for its address: a reference would stop the game resetting its device
     D3DSURFACE_DESC desc_{};
+    LargerD3D9 larger_;
+    UINT eyeWidth_ = 0, eyeHeight_ = 0;  // of one eye in eyes_
+    bool begun_ = false;                 // LeftBegins has made the eyes ready for this frame
     Microsoft::WRL::ComPtr<IDirect3DSurface9> eyes_, whole_, layer_, hud_;
     int taken_ = 0;     // how many of the frame's scenes have come
     bool hudOn_ = false;  // from RightDone to Presenting

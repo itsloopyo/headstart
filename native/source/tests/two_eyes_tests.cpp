@@ -102,7 +102,7 @@ void TestInside() {
     CHECK(d.size() == 2 && r.game.stood == 1);
     if (d.size() != 2) return;
     CHECK(d[0].what == 1 && d[1].what == (3 | kNoMonitors) && d[0].twice && d[1].twice);
-    CHECK((r.screen.said == std::vector<std::string>{"inside 1600x900", "left", "right of 3 inside", "done"}));
+    CHECK((r.screen.said == std::vector<std::string>{"inside 1600x900", "begins", "left", "right of 3 inside", "done"}));
     // One field of view for both, as wide as the further side of either lens, and each lens's part of it.
     CHECK(d[0].cut && d[1].cut && Near(std::tan(d[0].view.fov * kDegree / 2), 1.4, 1e-4) && d[0].view.fov == d[1].view.fov);
     CHECK(Near(d[0].left, 0, 1e-5) && Near(d[0].right, 0.5 + 0.9 / 2.8, 1e-5) && Near(d[1].left, 0.5 - 0.9 / 2.8, 1e-5) && Near(d[1].right, 1, 1e-5));

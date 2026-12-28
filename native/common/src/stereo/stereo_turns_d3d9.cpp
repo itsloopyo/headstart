@@ -6,7 +6,9 @@
 #include <MinHook.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <exception>
 #include <iterator>
 #include <stdexcept>
 #include <string>
@@ -70,10 +72,11 @@ void TurnsD3D9::Match(IDirect3DDevice9* device) {
     Check(screen->GetDesc(&desc), "GetDesc (the screen)");
     device_ = device;
     screen_ = screen.Get();
-    const bool same = eyes_ && desc.Width == desc_.Width && desc.Height == desc_.Height && desc.Format == desc_.Format &&
+    const bool same = layer_ && desc.Width == desc_.Width && desc.Height == desc_.Height && desc.Format == desc_.Format &&
                       desc.MultiSampleType == desc_.MultiSampleType && desc.MultiSampleQuality == desc_.MultiSampleQuality;
     if (same) return;
     eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset();
+    eyeWidth_ = eyeHeight_ = 0;
     const bool sampled = desc.MultiSampleType != D3DMULTISAMPLE_NONE;
     const auto make = [&](UINT width, D3DFORMAT format, bool asScreen, ComPtr<IDirect3DSurface9>& to, const char* what) {
         Check(device->CreateRenderTarget(width, desc.Height, format, asScreen ? desc.MultiSampleType : D3DMULTISAMPLE_NONE,
@@ -86,28 +89,62 @@ void TurnsD3D9::Match(IDirect3DDevice9* device) {
         make(desc.Width, desc.Format, false, whole_, "CreateRenderTarget (an eye)");
         make(desc.Width, D3DFMT_A8R8G8B8, false, hud_, "CreateRenderTarget (the HUD)");
     }
-    make(desc.Width * 2, desc.Format, false, eyes_, "CreateRenderTarget (the eyes)");
     desc_ = desc;
 }
 
-void TurnsD3D9::CopyTo(int eye) {
-    IDirect3DSurface9* from = screen_;
-    if (whole_) {
-        // Direct3D 9 resolves a multisampled picture into one of its own size only.
-        Check(device_->StretchRect(screen_, nullptr, whole_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (the scene, resolved)");
-        from = whole_.Get();
-    }
-    const LONG width = static_cast<LONG>(desc_.Width);
-    const RECT to{eye * width, 0, (eye + 1) * width, static_cast<LONG>(desc_.Height)};
-    Check(device_->StretchRect(from, nullptr, eyes_.Get(), &to, D3DTEXF_NONE), "StretchRect (an eye's scene)");
+void TurnsD3D9::MakeEyes(UINT width, UINT height) {
+    if (eyes_ && width == eyeWidth_ && height == eyeHeight_) return;
+    eyes_.Reset();
+    eyeWidth_ = eyeHeight_ = 0;
+    Check(device_->CreateRenderTarget(width * 2, height, desc_.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &eyes_, nullptr), "CreateRenderTarget (the eyes)");
+    eyeWidth_ = width, eyeHeight_ = height;
 }
 
-void TurnsD3D9::LeftDone(IDirect3DDevice9* device) {
+void TurnsD3D9::LeftBegins(IDirect3DDevice9* device, UINT width, UINT height) {
     taken_ = 0;
+    begun_ = false;
     if (d3d9::Lost(device)) return;
     Lift();
     hudOn_ = false;
     Match(device);
+    if (width == desc_.Width && height == desc_.Height) return;
+    Hook();
+    if (!larger_.Begin(device, screen_, width, height, g_setTarget)) return;
+    try {
+        MakeEyes(width, height);
+        begun_ = true;
+    } catch (const std::exception& e) {
+        larger_.End(false);
+        if (!d3d9::Lost(device)) larger_.Refuse(e.what());
+    }
+}
+
+void TurnsD3D9::CopyTo(int eye) {
+    IDirect3DSurface9* from = screen_;
+    if (larger_.In()) {
+        from = larger_.Picture();
+    } else if (whole_) {
+        // Direct3D 9 resolves a multisampled picture into one of its own size only.
+        Check(device_->StretchRect(screen_, nullptr, whole_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (the scene, resolved)");
+        from = whole_.Get();
+    }
+    const LONG width = static_cast<LONG>(eyeWidth_);
+    const RECT to{eye * width, 0, (eye + 1) * width, static_cast<LONG>(eyeHeight_)};
+    // A larger scene that was given up on half way is in the back buffer.
+    const bool stretched = !larger_.In() && (eyeWidth_ != desc_.Width || eyeHeight_ != desc_.Height);
+    Check(device_->StretchRect(from, nullptr, eyes_.Get(), &to, stretched ? D3DTEXF_LINEAR : D3DTEXF_NONE), "StretchRect (an eye's scene)");
+}
+
+void TurnsD3D9::LeftDone(IDirect3DDevice9* device) {
+    taken_ = 0;
+    const bool begun = std::exchange(begun_, false) && device == device_;
+    if (d3d9::Lost(device)) return;
+    if (!begun) {
+        Lift();
+        hudOn_ = false;
+        Match(device);
+        MakeEyes(desc_.Width, desc_.Height);
+    }
     CopyTo(0);
     taken_ = 1;
 }
@@ -115,6 +152,7 @@ void TurnsD3D9::LeftDone(IDirect3DDevice9* device) {
 void TurnsD3D9::RightDone(IDirect3DDevice9* device) {
     if (std::exchange(taken_, 0) != 1 || device != device_ || d3d9::Lost(device)) return;
     CopyTo(1);
+    larger_.End(true);
     Check(device->ColorFill(layer_.Get(), nullptr, 0), "ColorFill (the HUD's layer)");
     Hook();
     taken_ = 2;
@@ -135,6 +173,7 @@ void TurnsD3D9::Lay() {
 
 // The engine takes its back buffer to be bound still.
 void TurnsD3D9::Lift() {
+    larger_.End(false);
     if (!std::exchange(laid_, false)) return;
     Blend(theirs_);
     const KeptRects rects(device_);
@@ -156,14 +195,18 @@ std::optional<TurnsD3D9::Pictures> TurnsD3D9::Presenting(IDirect3DDevice9* devic
 }
 
 void TurnsD3D9::ShowLeft(const RECT& seen) {
-    if (!whole_) return Check(device_->StretchRect(eyes_.Get(), &seen, screen_, nullptr, D3DTEXF_LINEAR), "StretchRect (the left eye on the screen)");
-    Check(device_->StretchRect(eyes_.Get(), &seen, whole_.Get(), nullptr, D3DTEXF_LINEAR), "StretchRect (the left eye, the screen's size)");
+    const auto across = [&](LONG x) { return std::lround(static_cast<double>(x) * eyeWidth_ / desc_.Width); };
+    const auto down = [&](LONG y) { return std::lround(static_cast<double>(y) * eyeHeight_ / desc_.Height); };
+    const RECT part{across(seen.left), down(seen.top), across(seen.right), down(seen.bottom)};
+    if (!whole_) return Check(device_->StretchRect(eyes_.Get(), &part, screen_, nullptr, D3DTEXF_LINEAR), "StretchRect (the left eye on the screen)");
+    Check(device_->StretchRect(eyes_.Get(), &part, whole_.Get(), nullptr, D3DTEXF_LINEAR), "StretchRect (the left eye, the screen's size)");
     Check(device_->StretchRect(whole_.Get(), nullptr, screen_, nullptr, D3DTEXF_NONE), "StretchRect (the left eye on the screen)");
 }
 
 void TurnsD3D9::LetGo() {
     taken_ = 0;
-    hudOn_ = false;
+    hudOn_ = begun_ = false;
+    larger_.LetGo();
     if (std::exchange(laid_, false)) {
         // A lost device may refuse this and is reset all the same.
         Blend(theirs_);
@@ -171,12 +214,14 @@ void TurnsD3D9::LetGo() {
     }
     Unhook();
     eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset();
+    eyeWidth_ = eyeHeight_ = 0;
     device_ = nullptr;
     screen_ = nullptr;
 }
 
 HRESULT STDMETHODCALLTYPE TurnsD3D9::OnSetTarget(IDirect3DDevice9* device, DWORD index, IDirect3DSurface9* target) {
     TurnsD3D9* const t = g_turns;
+    if (t && device == t->device_ && t->larger_.In()) return t->larger_.SetTarget(index, target);
     if (!t || device != t->device_ || !t->hudOn_ || index != 0 || !target) return g_setTarget(device, index, target);
     const bool layer = target == t->screen_ || target == t->layer_.Get();
     if (!layer && std::exchange(t->laid_, false)) t->Blend(t->theirs_);

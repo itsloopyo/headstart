@@ -186,6 +186,7 @@ bool TwoEyes::DrawInside(std::uint8_t* setup, int whatToDraw, const Draw& draw) 
         eye_ = EyeDrawn{true, origin, angles, origin, part, fov, aspect};
     };
     eye(0);
+    Shown()->LeftDraws();
     draw(setup, whatToDraw & ~kDrawHud);
     Shown()->LeftDrawn();
     eye(1);

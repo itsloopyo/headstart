@@ -8,10 +8,12 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -1494,6 +1496,252 @@ void TestTurns(D3DMULTISAMPLE_TYPE samples) {
     CHECK(turns.Presenting(d).has_value());
 }
 
+// A game that draws two scenes and a HUD into its back buffer, with a depth buffer, and the scenes drawn at another size.
+struct LargerGame {
+    static constexpr UINT kEyeW = 100, kEyeH = 60;
+    static constexpr std::array<std::size_t, 7> kSlots{34, 39, 43, 47, 48, 75, 76};
+    using Code = std::array<unsigned char, 8>;
+
+    Gpu9 gpu;
+    IDirect3DDevice9* const d = gpu.device.Get();
+    std::vector<Code> untouched;
+    TurnsD3D9 turns;
+
+    explicit LargerGame(D3DMULTISAMPLE_TYPE samples) {
+        gpu.present.MultiSampleType = samples;
+        gpu.present.EnableAutoDepthStencil = TRUE;
+        gpu.present.AutoDepthStencilFormat = D3DFMT_D24S8;
+        Reset();
+        untouched = Codes();
+    }
+    void Reset() {
+        CHECK(SUCCEEDED(d->Reset(&gpu.present)));
+        d->SetRenderState(D3DRS_LIGHTING, FALSE);
+        d->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+        d->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE);
+        d->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+        d->SetRenderState(D3DRS_COLORWRITEENABLE, 7);
+    }
+    std::vector<Code> Codes() const {
+        std::vector<Code> all;
+        for (const std::size_t slot : kSlots) std::memcpy(all.emplace_back().data(), (*reinterpret_cast<void***>(d))[slot], sizeof(Code));
+        return all;
+    }
+    bool Hooked() const { return Codes() != untouched; }
+    ComPtr<IDirect3DSurface9> Screen() const {
+        ComPtr<IDirect3DSurface9> s;
+        d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &s);
+        return s;
+    }
+    ComPtr<IDirect3DSurface9> Bound() const {
+        ComPtr<IDirect3DSurface9> s;
+        d->GetRenderTarget(0, &s);
+        return s;
+    }
+    ComPtr<IDirect3DSurface9> Depth() const {
+        ComPtr<IDirect3DSurface9> s;
+        d->GetDepthStencilSurface(&s);
+        return s;
+    }
+    void View(DWORD x, DWORD y, DWORD w, DWORD h) {
+        const D3DVIEWPORT9 v{x, y, w, h, 0, 1};
+        CHECK(SUCCEEDED(d->SetViewport(&v)));
+    }
+    // Over all of the viewport.
+    void Fill(D3DCOLOR colour, float z) {
+        struct V { float x, y, z; D3DCOLOR c; };
+        const V v[] = {{-1, 1, z, colour}, {1, 1, z, colour}, {-1, -1, z, colour}, {1, -1, z, colour}};
+        d->SetFVF(D3DFVF_XYZ | D3DFVF_DIFFUSE);
+        d->BeginScene();
+        CHECK(SUCCEEDED(d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V))));
+        d->EndScene();
+    }
+    Image Read(IDirect3DSurface9* s) {
+        D3DSURFACE_DESC desc;
+        s->GetDesc(&desc);
+        const auto plain = gpu.Target(static_cast<int>(desc.Width), static_cast<int>(desc.Height), desc.Format);
+        CHECK(SUCCEEDED(d->StretchRect(s, nullptr, plain.Get(), nullptr, D3DTEXF_NONE)));
+        return gpu.Read(plain.Get());
+    }
+    void Scene(D3DCOLOR ground) { CHECK(SUCCEEDED(d->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, ground, 1, 0))); }
+    std::optional<TurnsD3D9::Pictures> Frame(const std::function<void()>& meanwhile = [] {}) {
+        View(0, 0, kW, kH);
+        turns.LeftBegins(d, kEyeW, kEyeH);
+        Scene(0xFFFF0000);
+        meanwhile();
+        turns.LeftDone(d);
+        Scene(0xFF00FFFF);
+        turns.RightDone(d);
+        return turns.Presenting(d);
+    }
+};
+
+constexpr Px kLeftScene{255, 0, 0, 255}, kRightScene{0, 255, 255, 255}, kNear{0, 255, 0, 255}, kFar{255, 255, 255, 255};
+
+void TestLargerScene(D3DMULTISAMPLE_TYPE samples) {
+    std::printf("-- each eye drawn larger than the back buffer, %d samples\n", static_cast<int>(samples));
+    LargerGame g(samples);
+    IDirect3DDevice9* const d = g.d;
+    const auto screen = g.Screen(), depth = g.Depth();
+    for (int again = 0; again < 2; ++again) {
+        const D3DVIEWPORT9 before{4, 4, 40, 30, 0, 1};
+        d->SetViewport(&before);
+        g.turns.LeftBegins(d, LargerGame::kEyeW, LargerGame::kEyeH);
+        CHECK(g.Hooked() && g.Bound() != screen && g.Depth() != depth);
+        D3DSURFACE_DESC desc, asked;
+        g.Bound()->GetDesc(&desc), screen->GetDesc(&asked);
+        CHECK(desc.Width == 100 && desc.Height == 60 && desc.MultiSampleType == asked.MultiSampleType && desc.Format == asked.Format);
+        D3DVIEWPORT9 v;
+        d->GetViewport(&v);
+        CHECK(v.X == 4 && v.Y == 4 && v.Width == 40 && v.Height == 30);
+        g.View(0, 0, kW, kH);
+        g.Scene(0xFFFF0000);
+        // A part of the picture, and behind it one that its depth hides.
+        g.View(8, 8, 16, 8);
+        g.Fill(0xFF00FF00, 0.4f);
+        g.View(8, 8, 32, 8);
+        g.Fill(0xFFFFFFFF, 0.6f);
+        g.View(0, 0, kW, kH);
+        const D3DRECT cleared{40, 20, 80, 40};
+        d->Clear(1, &cleared, D3DCLEAR_TARGET, 0xFF0000FF, 1, 0);
+        const RECT scissor{0, 20, 8, 40};
+        d->SetScissorRect(&scissor);
+        d->SetRenderState(D3DRS_SCISSORTESTENABLE, TRUE);
+        g.Fill(0xFF00FF00, 0.1f);
+        d->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        RECT said{};
+        d->GetScissorRect(&said);
+        CHECK(said.top == 20 && said.right == 8);
+
+        // What the game copies out of its screen, and draws with it elsewhere on the way.
+        const auto copy = g.gpu.Target(16, 8);
+        const RECT part{8, 8, 24, 16};
+        CHECK(SUCCEEDED(d->StretchRect(screen.Get(), &part, copy.Get(), nullptr, D3DTEXF_LINEAR)));
+        const Image copied = g.gpu.Read(copy.Get());
+        CHECK(Same(copied.At(2, 2), kNear) && Same(copied.At(13, 5), kNear));
+        const auto other = g.gpu.Target(kW, kH, D3DFMT_A8R8G8B8, samples);
+        d->SetRenderTarget(0, other.Get());
+        CHECK(g.Bound() == other && g.Depth() == depth);
+        d->GetViewport(&v);
+        CHECK(v.Width == kW && v.Height == kH);
+        g.View(2, 2, 10, 10);
+        D3DVIEWPORT9 real;
+        d->GetViewport(&real);
+        CHECK(real.X == 2 && real.Width == 10);
+        d->SetRenderTarget(0, screen.Get());
+        d->SetDepthStencilSurface(depth.Get());
+        CHECK(g.Bound() != screen && g.Depth() != depth);
+        d->GetViewport(&v);
+        CHECK(v.X == 0 && v.Width == kW && v.Height == kH);
+        g.turns.LeftDone(d);
+
+        g.Scene(0xFF00FFFF);
+        g.View(4, 4, 40, 30);
+        g.turns.RightDone(d);
+        d->GetViewport(&v);
+        CHECK(v.X == 4 && v.Width == 40 && v.Height == 30 && g.Depth() == depth);
+        // The HUD, whose depth test meets nothing of the scene's.
+        g.View(16, 8, 16, 8);
+        g.Fill(0xFFFFFFFF, 0.9f);
+        const auto frame = g.turns.Presenting(d);
+        CHECK(frame.has_value() && g.Bound() == screen && g.Depth() == depth);
+        if (!frame) return;
+        const Image eyes = g.gpu.Read(frame->eyes), hud = g.gpu.Read(frame->hud);
+        CHECK(eyes.w == 200 && eyes.h == 60 && hud.w == kW && hud.h == kH);
+        CHECK(Same(eyes.At(2, 2), kLeftScene) && Same(eyes.At(98, 2), kLeftScene) && Same(eyes.At(101, 2), kRightScene) && Same(eyes.At(198, 58), kRightScene));
+        // 8 to 24 across and 8 to 16 down are 10 to 30 and 12 to 24 in ours.
+        CHECK(Same(eyes.At(11, 13), kNear) && Same(eyes.At(28, 22), kNear) && Same(eyes.At(8, 13), kLeftScene) && Same(eyes.At(11, 10), kLeftScene) && Same(eyes.At(11, 25), kLeftScene));
+        CHECK(Same(eyes.At(32, 13), kFar) && Same(eyes.At(48, 22), kFar) && Same(eyes.At(52, 13), kLeftScene));
+        CHECK(Same(eyes.At(52, 32), {0, 0, 255, 255}) && Same(eyes.At(98, 58), {0, 0, 255, 255}) && Same(eyes.At(48, 32), kLeftScene) && Same(eyes.At(52, 28), kLeftScene));
+        CHECK(Same(eyes.At(8, 58), kNear) && Same(eyes.At(11, 58), kLeftScene) && Same(eyes.At(8, 28), kLeftScene));
+        CHECK(Same(hud.At(20, 12), kFar) && hud.At(40, 12).a == 0);
+        // What a HUD that blurs what is behind it reads, and then the window.
+        CHECK(Same(g.Read(screen.Get()).At(40, 30), kRightScene));
+        g.turns.ShowLeft({0, 0, kW, kH});
+        const Image window = g.Read(screen.Get());
+        CHECK(Same(window.At(12, 12), kNear) && Same(window.At(28, 12), kFar) && Same(window.At(60, 30), {0, 0, 255, 255}));
+        g.turns.ShowLeft({40, 20, 80, 40});
+        CHECK(Same(g.Read(screen.Get()).At(5, 5), {0, 0, 255, 255}));
+    }
+    // With VR off, or for 3D alone, nothing of it is on the device.
+    g.turns.ScreenSized();
+    CHECK(!g.Hooked());
+    g.Scene(0xFFFF0000);
+    g.turns.LeftDone(d);
+    CHECK(g.Bound() == screen && !g.Hooked());
+    g.turns.RightDone(d);
+    const auto flat = g.turns.Presenting(d);
+    CHECK(flat && g.gpu.Read(flat->eyes).w == 2 * kW && !g.Hooked());
+}
+
+void TestLargerSceneGoes() {
+    std::printf("-- what ends a larger scene\n");
+    LargerGame g(D3DMULTISAMPLE_NONE);
+    IDirect3DDevice9* const d = g.d;
+    const auto width = [&](const std::optional<TurnsD3D9::Pictures>& frame) { return frame ? g.gpu.Read(frame->eyes).w : 0; };
+    CHECK(width(g.Frame()) == 200);
+    // A frame the game gives up on, and the one after.
+    g.turns.LeftBegins(d, 100, 60);
+    CHECK(!g.turns.Presenting(d) && g.Bound() == g.Screen());
+    CHECK(width(g.Frame()) == 200);
+    // The device is lost, is reset to another size, and the scene is larger again after.
+    {
+        const LostDevice lost(d);
+        CHECK(!g.Frame());
+    }
+    CHECK(width(g.Frame()) == 200);
+    g.turns.LeftBegins(d, 100, 60);
+    g.turns.LetGo();
+    CHECK(!g.Hooked());
+    g.gpu.present.BackBufferWidth = 64, g.gpu.present.BackBufferHeight = 48;
+    g.Reset();
+    CHECK(width(g.Frame()) == 200 && g.gpu.Read(g.Screen().Get()).w == 64);
+    g.gpu.present.BackBufferWidth = kW, g.gpu.present.BackBufferHeight = kH;
+    g.turns.LetGo();
+    g.Reset();
+    // The size of the window needs none of it.
+    g.turns.LeftBegins(d, kW, kH);
+    CHECK(!g.Hooked() && g.Bound() == g.Screen());
+    CHECK(width(g.Frame()) == 200);
+
+    // What it cannot follow. The frame is whole all the same, and the next are the window's size until it starts afresh.
+    ComPtr<IDirect3DSurface9> second;
+    CHECK(SUCCEEDED(d->CreateDepthStencilSurface(kW, kH, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, FALSE, &second, nullptr)));
+    const auto depth = g.Depth();
+    const auto copied = g.gpu.Target(kW, kH);
+    const std::function<void()> strange[] = {
+        [&] {
+            d->SetDepthStencilSurface(second.Get());
+            CHECK(g.Bound() == g.Screen() && g.Depth() == second);
+            d->SetDepthStencilSurface(depth.Get());
+        },
+        [&] {
+            d->SetRenderTarget(1, copied.Get());
+            CHECK(g.Bound() == g.Screen() && g.Depth() == depth);
+            d->SetRenderTarget(1, nullptr);
+        },
+        [&] {
+            d->StretchRect(depth.Get(), nullptr, second.Get(), nullptr, D3DTEXF_NONE);
+            CHECK(g.Bound() == g.Screen() && g.Depth() == depth);
+        },
+    };
+    for (const auto& does : strange) {
+        const auto broken = g.Frame(does);
+        CHECK(width(broken) == 200);
+        if (broken) {
+            const Image eyes = g.gpu.Read(broken->eyes);
+            CHECK(Same(eyes.At(50, 30), kLeftScene) && Same(eyes.At(150, 30), kRightScene));
+        }
+        CHECK(width(g.Frame()) == 2 * kW && width(g.Frame()) == 2 * kW);
+        g.turns.ScreenSized();
+        CHECK(width(g.Frame()) == 200);
+    }
+    // A scene that no picture can be made for.
+    g.turns.LeftBegins(d, 60000, 60000);
+    CHECK(g.Bound() == g.Screen());
+    CHECK(width(g.Frame()) == 2 * kW);
+}
+
 // Both eyes in one picture and the HUD in another, from the engine to the screen.
 void TestTookAll() {
     std::printf("-- both eyes in one picture\n");
@@ -1576,6 +1824,9 @@ int main() {
     Run("TestSplitReset", TestSplitReset);
     Run("TestTurns", [] { TestTurns(D3DMULTISAMPLE_NONE); });
     Run("TestTurns, multisampled", [] { TestTurns(D3DMULTISAMPLE_4_SAMPLES); });
+    Run("TestLargerScene", [] { TestLargerScene(D3DMULTISAMPLE_NONE); });
+    Run("TestLargerScene, multisampled", [] { TestLargerScene(D3DMULTISAMPLE_4_SAMPLES); });
+    Run("TestLargerSceneGoes", TestLargerSceneGoes);
     Run("TestTookAll", TestTookAll);
     Run("TestPresentPart", TestPresentPart);
     return uht::test::Tally();
