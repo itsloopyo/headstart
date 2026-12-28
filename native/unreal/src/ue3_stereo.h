@@ -102,6 +102,7 @@ public:
     View Inside() const { return inside_; }
     // What the frame that is Inside is drawn from, and whose panel its HUD is laid out for.
     const vr::View& HeadsetView() const { return *headset_.Now(); }
+    bool KeepsGlass(bool through) { return headset_.KeepsGlass(through); }
     const vr::View& HudView() const { return *headset_.OfHud(); }
     // Whether the game is being played, by which the next frame is drawn for the eyes or flat. One that is being drawn for
     // them when it is not is not shown.
