@@ -122,6 +122,15 @@ namespace UniversalHeadTracking.Unity.Tests
             }
         }
 
+        // Zeepkist's sky had a faint box in each eye (2026-12-28). In 3D on a screen as well.
+        [Fact]
+        public void Volumetric_light_is_not_mixed_with_the_other_eyes()
+        {
+            Assert.Contains("{ \"HxVolumetricCamera\", \"TemporalSampling\" },", Source("Seams/TemporalEffects.cs"));
+            Assert.Contains("for (int i = 0; i < OnCamera.GetLength(0); i++) Add(_cameras, types.Find(OnCamera[i, 0]), OnCamera[i, 1], \"anti-aliasing\");",
+                Method("Seams/TemporalEffects.cs", "public TemporalEffects("));
+        }
+
         // YAPYAP's, in 3D on a screen as the game has them.
         [Fact]
         public void The_dark_edges_of_Beautify_are_off_while_a_headsets_eyes_are_drawn()

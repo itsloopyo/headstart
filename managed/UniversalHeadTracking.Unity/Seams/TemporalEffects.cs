@@ -33,6 +33,9 @@ namespace UniversalHeadTracking.Unity
             // Its upscaler can be the temporal one, which puts TAA back whatever `antialiasing` says.
             { "UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData", "allowDynamicResolution" },
             { "CTAA_PC", "CTAA_Enabled" },
+            // Hx Volumetric Lighting mixes its light with the last picture's, which was the other eye's: a faint box
+            // stood in each eye where the two overlap.
+            { "HxVolumetricCamera", "TemporalSampling" },
         };
 
         // Volume components, left out of the blend while their `active` is false. Their IsActive is
