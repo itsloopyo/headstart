@@ -358,6 +358,12 @@ void TwoEyes::Find() {
     loadSlot_ = textures.loadSlot;
 }
 
+std::optional<float> TwoEyes::HudAspect() {
+    const std::lock_guard<std::mutex> hold(g_huds.lock);
+    if (!g_huds.width || !g_huds.height) return std::nullopt;
+    return static_cast<float>(g_huds.width) / static_cast<float>(g_huds.height);
+}
+
 bool TwoEyes::Refused() {
     const std::lock_guard<std::mutex> hold(lock_);
     return !refused_.empty() || !presenter_.Failure().empty();

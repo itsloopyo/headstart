@@ -48,10 +48,11 @@ Body BodyOf(const vr::Quat& clean, vr::AimLimits limits, const vr::Vec& previous
 void SetEdges(Mat4& projection, const vr::Edges& edges);
 
 // The camera that sees a point of the world where a player does through the HUD's panel, for a HUD that places its marks
-// with the game's own projection, whose first two scales are `scaleX` and `scaleY`. `level` is where the player stands
-// and which way they face, and `head` where their head is in the world. Its axes are neither of length 1 nor square to
+// with the game's own projection, whose first two scales are `scaleX` and `scaleY`, onto a picture of shape `aspect`: the
+// engine may give the camera the shape of an eye's picture meanwhile. `level` is where the player stands and which way
+// they face, and `head` where their head is in the world. Its axes are neither of length 1 nor square to
 // one another, as the panel is not in the middle of what the head sees.
-Mat4 PanelCamera(const Placed& level, const std::array<float, 4>& panel, const std::array<float, 3>& head, float scale, float scaleX, float scaleY);
+Mat4 PanelCamera(const Placed& level, const std::array<float, 4>& panel, const std::array<float, 3>& head, float scale, float aspect, float scaleX, float scaleY);
 
 // Where an eye sees `point`: how far to the right and up, one unit ahead of it. Not seen behind it.
 vr::Mark MarkOn(const Placed& eye, const std::array<float, 3>& point);

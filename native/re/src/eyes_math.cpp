@@ -63,10 +63,10 @@ void SetEdges(Mat4& projection, const vr::Edges& e) {
     projection.m[2][1] = (e.up + e.down) / tall;
 }
 
-Mat4 PanelCamera(const Placed& level, const std::array<float, 4>& panel, const std::array<float, 3>& head, float scale, float scaleX, float scaleY) {
+Mat4 PanelCamera(const Placed& level, const std::array<float, 4>& panel, const std::array<float, 3>& head, float scale, float aspect, float scaleX, float scaleY) {
     const Placed sight{head, Multiply(level.turn, panel)};
     const vr::Vec off = vr::Turned(Conjugate(sight.turn), {(head[0] - level.at[0]) / scale, (head[1] - level.at[1]) / scale, (head[2] - level.at[2]) / scale});
-    const vr::Edges e = vr::EdgesOfHud({off[0], off[1], -off[2]}, scaleY / scaleX);
+    const vr::Edges e = vr::EdgesOfHud({off[0], off[1], -off[2]}, aspect);
     const float across = (e.right - e.left) / 2, tall = (e.up - e.down) / 2, right = (e.right + e.left) / 2, up = (e.up + e.down) / 2;
     Mat4 m = World(sight);
     for (int i = 0; i < 3; ++i) {

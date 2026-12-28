@@ -54,6 +54,8 @@ public:
     bool Wanted();
     bool Refused();
     bool VrOn() { return presenter_.VrOn(); }
+    // The shape of the picture the HUD is drawn in, once one was shown.
+    static std::optional<float> HudAspect();
     // From here on, with VR up, what the game shows reaches the headset, if only as a flat picture.
     void Compose();
 

@@ -101,8 +101,9 @@ void TestPanel() {
     const Placed level{{1, 2, 3}, About(1, 30)};
     const Quat panel = About(1, 10);
     const std::array<float, 3> head{1.1f, 2.05f, 2.9f};
-    const float x = 1.2f, y = x * 16 / 9;
-    const Mat4 camera = eyes::PanelCamera(level, panel, head, 1, x, y);
+    // The game's lens has the shape of an eye's picture, and the HUD's picture its own.
+    const float x = 1.2f, y = x * 2064 / 2208;
+    const Mat4 camera = eyes::PanelCamera(level, panel, head, 1, 16.f / 9, x, y);
     const Mat4 clean = eyes::World(level);
     const auto onScreen = [&](float right, float up) {
         const auto place = eyes::On({level.at, eyes::On(level, {{0, 0, 0}, {panel[0], panel[1], panel[2], panel[3]}}, 1).turn}, {{right, up, -2}, {0, 0, 0, 1}}, 1);

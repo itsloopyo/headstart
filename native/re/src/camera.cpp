@@ -568,8 +568,9 @@ void PoseFrame() {
         alignas(16) Mat4 lens{};
         g.getProjection(&lens, ctx, camera);
         const vr::View& view = *g.headset.Now();
-        g.panel = eyes::PanelCamera(g.standing.level, {view.panel[0], view.panel[1], view.panel[2], view.panel[3]}, PlacedFrom(location, rotation).at, 1,
-                                    lens.m[0][0], lens.m[1][1]);
+        if (const std::optional<float> aspect = TwoEyes::HudAspect())
+            g.panel = eyes::PanelCamera(g.standing.level, {view.panel[0], view.panel[1], view.panel[2], view.panel[3]}, PlacedFrom(location, rotation).at, 1,
+                                        *aspect, lens.m[0][0], lens.m[1][1]);
         pinned::Clear();
     }
     // Before the camera holds the posed view: a projection reading the camera
