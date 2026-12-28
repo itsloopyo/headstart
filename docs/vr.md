@@ -86,7 +86,8 @@ you're inside a Unity game it also turns off the vignette, lens distortion, colo
 and film grain it knows, which are drawn for a flat picture, and URP's Panini projection. In an Unreal Engine
 4 or 5 game it's the vignette, colour fringes, lens flares and dirt, film grain, motion blur and depth of
 field, and in most of them the shafts of light around the sun. An Unreal Engine 3 game keeps all of these.
-A Source game loses its motion blur.
+A Source game loses its motion blur. In Portal the arm behind the gun isn't drawn: the game has no texture for it, and a flat
+screen never shows it.
 
 Once VR has been on in an Unreal Engine 4 or 5 game, a frame limit or a post processing quality you change in the
 game's own menu may do nothing, or not all it should, until you restart the game.
