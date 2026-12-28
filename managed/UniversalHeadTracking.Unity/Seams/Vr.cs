@@ -552,6 +552,8 @@ namespace UniversalHeadTracking.Unity
 
         private void DrawGlass(CameraRig rig, Glass glass, Vector3 head, Quaternion turn, List<SceneCanvases.One> canvases, Action eachEye)
         {
+            // HDRP keeps the exposure and the last picture for each camera, so the eyes would go on from what the glass showed.
+            if (_hdrp != null) throw new NotSupportedException("a scope would change the eyes' exposure in a game on HDRP");
             RenderTexture into = _eyes.Glass(GlassPixels());
             // The HUD is on its panel for the eyes alone.
             foreach (SceneCanvases.One c in canvases) c.Transform.localScale = Vector3.zero;

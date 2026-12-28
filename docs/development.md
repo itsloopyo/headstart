@@ -600,8 +600,10 @@ where each eye sees the glass (`GlassAt`, handed to `Headset::GlassAt` in place 
 to `Headset::Show` with the eyes. The publishers draw it into both eyes, so the app needs to know nothing of it. In
 Unreal 4 and 5 the extra view is a `SceneCapture2D` (`scope_capture.cpp`), drawn with the exposure and colours the eye's
 own view came out with in the frame before (`view_settings.h`).
-In Unity the game's own cameras draw a third time, after both eyes, without the ones that draw the held gun or lay something over the picture, and without
-the HUD (`DrawGlass` in `Seams/Vr.cs` and in `vr.cpp`). A game whose module puts the picture together itself has no glass.
+In Unity the game's own cameras draw a third time, after both eyes, without the ones that draw the held gun or lay
+something over the picture, and without the HUD (`DrawGlass` in `Seams/Vr.cs` and in `vr.cpp`). A game on HDRP has
+no glass yet: HDRP keeps its exposure and last picture for each camera, so the eyes would go on from what the glass
+showed. A game whose module puts the picture together itself has none either.
 
 ## Where everything is
 

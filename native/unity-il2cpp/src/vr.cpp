@@ -14,6 +14,7 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "frame_hooks.h"
+#include "glass_cameras.h"
 #include "stereo_layers.h"
 #include "ui_blend.h"
 
@@ -440,13 +441,15 @@ bool Vr::DrawViews(const std::vector<il::Object*>& views, il::Object* into) {
 }
 
 void Vr::DrawGlass(const Glass& glass, const Vector3& from, const std::vector<il::Object*>& follow, const std::function<void()>& eachEye) {
+    // HDRP keeps the exposure and the last picture for each camera, so the eyes would go on from what the glass showed.
+    if (hdrp_) throw std::runtime_error("a scope would change the eyes' exposure in a game on HDRP");
     il::Object* const into = pictures_->Glass(vr_frames::GlassPixels());
     const float up = std::tan(glass.field / 2 / 57.29577951f);
     const float depth = calls_->Depth(follow.front());
     std::vector<il::Object*> seen;
     for (il::Object* c : views_) {
         if (rt_.Destroyed(c)) return;
-        if (GoesToEye(c, follow) && !Among(glass.held, c) && (c == follow.front() || calls_->Depth(c) < depth)) {
+        if (DrawsInGlass(Among(glass.held, c), GoesToEye(c, follow), c == follow.front(), calls_->Depth(c), depth)) {
             seen.push_back(c);
         } else if (stacks_ && calls_->ActiveAndEnabled(c) && stacks_->DrawnWithAnother(c)) {
             // URP draws what is stacked over a camera with it.

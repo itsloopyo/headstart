@@ -6,6 +6,7 @@
 
 #include "check.h"
 #include "frame_settings.h"
+#include "glass_cameras.h"
 #include "inside.h"
 #include "own_matrices.h"
 #include "vr_lean.h"
@@ -161,9 +162,18 @@ void InsideForScripts() {
     CHECK(!inside.ForScripts());
 }
 
+void SeenInGlass() {
+    CHECK(DrawsInGlass(false, true, true, 0, 0));    // the world
+    CHECK(DrawsInGlass(false, true, false, -5, 0));  // the sky behind it
+    CHECK(!DrawsInGlass(false, false, false, -5, 0));
+    CHECK(!DrawsInGlass(false, true, false, 3, 0));  // what is laid over the picture
+    CHECK(!DrawsInGlass(true, true, false, -5, 0));  // the gun in the player's hands
+}
+
 }  // namespace
 
 void RunVrTests() {
+    SeenInGlass();
     InsideForScripts();
     MatricesGivenBack();
     FrameSettingsBits();

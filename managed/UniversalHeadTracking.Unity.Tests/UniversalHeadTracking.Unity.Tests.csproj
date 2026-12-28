@@ -52,6 +52,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\LateCalls.cs" Link="UnderTest\LateCalls.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\TurnedOff.cs" Link="UnderTest\TurnedOff.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\OwnFields.cs" Link="UnderTest\OwnFields.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\GlassCameras.cs" Link="UnderTest\GlassCameras.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\SaidOnce.cs" Link="UnderTest\SaidOnce.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WorldCanvas.cs" Link="UnderTest\WorldCanvas.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\FirstPersonTurn.cs" Link="UnderTest\FirstPersonTurn.cs" />

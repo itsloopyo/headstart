@@ -221,11 +221,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// </summary>
         public bool Carries(Camera cam) => !cam.orthographic && !Tracks(cam) && cam.transform.IsChildOf(_camera.transform);
 
-        /// <summary>
-        /// Whether the camera draws a part of what is seen through a glass: the world and what lies behind it. The gun in the
-        /// player's hands ([weapon]), and what another camera lays over the picture, stand between the eye and the glass.
-        /// </summary>
-        public bool InGlass(Camera cam) => !cam.orthographic && !_weapons.Contains(cam) && (cam == _camera || (Tracks(cam) || Carries(cam)) && cam.depth < _camera.depth);
+        /// <summary>GlassCameras.Draws, for a camera of the game's.</summary>
+        public bool InGlass(Camera cam) => GlassCameras.Draws(cam.orthographic, _weapons.Contains(cam), Tracks(cam) || Carries(cam), cam == _camera, cam.depth, _camera.depth);
 
         /// <summary>
         /// The rig's camera sees through a lens that is centred where it looks and holds all the eye sees, for what the
