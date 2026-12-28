@@ -257,6 +257,9 @@ int wmain(int argc, wchar_t** argv) {
             else
                 std::printf("ISurface DrawFilledRect %d, DrawOutlinedRect %d, DrawLine %d, DrawPolyLine %d, DrawOutlinedCircle %d\n",
                             d.filledRect, d.outlinedRect, d.line, d.polyLine, d.outlinedCircle);
+            const int flush = uht::source::FindTextFlush(surface, methods, why);
+            if (flush < 0) std::printf("no ISurface::DrawFlushText: %s\n", why.c_str());
+            else std::printf("ISurface::DrawFlushText at slot %d\n", flush);
             const int slot = uht::source::FindCursorVisible(surface, methods);
             if (slot < 0) throw std::runtime_error("CMatSystemSurface has no single method shaped like IsCursorVisible()");
             std::printf("ISurface::IsCursorVisible at slot %d (RVA 0x%x)\n", slot, static_cast<unsigned>(methods[static_cast<std::size_t>(slot)] - surface.Base()));

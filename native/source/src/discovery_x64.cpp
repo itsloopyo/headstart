@@ -256,6 +256,11 @@ SurfaceFill FindSurfaceFill(const Image&, const std::vector<Va>&, std::string& w
     return {};
 }
 
+int FindTextFlush(const Image&, const std::vector<Va>&, std::string& why) {
+    why = Only32("The reticle of a game with portals");
+    return -1;
+}
+
 SurfaceDraws FindSurfaceDraws(const Image&, const std::vector<Va>&, std::string& why) {
     why = Only32("A crosshair the weapon draws on vgui's surface (Black Mesa)");
     return {};

@@ -126,6 +126,11 @@ struct SurfaceFill {
 };
 SurfaceFill FindSurfaceFill(const Image& surface, const std::vector<Va>& methods, std::string& why);
 
+// DrawFlushText(), as a slot: the surface keeps the letters it is given and draws them all at once when this is called. It
+// comes after DrawPrintText and DrawUnicodeChar, and PopMakeCurrent, which is just before the two DrawSetColor, calls it.
+// -1 with what was missing in `why`.
+int FindTextFlush(const Image& surface, const std::vector<Va>& methods, std::string& why);
+
 // filledRect -1 with what was missing in `why`.
 SurfaceDraws FindSurfaceDraws(const Image& surface, const std::vector<Va>& methods, std::string& why);
 

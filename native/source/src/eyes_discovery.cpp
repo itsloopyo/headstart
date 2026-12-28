@@ -257,6 +257,28 @@ ContextGetter FindGetRenderContext(const Image& materials, const std::vector<Va>
     return {};
 }
 
+namespace {
+
+// IMatRenderContext::Flush's slot, by the code of the context that draws at once.
+int FindFlush(const Image& materials, const std::vector<Va>& ofDirect) {
+#ifdef _WIN64
+    static_cast<void>(materials), static_cast<void>(ofDirect);
+    return -1;
+#else
+    constexpr std::size_t kFlush = 4;  // after AddRef, Release, BeginRender and EndRender
+    if (ofDirect.size() <= kFlush) return -1;
+    // push ebp; mov ebp, esp; mov ecx, [shaderapi]; mov eax, [ecx]; call [eax+FlushBufferedPrimitives]; cmp byte [ebp+8], 0;
+    // je past; the same three again; pop ebp; ret 4
+    const auto c = materials.Read<std::array<std::uint8_t, 39>>(ofDirect[kFlush]);
+    const auto is = [&](std::size_t at, std::initializer_list<std::uint8_t> bytes) { return std::equal(bytes.begin(), bytes.end(), c.begin() + at); };
+    const bool same = std::equal(c.begin() + 3, c.begin() + 17, c.begin() + 23);
+    return is(0, {0x55, 0x8B, 0xEC, 0x8B, 0x0D}) && is(9, {0x8B, 0x01, 0xFF, 0x90}) && is(17, {0x80, 0x7D, 0x08, 0x00, 0x74, 0x0E}) && same && is(37, {0x5D, 0xC2})
+               ? static_cast<int>(kFlush) : -1;
+#endif
+}
+
+}  // namespace
+
 CallQueue FindCallQueue(const Image& materials, std::string& why) {
     const auto only = [&](const char* type) {
         const std::vector<Va> tables = materials.Vtables(type);
@@ -300,6 +322,7 @@ CallQueue FindCallQueue(const Image& materials, std::string& why) {
         return {};
     }
     q.slot = slots.begin()->second;
+    q.flush = FindFlush(materials, ofDirect);
     if (q.queueVtable) return q;
     // Garry's Mod answers the queue itself. Each of the context's queued calls ends in the function that puts one in.
     std::map<Va, int> calls;

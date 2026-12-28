@@ -184,6 +184,9 @@ void Eyes::Queue(const Step& step) {
     functor.step = step;
     try {
         void* const context = Context();
+        // What came before is for the picture that is bound now. This is queued as the step is, where there is a queue.
+        if (found_.queue.flush >= 0 && (step.at == Step::At::ReticleBegins || step.at == Step::At::ReticleDone))
+            reinterpret_cast<void(__fastcall*)(UHT_THIS_TYPES, bool)>(static_cast<std::uintptr_t>(Slot(context, found_.queue.flush)))(UHT_ON(context), false);
         void* const queue = Answer(context, found_.queue.slot);
         if (!queue) {
             Run(step);

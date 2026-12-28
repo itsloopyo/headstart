@@ -431,6 +431,20 @@ SurfaceFill FindSurfaceFill(const Image& surface, const std::vector<std::uint32_
     return {static_cast<int>(*k + 1), static_cast<int>(rect)};
 }
 
+int FindTextFlush(const Image& surface, const std::vector<std::uint32_t>& methods, std::string& why) {
+    std::vector<std::optional<Walk>> walks;
+    const std::optional<std::size_t> k = FindSetColorPair(surface, methods, walks, why);
+    if (!k || !*k) return -1;
+    std::vector<std::size_t> found;
+    for (std::size_t i = *k + 4; i < walks.size(); ++i)
+        if (walks[*k - 1] && walks[*k - 1]->thisCalls.count(static_cast<std::uint32_t>(4 * i)) && walks[i - 2] && Pops(*walks[i - 2], 12) &&
+            walks[i - 1] && Pops(*walks[i - 1], 8) && walks[i] && Pops(*walks[i], 0))
+            found.push_back(i);
+    if (found.size() == 1) return static_cast<int>(found[0]);
+    why = "PopMakeCurrent (slot " + std::to_string(*k - 1) + ") calls " + std::to_string(found.size()) + " methods in DrawFlushText's place, not one";
+    return -1;
+}
+
 SurfaceDraws FindSurfaceDraws(const Image& surface, const std::vector<std::uint32_t>& methods, std::string& why) {
     std::vector<std::optional<Walk>> walks;
     const std::optional<std::size_t> found = FindSetColorPair(surface, methods, walks, why);

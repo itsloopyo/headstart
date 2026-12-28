@@ -271,6 +271,24 @@ void TestCallQueue() {
         CHECK(q.slot == 3 && q.queueVtable == queue && !q.enqueue);
         CHECK((q.contexts == std::vector<Va>{queued, direct}));
     }
+#ifndef _WIN64
+    {
+        // IMatRenderContext::Flush as Portal has it, as Left 4 Dead 2 has it, and one that calls another thing the second time.
+        const auto flush = [&](std::uint8_t second, bool nothing) {
+            Fake f;
+            const Va own = f.Code(field), none = f.Code(null), other = f.Code({0xC3});
+            const Bytes code{0x55, 0x8B, 0xEC, 0x8B, 0x0D, 0x44, 0x45, 0x12, 0x10, 0x8B, 0x01, 0xFF, 0x90, 0xCC, 0x01, 0, 0, 0x80, 0x7D, 0x08, 0x00, 0x74, 0x0E,
+                             0x8B, 0x0D, 0x44, 0x45, 0x12, 0x10, 0x8B, 0x01, 0xFF, 0x90, second, 0x01, 0, 0, 0x5D, 0xC2, 0x04, 0x00};
+            const Va drawn = f.Code(nothing ? Bytes{0xC2, 0x04, 0x00} : code);
+            f.Vtable(kQueued, {other, other, other, other, other, own}), f.Vtable(kDirect, {other, other, other, other, drawn, none});
+            f.Vtable(".?AVCCallQueueExternal@CMatQueuedRenderContext@@", {other});
+            const CallQueue q = FindCallQueue(f.Map(), why);
+            CHECK(q.slot == 5);
+            return q.flush;
+        };
+        CHECK(flush(0xCC, false) == 4 && flush(0xD0, false) == -1 && flush(0, true) == -1);
+    }
+#endif
     {
         // The queued context answers its own queue as well. The one for others is where the constructor puts that class.
         Fake f;

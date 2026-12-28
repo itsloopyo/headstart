@@ -2116,6 +2116,11 @@ __declspec(allocate(".text$uht")) const std::uint8_t kSurfaceSetColorByColor[] =
     0xFF, 0x50, 0x08,  // call [eax+8]
     0xC2, 0x04, 0x00,              // ret 4
 };
+__declspec(allocate(".text$uht")) const std::uint8_t kSurfacePopMakeCurrent[] = {
+    0x8B, 0x01,        // mov eax, [ecx]
+    0xFF, 0x50, 0x30,  // call [eax+0x30]
+    0xC2, 0x04, 0x00,  // ret 4
+};
 __declspec(allocate(".text$uht")) const std::uint8_t kSurfaceSetColor[] = {
     0x8A, 0x44, 0x24, 0x04,  // mov al, [esp+4]
     0x88, 0x41, 0x20,        // mov [ecx+0x20], al
@@ -2204,6 +2209,14 @@ void TestSurfaceDraws() {
     // What the backend's own mark draws with: DrawSetColor(int r, int g, int b, int a) and DrawFilledRect.
     const SurfaceFill fill = FindSurfaceFill(self, surface, why);
     CHECK(fill.setColor == 2 && fill.filledRect == 3);
+    CHECK(FindTextFlush(self, surface, why) < 0);
+    // Letters: PopMakeCurrent in slot 0 calls DrawFlushText in slot 12.
+    std::vector<std::uint32_t> letters = surface;
+    letters[0] = At(kSurfacePopMakeCurrent);
+    letters.insert(letters.end(), {At(kSurfacePops12), At(kSurfacePops8), At(kSurfaceNothing), At(kSurfaceNothing)});
+    CHECK(FindTextFlush(self, letters, why) == 12);
+    letters[11] = At(kSurfacePops16);
+    CHECK(FindTextFlush(self, letters, why) < 0 && why.find("DrawFlushText") != std::string::npos);
     // DrawPolyLine popping what DrawLine pops is not the layout.
     std::vector<std::uint32_t> wrong = surface;
     wrong[7] = At(kSurfacePops16);

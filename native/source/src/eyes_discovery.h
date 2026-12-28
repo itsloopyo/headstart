@@ -46,6 +46,9 @@ struct CallQueue {
     std::vector<Va> contexts;  // the vtables a context may have, checked before anything of it is called
     Va queueVtable = 0;        // of what GetCallQueue answers, whose slot 0 takes the functor; or
     Va enqueue = 0;            // a plain function of the queue and the functor
+    // IMatRenderContext::Flush(bool), or -1 where it does nothing or is not known. What is drawn with one material after
+    // another of the same is kept back until something else is drawn, by which time the picture it was for may have changed.
+    int flush = -1;
 };
 CallQueue FindCallQueue(const Image& materials, std::string& why);
 

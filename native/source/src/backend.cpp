@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include <algorithm>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -383,9 +385,31 @@ std::optional<source::ListCalls> FindListCalls(const source::RendererPush& push,
     }
 }
 
+// The surface keeps letters until it is told to draw them. Portal's crosshair is one, and its arcs are pictures.
+void TakeReticleInside(source::Eyes& eyes) {
+    std::function<void()> drawLetters = [] {};
+    try {
+        const char* name = nullptr;
+        void* const surface = source::VguiSurface(name);
+        const std::vector<source::Va> methods = SurfaceMethods(surface);
+        std::string why;
+        const int slot = source::FindTextFlush(SurfaceImage(), methods, why);
+        if (slot < 0) throw std::runtime_error(why);
+        const auto flush = reinterpret_cast<void(__thiscall*)(void*)>(static_cast<std::uintptr_t>(methods[static_cast<std::size_t>(slot)]));
+        drawLetters = [flush, surface] { flush(surface); };
+        log::Line("vr: the game's reticle goes round the aim mark in the headset, its letters by ISurface::DrawFlushText (slot %d)", slot);
+    } catch (const std::exception& e) {
+        log::Line("vr: what of the game's reticle is letters may stay on the HUD in the headset: %s", e.what());
+    }
+    source::InsideReticle([&eyes, drawLetters](bool begins) {
+        drawLetters();
+        return eyes.Reticle(begins);
+    });
+}
+
 // 3D and VR are extras on top of tracking, as collision is: a game without what they take goes on flat.
 void InstallEyes(const std::string& notDeep, const std::string& notInside, std::optional<source::ListCalls> lists,
-                 const source::PaintedCrosshair::Paint& hudPaint) {
+                 const source::PaintedCrosshair::Paint& hudPaint, bool reticleInside) {
     // A game that is not drawn in 3D can still have the player inside it, unless it says otherwise.
     std::string why = notInside.empty() ? std::string{} : notDeep;
     const auto found = [&]() -> std::optional<source::EyesFound> {
@@ -434,7 +458,7 @@ void InstallEyes(const std::string& notDeep, const std::string& notInside, std::
                 if (f->zoomPicture) log::Line("vr: what a zoom lays over the screen, at client RVA 0x%x, is to be left out in the headset", Rva(*g_client, f->zoomPicture));
                 else log::Line("vr: nothing that a zoom lays over the screen is left out in the headset: %s", hudPaint.vtable ? noPicture.c_str() : "no HUD panel's Paint is known");
                 source::Eyes& eyes = source::InstallEyes(*f, notInside);
-                source::InsideReticle([&eyes](bool begins) { return eyes.Reticle(begins); });
+                if (reticleInside) TakeReticleInside(eyes);
                 if (notDeep.empty()) feature::On("stereo");
                 else feature::Off("stereo", notDeep);
                 return;
@@ -560,7 +584,8 @@ void RunBackend(HMODULE self) {
     log::Line("backend: running, tracking %s", config.enable_on_startup ? "on" : "off until the toggle key");
     // After everything a player with 3D and VR off has, as it takes up to a second.
     std::optional<source::ListCalls> lists = FindListCalls(push, pushShape, notInside);
-    InstallEyes(notDeep, notInside, std::move(lists), crosshairs.painted.panel);
+    InstallEyes(notDeep, notInside, std::move(lists), crosshairs.painted.panel,
+                std::ranges::any_of(crosshairs.painted.paints, [](const source::PaintedCrosshair::Paint& p) { return p.what == "CHudPortalCrosshair::Paint"; }));
 }
 
 }  // namespace uht
