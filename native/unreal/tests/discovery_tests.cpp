@@ -1403,6 +1403,7 @@ forbid = ["*"]
                 // Loading, the intro and the menu, and not play (4).
                 CHECK(gated(1) && gated(2) && gated(3) && !gated(4));
                 CHECK(shippedProfile.firstPerson && !shippedProfile.firstPerson->spareBone.empty() && shippedProfile.firstPerson->keepOffWalls);
+                CHECK(shippedProfile.collision.complex);
                 CHECK(shippedProfile.firstPerson->nearClipM == 0.02);
                 // Not a moment that merely runs somewhere in the level.
                 CHECK(std::none_of(shippedProfile.firstPerson->thirdPersonWhile.begin(), shippedProfile.firstPerson->thirdPersonWhile.end(),

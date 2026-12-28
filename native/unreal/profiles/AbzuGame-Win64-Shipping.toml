@@ -75,6 +75,11 @@ third_person_while = [
     "<AbzuGameInstance>.IsMeditatingFromMenu()",
 ]
 
+# The rocks are seen to stick out of the simple shapes the engine keeps for them: against one in CoralReef the eye was
+# inside it, and with their own triangles it was not (2026-12-28).
+[collision]
+complex = true
+
 # The keys turn the diver's body and a button swims it the way it points, so the module swims it by the view.
 [[module]]
 name = "unreal.abzu.steering"
