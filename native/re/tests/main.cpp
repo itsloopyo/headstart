@@ -13,6 +13,7 @@ void RunEyePairTests();
 void RunLayerTurnsTests();
 void RunHudCoverTests();
 void RunHeadsetEffectsTests();
+void RunOffCentreTests();
 
 int main() {
     uht::test::Run("RunProfileTests", [] { RunProfileTests(); });
@@ -25,5 +26,6 @@ int main() {
     uht::test::Run("RunLayerTurnsTests", [] { RunLayerTurnsTests(); });
     uht::test::Run("RunHudCoverTests", [] { RunHudCoverTests(); });
     uht::test::Run("RunHeadsetEffectsTests", [] { RunHeadsetEffectsTests(); });
+    uht::test::Run("RunOffCentreTests", [] { RunOffCentreTests(); });
     return uht::test::Tally();
 }

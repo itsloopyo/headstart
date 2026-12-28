@@ -188,4 +188,16 @@ std::uintptr_t FindClear() {
     return found.front();
 }
 
+std::uintptr_t FindMatrices(std::uintptr_t update, std::uintptr_t view, std::uintptr_t projection) {
+    constexpr int kDeep = 2;
+    std::vector<std::uintptr_t> under = CallsUnder(update, kDeep), found;
+    under.push_back(update);
+    for (const std::uintptr_t f : under) {
+        const std::vector<std::uintptr_t> calls = CallsOf(f);
+        if (std::ranges::count(calls, view) && std::ranges::count(calls, projection) && !std::ranges::count(found, f)) found.push_back(f);
+    }
+    if (found.size() != 1) throw std::runtime_error("the function that fills in a scene layer's matrices was found " + std::to_string(found.size()) + " times");
+    return found.front();
+}
+
 }  // namespace uht::re::code

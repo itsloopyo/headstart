@@ -32,4 +32,8 @@ std::uintptr_t FindLayerAbove(const void* type);
 // (list, target, float[4] colour, bool). Throws where not exactly one is found.
 std::uintptr_t FindClear();
 
+// The function under `update`, a scene layer's own, that fills in the layer's matrices: the one that calls both `view` and
+// `projection`, which answer its camera's. Throws where not exactly one is found.
+std::uintptr_t FindMatrices(std::uintptr_t update, std::uintptr_t view, std::uintptr_t projection);
+
 }  // namespace uht::re::code

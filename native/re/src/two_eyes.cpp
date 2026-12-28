@@ -18,6 +18,7 @@
 #include "engine_code.h"
 #include "feature_log.h"
 #include "layer_turns.h"
+#include "off_centre.h"
 #include "paths.h"
 
 namespace uht::re {
@@ -127,11 +128,14 @@ void* OnSceneAbove(void* layer) {
 }
 
 ReadFn g_view = nullptr, g_projection = nullptr;
+// What a thread was last answered for an eye.
+thread_local std::optional<Mat4> t_view, t_projection;
 
 void* OnView(void* camera, void* out, void* c, void* d) {
     void* const answer = g_view(camera, out, c, d);
     if (t_eye && camera == g_frame.camera) {
         *static_cast<Mat4*>(out) = eyes::Times(*static_cast<Mat4*>(out), g_frame.view[t_eye - 1]);
+        t_view = *static_cast<Mat4*>(out);
     }
     return answer;
 }
@@ -140,8 +144,24 @@ void* OnProjection(void* camera, void* out, void* c, void* d) {
     void* const answer = g_projection(camera, out, c, d);
     if (t_eye && camera == g_frame.camera && g_frame.edges[t_eye - 1]) {
         eyes::SetEdges(*static_cast<Mat4*>(out), *g_frame.edges[t_eye - 1]);
+        t_projection = *static_cast<Mat4*>(out);
     }
     return answer;
+}
+
+void (*g_matrices)(void* layer) = nullptr;
+OffCentre g_offCentre;  // within an eye's turn
+
+void OnMatrices(void* layer) {
+    t_view.reset();
+    t_projection.reset();
+    g_matrices(layer);
+    if (!t_eye || !t_view || !t_projection) return;
+    const bool looked = g_offCentre.Looked();
+    g_offCentre.Give({static_cast<float*>(layer), OffCentre::kFloats}, t_eye - 1, *t_view, *t_projection);
+    if (!looked && g_offCentre.Looked())
+        log::Line("vr: the engine leaves the off-centre part of an eye's picture out of %zu of a scene layer's matrices, and is given it back%s", g_offCentre.Places(),
+                  g_offCentre.Places() ? "" : ". With none found, its TAA leaves halos");
 }
 
 template <int Slot>
@@ -499,12 +519,14 @@ void TwoEyes::HookCamera(void* layer) {
     const auto typeOf = reinterpret_cast<const void* (*)(void*)>((*static_cast<void***>(layer))[kTypeSlot]);
     void* const above = reinterpret_cast<void*>(code::FindLayerAbove(typeOf(layer)));
     void* const clear = reinterpret_cast<void*>(code::FindClear());
-    if (MH_CreateHook(view, reinterpret_cast<void*>(&OnView), reinterpret_cast<void**>(&g_view)) != MH_OK ||
+    void* const matrices = reinterpret_cast<void*>(code::FindMatrices(update, reinterpret_cast<std::uintptr_t>(view), reinterpret_cast<std::uintptr_t>(projection)));
+    if (MH_CreateHook(matrices, reinterpret_cast<void*>(&OnMatrices), reinterpret_cast<void**>(&g_matrices)) != MH_OK || MH_QueueEnableHook(matrices) != MH_OK ||
+        MH_CreateHook(view, reinterpret_cast<void*>(&OnView), reinterpret_cast<void**>(&g_view)) != MH_OK ||
         MH_CreateHook(projection, reinterpret_cast<void*>(&OnProjection), reinterpret_cast<void**>(&g_projection)) != MH_OK ||
         MH_CreateHook(above, reinterpret_cast<void*>(&OnSceneAbove), reinterpret_cast<void**>(&g_sceneAbove)) != MH_OK || MH_QueueEnableHook(above) != MH_OK ||
         MH_CreateHook(clear, reinterpret_cast<void*>(&OnClear), reinterpret_cast<void**>(&g_clear)) != MH_OK || MH_QueueEnableHook(clear) != MH_OK ||
         MH_QueueEnableHook(view) != MH_OK || MH_QueueEnableHook(projection) != MH_OK || MH_ApplyQueued() != MH_OK)
-        throw std::runtime_error("the functions a scene layer has its camera's view and projection from, or the ones that answer the scene above a layer and clear a target, could not be hooked");
+        throw std::runtime_error("the functions a scene layer has its camera's view and projection from, or the ones that fill in its matrices, answer the scene above a layer and clear a target, could not be hooked");
     const auto from = [](void* f) { return static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(f) - rt::Game().base); };
     log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx, the scene above a layer is answered at exe+%llx, and a target is cleared at exe+%llx", from(view), from(projection), from(above), from(clear));
 }
