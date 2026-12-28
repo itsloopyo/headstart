@@ -6,6 +6,7 @@
 
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{fence, AtomicU32, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use openxr::Fovf;
 use windows::core::Interface;
@@ -183,17 +184,24 @@ impl Game {
         self.view.as_ref()
     }
 
-    /// Where the head is. None while HeadStart has not said so, or is writing it.
+    /// Where the head is. None while HeadStart has not said so.
     pub fn view(&mut self) -> Option<View> {
         let block = self.look()?;
-        let before = block.word(2).load(Ordering::Acquire);
-        let mut copy = [0u8; VIEW_BYTES];
-        for (i, bytes) in copy.chunks_exact_mut(4).enumerate() {
-            bytes.copy_from_slice(&block.word(i).load(Ordering::Relaxed).to_le_bytes());
+        // As a game does (`ViewReader::Newest`): what was read while HeadStart wrote is read again.
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let before = block.word(2).load(Ordering::Acquire);
+            let mut copy = [0u8; VIEW_BYTES];
+            for (i, bytes) in copy.chunks_exact_mut(4).enumerate() {
+                bytes.copy_from_slice(&block.word(i).load(Ordering::Relaxed).to_le_bytes());
+            }
+            fence(Ordering::Acquire);
+            if before % 2 == 0 && block.word(2).load(Ordering::Relaxed) == before {
+                return View::parse(&copy);
+            }
+            assert!(Instant::now() < end, "HeadStart never finished writing where the head is");
+            std::thread::yield_now();
         }
-        fence(Ordering::Acquire);
-        let after = block.word(2).load(Ordering::Relaxed);
-        (before == after && before % 2 == 0).then(|| View::parse(&copy))?
     }
 
     /// The picture that HeadStart is reading.

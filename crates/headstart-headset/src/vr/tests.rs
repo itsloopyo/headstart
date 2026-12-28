@@ -152,6 +152,32 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+#[test]
+fn a_game_that_looks_while_the_head_is_written_still_learns_where_it_is() {
+    let process = Process::new();
+    let pid = process.id();
+    let mut game = Game::new(pid, software_card(), EYE, PANEL);
+    let eye = share::Eye { from_head: Posef::IDENTITY, fov: FOV[0] };
+    let view = share::View { up: true, id: 1, head: Posef::IDENTITY, eyes: [eye, eye], panel: Quaternionf::IDENTITY, size: EYE };
+    let block = share::ViewBlock::make(pid).unwrap();
+    block.show(&view);
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let done = &done;
+        s.spawn(move || {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                for _ in 0..50 {
+                    block.show(&view);
+                }
+                std::thread::yield_now();
+            }
+        });
+        let missed = (0..20_000).filter(|_| game.view().is_none()).count();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(missed, 0);
+    });
+}
+
 fn all(size: (u32, u32), rgba: [u8; 4]) -> Pixels {
     Pixels { width: size.0, height: size.1, rgba: vec![rgba; (size.0 * size.1) as usize] }
 }
