@@ -81,9 +81,21 @@ namespace UniversalHeadTracking.Unity.Tests
         public void Fog_goes_by_the_eyes_own_lens_and_a_centred_one_is_left_to_the_game()
         {
             Assert.Contains("EyeLenses.Patch(types);", Method("Seams/TemporalEffects.cs", "public TemporalEffects("));
-            Assert.Matches(@"else if \(from\.GetComponent<Camera>\(\) is Camera cam && OffCentre\(cam\)\) value = Corners\(cam\);",
+            Assert.Matches(@"else if \(CameraOf\(from\) is Camera cam && OffCentre\(cam\)\) value = Corners\(cam\);",
                 Method("Seams/EyeLenses.cs", "void SetMatrix(Material material, int id"));
             Assert.Contains("(lens.m02 != 0f || lens.m12 != 0f)", Method("Seams/EyeLenses.cs", "bool OffCentre("));
+        }
+
+        // A wall beside the player was shaded as though it leaned, the other way in each eye.
+        [Fact]
+        public void Ambient_shadows_go_by_the_eyes_own_lens_and_a_centred_one_is_left_to_the_game()
+        {
+            string body = Method("Seams/EyeLenses.cs", "Vector4 View(int id, Vector4 value");
+            Assert.StartsWith("if (!EyeDrawing.Any ||", body.TrimStart());
+            Assert.Contains("!OffCentre(cam)) return value;", body);
+            Assert.Contains("_drawing = cam;", Method("Seams/EyeLenses.cs", "void BeforeCamera("));
+            // Kept past VR, it was a camera that a level load had destroyed.
+            Assert.Contains("EyeLenses.Release();", Method("Seams/TemporalEffects.cs", "void Release()"));
         }
 
         // Firewatch works its fog out before the eyes are drawn.

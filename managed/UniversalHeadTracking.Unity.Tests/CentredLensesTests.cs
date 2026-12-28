@@ -21,6 +21,14 @@ namespace UniversalHeadTracking.Unity.Tests
 
             private void PrepareFogParameters(Camera cam) { }
 
+            private void UpdateShaderProperties() { }
+
+            private void UpdateMaterialProperties() { }
+
+            private void UpdateMaterialPropertiesRG(int cameraData) { }
+
+            private static void UpdateGlobalShaderConstants(Camera camera) { }
+
             public void Other() { }
         }
 
@@ -30,9 +38,14 @@ namespace UniversalHeadTracking.Unity.Tests
         [InlineData("TacFogPostEffect", "OnRenderImage")]
         [InlineData("vgStylisticFog", "PrepareFogParameters")]
         [InlineData("vgDeferredGlobalFog", "PrepareFogParameters")]
-        public void A_games_fog_is_reached_where_it_works_out_the_corners(string fog, string method)
+        [InlineData("HBAO", "UpdateShaderProperties")]
+        [InlineData("HorizonBasedAmbientOcclusion.Universal.HBAORendererFeature.HBAORenderPass", "UpdateMaterialProperties")]
+        [InlineData("HorizonBasedAmbientOcclusion.Universal.HBAORendererFeature.HBAORenderPass", "UpdateMaterialPropertiesRG")]
+        [InlineData("AmplifyOcclusionBase", "UpdateGlobalShaderConstants")]
+        [InlineData("AmplifyOcclusion.AmplifyOcclusionCommon", "UpdateGlobalShaderConstants")]
+        public void An_effect_is_reached_where_it_works_out_what_the_camera_sees(string fog, string method)
         {
-            Assert.Equal(new[] { method }, CentredLenses.In(name => name == fog ? typeof(Fog) : null).Select(m => m.Name));
+            Assert.Contains(method, CentredLenses.In(name => name == fog ? typeof(Fog) : null).Select(m => m.Name));
         }
 
         [Fact]
@@ -70,6 +83,32 @@ namespace UniversalHeadTracking.Unity.Tests
                 Assert.Equal(ends[i][0], x, 4);
                 Assert.Equal(ends[i][1], y, 4);
             }
+        }
+
+        // The effects' own, from a field of view and a shape: some with up and down the other way round.
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(-1f)]
+        public void The_view_of_a_centred_lens_is_the_effects_own(float up)
+        {
+            const float tan = 0.7f, across = 1.12f;
+            float x = 2f * across, y = up * 2f * tan, z = -across, w = up * -tan;
+            CentredLenses.View(ref x, ref y, ref z, ref w, 1f / across, 0f, 1f / tan, 0f);
+            Assert.Equal(new[] { 2f * across, up * 2f * tan, -across, up * -tan }, new[] { x, y, z, w });
+        }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(-1f)]
+        public void The_view_of_an_eye_begins_and_ends_where_its_lens_does(float up)
+        {
+            const float left = -1.4f, right = 0.84f, top = 1.03f, bottom = -1.14f;
+            float x = 1f, y = up, z = 0f, w = 0f;
+            CentredLenses.View(ref x, ref y, ref z, ref w, 2f / (right - left), (right + left) / (right - left), 2f / (top - bottom), (top + bottom) / (top - bottom));
+            Assert.Equal(left, z, 4);
+            Assert.Equal(right, x + z, 4);
+            Assert.Equal(up * bottom, w, 4);
+            Assert.Equal(up * top, y + w, 4);
         }
     }
 }

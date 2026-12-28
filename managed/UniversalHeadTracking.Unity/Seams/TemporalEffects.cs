@@ -372,6 +372,7 @@ namespace UniversalHeadTracking.Unity
         public void Release()
         {
             _eyes.End();
+            EyeLenses.Release();
             foreach (Held h in _held)
             {
                 if (h.On != null && Equals(h.Member.Get(h.On), h.Member.Instead)) h.Member.Set(h.On, h.Was);

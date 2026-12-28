@@ -44,35 +44,53 @@ namespace UniversalHeadTracking.Unity
             }
         }
 
-        private static IEnumerable<CodeInstruction> Through(IEnumerable<CodeInstruction> instructions, MethodBase original)
+        private static IEnumerable<CodeInstruction> Through(IEnumerable<CodeInstruction> instructions, ILGenerator il, MethodBase original)
         {
-            // The camera it is handed, or the effect, which sits on one.
-            int from = Array.FindIndex(original.GetParameters(), p => p.ParameterType == typeof(Camera)) + 1;
+            // The camera it is handed, or else the effect. A static method without a camera, -1, is left alone.
+            int from = Array.FindIndex(original.GetParameters(), p => p.ParameterType == typeof(Camera)) + (original.IsStatic ? 0 : 1);
             foreach (CodeInstruction i in instructions)
             {
-                MethodInfo ours = i.operand is MethodInfo called ? Instead(called) : null;
-                if (ours == null)
+                Type[] takes = i.operand is MethodInfo called && from >= 0 && Hands(called) ? Array.ConvertAll(called.GetParameters(), p => p.ParameterType) : null;
+                if (takes == null)
                 {
                     yield return i;
                     continue;
                 }
-                // What jumps to the call has to find it on the stack as well.
+                var code = new List<CodeInstruction>();
                 var load = new CodeInstruction(OpCodes.Ldarg_S, (byte)from);
-                load.labels.AddRange(i.labels);
-                i.labels.Clear();
-                yield return load;
-                i.opcode = OpCodes.Call;
-                i.operand = ours;
-                yield return i;
+                if (takes[1] == typeof(Matrix4x4))
+                {
+                    code.Add(load);
+                    code.Add(new CodeInstruction(OpCodes.Call, Ours(nameof(SetMatrix), typeof(Material), takes[0], takes[1], typeof(object))));
+                }
+                else
+                {
+                    LocalBuilder value = il.DeclareLocal(takes[1]);
+                    code.Add(new CodeInstruction(OpCodes.Stloc, value));
+                    code.Add(new CodeInstruction(OpCodes.Dup));
+                    code.Add(new CodeInstruction(OpCodes.Ldloc, value));
+                    code.Add(load);
+                    code.Add(new CodeInstruction(OpCodes.Call, Ours(nameof(View), takes[0], takes[1], typeof(object))));
+                    code.Add(new CodeInstruction(i.opcode, i.operand));
+                }
+                code[0].labels.AddRange(i.labels);
+                foreach (CodeInstruction c in code) yield return c;
             }
         }
 
-        private static MethodInfo Instead(MethodInfo called)
+        // Hands a shader something by its name or number.
+        private static bool Hands(MethodInfo called)
         {
-            if (called.DeclaringType != typeof(Material) || called.Name != "SetMatrix") return null;
-            return typeof(EyeLenses).GetMethod(nameof(SetMatrix), BindingFlags.NonPublic | BindingFlags.Static, null,
-                new[] { typeof(Material), called.GetParameters()[0].ParameterType, typeof(Matrix4x4), typeof(Component) }, null);
+            ParameterInfo[] takes = called.GetParameters();
+            if (takes.Length != 2 || (takes[0].ParameterType != typeof(int) && takes[0].ParameterType != typeof(string))) return false;
+            Type value = takes[1].ParameterType;
+            return called.DeclaringType == typeof(Material) && called.Name == "SetMatrix" && value == typeof(Matrix4x4)
+                || (called.Name == "SetVector" || called.Name == "SetGlobalVector") && value == typeof(Vector4)
+                || called.Name == "SetVectorArray" && takes[0].ParameterType == typeof(int) && value == typeof(Vector4[]);
         }
+
+        private static MethodInfo Ours(string name, params Type[] takes) =>
+            typeof(EyeLenses).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static, null, takes, null);
 
         // By themselves, as a game without these effects may be built without them. Not in the stubs the host builds against.
         private static class Gpu
@@ -82,19 +100,43 @@ namespace UniversalHeadTracking.Unity
             public static readonly Func<string, int> Id = (Func<string, int>)Delegate.CreateDelegate(
                 typeof(Func<string, int>), typeof(Shader).GetMethod("PropertyToID", new[] { typeof(string) }));
             public static readonly int Corners = Id(CentredLenses.FogCorners);
+            public static readonly int[] Views = Array.ConvertAll(CentredLenses.Views, name => Id(name));
         }
 
-        private static void SetMatrix(Material material, string name, Matrix4x4 value, Component from) => SetMatrix(material, Gpu.Id(name), value, from);
+        private static void SetMatrix(Material material, string name, Matrix4x4 value, object from) => SetMatrix(material, Gpu.Id(name), value, from);
 
-        private static void SetMatrix(Material material, int id, Matrix4x4 value, Component from)
+        private static void SetMatrix(Material material, int id, Matrix4x4 value, object from)
         {
             if (id == Gpu.Corners)
             {
                 if (!EyeDrawing.Any) Early.Add(material);
-                else if (from.GetComponent<Camera>() is Camera cam && OffCentre(cam)) value = Corners(cam);
+                else if (CameraOf(from) is Camera cam && OffCentre(cam)) value = Corners(cam);
             }
             Gpu.SetMatrix(material, id, value);
         }
+
+        private static Vector4 View(string name, Vector4 value, object from) => View(Gpu.Id(name), value, from);
+
+        private static Vector4 View(int id, Vector4 value, object from)
+        {
+            if (!EyeDrawing.Any || Array.IndexOf(Gpu.Views, id) < 0) return value;
+            if (!(CameraOf(from) is Camera cam) || !OffCentre(cam)) return value;
+            Matrix4x4 lens = cam.projectionMatrix;
+            CentredLenses.View(ref value.x, ref value.y, ref value.z, ref value.w, lens.m00, lens.m02, lens.m11, lens.m12);
+            return value;
+        }
+
+        // The effect fills it anew for each camera, with a second one for Unity's own VR.
+        private static Vector4[] View(int id, Vector4[] value, object from)
+        {
+            value[0] = View(id, value[0], from);
+            return value;
+        }
+
+        // A render pass is on no camera, and draws for the one that is being drawn.
+        private static Camera CameraOf(object from) => from as Camera ?? (from is Component on ? on.GetComponent<Camera>() : MemberPath.IsNull(_drawing) ? null : _drawing);
+
+        private static Camera _drawing;
 
         private static bool OffCentre(Camera cam)
         {
@@ -120,12 +162,16 @@ namespace UniversalHeadTracking.Unity
             return rows;
         }
 
+        /// <summary>After the frame's last eye.</summary>
+        public static void Release() => _drawing = null;
+
         /// <summary>
         /// A camera is about to draw, with the lens of the eye on it if it draws for one. What was worked out ahead has to
         /// be told of a centred lens too: a scope's glass is drawn after the eyes, and would have the last one's.
         /// </summary>
         public static void BeforeCamera(Camera cam)
         {
+            _drawing = cam;
             if (Early.Count == 0 || !EyeDrawing.Any || cam.orthographic) return;
             Matrix4x4 corners = Corners(cam);
             foreach (Material m in Early)
