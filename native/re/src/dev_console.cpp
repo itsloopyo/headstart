@@ -4,8 +4,10 @@
 #include "dev_console.h"
 
 #include <Windows.h>
+#include <DbgHelp.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -834,11 +836,57 @@ void RunConsoleFile(void* ctx, rt::Scene& scene) {
     }
 }
 
+LPTOP_LEVEL_EXCEPTION_FILTER g_logged = nullptr;
+
+void NameOfType(const rt::Type* type, char* out, std::size_t size) {
+    std::snprintf(out, size, "%s", rt::Tdb::Get().FullName(*type).c_str());
+}
+
+bool NameOf(void* object, char* out, std::size_t size) {
+    __try {
+        NameOfType(RT_SEH_TYPE(object), out, size);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// What the registers of a crash point at, each with the render layers above it, and a dump beside the console.
+LONG WINAPI OnCrash(EXCEPTION_POINTERS* info) {
+    // Every render thread may meet the same fault at once.
+    static std::atomic_flag said;
+    if (said.test_and_set()) Sleep(INFINITE);
+    const CONTEXT& c = *info->ContextRecord;
+    const struct { const char* name; DWORD64 at; } registers[] = {
+        {"rax", c.Rax}, {"rbx", c.Rbx}, {"rcx", c.Rcx}, {"rdx", c.Rdx}, {"rsi", c.Rsi}, {"rdi", c.Rdi}, {"rbp", c.Rbp}, {"r8", c.R8},
+        {"r9", c.R9},   {"r12", c.R12}, {"r13", c.R13}, {"r14", c.R14}, {"r15", c.R15}};
+    constexpr std::size_t kLayerAbove = 0x40;
+    for (const auto& r : registers) {
+        std::uintptr_t at = static_cast<std::uintptr_t>(r.at);
+        char name[128];
+        log::Line("dev: crash: %s = %p", r.name, reinterpret_cast<void*>(at));
+        for (int up = 0; up < 8 && at && NameOf(reinterpret_cast<void*>(at), name, sizeof name); ++up) {
+            log::Line("dev: crash:   %d up: %p %s", up, reinterpret_cast<void*>(at), name);
+            if (!rt::SafeRead(at + kLayerAbove, &at, sizeof at)) break;
+        }
+    }
+    camera::SayEyes();
+    const HANDLE file = CreateFileW((g_dir + L"\\crash.dmp").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION why{GetCurrentThreadId(), info, FALSE};
+        const BOOL wrote = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpWithIndirectlyReferencedMemory, &why, nullptr, nullptr);
+        log::Line("dev: crash: the dump %s", wrote ? "is written" : "was not written");
+        CloseHandle(file);
+    }
+    return g_logged ? g_logged(info) : EXCEPTION_CONTINUE_SEARCH;
+}
+
 }  // namespace
 
 void Start(const std::wstring& dir) {
     g_dir = dir;
     ::cameraunlock::diagnostics::InstallCrashHandler();
+    g_logged = SetUnhandledExceptionFilter(&OnCrash);
 }
 
 std::string CodeName(std::uintptr_t at) {
