@@ -76,6 +76,29 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Contains("Matrix4x4 lens = cam.projectionMatrix;", body);
         }
 
+        // The Forest's fog was worked out for a centred lens in a headset, whose lenses are off centre.
+        [Fact]
+        public void Fog_goes_by_the_eyes_own_lens_and_a_centred_one_is_left_to_the_game()
+        {
+            Assert.Contains("EyeLenses.Patch(types);", Method("Seams/TemporalEffects.cs", "public TemporalEffects("));
+            Assert.Matches(@"else if \(from\.GetComponent<Camera>\(\) is Camera cam && OffCentre\(cam\)\) value = Corners\(cam\);",
+                Method("Seams/EyeLenses.cs", "void SetMatrix(Material material, int id"));
+            Assert.Contains("(lens.m02 != 0f || lens.m12 != 0f)", Method("Seams/EyeLenses.cs", "bool OffCentre("));
+        }
+
+        // Firewatch works its fog out before the eyes are drawn.
+        [Fact]
+        public void Fog_worked_out_ahead_is_told_of_each_eye_as_it_draws()
+        {
+            string host = Method("Host.cs", "void BeforeCameraRender(Camera cam)");
+            Assert.True(host.IndexOf("r.OnPreRender(c)", StringComparison.Ordinal) is int eye && eye >= 0
+                && eye < host.IndexOf("h._vr.BeforeCamera(c), cam", StringComparison.Ordinal), "the eye's lens is not on yet");
+            Assert.Contains("EyeLenses.BeforeCamera(cam);", Method("Seams/Vr.cs", "void BeforeCamera(Camera cam)"));
+            Assert.Contains("if (!EyeDrawing.Any) Early.Add(material);", Method("Seams/EyeLenses.cs", "void SetMatrix(Material material, int id"));
+            // Not only for a lens that is off centre: a scope's glass is drawn after the eyes and had the right eye's fog.
+            Assert.Contains("if (Early.Count == 0 || !EyeDrawing.Any || cam.orthographic) return;", Method("Seams/EyeLenses.cs", "void BeforeCamera("));
+        }
+
         [Fact]
         public void The_dirt_on_a_lens_is_off_in_a_headset()
         {

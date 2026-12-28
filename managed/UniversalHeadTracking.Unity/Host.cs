@@ -517,7 +517,7 @@ namespace UniversalHeadTracking.Unity
                 throw;
             }
             InStereo((s, c) => s.BeforeCamera(c), cam);
-            if (_vr.Up) InVr(h => h._vr.BeforeCamera());
+            if (_vr.Up) InVr((h, c) => h._vr.BeforeCamera(c), cam);
         }
 
         private void AfterCameraRender(Camera cam)

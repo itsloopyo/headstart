@@ -398,9 +398,10 @@ namespace UniversalHeadTracking.Unity
         }
 
         /// <summary>Before each camera draws.</summary>
-        public void BeforeCamera()
+        public void BeforeCamera(Camera cam)
         {
             if (_screen.Rests) _pipelineUi?.Take();
+            EyeLenses.BeforeCamera(cam);
         }
 
         // What URP does for the camera that stands in for the scene's may leave something on the screen (the game's

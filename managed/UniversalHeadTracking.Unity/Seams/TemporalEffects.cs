@@ -152,6 +152,7 @@ namespace UniversalHeadTracking.Unity
             Patch(harmony, types.Find("CameraExtension")?.GetMethod("GetProjectionExtents", new[] { typeof(Camera), typeof(float), typeof(float) }), nameof(ExtentsOfEye));
             MethodInfo haze = VolumetricLights.In(types.Find);
             if (vr) Patch(harmony, haze, nameof(HazeOfEye), before: true);
+            EyeLenses.Patch(types);
             foreach (MethodInfo pass in MotionBlurs.In(types.Find)) Patch(harmony, pass, nameof(NoBlur), before: true);
             foreach (MethodInfo pass in vr ? LensPasses.In(types.Find) : new List<MethodInfo>()) Patch(harmony, pass, nameof(NoLensPass), before: true);
             for (int i = 0; vr && i < Lens.GetLength(0); i++) Patch(harmony, types.Find(Lens[i, 0]), Lens[i, 1], nameof(NoLens));

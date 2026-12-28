@@ -20,11 +20,14 @@ namespace UniversalHeadTracking.Unity
         private readonly CarriedHold _carriedHold = new CarriedHold(1f);
 
         // What VR throws turns it off for good, and the game's frame goes on.
-        private void InVr(Action<Host> step)
+        private void InVr(Action<Host> step) => InVr((h, s) => s(h), step);
+
+        // The step is handed its argument for the same reason as EachRig's.
+        private void InVr<T>(Action<Host, T> step, T arg)
         {
             try
             {
-                step(this);
+                step(this, arg);
             }
             catch (Exception e)
             {

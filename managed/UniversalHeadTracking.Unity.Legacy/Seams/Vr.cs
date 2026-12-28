@@ -49,7 +49,7 @@ namespace UniversalHeadTracking.Unity
         public bool StillDraws(CameraRig rig) => throw new NotSupportedException();
         public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Glass? glass, Action eachEye) => throw new NotSupportedException();
         public static float GlassField(float field, bool through, bool aiming, float setting) => throw new NotSupportedException();
-        public void BeforeCamera() => throw new NotSupportedException();
+        public void BeforeCamera(Camera cam) => throw new NotSupportedException();
         public static string RefusePipeline(string name) => throw new NotSupportedException();
         public static Quaternion Level(Quaternion camera, Vector3 up, bool hasAim) => throw new NotSupportedException();
 
