@@ -1463,7 +1463,7 @@ bool LooksThroughGlass(const Roots& roots, const vr::View& view, const std::arra
     auto glass = headset::GlassAt(eyes, head.at, aimed, cu::QuatFromEulerDeg(along.Pitch, along.Yaw, along.Roll), cmPerMetre);
     if (!glass[0].shown) return false;
     for (vr::Glass& one : glass) one.cross = g.profile.vr.glassCross;
-    g_stereo->Magnify(roots.pawn, clean, along, static_cast<float>(2 * std::atan(vr::GlassLens(times)) * ::cameraunlock::math::kRadToDeg), glass, viewInfo);
+    g_stereo->Magnify(roots.pawn, clean, along, vr::GlassFovDeg(times), glass, viewInfo);
     return true;
 }
 

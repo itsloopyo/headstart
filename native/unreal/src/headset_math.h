@@ -128,32 +128,6 @@ int SetLens(std::span<std::uint8_t> bytes, const foreground::Lens& lens) {
     return found;
 }
 
-// The glass before the aim, as each eye has it. `head` is where the head is, `aimed` a point the shot goes to and `clean` the
-// way the clean camera is turned, by which the picture in the glass is upright.
-inline std::array<vr::Glass, 2> GlassAt(const std::array<Place, 2>& eyes, const cu::FVector& head, const cu::FVector& aimed, const cu::FQuat4d& clean,
-                                        double cmPerMetre) {
-    const cu::FVector to{aimed.X - head.X, aimed.Y - head.Y, aimed.Z - head.Z};
-    const double away = std::hypot(to.X, to.Y, to.Z);
-    if (!(away > 1)) return {};
-    std::array<vr::Glass, 2> glass;
-    for (std::size_t i = 0; i < 2; ++i) {
-        const cu::FQuat4d back = cu::QuatInv(eyes[i].turn);
-        const auto seen = [&](const cu::FVector& v, double by) {
-            const cu::FVector t = cu::QuatRotateVec(back, v);
-            return vr::Vec{static_cast<float>(t.Y / by), static_cast<float>(t.Z / by), static_cast<float>(-t.X / by)};
-        };
-        const cu::FVector& at = eyes[i].at;
-        glass[i] = vr::GlassAt(seen({at.X - head.X, at.Y - head.Y, at.Z - head.Z}, cmPerMetre), seen(to, away), seen(cu::QuatRotateVec(clean, {0, 1, 0}), 1),
-                               seen(cu::QuatRotateVec(clean, {0, 0, 1}), 1));
-    }
-    return glass;
-}
-
-// The way that looks along `ahead`, a unit vector, and is tipped to the side as `clean` is.
-inline cu::FRotator Along(const cu::FVector& ahead, const cu::FRotator& clean) {
-    return {std::asin(std::clamp(ahead.Z, -1.0, 1.0)) * ::cameraunlock::math::kRadToDeg, std::atan2(ahead.Y, ahead.X) * ::cameraunlock::math::kRadToDeg, clean.Roll};
-}
-
 // A value put into the settings a view is made from, `at` bytes into them.
 struct Planted {
     std::size_t at = 0;

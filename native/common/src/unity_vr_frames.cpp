@@ -391,7 +391,7 @@ float GlassField(float field, bool through, bool aiming, float setting) {
         if (through) log::Line("vr: the player looks through a scope: the game's view is %.1f degrees, and %.1f without the zoom", field, g_zoom.Unzoomed());
         else log::Line("vr: the scope is down, after magnifying %.1f times at most", std::exchange(g_mostTimes, 1.0));
     }
-    return vr::KeepsGlass(g_slowGlass, times > 1, g_reader, g_frame.view, NowMs()) ? 2 * std::atan(vr::GlassLens(times)) * 57.29577951f : 0;
+    return vr::KeepsGlass(g_slowGlass, times > 1, g_reader, g_frame.view, NowMs()) ? vr::GlassFovDeg(times) : 0;
 }
 
 int GlassPixels() { return vr::GlassPixels(g_frame.view); }

@@ -42,6 +42,9 @@ inline float GlassLens(double magnification) {
     return static_cast<float>(std::tan(kGlassAcrossDeg / 2 * std::numbers::pi / 180) / magnification);
 }
 
+// The same as a field of view, in degrees, wide and high.
+inline float GlassFovDeg(double magnification) { return static_cast<float>(2 * std::atan(GlassLens(magnification)) * 180 / std::numbers::pi); }
+
 // How wide and high that picture is to be for one eye of a View: as sharp as the picture round it.
 inline int GlassPixels(const View& view) {
     const Fov& f = view.eyes[0].fov;
