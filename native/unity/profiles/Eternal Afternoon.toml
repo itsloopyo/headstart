@@ -35,3 +35,8 @@ distance_m = 1000
 [collision]
 radius_cm = 10
 skip = "find(KlexberGameTemplate.Core.PlayerScript)"
+
+# The game's units are smaller than a metre: the eye is 2.86 up, the player's capsule 3.26 tall and a storey 5.86 high
+# (measured in play on 2026-12-28). At 1.8 the eye is at 1.59 m and a storey is 3.3 m.
+[vr]
+scale = 1.8
