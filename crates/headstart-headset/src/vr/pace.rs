@@ -3,7 +3,7 @@
 
 //! The game's pictures against the headset's frames: how long one is waited for, and how many were shown.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How much of the headset's frame a picture that is not there yet is waited for: one part in this many. A game at the
 /// headset's rate whose pictures take about a whole frame, or two, has them done close to the moment they are looked for.
@@ -11,11 +11,25 @@ use std::time::Duration;
 /// that comes in this time is shown at once, and one that comes later is shown in the next frame, as are all after it until one is
 /// early. So what a game wavers by, short of this, does not take it to and fro between the two.
 const PARTS: u32 = 3;
-/// A wait of a smaller part does no good any more.
-const PARTS_AT_MOST: u32 = 12;
-/// This many frames missed after a wait, within so many frames, are too many.
+/// How often a picture is looked for again meanwhile.
+const LOOK_EVERY: Duration = Duration::from_micros(250);
+/// This many frames missed after a wait, within so many frames, and the wait is put on trial.
 const MISSED_AT_MOST: u32 = 5;
 const JUDGED_BY: u32 = 900;
+/// A trial's two halves are each as long as it took to miss that many, and no shorter than this.
+const TRIED_FOR: u32 = 90;
+/// In nanoseconds: how long the outcome of the first trial stands. After each that goes against the wait it is twice as long.
+const STANDS: i64 = 60_000_000_000;
+
+/// Looks for a picture until there is one or it is `until`. Answers whether it had to wait.
+pub fn wait_for<E>(until: Instant, now: impl Fn() -> Instant, mut there: impl FnMut() -> Result<bool, E>, sleep: impl Fn(Duration)) -> Result<bool, E> {
+    let mut waited = false;
+    while !there()? && now() < until {
+        waited = true;
+        sleep(LOOK_EVERY);
+    }
+    Ok(waited)
+}
 
 #[derive(Default)]
 struct Frames {
@@ -23,25 +37,40 @@ struct Frames {
     missed: u32,
 }
 
-/// The wait, which is given up by halves where the headset misses frames for it. How late a frame may be handed in is the
+enum Stage {
+    Watched,
+    /// For `each` frames there is no wait, to see what is missed then.
+    Off { each: u32 },
+    /// And for as many there is again. What was missed before the trial may have been the game's loading.
+    On { each: u32, missed_without: u32 },
+    /// The trial is over, and its outcome stands for so many nanoseconds more.
+    Settled { waits: bool, left: i64 },
+}
+
+/// The wait, which is given up for a while where the headset misses frames for it. How late a frame may be handed in is the
 /// runtime's to know and is not said. What tells is that the time of the frame after one that was too late is more than a frame on.
 /// A runtime need not say so of every frame it missed.
 pub struct Wait {
-    /// None once it is given up.
-    parts: Option<u32>,
+    stage: Stage,
+    seen: Frames,
     waited: bool,
-    after_a_wait: Frames,
-    after_none: Frames,
+    stands: i64,
+    /// From when HeadStart was let go on with a frame to when that is seen, in nanoseconds and all together, and of how many: after
+    /// a frame that waited for a picture, and after one that did not. A runtime may let go later where the last frame took longer.
+    ahead: [(i64, u32); 2],
 }
 
 impl Wait {
     pub fn new() -> Wait {
-        Wait { parts: Some(PARTS), waited: false, after_a_wait: Frames::default(), after_none: Frames::default() }
+        Wait { stage: Stage::Watched, seen: Frames::default(), waited: false, stands: STANDS, ahead: [(0, 0); 2] }
     }
 
     /// Where the headset's frame is `period` long.
     pub fn most(&self, period: Duration) -> Duration {
-        self.parts.map_or(Duration::ZERO, |parts| period / parts)
+        match self.stage {
+            Stage::Off { .. } | Stage::Settled { waits: false, .. } => Duration::ZERO,
+            _ => period / PARTS,
+        }
     }
 
     /// The frame at hand waited for a picture, or did not.
@@ -49,35 +78,58 @@ impl Wait {
         self.waited = waited;
     }
 
-    /// The frame after it is `step` nanoseconds later. Answers what to log where the wait is shortened for that.
+    /// The frame at hand is seen in so many nanoseconds.
+    pub fn ahead(&mut self, nanos: i64) {
+        let (sum, of) = &mut self.ahead[usize::from(!self.waited)];
+        *sum += nanos;
+        *of += 1;
+    }
+
+    /// The frame at hand comes `step` nanoseconds after the last. Answers what to log where that ends the wait for a while.
     pub fn next(&mut self, step: i64, period: i64) -> Option<String> {
         let missed = step > period + period / 2;
-        let frames = if self.waited { &mut self.after_a_wait } else { &mut self.after_none };
-        frames.all += 1;
-        frames.missed += u32::from(missed);
-        let (after, none) = (&self.after_a_wait, &self.after_none);
-        // A busy PC misses frames without any wait as well.
-        if after.missed < MISSED_AT_MOST || (none.all != 0 && after.missed * none.all <= 2 * none.missed * after.all) {
-            if after.all + none.all >= JUDGED_BY {
-                // Older frames count for less, and are not forgotten: there may have been none without a wait since.
-                for n in [&mut self.after_a_wait, &mut self.after_none] {
-                    *n = Frames { all: n.all / 2, missed: n.missed / 2 };
-                }
+        self.seen.all += 1;
+        self.seen.missed += u32::from(missed && (self.waited || !matches!(self.stage, Stage::Watched)));
+        let Frames { all, missed } = self.seen;
+        let stage = match &mut self.stage {
+            Stage::Watched if missed >= MISSED_AT_MOST => Stage::Off { each: all.max(TRIED_FOR) },
+            Stage::Watched if all >= JUDGED_BY => Stage::Watched,
+            Stage::Off { each } if all >= *each => Stage::On { each: *each, missed_without: missed },
+            Stage::On { each, missed_without } if all >= *each => {
+                let waits = missed < MISSED_AT_MOST / 2 || missed <= 2 * *missed_without;
+                Stage::Settled { waits, left: self.stands }
             }
-            return None;
-        }
-        let missed = after.missed;
-        (self.after_a_wait, self.after_none) = Default::default();
-        let parts = self.parts?;
-        self.parts = Some(parts * 2).filter(|parts| *parts <= PARTS_AT_MOST);
-        Some(match self.parts {
-            Some(parts) => format!("vr: the headset missed {missed} frames in which a picture of the game's was waited for; from now on that takes at most a {parts}th of a frame"),
-            None => format!("vr: the headset missed {missed} frames in which a picture of the game's was waited for, and none is any more"),
-        })
+            Stage::Settled { left, .. } => {
+                *left -= step;
+                if *left > 0 {
+                    return None;
+                }
+                Stage::Watched
+            }
+            _ => return None,
+        };
+        let said = match (&self.stage, &stage) {
+            (Stage::On { missed_without, .. }, Stage::Settled { waits: false, left }) => {
+                self.stands *= 2;
+                Some(format!("vr: the headset missed {missed} of {all} frames while a picture of the game's was waited for and {missed_without} of as many without, so none is for {} s", left / 1_000_000_000))
+            }
+            _ => None,
+        };
+        (self.stage, self.seen) = (stage, Frames::default());
+        said
+    }
+
+    /// For the log. None where the runtime does not say what the time is.
+    pub fn said(&self) -> Option<String> {
+        let [after, none] = self.ahead.map(|(sum, of)| match of {
+            0 => "not known".to_string(),
+            of => format!("{:.1} ms ({of} frames)", sum as f64 / f64::from(of) / 1e6),
+        });
+        self.ahead.iter().any(|(_, of)| *of > 0).then(|| format!("vr: the runtime let go of a frame so long before it was seen: {after} after one that waited for a picture, {none} after one that did not"))
     }
 }
 
-/// A game's pictures while it kept up with the headset.
+/// A game's pictures against the headset's frames.
 #[derive(Default)]
 pub struct Tally {
     nanos: i64,
@@ -99,6 +151,11 @@ impl Tally {
         }
     }
 
+    /// The game is not in the headset for now, and what it makes meanwhile does not count.
+    pub fn away(&mut self) {
+        self.last = None;
+    }
+
     /// None for a game that was there for less than a second.
     pub fn said(&self, pid: u32) -> Option<String> {
         let seconds = self.nanos as f64 / 1e9;
@@ -109,49 +166,117 @@ impl Tally {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::collections::VecDeque;
+
     use super::*;
 
     const PERIOD: i64 = 11_111_111;
+    const FRAME: Duration = Duration::from_nanos(PERIOD as u64);
 
-    /// `frames` of which every `nth` is missed, all after a wait or all after none.
-    fn go(wait: &mut Wait, waited: bool, frames: u32, nth: u32) -> Vec<String> {
-        (1..=frames)
+    /// `frames` in which a picture is waited for whenever it may be, of which `misses` says which are missed: by their number, and
+    /// by whether they waited.
+    fn go(wait: &mut Wait, frames: u32, misses: impl Fn(u32, bool) -> bool) -> Vec<String> {
+        (0..frames)
             .filter_map(|i| {
+                let waited = !wait.most(FRAME).is_zero();
                 wait.waited(waited);
-                wait.next(if i % nth == 0 { 2 * PERIOD } else { PERIOD }, PERIOD)
+                wait.next(if misses(i, waited) { 2 * PERIOD } else { PERIOD }, PERIOD)
             })
             .collect()
     }
 
-    fn most(wait: &Wait) -> u128 {
-        wait.most(Duration::from_nanos(PERIOD as u64)).as_micros()
+    fn waits(wait: &Wait) -> bool {
+        !wait.most(FRAME).is_zero()
     }
 
     #[test]
-    fn the_wait_is_given_up_by_halves_where_frames_are_missed_for_it() {
-        let mut wait = Wait::new();
-        assert_eq!(most(&wait), 3703);
-        for (left, says) in [(1851, "a 6th"), (925, "a 12th"), (0, "none is any more")] {
-            go(&mut wait, false, 50, NEVER);
-            let said = go(&mut wait, true, 50, 10);
-            assert!(said.len() == 1 && said[0].contains(says), "{said:?}");
-            assert_eq!(most(&wait), left);
+    fn the_wait_is_given_up_for_a_while_where_frames_are_missed_for_it() {
+        for nth in [1, 3, 20] {
+            let mut wait = Wait::new();
+            let missed = |i: u32, waited: bool| waited && i % nth == 0;
+            let said = go(&mut wait, 1000, missed);
+            assert!(said.len() == 1 && said[0].contains("and 0 of as many without, so none is for 60 s"), "{said:?}");
+            assert!(!waits(&wait));
+            // It is tried again after that, and for longer then.
+            let said = go(&mut wait, 7000, missed);
+            assert!(said.len() == 1 && said[0].contains("for 120 s"), "{said:?}");
         }
-        assert!(go(&mut wait, true, 2000, 3).is_empty(), "there is nothing left to give up");
     }
 
-    const NEVER: u32 = u32::MAX;
+    /// In a game that is waited for in every frame there is nothing else to compare with.
+    #[test]
+    fn the_wait_is_back_after_a_burst_of_missed_frames() {
+        for burst in [15, 60, 300] {
+            let mut wait = Wait::new();
+            assert!(go(&mut wait, 500, |_, _| false).is_empty());
+            assert!(go(&mut wait, burst, |_, _| true).is_empty());
+            assert!(go(&mut wait, 1500, |_, _| false).is_empty());
+            assert!(waits(&wait), "after {burst}");
+        }
+    }
 
     #[test]
     fn the_wait_stays_where_frames_are_missed_as_often_without_it_or_seldom() {
-        let mut wait = Wait::new();
-        for _ in 0..20 {
-            assert!(go(&mut wait, false, 100, 10).is_empty());
-            assert!(go(&mut wait, true, 100, 10).is_empty());
+        // Each of a runtime's frames is two long, at half the rate it says. Then a busy PC, and one that is not.
+        for nth in [1, 10, 250] {
+            let mut wait = Wait::new();
+            assert!(go(&mut wait, 20_000, |i, _| i % nth == 0).is_empty());
+            let on = (0..5400).filter(|i| go(&mut wait, 1, |_, _| i % nth == 0).is_empty() && waits(&wait)).count();
+            assert!(on > 5000, "it is off for no longer than a trial takes: {on}");
         }
+    }
+
+    #[test]
+    fn what_the_runtime_leaves_of_a_frame_is_said_with_the_wait_and_without() {
         let mut wait = Wait::new();
-        assert!(go(&mut wait, true, 20_000, 250).is_empty());
-        assert_eq!(most(&wait), 3703);
+        assert_eq!(wait.said(), None);
+        for (waited, nanos) in [(true, 20_000_000), (false, 24_000_000), (true, 21_000_000)] {
+            wait.waited(waited);
+            wait.ahead(nanos);
+        }
+        assert_eq!(wait.said().unwrap(), "vr: the runtime let go of a frame so long before it was seen: 20.5 ms (2 frames) after one that waited for a picture, 24.0 ms (1 frames) after one that did not");
+    }
+
+    /// How many of 1000 of the headset's frames have a new picture of a game that makes one for each, done `takes` milliseconds
+    /// after it was told where the head is, give or take half of `wavers`. By a clock of its own, on which nothing is ever late.
+    fn new_ones_shown(wait: &Wait, takes: f64, wavers: f64) -> usize {
+        let start = Instant::now();
+        let ms = |ms: f64| Duration::from_secs_f64(ms / 1000.0);
+        let (clock, mut on_the_way, mut newest, mut shown, mut new) = (Cell::new(start), VecDeque::new(), 0, 0, 0);
+        for i in 1..=1010u32 {
+            let at = start + FRAME * i;
+            clock.set(at);
+            // Spread evenly, and never twice alike.
+            on_the_way.push_back((at + ms(takes + wavers * ((f64::from(i) * 0.618_034).fract() - 0.5)), i));
+            let there = || {
+                while on_the_way.front().is_some_and(|(done, _)| *done <= clock.get()) {
+                    newest = on_the_way.pop_front().unwrap().1;
+                }
+                Ok::<bool, ()>(newest != shown)
+            };
+            wait_for(at + wait.most(FRAME), || clock.get(), there, |time| clock.set(clock.get() + time)).unwrap();
+            // The first few are from before the game keeps time.
+            new += usize::from(newest != shown && i > 10);
+            shown = newest;
+        }
+        new
+    }
+
+    /// At 90 Hz, where a frame is 11.1 ms. One look a frame shows fewer of those that are done about when it comes.
+    #[test]
+    fn a_game_at_the_headsets_rate_has_each_picture_shown_once_whenever_it_is_done() {
+        let (on, off) = (Wait::new(), Wait { stage: Stage::Settled { waits: false, left: 1 }, ..Wait::new() });
+        for tenths in 50..250 {
+            let takes = f64::from(tenths) / 10.0;
+            for wavers in [0.5, 1.5, 3.0] {
+                let shown = new_ones_shown(&on, takes, wavers);
+                assert!(shown >= 998, "{shown} of 1000, with pictures that take {takes} ms and waver by {wavers}");
+            }
+        }
+        for takes in [11.1, 22.2] {
+            assert!(new_ones_shown(&off, takes, 3.0) < 700);
+        }
     }
 
     #[test]
@@ -162,6 +287,11 @@ mod tests {
         for i in 0..901u64 {
             tally.frame(PERIOD, 40 + i, i % 3 != 0);
         }
-        assert_eq!(tally.said(7).unwrap(), "vr: process 7 had 60.0 new pictures a second shown in the headset and made 90.0, over 10 s with 90.0 frames a second");
+        let said = "vr: process 7 had 60.0 new pictures a second shown in the headset and made 90.0, over 10 s with 90.0 frames a second";
+        assert_eq!(tally.said(7).unwrap(), said);
+        // What it makes while it is not in the headset is no picture that could have been.
+        tally.away();
+        tally.frame(PERIOD, 5000, true);
+        assert_eq!(tally.said(7).unwrap(), said);
     }
 }

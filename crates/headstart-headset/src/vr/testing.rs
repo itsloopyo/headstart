@@ -98,6 +98,9 @@ impl Tracking {
     }
 }
 
+/// In nanoseconds.
+const AHEAD: i64 = 21_500_000;
+
 /// What the tests set. It may change at any time.
 pub struct Script {
     /// A runtime is set up on this PC.
@@ -533,8 +536,8 @@ unsafe extern "system" fn enumerate_instance_extension_properties(_: *const c_ch
         return sys::Result::ERROR_RUNTIME_UNAVAILABLE;
     }
     let offered = if s.direct3d_11 { "XR_KHR_D3D11_enable" } else { "XR_KHR_vulkan_enable2" };
-    let extension = sys::ExtensionProperties { ty: sys::ExtensionProperties::TYPE, next: std::ptr::null_mut(), extension_name: text(offered), extension_version: 1 };
-    unsafe { answer(&[extension], room, count, out) }
+    let extensions = [offered, "XR_KHR_win32_convert_performance_counter_time"].map(|name| sys::ExtensionProperties { ty: sys::ExtensionProperties::TYPE, next: std::ptr::null_mut(), extension_name: text(name), extension_version: 1 });
+    unsafe { answer(&extensions, room, count, out) }
 }
 
 unsafe extern "system" fn create_instance(_: *const sys::InstanceCreateInfo, out: *mut sys::Instance) -> sys::Result {
@@ -851,6 +854,17 @@ unsafe extern "system" fn wait_frame(_: sys::Session, _: *const sys::FrameWaitIn
     sys::Result::SUCCESS
 }
 
+/// A frame is let go of [`AHEAD`] before it is seen.
+unsafe extern "system" fn time_of_counter(_: sys::Instance, _: *const i64, out: *mut Time) -> sys::Result {
+    script!("xrConvertWin32PerformanceCounterToTimeKHR", inner, s);
+    unsafe { out.write(Time::from_nanos(s.kept.now - AHEAD)) };
+    sys::Result::SUCCESS
+}
+
+unsafe extern "system" fn counter_of_time(_: sys::Instance, _: Time, _: *mut i64) -> sys::Result {
+    sys::Result::ERROR_FUNCTION_UNSUPPORTED
+}
+
 unsafe extern "system" fn begin_frame(_: sys::Session, _: *const sys::FrameBeginInfo) -> sys::Result {
     script!("xrBeginFrame", inner, s);
     let Some(waited) = s.kept.waited.take() else {
@@ -999,6 +1013,8 @@ unsafe extern "system" fn get_instance_proc_addr(_: sys::Instance, name: *const 
         "xrAcquireSwapchainImage" => acquire_swapchain_image as AcquireSwapchainImage,
         "xrWaitSwapchainImage" => wait_swapchain_image as WaitSwapchainImage,
         "xrReleaseSwapchainImage" => release_swapchain_image as ReleaseSwapchainImage,
+        "xrConvertWin32PerformanceCounterToTimeKHR" => time_of_counter as ConvertWin32PerformanceCounterToTimeKHR,
+        "xrConvertTimeToWin32PerformanceCounterKHR" => counter_of_time as ConvertTimeToWin32PerformanceCounterKHR,
         "xrWaitFrame" => wait_frame as WaitFrame,
         "xrBeginFrame" => begin_frame as BeginFrame,
         "xrEndFrame" => end_frame as EndFrame,

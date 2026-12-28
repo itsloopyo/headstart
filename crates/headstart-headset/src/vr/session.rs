@@ -19,7 +19,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
 use super::gpu::Gpu;
 use super::notice;
-use super::pace::{Tally, Wait};
+use super::pace::{wait_for, Tally, Wait};
 use super::panel::{Panel, Way};
 use super::share::{self, Eye, Shared, View, ViewBlock};
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
@@ -47,8 +47,6 @@ const AGAIN: i64 = 1_000_000_000;
 const HOLD_TRIES: usize = 8;
 /// No headset's frame is longer, whatever its runtime says.
 const LONGEST_FRAME: i64 = 50_000_000;
-/// How often a picture is looked for again while it is waited for.
-const AWAIT_EVERY: Duration = Duration::from_micros(250);
 /// A game that has shown nothing new for this many of the headset's frames is not waited for.
 const KEEPS_UP: i64 = 3;
 const STEREO: ViewConfigurationType = ViewConfigurationType::PRIMARY_STEREO;
@@ -107,6 +105,7 @@ fn find<'a>(keeper: &'a mut Keeper, entry: Entry) -> Result<Option<Session<'a>>,
     if !offered.khr_d3d11_enable {
         return Err(Ended::Failed("the OpenXR runtime takes no pictures from Direct3D 11".into()));
     }
+    wanted.khr_win32_convert_performance_counter_time = offered.khr_win32_convert_performance_counter_time;
     let app = ApplicationInfo { application_name: "HeadStart", application_version: 1, engine_name: "HeadStart", engine_version: 1, api_version: Version::new(1, 0, 0) };
     let instance = entry.create_instance(&app, &wanted, &[], &()).map_err(ended("xrCreateInstance"))?;
     let runtime = instance.properties().map_err(ended("xrGetInstanceProperties"))?;
@@ -297,7 +296,9 @@ struct Session<'a> {
     looks: Way,
     seen: BTreeMap<u32, Seen>,
     shown: Option<Shown>,
-    /// When the last frame was seen.
+    /// The runtime can say what the time is.
+    tells_time: bool,
+    /// When the last frame was seen, if the runtime wanted a picture in it.
     last: Option<Time>,
     wait: Wait,
     /// Of each game that was shown.
@@ -313,7 +314,7 @@ impl Drop for Session<'_> {
     fn drop(&mut self) {
         self.views.clear();
         self.unshow();
-        for line in self.tallies.iter().filter_map(|(pid, tally)| tally.said(*pid)) {
+        for line in self.tallies.iter().filter_map(|(pid, tally)| tally.said(*pid)).chain(self.wait.said()) {
             self.keeper.log(&line);
         }
     }
@@ -343,6 +344,7 @@ impl<'a> Session<'a> {
         }
         let space = |kind| session.create_reference_space(kind, Posef::IDENTITY).map_err(ended("xrCreateReferenceSpace"));
         let (local, viewer) = (space(ReferenceSpaceType::LOCAL)?, space(ReferenceSpaceType::VIEW)?);
+        let tells_time = instance.exts().khr_win32_convert_performance_counter_time.is_some();
         Ok(Session {
             keeper,
             views: BTreeMap::new(),
@@ -373,6 +375,7 @@ impl<'a> Session<'a> {
             looks: Way::default(),
             seen: BTreeMap::new(),
             shown: None,
+            tells_time,
             last: None,
             wait: Wait::new(),
             tallies: BTreeMap::new(),
@@ -451,7 +454,7 @@ impl<'a> Session<'a> {
                             self.running = true;
                         }
                         SessionState::STOPPING if self.running => {
-                            self.running = false;
+                            (self.running, self.last) = (false, None);
                             (self.wanted, self.unseen, self.looked) = ((false, Instant::now()), None, None);
                             self.views.clear();
                             self.unshow();
@@ -512,8 +515,14 @@ impl<'a> Session<'a> {
 
     fn frame(&mut self) -> Result<(), Ended> {
         let Begun { at, now, period, wanted } = self.begin()?;
-        let step = self.last.replace(now).map_or(period, |last| now.as_nanos() - last.as_nanos());
-        if let Some(line) = self.wait.next(step, period) {
+        if self.tells_time {
+            if let Ok(woke) = self.instance.now() {
+                self.wait.ahead(now.as_nanos() - woke.as_nanos());
+            }
+        }
+        // None after a break in the pictures.
+        let step = std::mem::replace(&mut self.last, wanted.then_some(now)).filter(|_| wanted).map(|last| now.as_nanos() - last.as_nanos());
+        if let Some(line) = step.and_then(|step| self.wait.next(step, period)) {
             self.keeper.log(&line);
         }
         // Asked for only now, so that what was asked while the runtime waited is in this frame.
@@ -526,21 +535,24 @@ impl<'a> Session<'a> {
         let mut waited = false;
         if wanted && self.located {
             let until = at + self.wait.most(Duration::from_nanos(period as u64));
-            while self.is_to_come(now, period, newest)? && Instant::now() < until {
-                waited = true;
-                std::thread::sleep(AWAIT_EVERY);
+            let there = || {
                 newest = self.newest(now, &games);
-            }
+                Ok(!self.is_to_come(now, period, newest)?)
+            };
+            waited = wait_for(until, Instant::now, there, std::thread::sleep)?;
         }
         self.wait.waited(waited);
+        let mut counted = None;
         if let Some((pid, newest)) = newest.filter(|_| wanted && self.located) {
             let before = self.shown.as_ref().map(|s| (s.pid, s.frames));
             self.take(now, pid, newest)?;
-            if self.keeps_up(pid, now, period) {
+            if !self.seen[&pid].still(now) {
                 let new = self.shown.as_ref().is_some_and(|s| s.pid == pid && before != Some((pid, s.frames)));
-                self.tallies.entry(pid).or_default().frame(step, newest.both.frames, new);
+                self.tallies.entry(pid).or_default().frame(step.unwrap_or(period), newest.both.frames, new);
+                counted = Some(pid);
             }
         }
+        self.tallies.iter_mut().filter(|(pid, _)| Some(**pid) != counted).for_each(|(_, tally)| tally.away());
         let notice = if newest.is_none() && wanted && self.located && self.visible() { self.tell_player()? } else { None };
         self.end(now, wanted, notice.is_some())?;
         let patience = self.keeper.patience;
@@ -675,14 +687,10 @@ impl<'a> Session<'a> {
         newest
     }
 
-    fn keeps_up(&self, pid: u32, now: Time, period: i64) -> bool {
-        now.as_nanos() - self.seen[&pid].moved.as_nanos() <= KEEPS_UP * period
-    }
-
     /// The game shown keeps up with the headset, and has no picture yet that can be taken for this frame.
     fn is_to_come(&mut self, now: Time, period: i64, newest: Option<(u32, Shared)>) -> Result<bool, Ended> {
         let (Some(shown), Some((pid, newest))) = (&self.shown, newest) else { return Ok(false) };
-        if shown.pid != pid || !self.keeps_up(pid, now, period) {
+        if shown.pid != pid || now.as_nanos() - self.seen[&pid].moved.as_nanos() > KEEPS_UP * period {
             return Ok(false);
         }
         Ok(shown.frames == newest.both.frames || !self.gpu.copies_done().map_err(Ended::Lost)?)

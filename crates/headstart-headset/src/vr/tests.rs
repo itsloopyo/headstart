@@ -657,11 +657,9 @@ fn a_centre_moved_no_one_knows_where_and_told_of_late_leaves_no_older_picture_up
     rig.end();
 }
 
-/// How many of `frames` of the headset's have a new picture of a game that makes one for each, done `takes` frames of the
-/// headset after it was told where the head is, give or take half of `wavers`.
-///
-/// The log says of it what was shown, and not what was made.
-fn new_ones_shown(frames: usize, takes: f64, wavers: f64) -> usize {
+/// How many of `frames` of the headset's have a new picture of a game that makes one for each, done as the next is looked
+/// for, give or take an eighth of a frame. Whenever else it may be done is in `pace`'s tests, by a clock of their own.
+fn new_ones_shown(frames: usize) -> usize {
     // Slower than any headset's, so that a busy PC's own lateness is small beside it.
     const FRAME: Duration = Duration::from_millis(40);
     let mut rig = Rig::with(|s| (s.period, s.looks) = (FRAME.as_nanos() as i64, false));
@@ -671,7 +669,7 @@ fn new_ones_shown(frames: usize, takes: f64, wavers: f64) -> usize {
     let start = Instant::now() + FRAME;
     let mut on_the_way = std::collections::VecDeque::<(Instant, u64)>::new();
     let (mut held, mut new) = (rig.game.held(), 0);
-    for i in 0..frames + 5 {
+    for i in 0..frames + 3 {
         let next = start + FRAME * i as u32;
         while let Some((at, id)) = on_the_way.front().copied().filter(|(at, _)| *at < next) {
             std::thread::sleep(at.saturating_duration_since(Instant::now()));
@@ -681,48 +679,94 @@ fn new_ones_shown(frames: usize, takes: f64, wavers: f64) -> usize {
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
         let now = rig.game.held();
         // The first few are from before the game keeps time.
-        new += usize::from(now != held && i >= 5);
+        new += usize::from(now != held && i >= 3);
         held = now;
         rig.headset.go();
         until("the game is told of the frame", || rig.game.view().is_some_and(|v| v.id != last));
         last = rig.view().id;
-        // Spread evenly, and never twice alike.
-        let wavers = wavers * ((i as f64 * 0.618_034).fract() - 0.5);
-        on_the_way.push_back((next + FRAME.mul_f64(takes + wavers), last));
+        on_the_way.push_back((next + FRAME.mul_f64(if i % 2 == 0 { 0.875 } else { 1.125 }), last));
     }
-    let lines = rig.lines.clone();
     rig.end();
-    let said = lines.lock().unwrap().iter().find(|l| l.contains("new pictures a second shown in the headset")).cloned().expect("the log has a summary");
-    let shown: f64 = said.split(" had ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
-    // Of 25 frames a second. The few before the game kept time are in it too.
-    assert!((shown / 25.0 - new as f64 / frames as f64).abs() < 0.06, "{new} of {frames}: {said}");
     new
 }
 
-/// At 90 Hz: 11.1 ms, 14 ms, 14.8 ms and 22.2 ms, which waver by 3 ms. The first and the last are done about when they are looked
-/// for. A look that always came a third of a frame later would only move the trouble to the third.
 #[test]
-fn a_game_whose_pictures_are_done_about_when_they_are_looked_for_has_each_shown_once() {
-    for takes in [1.0, 1.26, 1.33, 2.0] {
-        // A PC that stands still for a moment is no fault of this.
-        let shown: Vec<usize> = std::iter::repeat_with(|| new_ones_shown(100, takes, 0.27)).take(3).take_while(|n| *n < 98).collect();
-        assert!(shown.len() < 3, "of 100 frames, with pictures that take {takes}: {shown:?}");
+fn a_picture_that_is_done_just_after_it_is_looked_for_is_shown_in_that_frame() {
+    // One look a frame shows half of them. A PC that stands still for a moment is no fault of this.
+    let shown: Vec<usize> = std::iter::repeat_with(|| new_ones_shown(24)).take(3).take_while(|n| *n < 20).collect();
+    assert!(shown.len() < 3, "of 24 frames: {shown:?}");
+}
+
+/// The one line of the log that has `what` in it, once the session is over.
+fn said_at_the_end(rig: Rig, what: &str) -> String {
+    let lines = rig.lines.clone();
+    rig.end();
+    let lines = lines.lock().unwrap();
+    let said: Vec<&String> = lines.iter().filter(|l| l.contains(what)).collect();
+    assert_eq!(said.len(), 1, "{lines:?}");
+    said[0].clone()
+}
+
+const NEW_ONES: &str = "new pictures a second shown in the headset";
+
+/// So many pictures were shown and as many made, but for a few frames as the session begins and ends.
+#[track_caller]
+fn assert_a_second(said: &str, want: f64) {
+    let number = |after: &str| said.split(after).nth(1).unwrap().split([' ', ',']).next().unwrap().parse::<f64>().unwrap();
+    for n in [number(" had "), number(" made ")] {
+        assert!((n / want - 1.0).abs() < 0.05, "{said}");
     }
 }
 
-/// A headset for which a frame that waited a third of it is too late, and one that waited a sixth is not.
 #[test]
-fn a_picture_is_waited_for_less_where_the_headset_misses_frames_for_it() {
-    let mut rig = Rig::with(|s| (s.period, s.late_after) = (45_000_000, Some(Duration::from_millis(13))));
+fn a_slow_games_pictures_are_counted_by_the_second_too() {
+    let mut rig = Rig::with(|s| s.looks = false);
+    for _ in 0..30 {
+        let view = rig.look(Posef::IDENTITY);
+        rig.draw(view.id);
+        (0..9).for_each(|_| drop(rig.headset.frame()));
+    }
+    let said = said_at_the_end(rig, NEW_ONES);
+    assert_a_second(&said, 10.0);
+}
+
+#[test]
+fn what_a_game_makes_while_the_headset_wants_no_pictures_is_not_counted_and_no_frame_was_missed() {
+    let mut rig = Rig::with(|s| s.looks = false);
+    let play = |rig: &mut Rig, frames: usize| {
+        for _ in 0..frames {
+            let view = rig.view();
+            rig.draw(view.id);
+            rig.headset.frame();
+        }
+    };
+    rig.look(Posef::IDENTITY);
+    for _ in 0..8 {
+        play(&mut rig, 20);
+        rig.headset.script(|s| s.should_render = false);
+        play(&mut rig, 20);
+        rig.headset.pass(5 * SECOND);
+        rig.headset.script(|s| s.should_render = true);
+    }
+    play(&mut rig, 20);
+    assert_eq!(rig.said("the headset missed"), 0);
+    let said = said_at_the_end(rig, NEW_ONES);
+    assert_a_second(&said, 100.0);
+}
+
+/// A headset for which every frame that waited is too late.
+#[test]
+fn a_picture_is_not_waited_for_any_more_where_the_headset_misses_frames_for_it() {
+    let mut rig = Rig::with(|s| (s.period, s.late_after, s.looks) = (24_000_000, Some(Duration::from_millis(7)), false));
     // Half as fast as the headset, so that it is waited for in every second frame.
-    for _ in 0..12 {
+    for _ in 0..100 {
         let view = rig.look(Posef::IDENTITY);
         rig.draw(view.id);
         rig.headset.frame();
     }
-    assert_eq!(rig.said("from now on that takes at most a 6th of a frame"), 1);
-    assert_eq!(rig.said("a 12th"), 0);
-    rig.end();
+    assert_eq!(rig.said("so none is for 60 s"), 1);
+    let said = said_at_the_end(rig, "let go of a frame so long before it was seen");
+    assert!(said.matches("21.5 ms").count() == 2, "{said}");
 }
 
 #[test]
