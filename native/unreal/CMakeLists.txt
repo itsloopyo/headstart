@@ -103,6 +103,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/left_out.cpp
         src/head_online.cpp
         src/process_event_hook.cpp
+        src/hud_canvas.cpp
         src/mouse_look.cpp
         src/ascent_steering.cpp
         src/ascent_rig.cpp

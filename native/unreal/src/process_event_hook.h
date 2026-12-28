@@ -8,9 +8,9 @@
 #include <functional>
 #include <unordered_set>
 
-// A detour on UObject::ProcessEvent that runs a callback after one reflected
-// function, for engine events a backend needs to follow: the animation having
-// been evaluated, for one.
+// A detour on UObject::ProcessEvent that runs a callback after or before one
+// reflected function, for engine events a backend needs to follow: the
+// animation having been evaluated, for one.
 namespace uht::process_event {
 
 // Where MinHook finds no memory near ProcessEvent (Hogwarts Legacy, rig runs
@@ -36,6 +36,13 @@ using After = void (*)(std::uintptr_t self, void* params);
 // `function`. Throws when the detour cannot be made, every slot is taken, or
 // the detour went in through vtables and `function` is an actor's event.
 void CallAfter(std::uintptr_t address, std::uintptr_t function, After after);
+
+// Detours ProcessEvent as CallAfter does, and throws as it does, for a callback that runs before one function. Which
+// function that is changes from map to map: Before names it, and 0 for none, which it is until then. `function` is one
+// it will be, for telling whether its calls come by the detour.
+using BeforeCall = void (*)(std::uintptr_t self, void* params);
+void WatchBefore(std::uintptr_t address, std::uintptr_t function, BeforeCall before);
+void Before(std::uintptr_t function);
 
 // How many more callbacks CallAfter can take.
 std::size_t FreeSlots();

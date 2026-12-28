@@ -47,6 +47,7 @@
 #include "head_bones.h"
 #include "head_online.h"
 #include "headset_effects.h"
+#include "hud_canvas.h"
 #include "lean_body.h"
 #include "lean_trace.h"
 #include "left_out.h"
@@ -4056,6 +4057,44 @@ void TestHudReticle() {
     CHECK(aim.Now(3000) == HudAim::By::Game);
 }
 
+// The canvas a HUD's Blueprint draws on goes to the window's picture, whatever size the headset's eyes have.
+void TestHudCanvas() {
+    std::printf("-- hud canvas\n");
+    using hud_canvas::Size;
+    // As The Vanishing of Ethan Carter's UCanvas has them.
+    const hud_canvas::Fields f{0x40, 0x44, 0x30, 0x34, 0, 4};
+    struct Drawn {
+        Size size, asked;
+        std::array<float, 2> clip;
+        bool fitted;
+    };
+    const auto draw = [&](const Size& canvasSize, const Size& eye, const Size& window) {
+        std::array<std::uint8_t, 0x50> canvas{};
+        std::array<std::uint8_t, 8> params{};
+        const std::array<float, 2> clip{static_cast<float>(canvasSize[0]), static_cast<float>(canvasSize[1])};
+        std::memcpy(canvas.data() + 0x40, canvasSize.data(), 8);
+        std::memcpy(canvas.data() + 0x30, clip.data(), 8);
+        std::memcpy(params.data(), canvasSize.data(), 8);
+        Drawn d{};
+        d.fitted = hud_canvas::Fit(canvas.data(), params.data(), f, eye, window);
+        std::memcpy(d.size.data(), canvas.data() + 0x40, 8);
+        std::memcpy(d.clip.data(), canvas.data() + 0x30, 8);
+        std::memcpy(d.asked.data(), params.data(), 8);
+        return d;
+    };
+    const Size window{1280, 720};
+    for (const Size& eye : {Size{1000, 700}, Size{1548, 1656}}) {
+        const Drawn d = draw(eye, eye, window);
+        CHECK(d.fitted && d.size == window && d.asked == window && d.clip[0] == 1280 && d.clip[1] == 720);
+    }
+    // Left as they are: a canvas that is the window's already, one of the game's own of another size, and any while the
+    // window has no size, as when it is minimised.
+    CHECK(!draw(window, {1000, 700}, window).fitted);
+    const Drawn own = draw({512, 512}, {1000, 700}, window);
+    CHECK(!own.fitted && own.size == Size({512, 512}) && own.clip[0] == 512 && own.asked == Size({512, 512}));
+    CHECK(!draw({1000, 700}, {1000, 700}, {0, 0}).fitted);
+}
+
 // [reticle] screen_position: what the HUD's asks for the crosshair's place are answered with.
 void TestHudAnswer() {
     std::printf("-- hud answer\n");
@@ -5276,6 +5315,7 @@ int main() {
     Run("TestNotUe3", [] { TestNotUe3(); });
     Run("TestHudReticle", [] { TestHudReticle(); });
     Run("TestHudAnswer", [] { TestHudAnswer(); });
+    Run("TestHudCanvas", [] { TestHudCanvas(); });
     Run("TestMovieReticle", [] { TestMovieReticle(); });
     Run("TestThisCalls", [] { TestThisCalls(); });
     Run("TestGettersOf", [] { TestGettersOf(); });

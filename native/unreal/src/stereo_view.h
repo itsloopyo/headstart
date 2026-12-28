@@ -29,6 +29,7 @@
 #include "vr/headset.h"
 #include "headset_effects.h"
 #include "headset_math.h"
+#include "hud_canvas.h"
 #include "level_hold.h"
 #include "seen_volume.h"
 #include "stereo/stereo_presenter.h"
@@ -248,6 +249,7 @@ private:
     void CheckViews(std::uintptr_t left, std::uintptr_t right);
     void ShareExposure(std::uintptr_t left, std::uintptr_t right);
     void CheckBarriers();
+    void FitCanvas();
     float Get(const wchar_t* name) override;
     bool Has(const wchar_t* name) override;
     // Where tellsText_.
@@ -413,6 +415,9 @@ private:
     bool levelHeld_ = false;
     bool inside_ = false;
     bool seen_ = false;    // the frame is fit to be
+    std::optional<hud_canvas::HudCanvas> hudCanvas_;
+    bool canvasStays_ = false;  // the HUD's canvas cannot be given the window's size
+    hud_canvas::Size windowSize_{};
     int lensesSet_ = 0;    // projections that were given this eye's edges
     int lensMisses_ = 0;   // eyes in a row whose projection was not seen
     std::size_t lens_ = 0;           // the one of lenses_ that is in lensEntry_

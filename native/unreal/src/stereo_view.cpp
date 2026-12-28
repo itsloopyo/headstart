@@ -830,6 +830,17 @@ std::optional<float> Stereo::Menu(const wchar_t* name) {
     return vsync ? (f.Get<bool>("ReturnValue") ? 1.f : 0.f) : f.Get<float>("ReturnValue");
 }
 
+void Stereo::FitCanvas() {
+    if (canvasStays_ || !controllerAt_) return;
+    try {
+        if (!hudCanvas_) hudCanvas_.emplace(d_, refl_);
+        hudCanvas_->Follow(ReadAt<std::uintptr_t>(player_ + controllerAt_), {target_.width, target_.height}, windowSize_);
+    } catch (const std::exception& e) {
+        canvasStays_ = true;
+        log::Line("vr: a HUD that draws on the engine's canvas may be cut off or out of place: %s", e.what());
+    }
+}
+
 // UE 5.8 can be told to order the GPU's work by enhanced barriers. A picture under those has a layout in
 // place of the state SplitD3D12 follows. 1 is the older kind, and what the engine comes with.
 void Stereo::CheckBarriers() {
@@ -1197,6 +1208,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     if (!slot_) plan_.reset();
     inside_ = slot_ && !plan_;
     seen_ = inside_;
+    if (inside_) windowSize_ = ReadAt<hud_canvas::Size>(reinterpret_cast<std::uintptr_t>(viewport) + *sizeAt_);
     views_ = FrameViews(calcEntry_ != 0);
     if (composes_) coming_.Built(slot_ ? std::optional(static_cast<int>(*slot_)) : std::nullopt);
     drew_.store(GetCurrentThreadId(), std::memory_order_relaxed);
@@ -1206,6 +1218,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
         if (inside_ && ownScope_) without.emplace(ownScope_->Hold(scopesPawn_, scopesPawnIndex_));
         draw(client, into_, canvas, c);
     }
+    if (hudCanvas_) hudCanvas_->Done();
     drawing_.store(0, std::memory_order_relaxed);
     if (eyeByEye_ && slot_) {
         const bool apart = eyeByEye_->Over();
@@ -1300,6 +1313,7 @@ void* Stereo::CalcFrame(CalcFn original, std::uintptr_t player, void* family, vo
     if (inside_ && !(left && right)) seen_ = false;
     if (left) views_.WorkedOut(scale.has_value());
     if (scale && right && waiting_.Over()) log::Line(plan_ ? "3d: the game is in 3D again" : "3d: the player is inside the game again");
+    if (inside_ && left) FitCanvas();
     if (left && right) {
         const auto l = reinterpret_cast<std::uintptr_t>(left), r = reinterpret_cast<std::uintptr_t>(right);
         CheckViews(l, r);
