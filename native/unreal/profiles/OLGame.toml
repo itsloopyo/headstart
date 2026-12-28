@@ -57,12 +57,24 @@ bone = "Hero-Head"
 # run outlast4); the shadow head turned 30 and back.
 [[follow]]
 component = "pawn.NVLightPowered"
+aims_in_glass = true
 
 [[follow]]
 component = "pawn.NVLightDefault"
+aims_in_glass = true
 
 [[follow]]
 component = "pawn.DarkLight"
+
+# The camcorder is seen through in a round glass in VR once it is zoomed. Its
+# state is 0 while it is down. Nothing is shot with it, so there is no cross.
+# The two night vision lights go with what it is pointed at meanwhile: the game
+# narrows them to 5 degrees at full zoom (NVLightZoomedInOuterAngle), and one
+# turned by the head would leave the glass dark.
+# OLGame.upk, OLHero's ECamcorderState; DefaultGame.ini
+[vr]
+glass = ["pawn.CamcorderState"]
+glass_cross = false
 
 # Miles carries no weapon. The camcorder held up narrows the view (AOLHero's
 # DefaultFOV is the angle "while the player is neither running nor holding the
