@@ -91,6 +91,7 @@ namespace UniversalHeadTracking.Unity
         private UnderGlass _underGlass;
         private SceneEffects _sceneEffects;
         private PerEye _perEye;
+        private EyeHolds _eyeHolds;
         private Vr _vr;
 #if UHT_DEV_INPUT
         private DevCalls _devCalls;
@@ -201,6 +202,7 @@ namespace UniversalHeadTracking.Unity
             _profile.Stereo.Off = _profile.Stereo.Off ?? _noComposer;
             _sceneEffects = new SceneEffects(_profile.Stereo.SceneEffects, _types);
             _perEye = new PerEye(_profile.Stereo.PerEye, _profile.Vr.GlassFields, _types);
+            _eyeHolds = new EyeHolds(_profile.Stereo.Holds, _types, _profile.Source);
             _without = new TurnedOff(_profile.Stereo.Without, "3d", "[stereo] without", "while both eyes are drawn", this, _types, Switch.Of);
             _withoutInside = new TurnedOff(_profile.Vr.Without, "vr", "[vr] without", "inside a headset", this, _types, Switch.Of);
             _underGlass = new UnderGlass(_profile.Vr.UnderGlass, this, _types, HudPart.Of);
@@ -723,6 +725,7 @@ namespace UniversalHeadTracking.Unity
                 LogFirst("LateUpdate", e);
                 _controls?.ReleaseCursor();
                 _holds?.Release();
+                _eyeHolds?.Hold(false);
                 // The frame did not finish, so what the frame before put on comes off: the render
                 // callbacks would go on posing the camera, with the crosshair, marker and head left as they were.
                 _rig.Inside = false;
@@ -791,6 +794,7 @@ namespace UniversalHeadTracking.Unity
             catch (Exception e)
             {
                 LogFirst("frame tick", e);
+                _eyeHolds?.Hold(false);
                 throw;
             }
         }
@@ -811,6 +815,7 @@ namespace UniversalHeadTracking.Unity
                 _sceneEffects.TakeOff();
                 _perEye.Drop();
             }
+            _eyeHolds.Hold(inside);
             if (inside) _withoutInside.Hold();
             else _withoutInside.Restore();
         }
@@ -878,6 +883,7 @@ namespace UniversalHeadTracking.Unity
             _withoutInside?.Restore();
             _sceneEffects?.TakeOff();
             _perEye?.Drop();
+            _eyeHolds?.Dispose();
             _stereo?.Dispose();
             _vr?.Dispose();
             // First, so a throw below cannot leave the head shrunk for a later host to save as its size.

@@ -497,6 +497,18 @@ namespace UniversalHeadTracking.Unity.Profiles
         public List<string> SceneEffects = new List<string>();
         /// <summary>per_eye: fields, as Type.field, that a component on a camera of the scene goes on from in its next picture.</summary>
         public List<string> PerEye = new List<string>();
+        /// <summary>hold: fields that have another value while the eyes of a headset are drawn.</summary>
+        public List<StereoHold> Holds = new List<StereoHold>();
+    }
+
+    /// <summary>One entry of [stereo] hold: a component's field, at `value` in each run of the component's method `during`.</summary>
+    public sealed class StereoHold
+    {
+        public string Type;
+        public string Member;
+        /// <summary>A bool, a number, or for an enum field the name of one of its values.</summary>
+        public object Value;
+        public string During;
     }
 
     /// <summary>[vr] up, as VrSection.Up has it.</summary>

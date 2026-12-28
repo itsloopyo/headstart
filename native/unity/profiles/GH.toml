@@ -36,6 +36,11 @@ on_hud = true
 # camera off its target texture (UnlockTemporary), so an eye's texture stayed black in VR. Seen right without it.
 [stereo]
 without = ["UnityEngine.Camera.main.GetComponent(typeof(CameraProjectionRenderingToolkit.CPRT))"]
+# The game's soft sun shadows (NGSS) are full of dots, a new set in each picture, so each eye saw others on the same leaf.
+# Its temporal anti-aliasing softens them in the flat game, and that is off in a headset. BANDING_NOISE_VALUE at 0 draws faint patches
+# in their place, nearly the same in both eyes. Measured on 2026-12-28 on the ground by the first path: the two eyes
+# correlate at 0.84, and at 0.32 with the game's 1. NGSS_Directional.Update hands the value to the shader.
+hold = [{ field = "NGSS_Directional.BANDING_NOISE_VALUE", value = 0, during = "Update" }]
 
 # GrassManager.Update queues the grass once a frame with Graphics.DrawMeshInstancedIndirect, for the main camera
 # only (CameraSelection is MainCameraOnly, read in game). When that camera drew a second time in the frame the

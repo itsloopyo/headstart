@@ -514,7 +514,14 @@ brightness setting. The HUD is apart from the scene while 3D is drawn and inside
 camera gets one of each for that long, as it is when Unity adds it by its type. In a Mono game `per_eye` lists
 fields, as `"Type.field"`, of a component on the player's camera that builds its picture up from its last one, as
 some games draw their clouds. Name every field in which it keeps that picture, where it was seen from and how often
-it has run. The right eye then has a set of its own, which starts out empty. In a Mono game on a newer Unity
+it has run. The right eye then has a set of its own, which starts out empty. In a Mono game `hold` lists fields of
+the game's components that have another value while the eyes of a headset are drawn, as
+`hold = [{ field = "Type.field", value = 0, during = "Update" }]`. `during` is the component's own method that reads the
+field, one that runs in every frame and doesn't work out the field's next value from the last. The value is there only while
+that method runs, so a menu or a new level can set the field at any time, and the first run after the eyes are no longer
+drawn has the game's value again. `value` is true or false, a number, or the name of an enum's value. It
+does nothing in 3D on a screen. If the game lacks the field or the method, the log says so with the profile's name and the
+field is left alone. In a Mono game on a newer Unity
 `hud_cameras` lists paths to the cameras that the game itself has draw into the picture of the player's camera, HUD
 and all, as a custom pass of HDRP's does. Their canvases then go over the picture like any other HUD, in 3D and
 inside a VR headset.

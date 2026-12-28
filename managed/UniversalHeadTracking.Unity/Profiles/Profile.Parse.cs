@@ -529,7 +529,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "stereo");
             if (t == null) return;
-            r.OnlyKeys(t, "[stereo]", "screen_m", "screen_at", "off", "without", "hud_cameras", "scene_effects", "per_eye");
+            r.OnlyKeys(t, "[stereo]", "screen_m", "screen_at", "off", "without", "hud_cameras", "scene_effects", "per_eye", "hold");
             p.Stereo.ScreenM = r.Number(t, "screen_m", p.Stereo.ScreenM);
             if (!(p.Stereo.ScreenM > 0)) r.Fail("[stereo] screen_m must be above 0");
             p.Stereo.ScreenAtPath = r.Path(t, "screen_at");
@@ -540,6 +540,22 @@ namespace UniversalHeadTracking.Unity.Profiles
             p.Stereo.SceneEffects = r.Strings(t, "scene_effects");
             p.Stereo.PerEye = r.Strings(t, "per_eye");
             TypeFields(r, p.Stereo.PerEye, "[stereo] per_eye");
+            if (t.Contains("hold") && !(t["hold"] is List<object> holds && holds.TrueForAll(h => h is TomlTable)))
+                r.Fail("[stereo] hold must be a list of tables, hold = [ { field = \"Type.field\", value = 0, during = \"Update\" } ]");
+            foreach (TomlTable h in r.TableArray(t, "hold"))
+            {
+                r.OnlyKeys(h, "[stereo] hold", "field", "value", "during");
+                string field = r.String(h, "field", ""), during = r.String(h, "during", "");
+                int dot = field.LastIndexOf('.');
+                if (dot <= 0 || !IsTypeName(field.Substring(0, dot)) || !IsMemberName(field.Substring(dot + 1))) r.Fail("[stereo] hold field must be <component type>.<field>, not \"" + field + "\"");
+                if (!IsMemberName(during)) r.Fail("[stereo] hold " + field + ": during must name the component's method that reads the field, such as \"Update\"");
+                object value = h["value"];
+                if (!(value is bool) && !(value is long) && !(value is double) && !(value is string s && IsMemberName(s)))
+                    r.Fail("[stereo] hold " + field + ": value must be true or false, a number, or the name of one of an enum field's values");
+                var hold = new StereoHold { Type = field.Substring(0, dot), Member = field.Substring(dot + 1), Value = value, During = during };
+                if (p.Stereo.Holds.Exists(o => o.Type == hold.Type && o.Member == hold.Member)) r.Fail("[stereo] hold " + field + " is given twice");
+                p.Stereo.Holds.Add(hold);
+            }
             if (p.Players != null && (p.Stereo.ScreenAtPath != null || p.Stereo.SceneEffects.Count > 0)) r.Fail("[stereo] screen_at and scene_effects are for player one's camera, and [players] has a camera for each player");
         }
 
