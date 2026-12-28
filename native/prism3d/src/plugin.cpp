@@ -90,7 +90,7 @@ Inputs ReadHead() {
     std::optional<Inputs> inside;
     const char* held = "";
 #ifdef _WIN32
-    inside = g_eyes->Head();
+    if (g_eyes) inside = g_eyes->Head();
     if (inside) held = headset::kInside;
 #endif
     // A clean view at the origin: only the pose the applier settles on is wanted.
@@ -190,8 +190,12 @@ void Start(paths::Module self) {
     LogFeatures();
     hotkeys::Register(config, *g_trackers, false);
 #ifdef _WIN32
-    g_eyes = new TwoEyes(stereo::SettingsFile(paths::ForModule(self)));
-    g_eyes->Start();
+    if (const char* const why = HeldBack(paths::ExeStem())) {
+        feature::Off("stereo", why);
+    } else {
+        g_eyes = new TwoEyes(stereo::SettingsFile(paths::ForModule(self)));
+        g_eyes->Start();
+    }
 #endif
     log::Line("plugin: ready, tracking %s; the game asks before it lets plugins run", config.enable_on_startup ? "on" : "off until the toggle key");
 }

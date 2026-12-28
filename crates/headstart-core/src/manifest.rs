@@ -1192,6 +1192,16 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn only_the_truck_simulator_that_was_seen_in_3d_has_it() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/prism3d");
+        let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
+        let off = |name: &str| set.iter().find(|p| p.name == name).unwrap().stereo_off;
+        assert!(!off("Euro Truck Simulator 2") && off("American Truck Simulator"));
+        let backend = parse("prism3d", &folder.join(MANIFEST_NAME), &std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap()).unwrap();
+        assert!(backend.stereo);
+    }
+
+    #[test]
     fn a_shipped_profile_seen_in_3d_or_vr_is_of_a_backend_that_draws_them() {
         let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native");
         let mut marked = 0;

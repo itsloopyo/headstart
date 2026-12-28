@@ -29,5 +29,9 @@ weapon = "none: a driving game; nothing is held"
 [position]
 basis = "view"
 
+# Euro Truck Simulator 2 draws both through the same code. native/prism3d/src/two_eyes.h (HeldBack) keeps it off here.
+[stereo]
+off = "3D and VR have not been seen working in American Truck Simulator yet"
+
 [absent]
 ads = "a driving game; nothing is aimed"
