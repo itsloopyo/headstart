@@ -116,6 +116,27 @@ void APictureComesBack(Game& game) {
     CHECK(!Refusal([&] { bridge.Back(game.vulkan.Make(90, 50)); }).empty());
 }
 
+void TheWindowShowsAPartOfTheLeftEye(Game& game) {
+    BridgeVk bridge(game.vulkan.Game());
+    // As large as the part, so that no pixel is mixed from two.
+    const VulkanGame::Picture window = game.vulkan.Make(40, 30);
+    game.Draw(1);
+    const VkPicture eyes[2]{game.left, game.right};
+    const uht::stereo::VkWindow shows{window, {20, 10, 60, 40}};
+    const auto work = bridge.Take(eyes, game.hud, &shows);
+    CHECK(work.has_value());
+    if (!work) return;
+    game.vulkan.Submit(*work);
+    bridge.Taken();
+    const Image got = game.vulkan.Read(window);
+    const Px first = got.At(0, 0), last = got.At(39, 29);
+    CHECK(first.r == 20 && first.g == 10 && first.b == 11);
+    CHECK(last.r == 59 && last.g == 39 && last.b == 11);
+    bridge.Done();
+    const uht::stereo::VkWindow outside{window, {20, 10, kW + 1, 40}};
+    CHECK(!Refusal([&] { bridge.Take(eyes, game.hud, &outside); }).empty());
+}
+
 void NothingWaitsForAFrame(Game& game) {
     BridgeVk bridge(game.vulkan.Game());
     game.Draw(1);
@@ -251,6 +272,7 @@ int main(int argc, char** argv) {
         Game game;
         Run("every pixel comes over", [&] { EveryPixelComesOver(game); });
         Run("a picture comes back", [&] { APictureComesBack(game); });
+        Run("the window shows a part of the left eye", [&] { TheWindowShowsAPartOfTheLeftEye(game); });
         Run("nothing waits for a frame", [&] { NothingWaitsForAFrame(game); });
         Run("what is no picture is said", [&] { WhatIsNoPictureIsSaid(game); });
         Run("a device without the extensions is refused", ADeviceWithoutTheExtensionsIsRefused);

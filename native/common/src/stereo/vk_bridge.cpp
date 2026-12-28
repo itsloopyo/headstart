@@ -109,6 +109,7 @@ struct BridgeVk::Parts {
     vk::Result(APIENTRY* begin)(vk::Handle, const vk::CommandBufferBeginInfo*);
     vk::Result(APIENTRY* end)(vk::Handle);
     void(APIENTRY* barrier)(vk::Handle, vk::Flags, vk::Flags, vk::Flags, std::uint32_t, const void*, std::uint32_t, const void*, std::uint32_t, const vk::ImageMemoryBarrier*);
+    void(APIENTRY* blitImage)(vk::Handle, vk::Object, std::int32_t, vk::Object, std::int32_t, std::uint32_t, const vk::ImageBlit*, std::int32_t);
     void(APIENTRY* copyImage)(vk::Handle, vk::Object, std::int32_t, vk::Object, std::int32_t, std::uint32_t, const vk::ImageCopy*);
     vk::Result(APIENTRY* handleTypes)(vk::Handle, vk::Flags, HANDLE, vk::MemoryWin32HandleProperties*);
     vk::Result(APIENTRY* importSemaphore)(vk::Handle, const vk::ImportSemaphoreWin32HandleInfo*);
@@ -197,6 +198,7 @@ struct BridgeVk::Parts {
         find(begin, "vkBeginCommandBuffer");
         find(end, "vkEndCommandBuffer");
         find(barrier, "vkCmdPipelineBarrier");
+        find(blitImage, "vkCmdBlitImage");
         find(copyImage, "vkCmdCopyImage");
         find(handleTypes, "vkGetMemoryWin32HandlePropertiesKHR");
         find(importSemaphore, "vkImportSemaphoreWin32HandleKHR");
@@ -328,6 +330,19 @@ struct BridgeVk::Parts {
         copyImage(commands, from, vk::kGeneral, to, vk::kGeneral, 1, &part);
     }
 
+    void Stretch(vk::Handle commands, const VkPicture& from, const VkWindow& window) const {
+        constexpr std::int32_t kSmooth = 1;
+        vk::ImageBlit part;
+        part.fromAt[0] = {window.part[0], window.part[1], 0};
+        part.fromAt[1] = {window.part[2], window.part[3], 1};
+        part.toAt[1] = {window.to.width, window.to.height, 1};
+        Settle(commands, from.image, true, false);
+        Settle(commands, window.to.image, true, true);
+        blitImage(commands, from.image, vk::kGeneral, window.to.image, vk::kGeneral, 1, &part, kSmooth);
+        Settle(commands, window.to.image, false, true);
+        Settle(commands, from.image, false, false);
+    }
+
     // The game's pictures stay in their layout, so this is about the order alone.
     void Settle(vk::Handle commands, vk::Object image, bool before, bool written) const {
         const vk::Flags ours = written ? vk::kCopyWrites : vk::kCopyReads, theirs = vk::kReads | vk::kWrites;
@@ -373,13 +388,19 @@ bool BridgeVk::On(vk::Handle device) const { return parts_->game.device == devic
 ID3D11Device* BridgeVk::Device() const { return parts_->device.Get(); }
 ID3D11DeviceContext* BridgeVk::Context() const { return parts_->context.Get(); }
 
-std::optional<BridgeVk::Work> BridgeVk::Take(const VkPicture* eyes, const VkPicture& screen) {
+std::optional<BridgeVk::Work> BridgeVk::Take(const VkPicture* eyes, const VkPicture& screen, const VkWindow* window) {
     Parts& p = *parts_;
     Parts::Good(screen, "the screen");
     if (eyes) {
         Parts::Good(eyes[0], "the left eye");
         Parts::Good(eyes[1], "the right eye");
         if (eyes[0].width != eyes[1].width || eyes[0].height != eyes[1].height) throw NoVkPicture("the eyes are not of one size");
+        if (window) {
+            Parts::Good(window->to, "the window");
+            const auto& [left, top, right, bottom] = window->part;
+            if (left < 0 || top < 0 || right <= left || bottom <= top || right > eyes[0].width || bottom > eyes[0].height)
+                throw NoVkPicture("the window is to show what is not in the left eye");
+        }
     }
     const std::size_t next = (p.at + 1) % kFrames;
     Parts::Frame& f = p.frames[next];
@@ -403,6 +424,7 @@ std::optional<BridgeVk::Work> BridgeVk::Take(const VkPicture* eyes, const VkPict
         p.Turn(f.take, f.eyes.image, vk::kCopyWrites, vk::kCopyWrites, vk::kGeneral, vk::kSameFamily, vk::kSameFamily);
         carry(eyes[1], f.eyes, eyes[0].width);
         handOver(f.eyes);
+        if (window) p.Stretch(f.take, eyes[0], *window);
     }
     open(f.screen);
     carry(screen, f.screen, 0);

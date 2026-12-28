@@ -21,6 +21,13 @@ struct VkPicture {
     std::uint32_t format = 0;
 };
 
+// The game's window, for a frame whose own pictures are for a headset: `part` of the left eye (left, top, right, bottom)
+// is drawn all over it.
+struct VkWindow {
+    VkPicture to;
+    int part[4]{};
+};
+
 // The game's device, and the family of the queue its pictures are drawn on.
 struct VkGame {
     vk::Handle instance = nullptr, card = nullptr, device = nullptr;
@@ -66,8 +73,8 @@ public:
     ID3D11DeviceContext* Context() const;
 
     // Both eyes, of one size, side by side in one picture, and the screen. Without `eyes` only the screen. Nothing while
-    // all the pictures are still in use. Throws NoVkPicture, and std::runtime_error for what is wrong for good.
-    std::optional<Work> Take(const VkPicture* eyes, const VkPicture& screen);
+    // all the pictures are still in use. `window` is only for a frame with eyes. Throws NoVkPicture, and std::runtime_error for what is wrong for good.
+    std::optional<Work> Take(const VkPicture* eyes, const VkPicture& screen, const VkWindow* window = nullptr);
     // The work Take answered has been submitted: what Direct3D is told to do from here on comes after it. The pictures
     // are its own until Done.
     void Taken();
