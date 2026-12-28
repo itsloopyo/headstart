@@ -22,6 +22,7 @@
 #include <cameraunlock/unreal/ue_names.h>
 #include <cameraunlock/unreal/ue_object_sweep.h>
 #include <cameraunlock/unreal/ue_objects.h>
+#include "body_copy_flag.h"
 #include "ue_engine.h"
 #include "ue_path.h"
 
@@ -244,6 +245,26 @@ void Props(std::uintptr_t object, const std::string& filter) {
                           Value(object, f).c_str());
 }
 
+void Set(std::uintptr_t object, const std::string& name, const std::string& text) {
+    for (std::uintptr_t c : Chain(O().Class(object)))
+        for (const cu::Field& f : g_refl->Properties(c)) {
+            if (!IEq(f.name, name)) continue;
+            const auto at = object + static_cast<std::uintptr_t>(f.offset);
+            if (f.type == "FloatProperty") {
+                *reinterpret_cast<float*>(at) = std::stof(text);
+            } else if (f.type == "BoolProperty") {
+                first_person::Flag bit;
+                if (!g_refl->BoolBit(f, bit.byte, bit.mask)) throw std::invalid_argument(name + ": its bit does not read");
+                bit.Set(object, text == "1");
+            } else {
+                throw std::invalid_argument(name + " is a " + f.type + ", which set does not write");
+            }
+            log::Line("dev console: %s.%s is %s", Describe(object).c_str(), f.name.c_str(), Value(object, f).c_str());
+            return;
+        }
+    throw std::invalid_argument(O().ClassName(object) + " has no " + name);
+}
+
 void Funcs(std::uintptr_t object, const std::string& filter) {
     const std::vector<std::uintptr_t> chain = Chain(O().Class(object));
     O().ForEach([&](std::uintptr_t obj) {
@@ -304,13 +325,13 @@ std::vector<std::string> Words(const std::string& line) {
     return w;
 }
 
-// Runs `line` and returns true when its verb is exec, call, props, funcs or
-// tree (a bad line throws); false for any other verb.
+// Runs `line` and returns true when its verb is exec, call, props, funcs,
+// tree or set (a bad line throws); false for any other verb.
 bool Run(const std::string& line, std::uintptr_t controller, std::uintptr_t pawn) {
     const std::vector<std::string> w = Words(line);
     if (w.empty()) return false;
     const std::string& verb = w[0];
-    if (verb != "exec" && verb != "call" && verb != "props" && verb != "funcs" && verb != "tree") return false;
+    if (verb != "exec" && verb != "call" && verb != "props" && verb != "funcs" && verb != "tree" && verb != "set") return false;
     g_controller = controller, g_pawn = pawn;
     log::Line("dev console: > %s", line.c_str());
     if (verb == "exec") {
@@ -334,6 +355,9 @@ bool Run(const std::string& line, std::uintptr_t controller, std::uintptr_t pawn
             if (t) Props(t, w.size() > 2 ? w[2] : "");
     } else if (verb == "funcs" && w.size() >= 2) {
         Funcs(One(w[1]), w.size() > 2 ? w[2] : "");
+    } else if (verb == "set" && w.size() == 4) {
+        for (std::uintptr_t t : Targets(w[1]))
+            if (t) Set(t, w[2], w[3]);
     } else if (verb == "tree" && w.size() >= 2) {
         for (std::uintptr_t t : Targets(w[1])) Tree(t, 0);
     } else {
