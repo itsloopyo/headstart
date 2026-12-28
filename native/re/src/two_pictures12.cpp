@@ -14,6 +14,7 @@
 namespace uht::re {
 namespace {
 
+constexpr DWORD kGpuWaitMs = 3000;
 constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
 constexpr UINT kLevels = sizeof(ScreenLevels) / sizeof(float);
 
@@ -51,6 +52,7 @@ TwoPictures12::~TwoPictures12() {
         pipeline_.Detach();
         root_.Detach();
     }
+    if (passed_) CloseHandle(passed_);
 }
 
 void TwoPictures12::Check(HRESULT hr, const char* step) const {
@@ -120,6 +122,7 @@ void TwoPictures12::Make(ID3D12Device* device, UINT width, UINT height) {
         const D3D12_DESCRIPTOR_HEAP_DESC targets = {D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 3, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
         Check(device->CreateDescriptorHeap(&targets, IID_PPV_ARGS(&targets_)), "a descriptor heap");
         Check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence_)), "a fence");
+        if (!passed_ && !(passed_ = CreateEventW(nullptr, FALSE, FALSE, nullptr))) throw std::runtime_error("3D on Direct3D 12: Windows made no event");
     }
     if (drawn_) {
         const D3D12_RESOURCE_DESC has = drawn_->GetDesc();
@@ -143,8 +146,14 @@ void TwoPictures12::Make(ID3D12Device* device, UINT width, UINT height) {
 TwoPictures12::Submission& TwoPictures12::Begin() {
     Submission& s = submissions_[next_];
     next_ = (next_ + 1) % kOnTheirWay;
-    // With no event, Direct3D blocks the thread itself.
-    if (fence_->GetCompletedValue() < s.done) Check(fence_->SetEventOnCompletion(s.done, nullptr), "waiting");
+    // The event may have been set for an earlier value.
+    const ULONGLONG until = GetTickCount64() + kGpuWaitMs;
+    while (fence_->GetCompletedValue() < s.done) {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= until) throw std::runtime_error(std::string("3D on Direct3D 12: the graphics card did not finish ") + what_ + " in 3 seconds");
+        Check(fence_->SetEventOnCompletion(s.done, passed_), "waiting");
+        WaitForSingleObject(passed_, static_cast<DWORD>(until - now));
+    }
     Check(s.allocator->Reset(), "a command allocator");
     Check(list_->Reset(s.allocator.Get(), nullptr), "a command list");
     return s;

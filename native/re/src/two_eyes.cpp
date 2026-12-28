@@ -28,7 +28,7 @@ namespace log = cameraunlock::logging;
 using Microsoft::WRL::ComPtr;
 
 // A layer is a managed object, whose first word is its class's table: the type, then its functions.
-constexpr int kTypeSlot = 3, kDestroySlot = 6, kResizeSlot = 8, kEnabledSlot = 9, kSetupSlot = 14, kUpdateSlot = 15;
+constexpr int kTypeSlot = 3, kResizeSlot = 8, kEnabledSlot = 9, kSetupSlot = 14, kUpdateSlot = 15;
 constexpr int kSlots = 16;
 // A layer's list of its children, and how many.
 constexpr std::size_t kParent = 0x40, kChildren = 0x48, kChildCount = 0x50;
@@ -53,6 +53,8 @@ constexpr int kLeast = 256;
 constexpr int kDepthSlots = stereo::FramePlans::kSlots;
 // Frames in a row whose layers were not both seen before 3D goes off.
 constexpr int kMostUnseen = 120;
+// The HUD's two in SplitD3D12::WatchAlso, where the right eye's is 0.
+constexpr int kFirstHud = 1;
 
 TwoEyes* g_eyes = nullptr;
 
@@ -485,11 +487,14 @@ ID3D12Resource* TwoEyes::PictureOf(int eye) const {
     return path.Picture(reinterpret_cast<std::uintptr_t>(targets_[eye]), static_cast<UINT64>(width_), static_cast<UINT>(height_));
 }
 
+bool TwoEyes::Alive(void* ctx, Extra& extra) {
+    if (extra.object && rt::Scene::Live(extra.object) && valid_(ctx, extra.object) && rt::Scene::Is(extra.output, outputType_)) return true;
+    extra.object = extra.output = nullptr;
+    return false;
+}
+
 bool TwoEyes::Make(void* ctx, Extra& extra, bool hudOnly) {
-    if (extra.object) {
-        if (rt::Scene::Live(extra.object) && valid_(ctx, extra.object) && rt::Scene::Is(extra.output, outputType_)) return true;
-        extra.object = extra.output = nullptr;
-    }
+    if (Alive(ctx, extra)) return true;
     void* const name = scene_.NewString(ctx, extra.name);
     if (!name) return false;
     void* const object = create_(ctx, name);
@@ -542,6 +547,14 @@ void TwoEyes::HookCamera(void* layer) {
     log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx, the scene above a layer is answered at exe+%llx, and a target is cleared at exe+%llx", from(view), from(projection), from(above), from(clear));
 }
 
+void TwoEyes::LetGo() {
+    if (!pictures_[0]) return;
+    split_.Unwatch();
+    split_.WatchAlso(nullptr);
+    const std::lock_guard<std::mutex> hold(picturesLock_);
+    pictures_ = {};
+}
+
 bool TwoEyes::Prepare(const Shot& shot, void* layer, int width, int height) {
     Compose();
     if (view::AimMarkerSettled() && !view::AimMarkerDraws()) throw std::runtime_error("the overlay that shows it did not install");
@@ -552,9 +565,7 @@ bool TwoEyes::Prepare(const Shot& shot, void* layer, int width, int height) {
     for (void*& t : targets_)
         if (!t) t = MakeTexture();
     if (width != width_ || height != height_) {
-        split_.Unwatch();
-        split_.WatchAlso(nullptr);
-        pictures_[0] = pictures_[1] = nullptr;
+        LetGo();
         width_ = height_ = 0;
         for (void* t : targets_) Load(t, width, height);
         width_ = width;
@@ -565,8 +576,10 @@ bool TwoEyes::Prepare(const Shot& shot, void* layer, int width, int height) {
         ID3D12Resource* const left = PictureOf(0);
         ID3D12Resource* const right = PictureOf(1);
         if (!left || !right || left == right) throw std::runtime_error("the Direct3D 12 textures of the render textures for the two eyes were not found");
-        pictures_[1] = right;
-        pictures_[0] = left;
+        {
+            const std::lock_guard<std::mutex> hold(picturesLock_);
+            pictures_ = {left, right};
+        }
         split_.Watch(left);
         split_.WatchAlso(right);
     }
@@ -581,15 +594,19 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
         const std::lock_guard<std::mutex> hold(g_huds.lock);
         g_huds.levels = levels;
     }
+    // A scene that went may have taken any of them with it.
+    for (Extra* const extra : {&right_, &hud_, &hudOnWhite_}) Alive(shot.ctx, *extra);
     void* const own = OutputOf(shot.ctx, shot.object);
     void* const left = own ? LayerOf(own) : nullptr;
     std::uintptr_t itsTarget = 0;
     if (own) std::memcpy(&itsTarget, static_cast<std::uint8_t*>(own) + kTarget, sizeof itsTarget);
     // A camera the game draws into a picture of its own is not what the player sees.
     if (!left || !rt::Scene::IsA(left, sceneLayer_) || itsTarget) {
+        flatFor_ = "the game's camera has no scene of its own on the screen";
         Flat(shot.ctx);
         return false;
     }
+    flatFor_ = "the engine has not made what the right eye and the HUD are drawn with, or its frames are not followed to the screen yet";
     const bool ready = Prepare(shot, left, width, height);
     if (!right_.output) return false;
     auto* const main = static_cast<std::uint8_t*>(own);
@@ -636,6 +653,17 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
     return true;
 }
 
+bool TwoEyes::Tell(bool drawn) {
+    if (drawn) {
+        if (waiting_.Over()) log::Line("3d: the game is in 3D again");
+        return true;
+    }
+    const char* const lost = split_.Lost();
+    const std::uint64_t now = GetTickCount64();
+    if (lost ? waiting_.Tell(now) : waiting_.Frame(now)) log::Line("3d: the game is flat for now: %s", lost ? lost : flatFor_);
+    return false;
+}
+
 bool TwoEyes::Depth(const Shot& shot, double screenM, double scaleX) {
     if (Refused()) return false;
     try {
@@ -652,7 +680,7 @@ bool TwoEyes::Depth(const Shot& shot, double screenM, double scaleX) {
         std::array<Eye, 2> eyes;
         eyes[0].fromCamera = eyes::CameraToRight(0);
         eyes[1].fromCamera = eyes::CameraToRight(static_cast<float>(stereo::Separation(plan->depth, scaleX)));
-        return Draw(shot, width, height, eyes, plan->slot);
+        return Tell(Draw(shot, width, height, eyes, plan->slot));
     } catch (const std::exception& e) {
         Drawn();
         Refuse(e.what());
@@ -671,7 +699,7 @@ bool TwoEyes::Inside(const Shot& shot) {
         }
         effects_.Off(shot.ctx);
         const int slot = headset_.Draw();
-        const bool drawn = Draw(shot, static_cast<int>(view->width), static_cast<int>(view->height), eyes, kDepthSlots + slot);
+        const bool drawn = Tell(Draw(shot, static_cast<int>(view->width), static_cast<int>(view->height), eyes, kDepthSlots + slot));
         if (!drawn) headset_.Drop(slot);
         return drawn;
     } catch (const std::exception& e) {
@@ -689,6 +717,10 @@ void TwoEyes::Flat(void* ctx) {
     Destroy(ctx, hud_);
     Destroy(ctx, hudOnWhite_);
     effects_.Back(ctx);
+    if (Wanted()) return;
+    LetGo();
+    const std::lock_guard<std::mutex> hold(g_huds.lock);
+    g_huds.now = {};
 }
 
 void TwoEyes::Drawn() {
@@ -698,7 +730,10 @@ void TwoEyes::Drawn() {
     if (g_seen[1].load(std::memory_order_relaxed) && g_seen[2].load(std::memory_order_relaxed)) {
         unseen_ = 0;
         split_.Drew(slot_);
-        if (!std::exchange(saidDrawn_, true)) log::Line("3d: a frame was drawn with a scene layer for each eye");
+        if (!std::exchange(saidDrawn_, true)) {
+            log::Line("3d: a frame was drawn with a scene layer for each eye");
+            feature::On("stereo");
+        }
     } else if (++unseen_ == kMostUnseen) {
         Refuse("the engine did not draw both eyes' scene layers");
     }
@@ -730,14 +765,22 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
     try {
         frame = split_.Presenting(device, queue, screen);
         const std::optional<D3D12_RESOURCE_STATES> rightState = split_.StateOfAlso();
-        ID3D12Resource* const right = pictures_[1];
-        if (frame && rightState && right) {
+        std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, 2> pictures;
+        {
+            const std::lock_guard<std::mutex> hold(picturesLock_);
+            pictures = pictures_;
+        }
+        // One of another size or another making is for a later frame.
+        if (frame && rightState && pictures[1] && frame->eyes == pictures[0].Get()) {
+            const DXGI_FORMAT shown = screen->GetDesc().Format;
+            if (shown != DXGI_FORMAT_R8G8B8A8_UNORM && shown != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB && shown != DXGI_FORMAT_R8G8B8A8_TYPELESS)
+                throw std::runtime_error("the game's picture is not an 8 bit one, as with its HDR on (format " + std::to_string(shown) + "). 3D and VR need HDR off");
             ScreenLevels levels;
             {
                 const std::lock_guard<std::mutex> hold(g_huds.lock);
                 levels = g_huds.levels;
             }
-            frame->eyes = pair_.Join(device, frame->drawnOn ? frame->drawnOn : queue, {frame->eyes, frame->eyesState}, {right, *rightState}, levels);
+            frame->eyes = pair_.Join(device, frame->drawnOn ? frame->drawnOn : queue, {frame->eyes, frame->eyesState}, {pictures[1].Get(), *rightState}, levels);
             frame->eyesState = EyePair12::kState;
             frame->hud = HudNow(device, frame->drawnOn ? frame->drawnOn : queue, screen->GetDesc());
             frame->hudState = HudCover12::kState;
@@ -745,8 +788,13 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
         } else {
             frame.reset();
         }
+        if (!split_.Watches() && huds_[0]) {
+            for (int i = 0; i < 2; ++i) split_.WatchAlso(nullptr, kFirstHud + i);
+            huds_ = {};
+        }
         view::FollowD3D12(split_.Watches() ? &kFollow : nullptr);
     } catch (const std::exception& e) {
+        frame.reset();
         Refuse(e.what());
     }
     if (up) {
@@ -771,7 +819,6 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
 }
 
 ID3D12Resource* TwoEyes::HudNow(ID3D12Device* device, ID3D12CommandQueue* queue, const D3D12_RESOURCE_DESC& screen) {
-    constexpr int kFirst = 1;  // the right eye's is 0
     std::array<HudCover12::Picture, 2> pictures;
     ScreenLevels levels;
     bool known = true;
@@ -783,9 +830,9 @@ ID3D12Resource* TwoEyes::HudNow(ID3D12Device* device, ID3D12CommandQueue* queue,
         for (int i = 0; i < 2; ++i) {
             if (huds_[i] != g_huds.now[i]) {
                 huds_[i] = g_huds.now[i];
-                split_.WatchAlso(huds_[i].Get(), kFirst + i);
+                split_.WatchAlso(huds_[i].Get(), kFirstHud + i);
             }
-            const std::optional<D3D12_RESOURCE_STATES> state = split_.StateOfAlso(kFirst + i);
+            const std::optional<D3D12_RESOURCE_STATES> state = split_.StateOfAlso(kFirstHud + i);
             known &= state.has_value();
             pictures[i] = {huds_[i].Get(), state.value_or(D3D12_RESOURCE_STATE_COMMON)};
         }
@@ -801,7 +848,7 @@ ID3D12Resource* TwoEyes::HudNow(ID3D12Device* device, ID3D12CommandQueue* queue,
 #ifdef UHT_DEV_INPUT
 void TwoEyes::Say() {
     log::Line("dev: eyes: drawing slot %d, seen %d and %d, target %p of %d x %d, right %p with layer %p, hud %p with layer %p, ready %d, lost %s", slot_,
-              g_seen[1].load(), g_seen[2].load(), static_cast<void*>(pictures_[0].load()), width_, height_, right_.output, right_.output ? LayerOf(right_.output) : nullptr,
+              g_seen[1].load(), g_seen[2].load(), static_cast<void*>(pictures_[0].Get()), width_, height_, right_.output, right_.output ? LayerOf(right_.output) : nullptr,
               hud_.output, hud_.output ? LayerOf(hud_.output) : nullptr, split_.Ready(), split_.Lost() ? split_.Lost() : "no");
 }
 #endif

@@ -24,6 +24,7 @@
 #include "rt/rt.h"
 #include "stereo/stereo_presenter.h"
 #include "stereo/stereo_split_d3d12.h"
+#include "stereo/waiting.h"
 #include "vr/headset.h"
 
 // 3D and VR on the RE Engine: both eyes are drawn in the one frame, each as a scene layer of the engine's own.
@@ -112,8 +113,14 @@ private:
     void Find();
     void Refuse(const std::string& why);
     bool Draw(const Shot& shot, int width, int height, const std::array<Eye, 2>& eyes, int slot);
+    // Says why the frames are flat once that has lasted. Answers `drawn`.
+    bool Tell(bool drawn);
+    // The pictures are drawn into no more.
+    void LetGo();
     bool Prepare(const Shot& shot, void* layer, int width, int height);
     void HookCamera(void* layer);
+    // Whether what was made of it is still the engine's. Forgets it if not.
+    bool Alive(void* ctx, Extra& extra);
     bool Make(void* ctx, Extra& extra, bool hudOnly);
     void Destroy(void* ctx, Extra& extra);
     void CheckPlaces(void* ctx, void* output);
@@ -161,8 +168,9 @@ private:
     // The game's own scene layer, while its table is ours.
     void* left_ = nullptr;
     int width_ = 0, height_ = 0;
-    // Their Direct3D 12 textures, which the presenting thread reads.
-    std::array<std::atomic<ID3D12Resource*>, 2> pictures_{};
+    std::mutex picturesLock_;
+    // Their Direct3D 12 textures, which the presenting thread takes. The engine lets go of them as it makes others.
+    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, 2> pictures_;
     EyePair12 pair_;
     HudCover12 cover_;
     // The presenting thread: the HUD's two pictures as split_ watches them.
@@ -172,6 +180,8 @@ private:
     bool drawing_ = false;
     int slot_ = 0;
     int unseen_ = 0;
+    const char* flatFor_ = "";
+    ::uht::eyes::Waiting waiting_;
     bool saidDrawn_ = false;
     std::vector<Kept> kept_;
 

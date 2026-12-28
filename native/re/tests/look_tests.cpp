@@ -8,6 +8,7 @@
 #include "check.h"
 #include "look.h"
 #include "re_frame.h"
+#include "said.h"
 
 namespace {
 
@@ -162,9 +163,24 @@ void TestCameraQuat() {
     }
 }
 
+// The mark in VR is drawn while the game's own reticle shows, long after the log has stopped saying so.
+void TestSaidFlag() {
+    uht::re::SaidFlag flag(3);
+    int said = 0;
+    for (int i = 0; i < 40; ++i) {
+        const bool now = i % 2 == 0;
+        said += flag.Set(now);
+        said += flag.Set(now);
+        Check(flag.On() == now, "a flag is followed after it was last said");
+        Check(flag.SaidLast() == (i >= 2), "a flag says when it was said for the last time");
+    }
+    Check(said == 3, "a flag is said no more often than it may be");
+}
+
 }  // namespace
 
 void RunLookTests() {
+    TestSaidFlag();
     TestAngleMapRadians();
     TestAngleMapWraps();
     TestAngleMapFails();

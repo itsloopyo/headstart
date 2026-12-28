@@ -44,6 +44,7 @@
 #include "pose_applier.h"
 #include "re_frame.h"
 #include "rt/rt.h"
+#include "said.h"
 #include "sights.h"
 #include "swoop.h"
 #include "two_eyes.h"
@@ -90,7 +91,7 @@ struct State {
     bool fieldsChecked = false;
     int fieldCheckFaults = 0;
     bool saidLens = false;
-    bool gameReticle = false;
+    SaidFlag gameReticle{16};
     // What the reticle's depth came from, said when it changes (AimReport).
     struct Depth {
         bool gun = false, hit = false, cameraOff = false;
@@ -99,10 +100,9 @@ struct State {
     std::optional<Depth> saidDepth;
     Depth pendingDepth;
     std::uint64_t pendingSince = 0;
-    // The depth and the game's reticle can flip all through play; each is said
-    // this many times at most, so the log is not written on every flip.
+    // The depth can flip all through play. It is said this many times at most,
+    // so the log is not written on every flip.
     int depthLogsLeft = 16;
-    int reticleLogsLeft = 16;
     bool pins = false;
     Mat4* written = nullptr;
     Mat4 clean{};
@@ -143,7 +143,9 @@ struct State {
         Placed level;
     } standing;
 };
-State g;
+// Never destroyed: Direct3D 11, which the pictures of 3D and VR are packed with, waits as the process ends for a thread that
+// is gone.
+State& g = *new State;
 
 // The camera chain meets objects a scene change can free between frames; one
 // that does not read as a live object reads as no camera this frame.
@@ -246,14 +248,11 @@ std::optional<Vec3> PlaceAimMarks(void* ctx, void* camera, const CameraView& cle
 #endif
     // The game's own reticle, moved onto the aim, is the marker while it shows.
     const bool gameReticle = posed && g.hud && g.hud->Apply(ctx, {clean.rotation, rotation, location, point, camera, tanHalf, along, inside});
-    if (gameReticle != g.gameReticle && g.reticleLogsLeft > 0) {
-        g.gameReticle = gameReticle;
-        --g.reticleLogsLeft;
+    if (g.gameReticle.Set(gameReticle))
         log::Line("%s%s",
                   gameReticle ? "marker: the game's reticle shows on the aim, so the overlay marker is not drawn"
                               : "marker: the game shows no reticle, so the overlay marker is drawn when the aim mode wants one",
-                  g.reticleLogsLeft ? "" : " (said for the last time)");
-    }
+                  g.gameReticle.SaidLast() ? " (said for the last time)" : "");
     view::PublishAimMarker(gameReticle || inside ? 0.f : opacity, along, rotation, {tanHalf, true}, location, point);
     return point;
 }
@@ -273,7 +272,7 @@ void StopAimMarks(void* ctx, const char* why) {
     g.aim.reset();
     g.fire.reset();
     g.fireLine.reset();
-    g.gameReticle = false;
+    g.gameReticle.Set(false);
     view::PublishAimMarker(false, 0, 0, 0);
 }
 
@@ -443,6 +442,7 @@ Vec3 StandingAt(void* ctx, const Vec3& from, const Vec3& head) {
     return {from.x + allowed.x, from.y + allowed.y, from.z + allowed.z};
 }
 
+
 // The view of a player who stands inside the game at `location`, whose aim and body stay the game's: `location` and
 // `rotation` become their head's.
 void StandInside(void* ctx, const vr::View& view, Vec3& location, Rot& rotation) {
@@ -471,7 +471,7 @@ void DrawEyes(void* ctx, void* camera, bool inside, const CameraView& clean, con
     const vr::Vec along = vr::Turned(aim.turn, {0, 0, -1});
     const float metres = point ? static_cast<float>(Distance(*point, from) / 100) : vr::kFarAimMetres;
     if (inside) {
-        if (g.eyes->Inside(shot) && g.gameReticle) g.eyes->MarkAt(eyes::AimMarks(g.standing.sees, aim.at, along, metres, 1, g.standing.depth, NowMs()));
+        if (g.eyes->Inside(shot) && g.gameReticle.On()) g.eyes->MarkAt(eyes::AimMarks(g.standing.sees, aim.at, along, metres, 1, g.standing.depth, NowMs()));
         return;
     }
     alignas(16) Mat4 lens{};
@@ -671,6 +671,8 @@ void BeforeRendering() {
         g.lastDrawn.reset();
         g.early = false;
         if (g.pins) pinned::Clear();
+        g.eyes->Drawn();
+        g.eyes->Flat(rt::Tdb::Get().ThreadContext());
         throw;
     }
 }

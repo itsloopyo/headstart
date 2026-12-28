@@ -27,9 +27,8 @@ public:
     // What the answer is in.
     static constexpr D3D12_RESOURCE_STATES kState = D3D12_RESOURCE_STATE_RENDER_TARGET;
 
-    // `pixel` is the body of the pixel shader, which reads `first` and `second` at `at`, and has Encode, Decode and OnScreen, which is Encode and
-    // then the levels. `what`
-    // names the picture where Direct3D refuses a step.
+    // `pixel` is the body of the pixel shader. It reads `first` and `second` at `at`, and has Encode, Decode and OnScreen,
+    // which is Encode and then the levels. `what` names the picture where Direct3D refuses a step.
     TwoPictures12(const char* pixel, const char* what) : pixel_(pixel), what_(what) {}
     ~TwoPictures12();
     // Good until the next call. With `clear`, both are left stereo::kEyesCleared. Throws std::runtime_error when Direct3D
@@ -65,6 +64,7 @@ private:
     Com<ID3D12GraphicsCommandList> list_;
     Com<ID3D12DescriptorHeap> targets_;  // the answer's, and the two's
     Com<ID3D12Fence> fence_;
+    HANDLE passed_ = nullptr;
     Com<ID3D12Resource> drawn_;
     Submission submissions_[kOnTheirWay];
     int next_ = 0;
