@@ -741,6 +741,9 @@ Profile Parse(const std::string& text, const std::string& source) {
         if (t->contains("glass_least") && p.vr.glass.empty()) r.Fail("[vr] glass_least goes with glass");
         // Nearer to where the glass comes, a zoom that rests there would have it flicker.
         if (!(p.vr.glassLeast >= vr::Zoom::kGoes && p.vr.glassLeast <= 1.15)) r.Fail("[vr] glass_least must be from 1.1 to 1.15");
+        p.vr.flatWhile = detail::Paths(r, kRules, *t, "flat_while");
+        if (t->contains("flat_while") && p.vr.flatWhile.empty()) r.Fail("[vr] flat_while must list a path");
+        if (!p.vr.flatWhile.empty() && !(p.vr.off.empty() && p.stereo.off.empty())) r.Fail("[vr] flat_while cannot go with off, in [vr] or [stereo], which keeps the player out of the game all the time");
         if (!p.vr.glass.empty() && p.stereo.eyeByEye) r.Fail("[vr] glass cannot be drawn with [stereo] eye_by_eye");
         if (t->contains("crosshair")) {
             p.vr.crosshair = r.Strings(*t, "crosshair", true);
@@ -826,6 +829,7 @@ void RefuseUe3Only(const Profile& p) {
     for (const ue::Path& path : p.stereo.flatWhile) check(path);
     for (const ue::Path& path : p.stereo.without) check(path);
     for (const ue::Path& path : p.vr.glass) check(path);
+    for (const ue::Path& path : p.vr.flatWhile) check(path);
     if (p.playerActor) check(*p.playerActor);
     if (p.collision.line) check(p.collision.line->on);
     if (p.reticle && p.reticle->height) check(*p.reticle->height);

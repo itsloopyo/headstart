@@ -1293,6 +1293,14 @@ void CarryWithView(int player, const Roots& roots, const PoseApplier& applier, b
 
 headset::FlatFor g_flatFor;
 bool InPlay(const std::string& held) { return held.empty() && !StoppedForAntiCheat(); }
+// [vr] flat_while, in play with VR up.
+bool FlatInHeadset(const Roots& roots) {
+    if (g.profile.vr.flatWhile.empty()) return false;
+    static bool was = false;
+    const bool flat = g_scene->AllTruthy(g.profile.vr.flatWhile, roots);
+    if (std::exchange(was, flat) != flat) log::Line(flat ? "vr: [vr] flat_while is true: the game is on the headset's flat screen" : "vr: [vr] flat_while is over");
+    return flat;
+}
 
 lean::WallHold g_standingLean;
 
@@ -1475,7 +1483,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         const cu::FVector clean = location;
         const cu::FRotator facing = rotation;
         const Roots roots = g_scene->RootsOf(controller);
-        const bool plays = InPlay(g_gates->HeldBy(controller, clean, gameRotation));
+        const bool plays = InPlay(g_gates->HeldBy(controller, clean, gameRotation)) && !FlatInHeadset(roots);
         g_stereo->InPlay(plays);
         // It has just closed. The headset keeps the last picture until the next frame, which is flat.
         if (!plays) g_stereo->NotSeen();
@@ -1642,10 +1650,12 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
     };
     if (player == 0 && g_stereo && g_stereo->Wanted() && !g.profile.stereo.flatWhile.empty()) g_stereo->OnePicture(g_scene->AllTruthy(g.profile.stereo.flatWhile, roots));
     if (player == 0 && g_stereo && g_stereo->AwaitsPlay(controller) && heldBy().empty()) g_stereo->PlayBegan(controller);
+    bool flatPlay = false;
     // With VR up the frame is flat, and shown in the headset, which has the head already.
     if (player == 0 && g_headset->Up()) {
         const bool plays = InPlay(heldBy());
-        g_stereo->InPlay(plays);
+        flatPlay = plays && FlatInHeadset(roots);
+        g_stereo->InPlay(plays && !flatPlay);
         const bool lasts = g_flatFor.Tell(plays, GetTickCount64());
         if (plays) heldNow = lasts ? headset::kInsideFlat : headset::kInside;
     }
@@ -1656,7 +1666,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
     // A swoop's flown FOV is kept out of the un-zoomed reference, as the sights are.
     // A frame a gate holds (a menu, a load, a scripted camera) is kept out of the un-zoomed reference too: its camera is not the play camera.
     const DrawnGameFov drawnGameFov = DrawGameFov(controller, player, viewInfo, fov, zoomBase, drawnFov, drawnFrom, [&] {
-        return drawnFrom.flying || !heldBy().empty() || (g.profile.ads && aiming());
+        return drawnFrom.flying || (!flatPlay && !heldBy().empty()) || (g.profile.ads && aiming());
     });
     const double drawnDeg = drawnGameFov.deg;
     const bool vertical = drawnGameFov.measure && drawnGameFov.measure->axis == ::cameraunlock::camera::FovAxis::Vertical;
@@ -1872,6 +1882,8 @@ void LogProfile() {
         log::Line("profile: 3D and VR leave out %s", path.text.c_str());
     for (const ue::Path& path : g.profile.vr.glass)
         log::Line("profile: in VR the player looks through glass while %s", path.text.c_str());
+    for (const ue::Path& path : g.profile.vr.flatWhile)
+        log::Line("profile: VR is on the headset's flat screen while %s", path.text.c_str());
     for (const ue::Path& path : g.profile.stereo.flatWhile)
         log::Line("profile: 3D shows both eyes the game's one picture while %s", path.text.c_str());
     if (!g.profile.stereo.flatUntilPlay.empty()) log::Line("profile: a level is flat in 3D and VR until play begins in it");

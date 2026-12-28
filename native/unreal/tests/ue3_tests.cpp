@@ -6227,6 +6227,7 @@ void TestProfileChecks() {
     CHECK(Refused("[vr]\nmarks_before_draw = true", true));
     CHECK(Refused("[vr]\nmarks_late = [\"/Script/A.B:C\"]", true));
     CHECK(Refused("[vr]\nculls_before_draw = true", true));
+    CHECK(RefusedFor("[vr]\nflat_while = [\"pawn.bAiming\"]", "[vr] flat_while is taken in UE4 and UE5 only"));
     CHECK(Refused("[vr]\nhands = [\"pawn.Mesh\"]\nhands_scale = 2", true));
     CHECK(!Refused("[vr]\nscale = 0.5", true));
     CHECK(!Refused("[vr]\nglass = [\"pawn.CamcorderState\"]\nglass_cross = false\n[[follow]]\ncomponent = \"pawn.L\"\naims_in_glass = true", true));

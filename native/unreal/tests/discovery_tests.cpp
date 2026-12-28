@@ -1402,6 +1402,11 @@ forbid = ["*"]
             if (!test::Ue3ProfileNamed(name)) profile::RefuseUe3Only(shippedProfile);
             // Without this High on Life crashes as a level comes up in 3D.
             if (name == "Oregon-Win64-Shipping.toml") CHECK(shippedProfile.stereo.flatUntilPlay == std::vector<std::string>{"ORMainMenu_PlayerController"});
+            // Without these Voices of the Void's tutorial has a checkerboard over the picture.
+            if (name == "VotV-Win64-Shipping.toml") {
+                for (const auto& flat : {shippedProfile.stereo.flatWhile, shippedProfile.vr.flatWhile})
+                    CHECK(flat.size() == 1 && flat[0].text == shippedProfile.eyeParameters.at(0).material.text);
+            }
             // Without this ABZU's fish and RoboCop's people are gone from the sides of a headset.
             if (name == "AbzuGame-Win64-Shipping.toml" || name == "RoboCop-Win64-Shipping.toml") CHECK(shippedProfile.vr.cullsBeforeDraw);
             if (name == "AbzuGame-Win64-Shipping.toml") {
@@ -1775,6 +1780,14 @@ void TestStereoProfile() {
     CHECK(profile::Parse(scoped + lit, "lit").follows[0].aimsInGlass && Throws([&] { profile::Parse("schema = 1\n" + lit, "lit without glass"); }));
     for (const char* bad : {"glass = true", "glass = [1]", "glass = [\"nowhere.bA\"]"})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[vr]\n") + bad + "\n", bad); }));
+    CHECK(profile::Parse("schema = 1\n[vr]\nscale = 1\n", "never flat").vr.flatWhile.empty());
+    CHECK(profile::Parse("schema = 1\n[stereo]\nflat_while = [\"pawn.bInMenu\"]\n", "3D's own").vr.flatWhile.empty());
+    const profile::Profile lesson = profile::Parse("schema = 1\n[vr]\nflat_while = [\"pawn.Lesson\", \"pawn.bTaught\"]\n", "flat in VR");
+    CHECK(lesson.vr.flatWhile.size() == 2 && lesson.vr.flatWhile[0].text == "pawn.Lesson" && lesson.stereo.flatWhile.empty());
+    for (const char* bad : {"flat_while = true", "flat_while = []", "flat_while = [1]", "flat_while = [\"nowhere.bA\"]",
+                            "flat_while = [\"pawn.bA\"]\n[stereo]\noff = \"why\"", "off = \"why\"\nflat_while = [\"pawn.bA\"]"})
+        CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[vr]\n") + bad + "\n", bad); }));
+    CHECK(Throws([] { profile::RefuseUe3Only(profile::Parse("schema = 1\n[vr]\nflat_while = [\"world_info.bA\"]\n", "UE3's root")); }));
     const std::string moved = "schema = 1\n[reticle]\nwidget = [\"Dot_C\", \"Tip_C\"]\nname = \"Middle\"\n[vr]\ncrosshair = ";
     CHECK(!profile::Parse("schema = 1\n[reticle]\nwidget = \"Dot_C\"\n[vr]\nscale = 2\n", "all").vr.crosshair);
     CHECK((*profile::Parse(moved + "[\"Dot_C\", \"Middle\"]\n", "some").vr.crosshair == std::vector<std::string>{"Dot_C", "Middle"}));

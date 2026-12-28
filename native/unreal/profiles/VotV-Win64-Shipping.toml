@@ -28,7 +28,7 @@ path = "pawn"
 require = ["mainPlayer_C", "ATV_C"]
 reason = "pawn is not the player or the ridden ATV"
 
-# The tutorial is tracked like the rest of the game. Two things there follow
+# On a flat screen the tutorial is tracked like the rest of the game. Two things there follow
 # the clean eye and break under a lean, and both are moved onto the drawn eye
 # each frame, as the mod does: the post-process instance mainPlayer_C.NewVar
 # (parent NewMaterial) takes the eye's world position in its vector parameter
@@ -49,6 +49,15 @@ parameter = "Param"
 [[eye_anchor]]
 component = "<tutorial3_C>.renderThing"
 present_while = "pawn.NewVar_5:ObjectProperty"
+
+# The tutorial is the game's own flat picture in 3D and on the headset's flat
+# screen in VR: Param holds one eye's place, and a view from another has the
+# checkerboard. NewVar_5 is null outside the tutorial (above).
+[stereo]
+flat_while = ["pawn.NewVar_5:ObjectProperty"]
+
+[vr]
+flat_while = ["pawn.NewVar_5:ObjectProperty"]
 
 # Multiplayer: blocks unless exactly one PlayerState (count != 1 or unreadable
 # blocks). The mod arms this only with DisableInMultiplayer, which defaults to

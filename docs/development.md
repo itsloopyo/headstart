@@ -488,7 +488,7 @@ in a game played from far above. In first person it is 1 metre at most. In a Mon
 in the scene that is level with the screen for as long as it is there and active, whatever `screen_m` says. It's for a
 tablet the player holds up whose text the game draws with the HUD: level with the screen, the two stay together. `off = "<why>"` turns 3D off in a
 game where it can't be right, and the player sees your reason. In an Unreal 4 or 5 game `flat_while` lists paths:
-while all of them read true, both eyes see the game's one picture. It's for a menu whose background the game changes in
+while all of them read true, both eyes see the game's one picture, and head tracking goes on. It's for a menu whose background the game changes in
 a way that only suits a single view, such as one it draws mirrored and turns round. `flat_until_play` names the class
 of the main menu's player controller: under any other controller a level is flat, in 3D and in a VR headset, until
 a second after the head is first let onto the view in it. It's for a game that crashes when a level's first pictures are
@@ -574,6 +574,10 @@ until the game makes new ones, and the log names the part. The game's own place 
 each frame, but code of the game's that runs in it, such as a HUD that traces from the muzzle, reads the larger one: check
 the crosshair and the shots. None may also be in `[[follow]]`, `[[eye_anchor]]` or `[weapon]` `parts`, and none may be attached to
 one that is, which is not checked.
+
+In an Unreal 4 or 5 game `flat_while` in `[vr]` lists paths, and while all of them read true the game is played on the
+headset's flat screen, where the picture doesn't turn with the head. It's for a part of a game with something in it that can
+only be right for one view. `[stereo]`'s key of that name is for 3D alone, so a part that needs both is listed in each.
 
 In an Unreal 4 or 5 game `crosshair` lists which entries of `[reticle]`
 `widget` and `name` are the crosshair itself. Inside the game a mark in the world takes its place, so it's moved off

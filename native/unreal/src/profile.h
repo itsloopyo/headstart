@@ -499,8 +499,8 @@ struct Stereo {
     double screenM = 1;
     // Why this game is not drawn in 3D; empty where it is.
     std::string off;
-    // While all of these read truthy the player has no scene of their own, and the game changes the picture it has in a
-    // way that only suits one view: both eyes get that picture.
+    // While all of these read truthy the game changes its picture in a way that only suits one view: both eyes get that
+    // picture.
     std::vector<ue::Path> flatWhile;
     // The classes of the main menu's controller. Under any other, a level is flat in 3D and VR until play has begun in it.
     std::vector<std::string> flatUntilPlay;
@@ -543,6 +543,9 @@ struct Vr {
     bool glassCross = true;
     // It goes when the game magnifies less than this many times: a camera held up narrows some views before it is zoomed.
     double glassLeast = vr::Zoom::kGoes;
+    // While all of these read truthy the game is played on the headset's flat screen, as something in it can only be right
+    // for one view.
+    std::vector<ue::Path> flatWhile;
     // Why nobody can stand inside this game; empty where they can.
     std::string off;
 };
