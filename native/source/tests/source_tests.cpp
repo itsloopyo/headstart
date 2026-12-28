@@ -1690,6 +1690,11 @@ basis = "view"
     const Profile deep = Parse("schema = 1\n[stereo]\nscreen_m = 2.5\n[vr]\nscale = 1.2\noff = \"a reason\"\n", "t");
     CHECK(deep.stereo.screenM == 2.5 && deep.stereo.off.empty() && deep.vr.scale == 1.2 && deep.vr.off == "a reason");
     CHECK(p.stereo.screenM == 1 && p.vr.scale == 1 && p.stereo.off.empty() && p.vr.off.empty());
+    const Profile scoped = Parse("schema = 1\n[vr]\nglass = [\"local.m_iFOV\", \"weapon.m_bZoomed\"]\nglass_cross = false\n", "t");
+    CHECK(scoped.vr.glass.size() == 2 && !scoped.vr.glassCross && deep.vr.glass.empty());
+    for (const bool zoomed : {false, true})
+        CHECK(AllTruthy(scoped.vr.glass, [&](const Path& path) { return Reading{path.root == "local" || zoomed ? 1.0 : 0.0}; }) == zoomed);
+    CHECK(!AllTruthy({}, [](const Path&) { return Reading{1.0}; }) && !AllTruthy(scoped.vr.glass, [](const Path&) { return Reading{}; }));
     CHECK(Throws([] { Parse("schema = 1\n[stereo]\nscreen_m = 0\n", "t"); }));
     CHECK(Throws([] { Parse("schema = 1\n[vr]\nscale = -1\n", "t"); }));
     CHECK(Throws([] { Parse("schema = 1\n[vr]\nscale = inf\n", "t"); }));

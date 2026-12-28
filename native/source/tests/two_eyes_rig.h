@@ -53,7 +53,7 @@ struct Drawn {
     int what = 0;
     SourceView view{};
     bool cut = false, twice = false;
-    float left = 0, right = 0;
+    float left = 0, right = 0, aspect = 0;
 };
 
 struct Playing final : TwoEyes::Game {
@@ -63,6 +63,8 @@ struct Playing final : TwoEyes::Game {
     float widens = 0;      // what GameFov adds to the view's own
     double headTurn = 25;  // degrees the pose turns a view to the right
     double aimed = 400;
+    double times = 1;  // that a scope magnifies
+    float hip = 0;     // the view that was asked about
     unsigned views = 0;
     int stood = 0;
 
@@ -85,6 +87,10 @@ struct Playing final : TwoEyes::Game {
         return true;
     }
     bool Plays() override { return plays; }
+    double Magnifies(const SourceView& clean, int, int) override {
+        hip = clean.fov;
+        return times;
+    }
     cu::FVector Lean(const Vec3&, const cu::FVector& lean, float) override { return lean; }
     void Stands(const pose::HeadPose&) override { ++stood; }
     FrameViews NewFrame() override {
@@ -99,7 +105,8 @@ struct Playing final : TwoEyes::Game {
 
 struct Pictures final : TwoEyes::Screen {
     EyeFields eye = EyeAt();
-    bool deep = false, headset = false, ready = true;
+    bool deep = false, headset = false, ready = true, keeps = true;
+    std::optional<std::array<vr::Glass, 2>> glass;
     std::string refused;
     std::vector<std::string> said;
     vr::View lenses;
@@ -110,7 +117,11 @@ struct Pictures final : TwoEyes::Screen {
     void Refuse(const std::string& why) override { refused = why, deep = headset = false; }
     bool HeadsetUp() const override { return headset; }
     const vr::View* Lenses() const override { return headset ? &lenses : nullptr; }
-    int BeginInside(int width, int height, const std::array<vr::Mark, 2>&) override {
+    bool KeepsGlass(bool through) override { return through && keeps; }
+    void GlassDraws() override { said.push_back("scope begins"); }
+    void GlassDrawn() override { said.push_back("scope"); }
+    int BeginInside(int width, int height, const std::array<vr::Mark, 2>&, const std::optional<std::array<vr::Glass, 2>>& through) override {
+        glass = through;
         said.push_back("inside " + std::to_string(width) + "x" + std::to_string(height));
         return 3;
     }
@@ -147,7 +158,7 @@ struct Rig {
         v.eyes[1].fov = {rad(-0.9), rad(1.4), rad(1.0), rad(-1.2)};
     }
     void Draw(std::uint8_t* setup, int what) {
-        drawn.push_back({what, ReadView(setup, kView), IsCut(setup, screen.eye), eyes.Twice(), At<float>(setup, 0x7C), At<float>(setup, 0x80)});
+        drawn.push_back({what, ReadView(setup, kView), IsCut(setup, screen.eye), eyes.Twice(), At<float>(setup, 0x7C), At<float>(setup, 0x80), At<float>(setup, 0x6C)});
         if (meanwhile) meanwhile(static_cast<int>(drawn.size()));
     }
     // One RenderView. The game gets its view back as it was.

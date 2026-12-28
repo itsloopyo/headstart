@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "profile_shared.h"
+#include "vr/glass_profile.h"
 
 // A game's profile for the Source backend: the shared sections, with paths
 // written as networked properties of an entity, plus what only Source has.
@@ -88,7 +89,7 @@ struct Profile : profile::Shared<Path> {
         std::string off;     // why this game is not drawn in 3D; empty where it is
     } stereo;
     // [vr]: the player inside the game with a VR headset on.
-    struct Vr {
+    struct Vr : profile::BasicGlass<Path> {
         double scale = 1;  // how many of the game's metres the player's own makes
         std::string off;
     } vr;
@@ -128,5 +129,7 @@ std::string HeldBy(const Profile& profile, bool inGame, const ReadPath& read);
 
 // Whether any of `paths` reads non-zero.
 bool AnyTruthy(const std::vector<Path>& paths, const ReadPath& read);
+// Whether there are any and all of them do.
+bool AllTruthy(const std::vector<Path>& paths, const ReadPath& read);
 
 }  // namespace uht::source

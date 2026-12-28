@@ -653,9 +653,12 @@ own view came out with in the frame before (`view_settings.h`).
 In Unreal 3 it is one more view of the frame, to the right of both eyes' in the same picture, with the game's own effects
 (`ue3_glass.h`). A game with `glass` has that room beside the eyes all the time it is played in VR, and any other game has
 none. An Unreal profile says `glass_cross = false` for a camera, which shoots nothing. The glass comes up at 1.2 times and
-goes below 1.1, or below `glass_least`, for a game whose camera narrows the view a little before it is zoomed. In Unreal 3
+goes below 1.1, or below `glass_least`, for a game whose camera narrows the view a little before it is zoomed. With
+`glass_from` it comes up at that many times instead, for a game that says the same of plain sights as of a scope. In Unreal 3
 `aims_in_glass = true` in a `[[follow]]` keeps that light on the aim while the glass is up. There is no glass with `[stereo] eye_by_eye`,
 in a game that draws in a shape of its own, or in one that ends its scene in the window's back buffer: the log says why.
+In Source the client's `RenderView` runs once more ahead of both eyes, with no held gun and no HUD, and its picture is
+copied out of the back buffer (`TwoEyes::DrawInside`, `TurnsD3D9::MagnifiedDone`).
 In Unity the game's own cameras draw a third time, after both eyes, without the ones that draw the held gun or lay
 something over the picture, and without the HUD (`DrawGlass` in `Seams/Vr.cs` and in `vr.cpp`). A game on HDRP has
 no glass yet: HDRP keeps its exposure and last picture for each camera, so the eyes would go on from what the glass

@@ -71,6 +71,15 @@ cursor = true
 [ads]
 aiming = ["local.m_iFOV"]
 
+# In VR the suit zoom and the crossbow's scope magnify inside a round glass, and
+# the world round it stays as it is. Lua weapons narrow the view through the
+# same m_iFOV for plain sights, which get no glass, and for scopes, so it comes
+# from twice as large on. The suit zoom is 25 degrees and the crossbow's scope 20
+# of the usual 90 (Source SDK 2013 hl2_player.cpp, weapon_crossbow.cpp).
+[vr]
+glass = ["local.m_iFOV"]
+glass_from = 2
+
 # The player's FOV setting (fov_desired), so the camera's and the crossbow's
 # zoom are compensated against it.
 [zoom]

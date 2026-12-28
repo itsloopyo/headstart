@@ -171,9 +171,28 @@ bool TwoEyes::DrawInside(std::uint8_t* setup, int whatToDraw, const Draw& draw) 
     player->last = frame;
     const double reach = vr::kFarAimMetres * scale_.cmPerMetre / kInchToCm;
     const Vec3 way = ToNeutral(Forward(clean.angles));
-    const auto marks = headset::AimMarks(eyes, ToUnreal(from), {way.x / kInchToCm, way.y / kInchToCm, way.z / kInchToCm}, scale_.cmPerMetre,
-                                         game_.AimedAt(frame, reach) * kInchToCm, aimDepth_, game_.NowMs());
-    const int slot = Shown()->BeginInside(size[0], size[1], marks);
+    const cu::FVector ahead{way.x / kInchToCm, way.y / kInchToCm, way.z / kInchToCm};
+    const double along = game_.AimedAt(frame, reach) * kInchToCm;
+    const auto marks = headset::AimMarks(eyes, ToUnreal(from), ahead, scale_.cmPerMetre, along, aimDepth_, game_.NowMs());
+    const double times = game_.Magnifies(clean, size[0], size[1]);
+    std::optional<std::array<vr::Glass, 2>> glass;
+    if (Shown()->KeepsGlass(times > 1)) {
+        const double depth = glassDepth_.Update(static_cast<float>(along / scale_.cmPerMetre), game_.NowMs()) * scale_.cmPerMetre;
+        const cu::FVector aimed{from.x + ahead.X * depth, from.y + ahead.Y * depth, from.z + ahead.Z * depth};
+        glass = headset::GlassAt(eyes, head.at, aimed, cu::QuatFromEulerDeg(faces.Pitch, faces.Yaw, faces.Roll), scale_.cmPerMetre);
+        if (!(*glass)[0].shown) glass.reset();
+        else for (vr::Glass& one : *glass) one.cross = scale_.glassCross;
+    }
+    const int slot = Shown()->BeginInside(size[0], size[1], marks, glass);
+    if (glass) {
+        // From the clean eye along the clean aim: nothing of the head goes into it. The engine culls by the shape as well.
+        Put(setup, fields.fov, vr::GlassFovDeg(times));
+        Put(setup, at.aspect, 1.0f);
+        PutWhole(setup, at);
+        Shown()->GlassDraws();
+        draw(setup, (whatToDraw & ~(kDrawWeapon | kDrawHud)) | kNoMonitors);
+        Shown()->GlassDrawn();
+    }
     Put(setup, fields.fov, fov);
     Put(setup, fields.FovViewmodel(), fov);
     const auto eye = [&](std::size_t i) {

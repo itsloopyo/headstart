@@ -115,6 +115,48 @@ void TestInside() {
     CHECK(r.Next().size() == 1 && !r.drawn[0].cut && r.screen.said.empty());
 }
 
+void TestScope() {
+    std::printf("-- a scope in a headset\n");
+    Rig r;
+    r.screen.headset = true;
+    const std::vector<Drawn> hip = r.Next();
+    r.game.times = 3;
+    r.screen.lenses.head.turn[1] = std::sin(12.5f * 3.14159265f / 180), r.screen.lenses.head.turn[3] = std::cos(12.5f * 3.14159265f / 180);
+    const std::vector<Drawn> d = r.Next(View(1600, 900, 30));
+    CHECK(d.size() == 3 && r.game.hip == 30);
+    if (d.size() != 3) return;
+    CHECK((r.screen.said == std::vector<std::string>{"inside 1600x900", "scope begins", "scope", "begins", "left", "right of 3 inside", "done"}));
+    // Square, along the clean aim from the clean eye though the head is turned, with no weapon and no HUD.
+    CHECK(d[0].what == kNoMonitors && d[0].twice && !d[0].cut && d[0].aspect == 1);
+    CHECK(Near(d[0].view.fov, 2 * std::atan(std::tan(15 * kDegree) / 3) / kDegree, 1e-4));
+    CHECK(Near(d[0].view.origin.x, 100, 1e-3) && Near(d[0].view.origin.y, 200, 1e-3) && Near(d[0].view.angles.yaw, 30, 1e-3) && Near(d[0].view.angles.pitch, 10, 1e-3));
+    // The eyes are as wide as at the hip, and the left one draws the monitors all the same.
+    CHECK(d[1].what == 1 && d[2].what == (3 | kNoMonitors) && d[1].cut && d[2].cut && d[1].view.fov == hip[0].view.fov && d[1].aspect == hip[0].aspect);
+    CHECK(std::fabs(d[1].view.angles.yaw - hip[0].view.angles.yaw) > 20);
+    CHECK(r.screen.glass && (*r.screen.glass)[0].shown && (*r.screen.glass)[1].shown && (*r.screen.glass)[0].cross);
+    // The way to the middle of the glass is off to the side of the turned head, a metre from it.
+    if (r.screen.glass) {
+        const vr::Vec& m = (*r.screen.glass)[0].middle;
+        CHECK(std::fabs(m[0]) > 0.3f && Near(std::hypot(m[0], m[1], m[2]), 1, 0.05));
+    }
+    // One that takes the game under the headset's rate is not drawn, and nor is one with the scope down.
+    r.screen.keeps = false;
+    CHECK(r.Next(View(1600, 900, 30)).size() == 2 && !r.screen.glass);
+    r.screen.keeps = true, r.game.times = 1;
+    CHECK(r.Next().size() == 2 && !r.screen.glass);
+    // In 3D without a headset the whole view is zoomed, as the game has it.
+    r.screen.headset = false, r.screen.deep = true, r.game.times = 3;
+    const std::vector<Drawn> deep = r.Next(View(1600, 900, 30));
+    CHECK(deep.size() == 2 && deep[0].view.fov == 30);
+    // A camera's glass has no cross.
+    TwoEyes camera{r.game, {2000, 100, false}};
+    camera.Show(&r.screen);
+    r.screen.headset = true;
+    Setup view = View(1600, 900, 30);
+    camera.DrawFrame(view.data(), 3, [](std::uint8_t*, int) {});
+    CHECK(r.screen.glass && !(*r.screen.glass)[0].cross);
+}
+
 // The detour of RenderView as it was before 3D, which a player who has neither on has to go on getting.
 void AsBefore(Playing& game, std::uint8_t* setup, int what, const TwoEyes::Draw& draw) {
     SavedView saved;
@@ -474,6 +516,7 @@ void TwoEyesTests() {
     TestOffAsBefore();
     TestDeep();
     TestInside();
+    TestScope();
     TestNested();
     TestAbandoned();
     TestLeftOnTheStack();

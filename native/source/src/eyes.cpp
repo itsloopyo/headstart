@@ -148,10 +148,11 @@ bool Eyes::Ready(int width, int height) {
     return true;
 }
 
-int Eyes::BeginInside(int width, int height, const std::array<vr::Mark, 2>& marks) {
+int Eyes::BeginInside(int width, int height, const std::array<vr::Mark, 2>& marks, const std::optional<std::array<vr::Glass, 2>>& glass) {
     const int slot = headset_.Draw();
     headset_.InsideAt(slot, {0, 0, width, height});
     headset_.MarkAt(slot, marks);
+    if (glass) headset_.GlassAt(slot, *glass);
     return slot;
 }
 
@@ -196,6 +197,8 @@ void Eyes::Run(const Step& step) {
     if (!device_ || !hooks_.In()) return;
     try {
         frame_.reset();
+        if (step.at == Step::At::GlassBegins) return turns_.MagnifiedBegins(device_);
+        if (step.at == Step::At::GlassDone) return KeepMagnified(step.width);
         if (step.at == Step::At::LeftBegins) return turns_.LeftBegins(device_, step.width, step.height);
         if (step.at == Step::At::LeftDone) return turns_.LeftDone(device_);
         turns_.RightDone(device_);
@@ -204,6 +207,22 @@ void Eyes::Run(const Step& step) {
         if (!stereo::d3d9::Lost(device_)) Refuse(e.what());
     }
 }
+
+// The eyes are drawn all the same without it.
+void Eyes::KeepMagnified(UINT size) {
+    try {
+        turns_.MagnifiedDone(device_, size);
+    } catch (const std::exception& e) {
+        if (!stereo::d3d9::Lost(device_) && !noGlass_.exchange(true)) log::Line("vr: the game's zoom magnifies nothing in the headset: %s", e.what());
+    }
+}
+
+void Eyes::GlassDraws() {
+    glassSize_ = static_cast<UINT>(vr::GlassPixels(*headset_.Now()));
+    Queue({.at = Step::At::GlassBegins});
+}
+
+void Eyes::GlassDrawn() { Queue({.at = Step::At::GlassDone, .width = glassSize_, .height = glassSize_}); }
 
 void Eyes::LeftDraws() {
     const vr::View* const view = headset_.Now();
@@ -311,7 +330,7 @@ bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, 
         const RECT seen{cut.left, cut.top, cut.right, cut.bottom};
         if (up && frame->inside) {
             if (!headset_.Shows()) presenter_.LetGo();
-            headset_.Show(device, pictures->hud, pictures->eyes, frame->slot);
+            headset_.Show(device, pictures->hud, pictures->eyes, frame->slot, headset_.ThroughGlass(frame->slot) ? pictures->magnified : nullptr);
         }
         turns_.ShowLeft(seen);
     }

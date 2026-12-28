@@ -17,6 +17,7 @@
 #include "pose.h"
 #include "stereo/stereo_frames.h"
 #include "view_setup.h"
+#include "vr/vr_glass.h"
 #include "vr/vr_math.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_view.h"
@@ -26,7 +27,7 @@
 namespace uht::source {
 
 // Of RenderView's whatToDraw.
-inline constexpr int kDrawHud = 2, kNoMonitors = 4;
+inline constexpr int kDrawWeapon = 1, kDrawHud = 2, kNoMonitors = 4;
 
 // RenderView's integer arguments as an x64 detour has them. The x64 count of arguments is the slots the method reads, which
 // can miss one it only hands on, so every slot that either RenderView could take is handed on. What to draw is the last of
@@ -76,8 +77,14 @@ public:
         virtual void Refuse(const std::string& why) = 0;
         virtual bool HeadsetUp() const = 0;
         virtual const vr::View* Lenses() const = 0;
-        // The slot of a frame drawn for the lenses, whose HUD is laid out over `width` x `height`.
-        virtual int BeginInside(int width, int height, const std::array<vr::Mark, 2>& marks) = 0;
+        // Once in each frame for the lenses: whether to draw the glass that the player looks `through`.
+        virtual bool KeepsGlass(bool through) = 0;
+        // The slot of a frame drawn for the lenses, whose HUD is laid out over `width` x `height`. With `glass` the player looks
+        // through a scope, where each eye sees it.
+        virtual int BeginInside(int width, int height, const std::array<vr::Mark, 2>& marks, const std::optional<std::array<vr::Glass, 2>>& glass) = 0;
+        // Before and after the RenderView of what is seen in it, ahead of the left eye's.
+        virtual void GlassDraws() = 0;
+        virtual void GlassDrawn() = 0;
         // The frame's depth where 3D is on, and after it what the crosshair is on.
         virtual std::optional<stereo::Plan> BeginDeep() = 0;
         virtual stereo::Depth AimAt(int slot, float x, float y, double distance) = 0;
@@ -102,6 +109,9 @@ public:
         virtual bool Pose(std::uint8_t* setup, SavedView& saved) = 0;
         // Whether the player is in play, for a frame drawn for the lenses.
         virtual bool Plays() = 0;
+        // How many times the game magnifies what the player looks at through glass, in its own view `clean` of `width` x `height`,
+        // or 1. Once in each frame for the lenses.
+        virtual double Magnifies(const SourceView& clean, int width, int height) = 0;
         // As much of `lean` from the clean eye as the walls let the head have. Centimetres.
         virtual cameraunlock::unreal::FVector Lean(const Vec3& from, const cameraunlock::unreal::FVector& lean, float zNear) = 0;
         // The head as it is turned from the clean view in a frame for the lenses.
@@ -116,6 +126,7 @@ public:
     struct Scale {
         double reticleCm = 0;   // how far off what the crosshair is on is looked for
         double cmPerMetre = 100;  // of the player's own room, for the lenses
+        bool glassCross = true;   // a scope's glass has a cross where the shot goes
     };
 
     using Draw = std::function<void(std::uint8_t* setup, int whatToDraw)>;
@@ -204,6 +215,7 @@ private:
 
     std::optional<cameraunlock::unreal::FQuat4d> body_;
     vr::AimDepth aimDepth_;
+    vr::GlassDepth glassDepth_;
 };
 
 // A view that RenderView makes out of a lens's, given its part of the lens. The held weapon's comes with the shape of the

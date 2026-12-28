@@ -31,6 +31,7 @@
 #include "two_eyes.h"
 #include "view_setup.h"
 #include "vr/standing.h"
+#include "vr/vr_glass.h"
 
 namespace uht::source {
 namespace {
@@ -131,13 +132,15 @@ std::string HeldBy(const ReadPath& read) {
 }
 
 // The zoom's base is a FOV setting read off the player, widened as the game
-// widens it before the view is drawn.
+// widens it before the view is drawn. 0 where it does not read.
+double ZoomBase(const ReadPath& read, int width, int height) {
+    if (!g.engine->IsInGame() || width <= 0 || height <= 0) return 0;
+    const Reading r = read(*g.profile.zoom.base);
+    return r.value && *r.value > 0 ? WidenedFov(*r.value, width, height) : 0;
+}
+
 void SetZoomBase(Player& p, const char* who, const ReadPath& read, int width, int height, float drawn) {
-    double base = 0;
-    if (g.engine->IsInGame() && width > 0 && height > 0) {
-        const Reading r = read(*g.profile.zoom.base);
-        if (r.value && *r.value > 0) base = WidenedFov(*r.value, width, height);
-    }
+    const double base = ZoomBase(read, width, height);
     p.applier->SetZoomBase(base);
     p.fov->SetBase(base);
     if (std::fabs(base - p.loggedZoomBase) > 0.05) {
@@ -394,6 +397,20 @@ public:
         const int local = LocalOf(0);
         return InPlay(HeldBy([local](const Path& path) { return Read(path, local); }));
     }
+    double Magnifies(const SourceView& clean, int width, int height) override {
+        const int local = LocalOf(0);
+        const ReadPath read = [local](const Path& path) { return Read(path, local); };
+        const bool through = AllTruthy(g.profile.vr.glass, read);
+        const double times = zoom_.Update(clean.fov, through, g.profile.ads && AnyTruthy(g.profile.ads->aiming, read), source::NowMs(),
+                                          g.profile.zoom.base ? ZoomBase(read, width, height) : 0, g.profile.vr.glassLeast, g.profile.vr.glassFrom);
+        const bool shown = times > 1;
+        if (shown) mostTimes_ = std::max(mostTimes_, times);
+        if (shown != std::exchange(shown_, shown)) {
+            if (shown) log::Line("vr: the player looks through a scope: the game's view is %.1f degrees, and %.1f without the zoom", clean.fov, zoom_.Unzoomed());
+            else log::Line("vr: the scope is down, after magnifying %.1f times at most", std::exchange(mostTimes_, 1.0));
+        }
+        return times;
+    }
     cameraunlock::unreal::FVector Lean(const Vec3& from, const cameraunlock::unreal::FVector& lean, float zNear) override {
         return StandingLean(from, lean, zNear, PassOf(LocalOf(0)));
     }
@@ -408,6 +425,11 @@ public:
     }
     double AimedAt(const FrameViews& frame, double reach) override { return ShotOf(frame, reach); }
     double NowMs() override { return source::NowMs(); }
+
+private:
+    vr::Zoom zoom_;
+    bool shown_ = false;
+    double mostTimes_ = 1;
 };
 Played g_played;
 
@@ -569,7 +591,7 @@ void Install(const RenderBoundary& boundary, const Image& client, const EngineVG
     g.trackers = &trackers;
     g.profile = std::move(profile);
     PlayerIn(0);
-    g.frames.emplace(g_played, TwoEyes::Scale{g.profile.reticle.distanceCm, 100 * g.profile.vr.scale});
+    g.frames.emplace(g_played, TwoEyes::Scale{g.profile.reticle.distanceCm, 100 * g.profile.vr.scale, g.profile.vr.glassCross});
     view::SetTrackingEnabled(config.enable_on_startup);
     view::SetWorldSpaceYaw(config.world_space_yaw);
     if (g.profile.worldSpaceYaw) view::PinWorldSpaceYaw(*g.profile.worldSpaceYaw);

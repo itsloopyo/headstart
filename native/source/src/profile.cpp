@@ -128,6 +128,7 @@ Profile Parse(const std::string& text, const std::string& source) {
     if (const toml::table* t = r.Section("vr")) {
         p.vr.scale = r.Number(*t, "scale").value_or(p.vr.scale);
         if (!(p.vr.scale > 0) || !std::isfinite(p.vr.scale)) r.Fail("[vr] scale must be a number above 0");
+        profile::ReadGlass(r, kRules, *t, p.vr);
         p.vr.off = off(*t, "[vr] off must say why nobody can stand inside this game");
     }
     r.Finish();
@@ -138,6 +139,13 @@ bool AnyTruthy(const std::vector<Path>& paths, const ReadPath& read) {
     for (const Path& p : paths)
         if (const Reading r = read(p); r.value && *r.value != 0) return true;
     return false;
+}
+
+bool AllTruthy(const std::vector<Path>& paths, const ReadPath& read) {
+    return !paths.empty() && std::ranges::all_of(paths, [&](const Path& p) {
+        const Reading r = read(p);
+        return r.value && *r.value != 0;
+    });
 }
 
 std::string HeldBy(const Profile& profile, bool inGame, const ReadPath& read) {

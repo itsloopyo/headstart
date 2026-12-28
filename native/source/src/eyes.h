@@ -52,7 +52,10 @@ public:
     bool FrameBegins() override;
     bool HeadsetUp() const override { return headset_.Up(); }
     const vr::View* Lenses() const override { return headset_.Now(); }
-    int BeginInside(int width, int height, const std::array<vr::Mark, 2>& marks) override;
+    bool KeepsGlass(bool through) override { return headset_.KeepsGlass(through && !noGlass_); }
+    int BeginInside(int width, int height, const std::array<vr::Mark, 2>& marks, const std::optional<std::array<vr::Glass, 2>>& glass) override;
+    void GlassDraws() override;
+    void GlassDrawn() override;
 
     bool Ready(int width, int height) override;
     void Refuse(const std::string& why) override;
@@ -68,11 +71,11 @@ public:
 private:
     friend struct EyesTests;
     struct Step {
-        enum class At { LeftBegins, LeftDone, RightDone } at = At::LeftDone;
+        enum class At { GlassBegins, GlassDone, LeftBegins, LeftDone, RightDone } at = At::LeftDone;
         bool inside = false;
         int slot = 0;
         double shape = 1;  // of what the left lens shows
-        UINT width = 0, height = 0;  // for LeftBegins, of one of the headset's pictures
+        UINT width = 0, height = 0;  // for LeftBegins, of one of the headset's pictures, and for GlassDone
     };
     // As the engine's CFunctor.
     struct Functor {
@@ -87,6 +90,7 @@ private:
     bool Wanted();
     void Queue(const Step& step);
     void Run(const Step& step);
+    void KeepMagnified(UINT size);
     static std::uintptr_t __fastcall OnPaint(void* self,
 #ifndef _WIN64
                                              void* edx,
@@ -106,10 +110,12 @@ private:
     headset::Headset headset_;
     LateHooks hooks_;
     std::atomic<bool> refused_{false};
+    std::atomic<bool> noGlass_{false};  // what is seen in one could not be kept
 
     // The game thread only.
     bool started_ = false, checked_ = false;
     bool worldDrawn_ = false;  // since the engine last drew its menus
+    UINT glassSize_ = 0;
     std::optional<Step> right_;  // what is to be said once the HUD begins
     static constexpr std::size_t kFunctors = 64;
     std::array<Functor, kFunctors> functors_;
