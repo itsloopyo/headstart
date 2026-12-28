@@ -426,7 +426,7 @@ void PatchForEyes(jvmtiEnv* jvmti, JNIEnv* env, jclass host, jmethodID transform
         Ask(env, host, "eyesFind");
     } catch (const std::exception& e) {
         log::Line("3d: not found in this game: %s", e.what());
-        throw std::runtime_error("HeadStart does not know how this version of the game draws its frames yet");
+        throw std::runtime_error("3D and VR are not there for this version of the game yet");
     }
     try {
         class_patch::Apply(jvmti, host, transform, Targets(env, host));

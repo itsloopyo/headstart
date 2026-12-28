@@ -20,7 +20,7 @@ import com.cameraunlock.core.bytecode.Patch;
  * Minecraft's world drawn once for each eye of a frame, for 3D and for a player inside it with a VR headset on. The game
  * has read all it draws of a frame before GameRenderer.render, so renderLevel is called once for each eye there:
  * what it was to draw is the same, and what it steps on the way (sections compiled, buffers sent, what is hidden found)
- * runs in one of them. The HUD is drawn once, over nothing. The names are those of 26.3 and 26.4.
+ * runs in one of them. The HUD is drawn once, over nothing. The names are those of 26.4.
  *
  * Everything here is the render thread's, but for the constructor. None of it is in the game until the player has 3D or
  * VR on.
@@ -243,7 +243,6 @@ final class Eyes {
         contents = new Field[] {targetWidth, targetHeight, colorTexture, colorView, depthTexture, depthView};
         resizeTarget = m.method(target, "resize(int,int)");
         destroyTarget = m.method(target, "destroyBuffers()");
-        // 26.3's has the depth to draw against as well.
         blend = m.declaredNamed(target, "blitAndBlendToTexture");
         newTarget = m.constructor(m.type("com.mojang.blaze3d.pipeline.TextureTarget"), "java.lang.String,int,int," + api + "GpuFormat," + api + "GpuFormat");
         rgba8 = m.constant(m.type(api + "GpuFormat"), "RGBA8_UNORM");
@@ -263,6 +262,8 @@ final class Eyes {
         vulkanDevice = m.type(vulkan + "VulkanDevice");
         vulkanTexture = m.type(vulkan + "VulkanGpuTexture");
         Class<?> vulkanEncoder = m.type(vulkan + "VulkanCommandEncoder");
+        // With it the game's Vulkan can share pictures with Direct3D. It is chosen when the game starts, and 26.3 has none.
+        m.field(m.type(vulkan + "VulkanFeatureSets"), "DXGI_FEATURESET");
         batch = new Batch(m, vulkan, "org.lwjgl.vulkan.", "org.lwjgl.system.");
         execute = m.method(vulkanEncoder, "execute(org.lwjgl.vulkan.VkCommandBuffer)");
         signal = m.method(vulkanEncoder, "signalSemaphore(long,long,long)");
@@ -782,8 +783,7 @@ final class Eyes {
         run(under, vk);
         // The window has the left eye, and the HUD over it as it would be over the world.
         if (stands && drew) {
-            if (blend.getParameterCount() == 2) blend.invoke(layer.target, colorView.get(main), depthView.get(main));
-            else blend.invoke(layer.target, colorView.get(main));
+            blend.invoke(layer.target, colorView.get(main));
         }
         batch.send(under, queue.invoke(behind));
         if (Host.eyesTaken(work)) run(under, vk);
