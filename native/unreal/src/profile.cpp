@@ -705,6 +705,8 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.stereo.off = r.String(*t, "off").value_or(std::string{});
         if (t->contains("off") && p.stereo.off.find_first_not_of(" \t") == std::string::npos) r.Fail("[stereo] off must say why 3D is not drawn in this game");
         p.stereo.flatWhile = detail::Paths(r, kRules, *t, "flat_while");
+        p.stereo.flatUntilPlay = r.Strings(*t, "flat_until_play");
+        if (t->contains("flat_until_play") && p.stereo.flatUntilPlay.empty()) r.Fail("[stereo] flat_until_play must name the class of the main menu's controller");
         p.stereo.eyeByEye = r.Bool(*t, "eye_by_eye").value_or(false);
         p.stereo.without = detail::Paths(r, kRules, *t, "without");
         p.stereo.engineLimits = r.Strings(*t, "engine_limits", false);

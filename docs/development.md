@@ -489,7 +489,10 @@ in the scene that is level with the screen for as long as it is there and active
 tablet the player holds up whose text the game draws with the HUD: level with the screen, the two stay together. `off = "<why>"` turns 3D off in a
 game where it can't be right, and the player sees your reason. In an Unreal 4 or 5 game `flat_while` lists paths:
 while all of them read true, both eyes see the game's one picture. It's for a menu whose background the game changes in
-a way that only suits a single view, such as one it draws mirrored and turns round. In an Unreal game `eye_by_eye =
+a way that only suits a single view, such as one it draws mirrored and turns round. `flat_until_play` names the class
+of the main menu's player controller: under any other controller a level is flat, in 3D and in a VR headset, until
+a second after the head is first let onto the view in it. It's for a game that crashes when a level's first pictures are
+drawn for two eyes. In an Unreal game `eye_by_eye =
 true` hands the engine's renderer each eye as a frame of its own. It's for an engine that draws something for the
 first view of a frame only, so that the right eye lacks it, and for one whose last steps take every view to begin at
 the left edge of the screen: from Unreal 4.13 on the right eye is then drawn into a picture of its own first, and in

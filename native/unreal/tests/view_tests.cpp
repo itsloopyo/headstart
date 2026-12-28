@@ -30,6 +30,7 @@
 #include "first_person_hold.h"
 #include "vr/headset.h"
 #include "headset_math.h"
+#include "level_hold.h"
 #include "stereo_rules.h"
 #include "view_flight.h"
 #include "view_fov.h"
@@ -624,6 +625,40 @@ struct FakeFrames {
     }
 };
 constexpr auto kNone = eyes::Scene::None, kRight = eyes::Scene::Right, kWrong = eyes::Scene::Wrong;
+
+// From the first frame of each level until play has gone on for a second and 30 frames.
+void TestLevelHold() {
+    using Controller = eyes::LevelHold::Controller;
+    eyes::LevelHold hold;
+    std::uint64_t ms = 5000;
+    // How many frames `every` ms apart are flat, up to 1000.
+    const auto flat = [&](const Controller& c, std::uint64_t every) {
+        int n = 0;
+        while (n < 1000 && hold.Holds(c, ms += every)) ++n;
+        return n;
+    };
+    const Controller first{0x2000, 8, 0x9000};
+    CHECK(flat({}, 16) == 1000 && flat(first, 16) == 1000 && !hold.Began(first));
+    hold.Begin(first);
+    CHECK(hold.Began(first) && flat(first, 16) == 63);
+    // Play goes on, and is reported again.
+    hold.Begin(first);
+    CHECK(flat(first, 16) == 0);
+    // Seconds go by before the first frame, and with each of the frames.
+    const Controller slow{0x2100, 3, 0x9000};
+    hold.Begin(slow);
+    ms += 60000;
+    CHECK(flat(slow, 2000) == 30);
+    // The next level's is new, in one of these ways even where it is made in the dead one's place.
+    for (const Controller& next : {Controller{0x3000, 8, 0x9000}, Controller{0x2000, 9, 0x9000}, Controller{0x2000, 8, 0xa000}}) {
+        hold.Begin(first);
+        CHECK(flat(first, 100) == 30 && flat(next, 16) == 1000);
+        hold.Begin(next);
+        CHECK(flat(next, 100) == 30 && flat(next, 16) == 0);
+    }
+    hold.Begin({});
+    CHECK(flat({}, 16) == 1000);
+}
 
 // A frame of the game's that has no scene takes nothing from 3D, and a scene is in 3D from its third frame on.
 void TestTrustedScene() {
@@ -2343,6 +2378,7 @@ int main() {
     uht::test::Run("TestLookDue", [] { TestLookDue(); });
     uht::test::Run("TestWaiting", [] { TestWaiting(); });
     uht::test::Run("TestFrameViews", [] { TestFrameViews(); });
+    uht::test::Run("TestLevelHold", [] { TestLevelHold(); });
     uht::test::Run("TestTrustedScene", [] { TestTrustedScene(); });
     uht::test::Run("TestNeverTrusted", [] { TestNeverTrusted(); });
     uht::test::Run("TestScenesTurnWrong", [] { TestScenesTurnWrong(); });

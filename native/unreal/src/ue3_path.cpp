@@ -168,6 +168,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
         throw std::runtime_error("profile " + p.source + ": UE3 has no cursor gate for cursor_unless to stand aside from");
     if (!p.stereo.flatWhile.empty())
         throw std::runtime_error("profile " + p.source + ": [stereo] flat_while is taken in UE4 and UE5 only");
+    if (!p.stereo.flatUntilPlay.empty())
+        throw std::runtime_error("profile " + p.source + ": [stereo] flat_until_play is taken in UE4 and UE5 only");
     if (!p.stereo.without.empty())
         throw std::runtime_error("profile " + p.source + ": [stereo] without is taken in UE4 and UE5 only");
     if (!p.stereo.engineLimits.empty())

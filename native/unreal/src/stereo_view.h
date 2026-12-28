@@ -29,6 +29,7 @@
 #include "vr/headset.h"
 #include "headset_effects.h"
 #include "headset_math.h"
+#include "level_hold.h"
 #include "seen_volume.h"
 #include "stereo/stereo_presenter.h"
 #include "stereo/stereo_split_d3d11.h"
@@ -89,7 +90,7 @@ public:
     // that can be told before a frame is drawn. One for the process.
     Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
            const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye,
-           std::vector<std::string> engineLimits);
+           std::vector<std::string> engineLimits, std::vector<std::string> flatUntilPlay);
     Stereo(const Stereo&) = delete;
     Stereo& operator=(const Stereo&) = delete;
 
@@ -125,6 +126,10 @@ public:
     void InPlay(bool plays) { plays_ = plays; }
     // Game thread, once a frame: whether the profile has both eyes of 3D see one picture, from the next frame on.
     void OnePicture(bool one) { onePicture_ = one; }
+    // Game thread: whether a level under `controller` is flat, in 3D and in VR, until the player is in play in it, and that
+    // the player is now. For a profile that says so.
+    bool AwaitsPlay(std::uintptr_t controller) const { return !menus_.empty() && !level_.Began(LevelOf(controller)); }
+    void PlayBegan(std::uintptr_t controller) { level_.Begin(LevelOf(controller)); }
     void EnginesDraw(std::uintptr_t root) { enginesDraw_ = root; }
     // Game thread: the player stands inside the frame that is drawn, or between two of them, inside the last.
     bool Inside() const { return inside_; }
@@ -201,6 +206,8 @@ private:
     void HoldPace(bool headset);
     // Whether none of what the game presents will be a frame that is made up, so that both eyes may be drawn.
     bool HoldMade();
+    LevelHold::Controller LevelOf(std::uintptr_t controller) const;
+    bool HoldLevel();
     bool PrepareInside(void* viewport);
     bool InStep();
     // `eye` is the size of one eye's picture, or nothing for the window's own.
@@ -395,6 +402,9 @@ private:
     std::optional<headset::Effects> effects_;
     bool plays_ = false;
     bool onePicture_ = false;
+    std::vector<std::string> menus_;  // [stereo] flat_until_play
+    LevelHold level_;
+    bool levelHeld_ = false;
     bool inside_ = false;
     bool seen_ = false;    // the frame is fit to be
     int lensesSet_ = 0;    // projections that were given this eye's edges

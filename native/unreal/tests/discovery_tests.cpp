@@ -1400,6 +1400,8 @@ forbid = ["*"]
         try {
             const profile::Profile shippedProfile = profile::Parse(text.str(), name);
             if (!test::Ue3ProfileNamed(name)) profile::RefuseUe3Only(shippedProfile);
+            // Without this High on Life crashes as a level comes up in 3D.
+            if (name == "Oregon-Win64-Shipping.toml") CHECK(shippedProfile.stereo.flatUntilPlay == std::vector<std::string>{"ORMainMenu_PlayerController"});
             // Without this ABZU's fish and RoboCop's people are gone from the sides of a headset.
             if (name == "AbzuGame-Win64-Shipping.toml" || name == "RoboCop-Win64-Shipping.toml") CHECK(shippedProfile.vr.cullsBeforeDraw);
             if (name == "AbzuGame-Win64-Shipping.toml") {
@@ -1818,6 +1820,10 @@ void TestStereoProfile() {
     CHECK(!none.stereo.eyeByEye && profile::Parse("schema = 1\n[stereo]\neye_by_eye = true\n", "t").stereo.eyeByEye);
     CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\neye_by_eye = 1\n", "t"); }));
     CHECK(Throws([] { profile::RefuseUe3Only(profile::Parse("schema = 1\n[stereo]\nflat_while = [\"world_info.bMenu\"]\n", "t")); }));
+    CHECK(none.stereo.flatUntilPlay.empty());
+    CHECK(profile::Parse("schema = 1\n[stereo]\nflat_until_play = [\"MenuController\"]\n", "t").stereo.flatUntilPlay == std::vector<std::string>{"MenuController"});
+    CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\nflat_until_play = []\n", "t"); }));
+    CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\nflat_until_play = true\n", "t"); }));
     const profile::Profile mask = profile::Parse("schema = 1\n[stereo]\nwithout = [\"pawn.Mask\"]\n", "without");
     CHECK(none.stereo.without.empty() && mask.stereo.without.size() == 1 && mask.stereo.without[0].text == "pawn.Mask");
     CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\nwithout = [\"actor.x\"]\n", "t"); }));

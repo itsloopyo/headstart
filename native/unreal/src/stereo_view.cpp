@@ -177,11 +177,11 @@ HMODULE Self() {
 
 Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
                const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye,
-               std::vector<std::string> engineLimits)
+               std::vector<std::string> engineLimits, std::vector<std::string> flatUntilPlay)
     : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)), seenFrom_(std::move(seen)), headset_(headset),
       // Slate blends the cover it draws into alpha as it does its colours, in the values the screen shows.
       presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace), plain_(*this, kHeldInside), made_(*this, kHeldMade, true),
-      grows_(*this, kHeldEyeByEye), apart_(*this, kHeldApart), engineLimits_(std::move(engineLimits)) {
+      grows_(*this, kHeldEyeByEye), apart_(*this, kHeldApart), engineLimits_(std::move(engineLimits)), menus_(std::move(flatUntilPlay)) {
     if (g_stereo) throw std::logic_error("a second Stereo");
     if (eyeByEye) eyeByEye_.emplace(*d_.objects.mem, code_);
     std::string why;
@@ -202,8 +202,9 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
     const auto controller = refl.Find(playerClass_, "PlayerController");
     const auto manager = found[5] ? refl.Find(found[5], "PlayerCameraManager") : std::nullopt;
     const auto cut = found[4] ? refl.Find(found[4], "bGameCameraCutThisFrame") : std::nullopt;
+    if (controller) controllerAt_ = controller->offset;
+    else if (!menus_.empty()) throw std::runtime_error("LocalPlayer has no PlayerController, so a level that loads is not told from play");
     if (controller && manager && cut && refl.BoolBit(*cut, cutByte_, cutMask_)) {
-        controllerAt_ = controller->offset;
         managerAt_ = manager->offset;
     } else {
         cutByte_ = -1;
@@ -1053,6 +1054,24 @@ bool Stereo::HoldMade() {
     return false;
 }
 
+LevelHold::Controller Stereo::LevelOf(std::uintptr_t controller) const {
+    if (!controller) return {};
+    return {controller, ReadAt<std::int32_t>(controller + cu::kUObjectIndex), d_.objects.Outer(controller)};
+}
+
+// Asked before the frame: the first one of a level is already flat.
+bool Stereo::HoldLevel() {
+    if (menus_.empty()) return false;
+    const auto controller = ReadAt<std::uintptr_t>(player_ + controllerAt_);
+    const LevelHold::Controller level = LevelOf(controller);
+    // Nothing is played under the main menu's.
+    const bool menu = !level_.Began(level) && controller && cu::ClassMatches(d_.objects, refl_, d_.objects.Class(controller), menus_);
+    const bool holds = !menu && level_.Holds(level, GetTickCount64());
+    if (std::exchange(levelHeld_, holds) != holds)
+        log::Line(holds ? "stereo: flat from here until play has begun in the level that loads" : "stereo: no longer kept flat for a level that loads");
+    return holds;
+}
+
 void Stereo::FollowMenu() {
     if (!pace_.Follows() || ++sinceMenu_ % kSettingsEvery) return;
     try {
@@ -1136,6 +1155,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
                               static_cast<unsigned long long>(calcs_.Of(calc_) - code_.Map().base));
                 break;
             case Trust::Step::Stereo:
+                if (HoldLevel()) break;
                 if (headset) {
                     if (noneMade && PrepareInside(viewport) && InStep()) slot_ = static_cast<std::size_t>(kDepthSlots + headset_.Draw());
                 } else if (Prepare(viewport, std::nullopt) && !onePicture_ && HoldMade()) {

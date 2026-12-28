@@ -502,6 +502,8 @@ struct Stereo {
     // While all of these read truthy the player has no scene of their own, and the game changes the picture it has in a
     // way that only suits one view: both eyes get that picture.
     std::vector<ue::Path> flatWhile;
+    // The classes of the main menu's controller. Under any other, a level is flat in 3D and VR until play has begun in it.
+    std::vector<std::string> flatUntilPlay;
     // Each eye is a frame of its own to the engine's renderer.
     bool eyeByEye = false;
     // Components that are not drawn while 3D or VR is on, with all that is attached to them.

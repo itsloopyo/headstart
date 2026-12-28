@@ -1641,6 +1641,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
         return *heldNow;
     };
     if (player == 0 && g_stereo && g_stereo->Wanted() && !g.profile.stereo.flatWhile.empty()) g_stereo->OnePicture(g_scene->AllTruthy(g.profile.stereo.flatWhile, roots));
+    if (player == 0 && g_stereo && g_stereo->AwaitsPlay(controller) && heldBy().empty()) g_stereo->PlayBegan(controller);
     // With VR up the frame is flat, and shown in the headset, which has the head already.
     if (player == 0 && g_headset->Up()) {
         const bool plays = InPlay(heldBy());
@@ -1873,6 +1874,7 @@ void LogProfile() {
         log::Line("profile: in VR the player looks through glass while %s", path.text.c_str());
     for (const ue::Path& path : g.profile.stereo.flatWhile)
         log::Line("profile: 3D shows both eyes the game's one picture while %s", path.text.c_str());
+    if (!g.profile.stereo.flatUntilPlay.empty()) log::Line("profile: a level is flat in 3D and VR until play begins in it");
     if (g.profile.playerActor)
         log::Line("profile: where the controller has no pawn, the player is %s", g.profile.playerActor->text.c_str());
     for (const profile::Gate& gate : g.profile.gates) {
@@ -2080,7 +2082,7 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
     try {
         WaitForDefaults(discovery, {"/Script/Engine.Default__GameplayStatics"});
         g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, headset::SeenFor(g.profile.vr.cullsBeforeDraw, eyes::SeenFn(&StereoSeen)), *g_headset, g.profile.stereo.eyeByEye,
-                                     g.profile.stereo.engineLimits);
+                                     g.profile.stereo.engineLimits, g.profile.stereo.flatUntilPlay);
         feature::On("stereo");
     } catch (const std::exception& e) {
         return without(e.what());

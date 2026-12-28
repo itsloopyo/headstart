@@ -6168,6 +6168,7 @@ void TestProfileChecks() {
     }
     CHECK(Refused("[gates]\ncursor_unless = [\"pawn.bAiming\"]", true));
     CHECK(Refused("[stereo]\nflat_while = [\"pawn.bAiming\"]", true));
+    CHECK(Refused("[stereo]\nflat_until_play = [\"MenuController\"]", true));
     CHECK(!Refused("[stereo]\neye_by_eye = true", true));
     CHECK(Refused("[stereo]\nwithout = [\"pawn.Mesh\"]", true));
     CHECK(Refused("[stereo]\nengine_limits = [\"Pool.Threshold 4000\"]", true));
