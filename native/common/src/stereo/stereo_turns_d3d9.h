@@ -26,6 +26,7 @@ public:
     struct Pictures {
         IDirect3DSurface9* eyes = nullptr;  // the left eye's on the left half, each as large as it was drawn
         IDirect3DSurface9* hud = nullptr;
+        IDirect3DSurface9* magnified = nullptr;  // what is seen through a scope, square, or null
     };
 
     TurnsD3D9();
@@ -33,6 +34,10 @@ public:
     TurnsD3D9(const TurnsD3D9&) = delete;
     TurnsD3D9& operator=(const TurnsD3D9&) = delete;
 
+    // Before and after the scene that is seen through a scope, which fills the back buffer however square it is meant to be.
+    // Ahead of the left eye's, and of its LeftBegins. `size` is how wide and high its picture is made.
+    void MagnifiedBegins(IDirect3DDevice9* device);
+    void MagnifiedDone(IDirect3DDevice9* device, UINT size);
     // Before the left eye's scene, for a frame whose scenes are to be drawn `width` x `height` and not the back buffer's
     // size. Where that cannot be, they have the back buffer's.
     void LeftBegins(IDirect3DDevice9* device, UINT width, UINT height);
@@ -53,7 +58,10 @@ public:
 private:
     static HRESULT STDMETHODCALLTYPE OnSetTarget(IDirect3DDevice9* device, DWORD index, IDirect3DSurface9* target);
     static HRESULT STDMETHODCALLTYPE OnSetState(IDirect3DDevice9* device, D3DRENDERSTATETYPE state, DWORD value);
+    bool Afresh(IDirect3DDevice9* device);
     void Match(IDirect3DDevice9* device);
+    IDirect3DSurface9* Resolved();
+    void MakeMagnified(UINT size);
     void MakeEyes(UINT width, UINT height);
     void CopyTo(int eye);
     void Blend(const Blend9& blend);
@@ -68,7 +76,10 @@ private:
     LargerD3D9 larger_;
     UINT eyeWidth_ = 0, eyeHeight_ = 0;  // of one eye in eyes_
     bool begun_ = false;                 // LeftBegins has made the eyes ready for this frame
-    Microsoft::WRL::ComPtr<IDirect3DSurface9> eyes_, whole_, layer_, hud_;
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> eyes_, whole_, layer_, hud_, magnified_;
+    std::vector<Microsoft::WRL::ComPtr<IDirect3DSurface9>> smaller_;  // from the screen's size down to its
+    UINT magnifiedSize_ = 0;
+    bool magnifiedDone_ = false;  // since the last Presenting
     int taken_ = 0;     // how many of the frame's scenes have come
     bool hudOn_ = false;  // from RightDone to Presenting
     bool laid_ = false;   // the layer is bound where the game has bound its back buffer

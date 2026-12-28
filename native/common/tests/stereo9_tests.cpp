@@ -1684,6 +1684,65 @@ void TestLargerScene(D3DMULTISAMPLE_TYPE samples) {
     CHECK(flat && g.gpu.Read(flat->eyes).w == 2 * kW && !g.Hooked());
 }
 
+void TestMagnified(D3DMULTISAMPLE_TYPE samples) {
+    std::printf("-- what is seen through a scope, drawn into the back buffer first, %d samples\n", static_cast<int>(samples));
+    LargerGame g(samples);
+    IDirect3DDevice9* const d = g.d;
+    auto screen = g.Screen();
+    const auto scope = [&](UINT size) {
+        g.turns.MagnifiedBegins(d);
+        CHECK(g.Bound() == screen);
+        g.Scene(0xFF0000FF);
+        g.View(0, 0, kW / 2, kH);
+        g.Fill(0xFF00FF00, 0.4f);
+        g.View(0, 0, kW, kH);
+        g.turns.MagnifiedDone(d, size);
+    };
+    for (const UINT size : {64u, 64u, 32u}) {
+        scope(size);
+        const auto frame = g.Frame();
+        CHECK(frame && frame->magnified);
+        if (!frame || !frame->magnified) return;
+        const Image seen = g.gpu.Read(frame->magnified), eyes = g.gpu.Read(frame->eyes);
+        const int s = static_cast<int>(size);
+        CHECK(seen.w == s && seen.h == s && Same(seen.At(2, 2), kNear) && Same(seen.At(s / 2 - 3, s - 2), kNear));
+        CHECK(Same(seen.At(s / 2 + 3, 2), {0, 0, 255, 255}) && Same(seen.At(s - 2, s - 2), {0, 0, 255, 255}));
+        // Nothing of it is in the eyes.
+        CHECK(Same(eyes.At(2, 2), kLeftScene) && Same(eyes.At(50, 30), kLeftScene) && Same(eyes.At(101, 2), kRightScene));
+    }
+    // Lines a pixel wide in a picture that is made five times as narrow are evenly grey, and not some of them.
+    g.turns.MagnifiedBegins(d);
+    g.Scene(0xFF000000);
+    for (LONG x = 0; x < kW; x += 2) {
+        const D3DRECT line{x, 0, x + 1, kH};
+        d->Clear(1, &line, D3DCLEAR_TARGET, 0xFFFFFFFF, 1, 0);
+    }
+    g.turns.MagnifiedDone(d, kW / 5);
+    const auto lines = g.Frame();
+    CHECK(lines && lines->magnified);
+    if (!lines || !lines->magnified) return;
+    const Image grey = g.gpu.Read(lines->magnified);
+    for (int x = 0; x < grey.w; ++x) CHECK(std::abs(grey.At(x, 4).r - 128) <= 2);
+    // Without one the next frame has none, and nor has one after a frame that was left half way.
+    CHECK(!g.Frame()->magnified);
+    scope(64);
+    CHECK(!g.turns.Presenting(d) && !g.Frame()->magnified);
+    // The last frame was never presented: its HUD's layer is still bound where the scope's scene is to go.
+    g.View(0, 0, kW, kH);
+    g.turns.LeftBegins(d, LargerGame::kEyeW, LargerGame::kEyeH);
+    g.turns.LeftDone(d);
+    g.turns.RightDone(d);
+    CHECK(g.Bound() != screen);
+    scope(64);
+    const auto after = g.Frame();
+    CHECK(after && after->magnified && Same(g.gpu.Read(after->magnified).At(2, 2), kNear));
+    // Nothing of it, nor of the steps down to it, stands in the way of a reset.
+    scope(16);
+    g.turns.LetGo();
+    screen.Reset();
+    CHECK(SUCCEEDED(d->Reset(&g.gpu.present)));
+}
+
 void TestLargerSceneGoes() {
     std::printf("-- what ends a larger scene\n");
     LargerGame g(D3DMULTISAMPLE_NONE);
@@ -2095,6 +2154,8 @@ int main() {
     Run("TestTurns, multisampled", [] { TestTurns(D3DMULTISAMPLE_4_SAMPLES); });
     Run("TestLargerScene", [] { TestLargerScene(D3DMULTISAMPLE_NONE); });
     Run("TestLargerScene, multisampled", [] { TestLargerScene(D3DMULTISAMPLE_4_SAMPLES); });
+    Run("TestMagnified", [] { TestMagnified(D3DMULTISAMPLE_NONE); });
+    Run("TestMagnified, multisampled", [] { TestMagnified(D3DMULTISAMPLE_4_SAMPLES); });
     Run("TestLargerSceneGoes", TestLargerSceneGoes);
     Run("TestTookAll", TestTookAll);
     Run("TestPresentPart", TestPresentPart);

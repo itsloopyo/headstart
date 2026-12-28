@@ -75,7 +75,7 @@ void TurnsD3D9::Match(IDirect3DDevice9* device) {
     const bool same = layer_ && desc.Width == desc_.Width && desc.Height == desc_.Height && desc.Format == desc_.Format &&
                       desc.MultiSampleType == desc_.MultiSampleType && desc.MultiSampleQuality == desc_.MultiSampleQuality;
     if (same) return;
-    eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset();
+    eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset(), magnified_.Reset(), smaller_.clear();
     eyeWidth_ = eyeHeight_ = 0;
     const bool sampled = desc.MultiSampleType != D3DMULTISAMPLE_NONE;
     const auto make = [&](UINT width, D3DFORMAT format, bool asScreen, ComPtr<IDirect3DSurface9>& to, const char* what) {
@@ -100,13 +100,50 @@ void TurnsD3D9::MakeEyes(UINT width, UINT height) {
     eyeWidth_ = width, eyeHeight_ = height;
 }
 
-void TurnsD3D9::LeftBegins(IDirect3DDevice9* device, UINT width, UINT height) {
+// What the last frame left is done with. False on a lost device.
+bool TurnsD3D9::Afresh(IDirect3DDevice9* device) {
     taken_ = 0;
     begun_ = false;
-    if (d3d9::Lost(device)) return;
+    if (d3d9::Lost(device)) return false;
     Lift();
     hudOn_ = false;
     Match(device);
+    return true;
+}
+
+void TurnsD3D9::MagnifiedBegins(IDirect3DDevice9* device) {
+    magnifiedDone_ = false;
+    Afresh(device);
+}
+
+void TurnsD3D9::MagnifiedDone(IDirect3DDevice9* device, UINT size) {
+    if (device != device_ || d3d9::Lost(device)) return;
+    if (!magnified_ || magnifiedSize_ != size) MakeMagnified(size);
+    IDirect3DSurface9* from = Resolved();
+    const auto on = [&](IDirect3DSurface9* to) {
+        Check(device->StretchRect(from, nullptr, to, nullptr, D3DTEXF_LINEAR), "StretchRect (a scope's picture)");
+        from = to;
+    };
+    for (const auto& s : smaller_) on(s.Get());
+    on(magnified_.Get());
+    magnifiedDone_ = true;
+}
+
+// StretchRect reads four pixels for one, so a picture that is to be less than half as large gets there in steps.
+void TurnsD3D9::MakeMagnified(UINT size) {
+    magnified_.Reset();
+    smaller_.clear();
+    const auto make = [&](UINT width, UINT height, ComPtr<IDirect3DSurface9>& to) {
+        Check(device_->CreateRenderTarget(width, height, desc_.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &to, nullptr), "CreateRenderTarget (a scope's picture)");
+    };
+    const auto half = [&](UINT from) { return from > size ? std::max(size, (from + 1) / 2) : from; };
+    for (UINT w = desc_.Width, h = desc_.Height; w > 2 * size || h > 2 * size;) make(w = half(w), h = half(h), smaller_.emplace_back());
+    make(size, size, magnified_);
+    magnifiedSize_ = size;
+}
+
+void TurnsD3D9::LeftBegins(IDirect3DDevice9* device, UINT width, UINT height) {
+    if (!Afresh(device)) return;
     if (width == desc_.Width && height == desc_.Height) return;
     Hook();
     if (!larger_.Begin(device, screen_, width, height, g_setTarget)) return;
@@ -119,15 +156,16 @@ void TurnsD3D9::LeftBegins(IDirect3DDevice9* device, UINT width, UINT height) {
     }
 }
 
+// The back buffer's scene, with one sample to a pixel.
+IDirect3DSurface9* TurnsD3D9::Resolved() {
+    if (!whole_) return screen_;
+    // Direct3D 9 resolves a multisampled picture into one of its own size only.
+    Check(device_->StretchRect(screen_, nullptr, whole_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (the scene, resolved)");
+    return whole_.Get();
+}
+
 void TurnsD3D9::CopyTo(int eye) {
-    IDirect3DSurface9* from = screen_;
-    if (larger_.In()) {
-        from = larger_.Picture();
-    } else if (whole_) {
-        // Direct3D 9 resolves a multisampled picture into one of its own size only.
-        Check(device_->StretchRect(screen_, nullptr, whole_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (the scene, resolved)");
-        from = whole_.Get();
-    }
+    IDirect3DSurface9* const from = larger_.In() ? larger_.Picture() : Resolved();
     const LONG width = static_cast<LONG>(eyeWidth_);
     const RECT to{eye * width, 0, (eye + 1) * width, static_cast<LONG>(eyeHeight_)};
     // A larger scene that was given up on half way is in the back buffer.
@@ -185,7 +223,7 @@ void TurnsD3D9::Blend(const Blend9& blend) {
 }
 
 std::optional<TurnsD3D9::Pictures> TurnsD3D9::Presenting(IDirect3DDevice9* device) {
-    const bool whole = std::exchange(taken_, 0) == 2 && device == device_;
+    const bool whole = std::exchange(taken_, 0) == 2 && device == device_, magnified = std::exchange(magnifiedDone_, false);
     hudOn_ = false;
     if (device != device_) return std::nullopt;
     // A frame that the game has left half way is shown as far as it came.
@@ -193,7 +231,7 @@ std::optional<TurnsD3D9::Pictures> TurnsD3D9::Presenting(IDirect3DDevice9* devic
     Lift();
     if (!whole || d3d9::Lost(device)) return std::nullopt;
     if (hud_) Check(device->StretchRect(layer_.Get(), nullptr, hud_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (the HUD, resolved)");
-    return Pictures{eyes_.Get(), hud_ ? hud_.Get() : layer_.Get()};
+    return Pictures{eyes_.Get(), hud_ ? hud_.Get() : layer_.Get(), magnified ? magnified_.Get() : nullptr};
 }
 
 void TurnsD3D9::ShowLeft(const RECT& seen) {
@@ -207,7 +245,7 @@ void TurnsD3D9::ShowLeft(const RECT& seen) {
 
 void TurnsD3D9::LetGo() {
     taken_ = 0;
-    hudOn_ = begun_ = false;
+    hudOn_ = begun_ = magnifiedDone_ = false;
     larger_.LetGo();
     if (std::exchange(laid_, false)) {
         // A lost device may refuse this and is reset all the same.
@@ -215,7 +253,7 @@ void TurnsD3D9::LetGo() {
         g_setTarget(device_, 0, screen_);
     }
     Unhook();
-    eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset();
+    eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset(), magnified_.Reset(), smaller_.clear();
     eyeWidth_ = eyeHeight_ = 0;
     device_ = nullptr;
     screen_ = nullptr;
