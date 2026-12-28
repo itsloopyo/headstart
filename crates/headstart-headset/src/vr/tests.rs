@@ -1747,7 +1747,7 @@ fn a_game_that_was_never_in_front_is_shown_where_it_is_the_only_one() {
 
 #[test]
 fn another_game_takes_over_from_one_in_front_that_hangs_until_that_goes_on() {
-    let mut rig = Rig::new();
+    let mut rig = Rig::patient(Patience { between: NEVER, ..PATIENT }, |_| {});
     let view = rig.look(Posef::IDENTITY);
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
@@ -1775,6 +1775,14 @@ fn another_game_takes_over_from_one_in_front_that_hangs_until_that_goes_on() {
     }
     rig.is(State::Flat(process.id()));
     assert!(other.view().unwrap().up);
+    // It crashes, or takes its picture back.
+    rig.game.show_none();
+    for _ in 0..4 {
+        show_other(&mut other);
+        rig.headset.frame();
+        rig.is(State::Flat(process.id()));
+        assert!(other.view().unwrap().up);
+    }
     for _ in 0..4 {
         let view = rig.look(Posef::IDENTITY);
         rig.draw(view.id);

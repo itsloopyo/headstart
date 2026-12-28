@@ -487,12 +487,15 @@ impl Keeper {
         let front = self.shared.front.lock().unwrap().filter(|pid| games.contains(pid));
         let Some(front) = front else { return games };
         match self.mapped.read_as(front, share::parse) {
-            Ok(Block::Picture(shared)) if self.hung == Some((front, shared.both.frames)) => games,
+            Ok(Block::Picture(shared)) if self.hung == Some((front, shared.both.frames)) => {
+                self.fronted = None;
+                games
+            }
             Ok(Block::Picture(_) | Block::Torn) => {
                 self.fronted = Some((front, Instant::now()));
                 vec![front]
             }
-            Ok(Block::Empty) if self.fronted.is_some_and(|(pid, at)| pid == front && at.elapsed() < self.patience.between) => vec![front],
+            Ok(Block::Empty) if self.fronted.is_some_and(|(pid, at)| pid == front && at.elapsed() < self.patience.between) && crate::picture::runs(front) => vec![front],
             Ok(Block::Empty) | Err(_) => games,
         }
     }
