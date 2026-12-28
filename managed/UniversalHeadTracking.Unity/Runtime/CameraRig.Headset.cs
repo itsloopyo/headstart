@@ -259,6 +259,10 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         public void EyeLens() => PutLensOfEyeOn(_camera);
 
+        /// <summary>Before BeginEyes: the game's own vertical field of view, in degrees, without what the sights zoom.</summary>
+        public double UnzoomedField => FirstPersonView && FirstPerson.Section.Fov > 0 ? FirstPerson.Section.Fov
+            : EyeDetail.GameField(_camera.fieldOfView, SettingFovBase, Fov == null ? 0 : Fov.LastBase, FovAiming);
+
         public void EndEye()
         {
             _keepsView = false;

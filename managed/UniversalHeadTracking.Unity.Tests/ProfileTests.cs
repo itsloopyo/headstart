@@ -251,6 +251,15 @@ else_main = true
         }
 
         [Fact]
+        public void Vr_says_whether_meshes_keep_their_detail_as_far_as_on_a_flat_screen()
+        {
+            VrSection Of(string line) => Profile.Parse("schema = 1\n[vr]\n" + line + "\n", "v.toml").Vr;
+            Assert.False(Of("scale = 1").FlatDetail);
+            Assert.True(Of("flat_detail = true").FlatDetail);
+            Assert.Throws<ProfileException>(() => Of("flat_detail = 1"));
+        }
+
+        [Fact]
         public void Vr_says_which_way_is_up()
         {
             VrSection Of(string line) => Profile.Parse("schema = 1\n[vr]\n" + line + "\n", "v.toml").Vr;

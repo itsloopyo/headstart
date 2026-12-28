@@ -31,6 +31,8 @@ namespace UniversalHeadTracking.Unity
         private readonly TypeIndex _types;
         private readonly Func<string> _refusal;
         private readonly HeldSetting _frameRate = new HeldSetting(Unlimited, () => Application.targetFrameRate, v => Application.targetFrameRate = v);
+        // Null without [vr] flat_detail.
+        private EyeDetail _detail;
         private readonly ScreenCameras _screen = new ScreenCameras();
         // What draws from the player's view, in the order it draws: what draws into textures for the scene's cameras, and those.
         private readonly List<Camera> _views = new List<Camera>();
@@ -155,6 +157,23 @@ namespace UniversalHeadTracking.Unity
 
         /// <summary>[vr] centred: each eye looks at the middle of its picture.</summary>
         public bool Centred { private get; set; }
+
+        /// <summary>[vr] flat_detail: a mesh changes its level of detail as far from the player as at the game's own field of view.</summary>
+        public bool FlatDetail
+        {
+            set
+            {
+                if (!value) return;
+                // Not in the stubs the host builds against.
+                PropertyInfo bias = typeof(QualitySettings).GetProperty("lodBias");
+                if (bias == null || bias.GetGetMethod() == null || bias.GetSetMethod() == null)
+                {
+                    Log.Line("vr: [vr] flat_detail does nothing: this game's Unity has no QualitySettings.lodBias");
+                    return;
+                }
+                _detail = new EyeDetail((Func<float>)Delegate.CreateDelegate(typeof(Func<float>), bias.GetGetMethod()), (Action<float>)Delegate.CreateDelegate(typeof(Action<float>), bias.GetSetMethod()));
+            }
+        }
 
         /// <summary>VR is up, and what the game draws goes to the headset.</summary>
         public bool Up { get; private set; }
@@ -492,7 +511,10 @@ namespace UniversalHeadTracking.Unity
                 // Before BeginEyes: the shape of a camera's picture is still the game's.
                 _sceneCanvases.Find(_toEye);
                 List<SceneCanvases.One> canvases = _sceneCanvases.Lift();
+                double unzoomed = rig.UnzoomedField;
                 rig.BeginEyes(_views);
+                // One for both eyes, whose fields may differ a little: a mesh is not to have two levels for that.
+                _detail?.Hold(unzoomed, Mathf.Max(FieldOfView(0, (float)width / height), FieldOfView(1, (float)width / height)));
                 for (int eye = 0; eye < 2; eye++) Place(eye, ref from, ref level, ref lean, scale, out _placed[eye]);
                 Vector3 head = (_placed[0].Position + _placed[1].Position) * 0.5f;
                 Quaternion turn = Quaternion.Slerp(_placed[0].Rotation, _placed[1].Rotation, 0.5f);
@@ -519,11 +541,14 @@ namespace UniversalHeadTracking.Unity
                     rig.EndEye();
                     _eyes.Drew(eye);
                 }
+                // What is seen in the glass is zoomed, as it is on a flat screen.
+                _detail?.GiveBack();
                 if (glass.HasValue && !_composed && !_noGlass) TryGlass(rig, glass.Value, head, turn, canvases, eachEye);
                 return !_failed;
             }
             finally
             {
+                _detail?.GiveBack();
                 for (int i = 0; i < _views.Count; i++)
                 {
                     if (_toScreen[i] && _views[i] != null) _views[i].targetTexture = null;

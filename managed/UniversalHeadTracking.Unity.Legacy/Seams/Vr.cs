@@ -27,6 +27,7 @@ namespace UniversalHeadTracking.Unity
         public IComposer Composer { set { } }
         public PerEye PerEye { set { } }
         public bool Centred { set { } }
+        public bool FlatDetail { set { } }
         public bool Up => false;
         public bool KnowsHead => false;
         public bool GlassUp => false;

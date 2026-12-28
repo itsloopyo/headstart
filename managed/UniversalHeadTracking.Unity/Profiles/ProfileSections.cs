@@ -540,6 +540,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public bool UpGiven;
         /// <summary>centred: each eye looks at the middle of its picture, for shaders of the game's that take it for so.</summary>
         public bool Centred;
+        /// <summary>flat_detail: a mesh changes its level of detail as far from the player as at the game's own field of view.</summary>
+        public bool FlatDetail;
         /// <summary>glass: while all of these read true the player looks through a scope or binoculars, and what is in it is
         /// magnified. False at the hip.</summary>
         public List<MemberPath> Glass = new List<MemberPath>();

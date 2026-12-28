@@ -537,6 +537,12 @@ inside it. Without `up`, the camera's own up also counts while a `[[camera_yaw]]
 An eye of a headset does not look at the middle of its picture. `centred = true` has it do so, for a game with a
 shader that takes that for granted, as one does that works out how deep the water is from the camera's view
 matrix. The picture is then wider than what the headset shows of it, so it's a little less sharp.
+Unity picks a mesh's level of detail by how much of the picture's height it fills, and an eye sees much higher
+than the game's camera, so inside a headset each level gives way to the next one nearer the player. In a Mono game
+`flat_detail = true` in `[vr]` has them change as far away as at the game's own field of view, by raising `QualitySettings.lodBias` while
+the eyes are drawn. It's for a game where the nearer change is seen, such as one that has a second mesh in a plant's
+place from some distance on and then draws both. The eyes draw more detail with it, so measure the pictures a second.
+It does nothing on HDRP, which sets the bias itself.
 A `[[scope]]` with `each_eye = true` runs its method once for each eye, with the game's camera there: inside a
 headset as the eyes are drawn and not where the game calls it, and in 3D where the game calls it, for the left
 eye, and once more for the right one. It's for a method that places other cameras by the player's, as portals do,

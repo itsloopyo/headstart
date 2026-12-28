@@ -50,6 +50,12 @@ method = "AdvancedTerrainGrass.GrassManager.DrawGrass"
 view = "tracked"
 each_eye = true
 
+# Within 10 m of the player StaticObjectsManager.Update turns off the nearest level of detail of a bush
+# (medium_plant_03_static's LOD0) and puts one that can be cut (medium_plant_03_cut) in its place. With a headset's high field of
+# view the first one was at its next level, which stays on, from under 5 m: two bushes in one place, one swaying twice as far.
+[vr]
+flat_detail = true
+
 [reticle]
 elements = ["HUDCrosshair.Get().m_CrosshairLeft.transform.parent"]
 
