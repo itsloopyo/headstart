@@ -8,6 +8,8 @@ schema = 1
 [game]
 name = "Minecraft: Java Edition"
 local_players = "one: Minecraft's help center offers split screen on consoles only (read 2026-12-03), not in Java Edition"
+# Both eyes' pictures captured in play in 26.4 on 2026-12-28, in 3D and in VR.
+seen_in = ["3d", "vr"]
 engine = "java"
 microsoft = "Microsoft.4297127D64EC6"
 culling = "backend: native/java/host/src/uht/java/Minecraft.java: the pose is set right after Camera.alignWithEntity inside Camera.update, which then builds the cull frustum from the camera rotation (prepareCullFrustum, read with javap in the 26.2 client)"
