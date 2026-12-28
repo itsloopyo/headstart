@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Half-Life 2"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 220, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-28, in 3D and in VR.
+seen_in = ["3d", "vr"]
 engine = "source"
 mod = "hl2"
 # The episodes and Lost Coast load client.dll from their own folders beside hl2.
