@@ -30,6 +30,7 @@ public:
 
     Va TraceRay() const { return traceRay_; }
     std::uint32_t RayFlags() const { return rayFlags_; }
+    std::uint32_t VectorStride() const { return vectorStride_; }
     const char* Interface() const { return name_; }
     bool Usable() const { return unusable_.empty(); }
     const std::string& Unusable() const { return unusable_; }

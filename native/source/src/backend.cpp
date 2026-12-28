@@ -19,6 +19,7 @@
 #include "config.h"
 #ifdef UHT_DEV_INPUT
 #include "dev_input.h"
+#include "dev_shots.h"
 #endif
 #include "discovery.h"
 #include "engine_trace.h"
@@ -597,6 +598,7 @@ void RunBackend(HMODULE self) {
     HookViewModelCarry(carry, weaponViewIn, noCarry);
 #ifdef UHT_DEV_INPUT
     dev::StartIsolatedInputIfAsked(dir);
+    if (g_trace) source::LogShotsIfAsked(dir, *g_trace);
 #endif
     hotkeys::Register(config, *g_trackers, aiming);
     log::Line("backend: running, tracking %s", config.enable_on_startup ? "on" : "off until the toggle key");

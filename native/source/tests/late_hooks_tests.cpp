@@ -657,6 +657,8 @@ void TestHooksOfOld() {
         for (std::sregex_iterator m(text.begin(), text.end(), call), end; m != end; ++m) {
             // eyes.cpp's are those on Direct3D, which wait for FrameBegins to find the late ones in.
             if (name == "late_hooks.cpp" || name == "eyes.cpp") ++late;
+            // Only compiled for tests in the running game (UHT_DEV_INPUT), and off there until it is asked for.
+            else if (name == "dev_shots.cpp") continue;
             else now.insert(name + " " + (*m)[1].str());
         }
     }

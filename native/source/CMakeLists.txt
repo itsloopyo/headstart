@@ -85,7 +85,7 @@ endif()
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)
 if(UHT_DEV_INPUT)
     target_link_libraries(UniversalHeadTracking.Source PRIVATE uht_common_dev_input)
-    target_sources(UniversalHeadTracking.Source PRIVATE ../common/src/dev_frame9.cpp)
+    target_sources(UniversalHeadTracking.Source PRIVATE ../common/src/dev_frame9.cpp src/dev_shots.cpp)
 endif()
 # The backend reads profiles/<mod>.toml from beside itself. The build folder is
 # laid out as Headstart installs backend/source/, manifest included.
