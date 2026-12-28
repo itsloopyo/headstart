@@ -45,6 +45,8 @@ const VIEWS: usize = 256;
 /// In the runtime's time, nanoseconds. A game whose frame count has stood still this long gives way
 /// to one whose does not. With none there, its last picture stays up: it may be loading.
 const STILL: i64 = 2_000_000_000;
+/// The same for the game in front, which is no longer the only one told of the headset then. It may load for long.
+const HANGS: i64 = 20_000_000_000;
 /// Likewise, from a picture that could not be taken to the next try.
 const AGAIN: i64 = 1_000_000_000;
 /// How often a picture is looked at again for being the newest before it is left for the next frame.
@@ -769,6 +771,12 @@ impl<'a> Session<'a> {
                 }
             }
         }
+        let hangs = |pid: &u32| self.seen.get(pid).is_some_and(|seen| (now - seen.moved).as_nanos() >= HANGS);
+        self.keeper.hung = match self.keeper.hung {
+            Some(pid) => Some(pid).filter(hangs),
+            // The one in front is alone here.
+            None => games.first().copied().filter(|pid| games.len() == 1 && hangs(pid)),
+        };
         if self.shown.as_ref().is_some_and(|s| !self.seen.contains_key(&s.pid)) {
             self.unshow();
         }

@@ -1644,6 +1644,112 @@ fn switching_games_preserves_the_runtime_origin() {
 }
 
 #[test]
+fn of_two_games_the_one_in_front_alone_is_told_where_the_head_is_and_shown() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    let process = Process::new();
+    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
+    let show_other = |game: &mut Game| {
+        let slot = game.free();
+        game.paint(slot, RED, BLUE, GREEN);
+        game.show(slot, None);
+    };
+    rig.vr.games(vec![process.id(), rig.pid()]);
+    rig.vr.front(rig.pid());
+    // The one behind goes on however long the one in front stands still.
+    for _ in 0..3 {
+        rig.headset.pass(2 * SECOND);
+        show_other(&mut other);
+        assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+        assert!(rig.view().up && !other.view().is_some_and(|v| v.up));
+    }
+    rig.vr.front(process.id());
+    show_other(&mut other);
+    rig.headset.frame();
+    show_other(&mut other);
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.is(State::Flat(process.id()));
+    assert!(!rig.view().up && other.view().unwrap().up);
+    // The player is at their desktop, or in HeadStart.
+    rig.vr.front(1);
+    rig.headset.frame();
+    rig.is(State::Flat(process.id()));
+    // It has ended, or is no game of HeadStart's any more.
+    rig.vr.games(vec![rig.pid()]);
+    rig.headset.frame();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    rig.headset.frame();
+    rig.is(State::Inside(rig.pid()));
+    rig.end();
+}
+
+#[test]
+fn a_game_that_was_never_in_front_is_shown_where_it_is_the_only_one() {
+    let mut rig = Rig::new();
+    // The player's own windows, none of them a game's.
+    rig.vr.front(1);
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    // The one in front has ended, and this one was started meanwhile.
+    let process = Process::new();
+    rig.vr.games(vec![process.id(), rig.pid()]);
+    rig.vr.front(process.id());
+    rig.headset.frame();
+    assert!(!rig.view().up);
+    rig.vr.games(vec![rig.pid()]);
+    rig.headset.frame();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.end();
+}
+
+#[test]
+fn another_game_takes_over_from_one_in_front_that_hangs_until_that_goes_on() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    let process = Process::new();
+    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
+    let show_other = |game: &mut Game| {
+        let slot = game.free();
+        game.paint(slot, RED, BLUE, GREEN);
+        game.show(slot, None);
+    };
+    rig.vr.games(vec![process.id(), rig.pid()]);
+    rig.vr.front(rig.pid());
+    show_other(&mut other);
+    rig.headset.pass(19 * SECOND);
+    show_other(&mut other);
+    rig.headset.frame();
+    rig.is(State::Inside(rig.pid()));
+    assert!(!other.view().is_some_and(|v| v.up));
+    rig.headset.pass(2 * SECOND);
+    for _ in 0..4 {
+        // The app says at each look which window that is.
+        rig.vr.front(rig.pid());
+        show_other(&mut other);
+        rig.headset.frame();
+    }
+    rig.is(State::Flat(process.id()));
+    assert!(other.view().unwrap().up);
+    for _ in 0..4 {
+        let view = rig.look(Posef::IDENTITY);
+        rig.draw(view.id);
+        show_other(&mut other);
+        rig.headset.frame();
+    }
+    rig.is(State::Inside(rig.pid()));
+    assert!(!other.view().unwrap().up);
+    rig.end();
+}
+
+#[test]
 fn the_picture_being_read_is_not_drawn_over_however_quick_the_game_is() {
     const WHITE: [u8; 4] = [255; 4];
     let mut rig = Rig::new();

@@ -223,6 +223,8 @@ impl Told {
 
 struct Shared {
     games: Mutex<Vec<u32>>,
+    /// The one of them that was last the window the player is in.
+    front: Mutex<Option<u32>>,
     /// What the player is told in the headset of each game that has not had a picture.
     notices: Mutex<(BTreeMap<u32, String>, Told)>,
     resolution: Mutex<Resolution>,
@@ -249,7 +251,7 @@ impl Vr {
     }
 
     fn with(patience: Patience, counters: card::Open, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        let shared = Arc::new(Shared { games: Mutex::new(games), notices: Mutex::default(), resolution: Mutex::new(Resolution::Percent(size::FULL)), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
+        let shared = Arc::new(Shared { games: Mutex::new(games), front: Mutex::new(None), notices: Mutex::default(), resolution: Mutex::new(Resolution::Percent(size::FULL)), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vr".into()).spawn(move || {
@@ -268,6 +270,14 @@ impl Vr {
     /// The games whose pictures may be shown, and which are told where the head is.
     pub fn games(&self, games: Vec<u32>) {
         *self.shared.games.lock().unwrap() = games;
+    }
+
+    /// The process whose window the player is in. Where that is one of the games, it alone is told where the head is and shown,
+    /// until another of them is, or it hangs. With none said of them yet, each is told, and the first with a picture is shown.
+    pub fn front(&self, pid: u32) {
+        if self.shared.games.lock().unwrap().contains(&pid) {
+            *self.shared.front.lock().unwrap() = Some(pid);
+        }
     }
 
     /// How large the games are to draw each eye. All of what the headset asks for until this is said.
@@ -346,6 +356,8 @@ struct Keeper {
     /// How large each game is asked to draw, for as long as it runs: a session that is lost, or a game that is left out of the list
     /// for a moment, does not have that start over.
     asked: BTreeMap<u32, session::Asked>,
+    /// The game in front has shown nothing new for so long that another may be shown until it does.
+    hung: Option<u32>,
 }
 
 impl Keeper {
@@ -353,7 +365,7 @@ impl Keeper {
         // A game may still draw from a view that an earlier HeadStart gave it, which must not pass
         // for one of these. Fewer than a thousand are given a second, so the clock is ahead of them.
         let since = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970");
-        Keeper { shared, log, patience, counters, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None, had: BTreeSet::new(), asked: BTreeMap::new() }
+        Keeper { shared, log, patience, counters, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None, had: BTreeSet::new(), asked: BTreeMap::new(), hung: None }
     }
 
     fn next_id(&mut self) -> u64 {
@@ -455,7 +467,9 @@ impl Keeper {
     }
 
     fn asked(&self) -> Vec<u32> {
-        self.shared.games.lock().unwrap().clone()
+        let games = self.shared.games.lock().unwrap().clone();
+        let front = self.shared.front.lock().unwrap().filter(|pid| games.contains(pid) && self.hung != Some(*pid));
+        front.map_or(games, |pid| vec![pid])
     }
 
     /// Waits until a game starts that is not there now, for no longer than `most`.

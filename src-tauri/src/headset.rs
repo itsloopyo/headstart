@@ -85,6 +85,15 @@ impl Holder {
         }
     }
 
+    /// Which window the player is in, with more than one game open.
+    #[cfg(windows)]
+    fn front(&self, pid: u32) {
+        match self {
+            Holder::Screen(_) => {}
+            Holder::Inside(vr) => vr.front(pid),
+        }
+    }
+
     fn shown(&self) -> Option<u32> {
         match self {
             Holder::Screen(h) => match h.state() {
@@ -385,6 +394,10 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                     h.draw_at(wanted.resolution);
                 }
                 h.games(wanted.games);
+                #[cfg(windows)]
+                if let Some(pid) = process::foreground_pid() {
+                    h.front(pid);
+                }
                 if h.view(false) == HeadsetView::RuntimeNotAnswering {
                     applog::line_when_changed("headset", &format!("headset: {} does not answer", h.software()));
                 } else {
