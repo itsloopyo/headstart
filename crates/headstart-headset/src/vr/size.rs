@@ -79,8 +79,8 @@ const LOADS: i64 = SECOND;
 /// The engine makes its pictures anew after a change, and its histories fill again. With what is judged after it, two changes are
 /// ten seconds apart at the least.
 const SETTLES: i64 = 7 * SECOND;
-/// An engine may be slow to give back what it drew into before a change, so there are only so many of them: `MANY` at first, and
-/// one more for each `ONE_MORE` that has gone by.
+/// An engine may be slow to give back what it drew into before a change, so there are only so many of them: about `MANY` at first (a
+/// trial that has begun goes through to its end), and one more for each `ONE_MORE` that has gone by.
 const MANY: i64 = 12;
 const ONE_MORE: i64 = 600 * SECOND;
 /// How long a runtime that has the game draw every second frame only is given to see that it is fast enough now.
@@ -763,11 +763,11 @@ mod tests {
     /// Whatever the game does, for an engine that is slow to give back what it drew into.
     #[test]
     fn changes_are_ten_seconds_apart_and_only_so_many() {
-        for heavy in [15.5, 18.0, 26.0] {
+        for (heavy, waits, each) in [15.5, 18.0, 26.0].into_iter().flat_map(|h| [(h, false, 1), (h, true, 1), (h, false, 2)]) {
             for seconds in [7.0, 15.0, 40.0, 100.0] {
                 let mut p = Played::new();
                 while p.at < 7200.0 {
-                    p.play(Game { processor: 12.0, ..HEAVY }.at_card(heavy), seconds).play(GAME, seconds);
+                    p.halved(Game { processor: 12.0, waits, ..HEAVY }.at_card(heavy), seconds, each).play(GAME, seconds);
                 }
                 assert!(p.sizes[1..].windows(2).all(|s| s[1].0 - s[0].0 >= 9.9), "{:?}", p.sizes);
                 assert!(p.sizes.iter().all(|(from, _)| p.sizes.iter().filter(|(at, _)| (*from..*from + 3600.0).contains(at)).count() <= 19), "{:?}", p.sizes);
