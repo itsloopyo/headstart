@@ -166,6 +166,10 @@ void Own() {
     const auto back = own.Take();
     Check(back && back->vertical == 0.8f && back->aspect == 0.93f, "what is put back has the shape of the game's new size");
     Check(!own.Take(), "once");
+    own.KeepFirst({0.7f, 1.6f});
+    CheckClose(own.Shape(-1, 0.93f), 1.6f, "an update in the middle of an eye does not take its shape for the game's");
+    own.KeepFirst({1.9f, 0.93f});
+    CheckClose(own.Take()->vertical, 0.7f, "and what is kept is not taken over by an eye's");
     own.Reshape(2);
     Check(!own.Take(), "a new shape without a headset is the game's own business");
 }

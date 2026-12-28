@@ -243,6 +243,13 @@ void SetEdges(std::uint8_t* camera, float verticalFov, float aspect) {
 
 void DrawnBy(unsigned long thread) { g_drawnBy = thread; }
 
+void KeepLens(const std::uint8_t* camera) {
+    std::array<float, 2> now{};
+    if (!ReadGameValue(reinterpret_cast<std::uintptr_t>(camera) + g.found.verticalFov, now)) return;
+    const std::lock_guard<std::mutex> guard(g_lock);
+    g_ownLens.KeepFirst({now[0], now[1]});
+}
+
 bool PutLensBack(std::uint8_t* camera) {
     std::optional<eyes::Wide> own;
     {

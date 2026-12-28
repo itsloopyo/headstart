@@ -46,6 +46,10 @@ void SetEdges(std::uint8_t* camera, float verticalFov, float aspect);
 // The thread that draws the world, while it does: what that sets on the main camera is for the eye that is drawn. 0 for none.
 void DrawnBy(unsigned long thread);
 
+// Before the main camera is given an eye's lens: what it has is remembered as the game's, unless that is known already. The
+// game's next update may come while an eye is drawn, and asks its camera for the shape.
+void KeepLens(const std::uint8_t* camera);
+
 // The main camera has the game's own lens again, where it had a headset's. False where it did not. Before the world is drawn.
 bool PutLensBack(std::uint8_t* camera);
 

@@ -34,6 +34,10 @@ public:
     // The shape the game means, when it `given` one, or none for the one its camera has, which is `has` now.
     float Shape(float given, float has) const { return given > 0 ? given : own_ ? own_->aspect : has; }
     void Keep(const Wide& own) { own_ = own; }
+    // The lens that the camera has now is the game's, unless one is kept.
+    void KeepFirst(const Wide& now) {
+        if (!own_ && now.vertical > 0 && now.aspect > 0) own_ = now;
+    }
     // The game gave its camera another shape and nothing else.
     void Reshape(float aspect) {
         if (own_) own_->aspect = aspect;

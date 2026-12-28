@@ -111,6 +111,10 @@ private:
     void LetGo();
     bool Stale(void* renderer, const History& own) const;
     void PutCameraBack();
+    // Both eyes start from what the game has. The pictures to keep it in stay.
+    void ForgetHistories() {
+        for (History& h : histories_) h.has = false;
+    }
 
     const Discovery camera_;
     const EyesCode code_;
@@ -310,7 +314,7 @@ void Eyes::Scene(void* renderer, float seconds, Callback* hudMayStart, Callback*
         if (reached_) return;
     }
     PutCameraBack();
-    histories_ = {};
+    ForgetHistories();
     sceneOriginal(renderer, seconds, hudMayStart, updateMayStart);
 }
 
@@ -358,7 +362,7 @@ void Eyes::Prepare() {
 bool Eyes::DrawTwice(void* renderer, float seconds, Callback* hudMayStart, Callback* updateMayStart) {
     begun_ = true;
     const bool inside = headset_.Begin(presenter_.VrOn());
-    if (std::exchange(insideBefore_, inside) != inside) histories_ = {};
+    if (std::exchange(insideBefore_, inside) != inside) ForgetHistories();
     if (inside) return DrawInside(renderer, seconds, hudMayStart, updateMayStart);
     PutCameraBack();
     return DrawDeep(renderer, seconds, hudMayStart, updateMayStart);
@@ -372,7 +376,8 @@ ComPtr<ID3D11RenderTargetView> Eyes::DrawRight(void* renderer) {
     AfterEye(renderer, kRight);
     ComPtr<ID3D11RenderTargetView> target = Screen();
     if (target) Take(kRight), elsewhere_ = 0;
-    else if (elsewhere_ < kElsewhere && ++elsewhere_ == kElsewhere)
+    else BeforeEye(renderer, kLeft);  // the game goes on flat from what it had before the right eye
+    if (!target && elsewhere_ < kElsewhere && ++elsewhere_ == kElsewhere)
         log::Line("3d: the game draws its world on %s and not on its back buffer, and stays flat meanwhile", Bound().c_str());
     return target;
 }
@@ -433,6 +438,7 @@ bool Eyes::DrawInside(void* renderer, float seconds, Callback* hudMayStart, Call
     };
     const Without without(*this, renderer, true);
     Borrowed borrowed(camera);
+    KeepLens(camera);
     put(kRight);
     const ComPtr<ID3D11RenderTargetView> target = DrawRight(renderer);
     if (!target) {
