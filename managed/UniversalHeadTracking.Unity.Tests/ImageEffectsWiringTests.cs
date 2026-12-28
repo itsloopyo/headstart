@@ -122,6 +122,18 @@ namespace UniversalHeadTracking.Unity.Tests
             }
         }
 
+        // YAPYAP's, in 3D on a screen as the game has them.
+        [Fact]
+        public void The_dark_edges_of_Beautify_are_off_while_a_headsets_eyes_are_drawn()
+        {
+            string made = Method("Seams/TemporalEffects.cs", "public TemporalEffects(");
+            Assert.Contains("if (vr) _edges = BeautifyEdges.Of(types.Find);", made);
+            Assert.Contains("Patch(harmony, reader, nameof(EdgesOff), before: true);", made);
+            Assert.Contains("Patch(harmony, reader, nameof(EdgesBack));", made);
+            Assert.Contains("void EdgesOff(ref float[] __state) => __state = EyeDrawing.Inside ? _edges.TakeOff() : null;", Source("Seams/TemporalEffects.cs"));
+            Assert.Contains("void EdgesBack(float[] __state) => _edges.PutBack(__state);", Source("Seams/TemporalEffects.cs"));
+        }
+
         // Below Zero's craft stood up to 42 degrees to the left of the view (2026-12-27).
         [Fact]
         public void The_view_turns_all_the_way_with_a_camera_that_the_game_turns_itself()

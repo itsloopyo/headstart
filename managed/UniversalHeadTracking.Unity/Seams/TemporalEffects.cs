@@ -157,6 +157,12 @@ namespace UniversalHeadTracking.Unity
             MethodInfo bloom = _dirt == null ? null : types.Find("UnityEngine.Rendering.PostProcessing.BloomRenderer")?.GetMethod("Render");
             Patch(harmony, bloom, nameof(DirtOff), before: true);
             Patch(harmony, bloom, nameof(DirtBack));
+            if (vr) _edges = BeautifyEdges.Of(types.Find);
+            foreach (MethodInfo reader in vr && _edges != null ? _edges.Readers : new List<MethodInfo>())
+            {
+                Patch(harmony, reader, nameof(EdgesOff), before: true);
+                Patch(harmony, reader, nameof(EdgesBack));
+            }
             _lookedAt = Environment.TickCount - LookEveryMs;
         }
 
@@ -229,6 +235,12 @@ namespace UniversalHeadTracking.Unity
         private static object Settings(object renderer) => renderer.GetType().GetProperty("settings").GetValue(renderer, null);
 
         private static LensDirt _dirt;
+
+        private static void EdgesOff(ref float[] __state) => __state = EyeDrawing.Inside ? _edges.TakeOff() : null;
+
+        private static void EdgesBack(float[] __state) => _edges.PutBack(__state);
+
+        private static BeautifyEdges _edges;
 
         // The first post-processing stack's own FXAA, where the game asks for its TAA.
         private static void ForTaa(object __instance, ref bool __result)
