@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 
@@ -14,13 +15,25 @@ namespace uht::re {
 // has it, and never beside another owner's.
 class LayerTurns {
 public:
+    // Told once, of the first wait that lasts longer than `patience`: who is at work and who waits. The wait goes on.
+    // It would last for ever if work within a turn waited for another owner's on a second thread.
+    using Late = void (*)(int working, int waiting);
+    explicit LayerTurns(Late late, std::chrono::milliseconds patience = std::chrono::seconds(2)) : late_(late), patience_(patience) {}
+
     class Turn {
     public:
         Turn(LayerTurns& turns, int owner) : turns_(turns), first_(!t_within) {
             // Work that a thread takes on within its turn runs in that turn, as waiting for itself would never end.
             if (!first_) return;
             std::unique_lock<std::mutex> hold(turns_.lock_);
-            turns_.free_.wait(hold, [&] { return !turns_.working_ || turns_.owner_ == owner; });
+            const auto mine = [&] { return !turns_.working_ || turns_.owner_ == owner; };
+            if (!turns_.free_.wait_for(hold, turns_.patience_, mine)) {
+                if (!turns_.said_) {
+                    turns_.said_ = true;
+                    turns_.late_(turns_.owner_, owner);
+                }
+                turns_.free_.wait(hold, mine);
+            }
             turns_.owner_ = owner;
             ++turns_.working_;
             t_within = true;
@@ -48,6 +61,9 @@ private:
     std::mutex lock_;
     std::condition_variable free_;
     int owner_ = 0, working_ = 0;
+    bool said_ = false;
+    Late late_;
+    std::chrono::milliseconds patience_;
 };
 
 }  // namespace uht::re

@@ -19,6 +19,8 @@
 
 #include "eye_pair12.h"
 #include "eyes_math.h"
+#include "headset_effects.h"
+#include "hud_cover12.h"
 #include "rt/rt.h"
 #include "stereo/stereo_presenter.h"
 #include "stereo/stereo_split_d3d12.h"
@@ -30,7 +32,9 @@
 // all of its passes, targets and history. For the right eye there is a second RenderOutput, on an object of ours, that is
 // taken for one beside the game's own camera while the stage that draws runs: so it has the same lens, post effects and
 // scene, and a layer of its own. Each eye has a render texture, as the engine draws over all of
-// one whatever part of it an output is given, and EyePair12 puts the two side by side. A third RenderOutput draws no scene and only the HUD, into the back buffer, where SplitD3D12 takes it.
+// one whatever part of it an output is given, and EyePair12 puts the two side by side. Two more RenderOutputs draw no scene
+// and only the HUD, which the engine does in a texture without alpha: once over black and once over white, and HudCover12
+// makes of them the HUD by itself. The frame ends at the back buffer as ever, where SplitD3D12 takes it.
 //
 // What tells the eyes apart is the layer: the two functions a layer has its camera's view and projection from are
 // hooked, and answer for the eye whose layer asks.
@@ -114,6 +118,7 @@ private:
     void* MakeTexture();
     void Load(void* texture, int width, int height);
     ID3D12Resource* PictureOf(int eye) const;
+    ID3D12Resource* HudNow(ID3D12Device* device, ID3D12CommandQueue* queue, const D3D12_RESOURCE_DESC& screen);
     void* LayerOf(void* output) const;
     void* OutputOf(void* ctx, void* object);
     std::vector<void*> Children(void* layer) const;
@@ -145,7 +150,7 @@ private:
     void* textures_ = nullptr;
     int loadSlot_ = 0;
 
-    Extra right_{L"HeadStart right eye"}, hud_{L"HeadStart HUD"};
+    Extra right_{L"HeadStart right eye"}, hud_{L"HeadStart HUD"}, hudOnWhite_{L"HeadStart HUD on white"};
     bool placesChecked_ = false;
     // The render textures the eyes are drawn into. Kept for as long as the process runs.
     std::array<void*, 2> targets_{};
@@ -155,6 +160,10 @@ private:
     // Their Direct3D 12 textures, which the presenting thread reads.
     std::array<std::atomic<ID3D12Resource*>, 2> pictures_{};
     EyePair12 pair_;
+    HudCover12 cover_;
+    // The presenting thread: the HUD's two pictures as split_ watches them.
+    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, 2> huds_;
+    HeadsetEffects effects_;
     bool composes_ = false;
     bool drawing_ = false;
     int slot_ = 0;

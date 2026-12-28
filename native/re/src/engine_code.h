@@ -28,4 +28,8 @@ RenderTextures FindRenderTextures();
 // is what the layer's own table of functions answers. Throws where not exactly one is found.
 std::uintptr_t FindLayerAbove(const void* type);
 
+// The engine's function that writes the clearing of a whole colour target to one colour into its list of commands:
+// (list, target, float[4] colour, bool). Throws where not exactly one is found.
+std::uintptr_t FindClear();
+
 }  // namespace uht::re::code

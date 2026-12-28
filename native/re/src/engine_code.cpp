@@ -181,4 +181,11 @@ std::uintptr_t FindLayerAbove(const void* type) {
     return *found;
 }
 
+std::uintptr_t FindClear() {
+    // It keeps the target (rdx), the colour (r8) and the flag (r9b), and asks for room for command 0, of 38h bytes.
+    const std::vector<std::uintptr_t> found = rt::ScanAll("48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 48 8B FA 49 8B E8 33 D2 41 0F B6 F1 48 8B D9 44 8D 42 38 E8");
+    if (found.size() != 1) throw std::runtime_error("the function that clears a colour target was found " + std::to_string(found.size()) + " times");
+    return found.front();
+}
+
 }  // namespace uht::re::code
