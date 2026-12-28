@@ -426,7 +426,7 @@ mod tests {
     #[test]
     fn reads_what_a_game_draws_with_where_3d_does_not_go_with_that() {
         let renderer = |line: &str| parse_status(line).features.remove(0).renderer;
-        // Both backends that say it put the sentence together from these two strings.
+        // The Unity backends put the sentence together from these two strings.
         for file in ["managed/UniversalHeadTracking.Unity/Seams/StereoPictures.cs", "native/unity-il2cpp/src/stereo_pictures.cpp"] {
             let source = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(file)).unwrap();
             let line = source.lines().find(|l| l.contains("the game draws with ") && l.contains('=')).unwrap_or_else(|| panic!("{file} does not say what a game draws with"));
@@ -436,6 +436,9 @@ mod tests {
                 assert_eq!(renderer(&format!("[1] feature: stereo off: {before}{name}{after}\n")), Some(name.into()), "{file}");
             }
         }
+        let java = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/java/host/src/uht/java/Eyes.java")).unwrap();
+        let said = java.split('"').find(|text| text.starts_with("the game draws with ")).expect("Eyes.java says what the game draws with");
+        assert_eq!(renderer(&format!("[1] feature: stereo off: {said}\n")), Some("OpenGL".into()));
         assert_eq!(renderer("[1] feature: stereo off: this Unity does not say when a frame is drawn\n"), None);
     }
 

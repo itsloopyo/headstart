@@ -62,7 +62,7 @@ final class Minecraft implements Host.Module {
     private final Method rotateZ, rotateVector;
     private final Field vector3fX, vector3fY, vector3fZ;
     private final Method livingExtract;
-    private final Method handSubmit, posePush, poseMul, posePop;
+    private final Method handSubmit, posePush, poseMul, poseMove, posePop;
     private final int graphicsSlot, livingSlot, livingStateSlot, handPoseSlot;
     private final Constructor<?> newQuaternion;
     private final Method quaternionConjugate, quaternionMul, quaternionSet, quaternionSetComponents;
@@ -89,8 +89,13 @@ final class Minecraft implements Host.Module {
     private Object cleanRotation, viewToAim, handRotation;
     private boolean handPushed;
     private boolean crosshairPushed;
+    private boolean crosshairShown;
+    // The camera is not at the player's eyes, where the game draws no crosshair.
+    private boolean lastDetached;
     private double smoothedDistance;
     private long lastCrosshairNanos;
+    // Null until the player has 3D or VR on. Set by the thread that patches the classes for it.
+    private volatile Eyes eyes;
 
     Minecraft(Members m, Paths paths, Map<String, String> keys) {
         ModuleKeys k = new ModuleKeys("java.minecraft", keys, m);
@@ -172,6 +177,7 @@ final class Minecraft implements Host.Module {
         posePush = m.method(poseStack, k.get("pose_stack_push"));
         // mulPose(Quaternionfc) in 26.2, rotate(Quaternionfc) in 26.3.
         poseMul = m.bySignature(poseStack, void.class, m.type("org.joml.Quaternionfc"));
+        poseMove = m.method(poseStack, "translate(float,float,float)");
         posePop = m.method(poseStack, k.get("pose_stack_pop"));
         newQuaternion = m.constructor(quaternion, "org.joml.Quaternionfc");
         quaternionConjugate = m.method(quaternion, "conjugate()");
@@ -199,6 +205,10 @@ final class Minecraft implements Host.Module {
         headUpLimit = k.number("head_up_limit_deg");
         headDownLimit = k.number("head_down_limit_deg");
         k.finish();
+    }
+
+    void see(Eyes drawn) {
+        eyes = drawn;
     }
 
     List<Patch> patches() {
@@ -241,7 +251,10 @@ final class Minecraft implements Host.Module {
 
     @Override
     public boolean call(int site, Object a, Object b) {
+        Eyes drawn = eyes;
         try {
+            if (site == Eyes.RENDER && drawn != null && drawn.stands()) aimMark();
+            if (site >= Eyes.FIRST_SITE) return drawn != null && drawn.call(site, a);
             switch (site) {
                 case CAMERA -> camera(a);
                 case CROSSHAIR -> {
@@ -269,31 +282,50 @@ final class Minecraft implements Host.Module {
         frameIn[IN_FOV] = ((Number) fov.invoke(camera)).doubleValue();
         boolean cameraDetached = (Boolean) detached.invoke(camera);
         lastCamera = camera;
-        applied = Host.frame(frameIn, Host.readGates(), frameOut);
-        headYaw = frameOut[OUT_HEAD_YAW];
-        headPitch = frameOut[OUT_HEAD_PITCH];
-        turningPlayer = head && applied && frameOut[OUT_HEAD_APPLIES] != 0 && cameraDetached ? Paths.object(player) : null;
+        lastDetached = cameraDetached;
+        double[] gates = Host.readGates();
+        Eyes drawn = eyes;
+        boolean stands = drawn != null && drawn.stand(frameIn, gates);
+        double[] posed = stands ? drawn.standing : frameOut;
+        applied = stands || Host.frame(frameIn, gates, frameOut);
+        headYaw = posed[OUT_HEAD_YAW];
+        headPitch = posed[OUT_HEAD_PITCH];
+        turningPlayer = head && applied && posed[OUT_HEAD_APPLIES] != 0 && cameraDetached ? Paths.object(player) : null;
         if (!applied) return;
         Object q = rotation.get(camera);
         if (cleanRotation == null) cleanRotation = newQuaternion.newInstance(q);
         else quaternionSet.invoke(cleanRotation, q);
-        setPosition.invoke(camera, frameOut[OUT_X], frameOut[OUT_Y], frameOut[OUT_Z]);
-        setRotation.invoke(camera, (float) frameOut[OUT_YAW], (float) frameOut[OUT_PITCH]);
+        setPosition.invoke(camera, posed[OUT_X], posed[OUT_Y], posed[OUT_Z]);
+        setRotation.invoke(camera, (float) posed[OUT_YAW], (float) posed[OUT_PITCH]);
         // setRotation has marked the view matrices dirty and rebuilt the basis
         // from yaw and pitch, so the roll goes on the quaternion and the basis is
         // taken from it again, as the fleet mod does.
-        rotateZ.invoke(q, (float) Math.toRadians(frameOut[OUT_ROLL_Z]));
+        rotateZ.invoke(q, (float) Math.toRadians(posed[OUT_ROLL_Z]));
         for (int i = 0; i < basis.length; i++) rotateVector.invoke(basisRest[i], q, basis[i].get(camera));
         // The camera maps view space to the world by its rotation, so a hand
         // drawn through conj(tracked) * clean points where the clean view did.
         if (viewToAim == null) viewToAim = newQuaternion.newInstance(q);
         else quaternionSet.invoke(viewToAim, q);
         quaternionMul.invoke(quaternionConjugate.invoke(viewToAim), cleanRotation);
+        if (stands) drawn.handFrom(frameIn, parts(q), parts(viewToAim));
+    }
+
+    private double[] parts(Object q) throws IllegalAccessException {
+        return new double[] {quaternionX.getFloat(q), quaternionY.getFloat(q), quaternionZ.getFloat(q), quaternionW.getFloat(q)};
     }
 
     private boolean handBegin(Object poseStack) throws ReflectiveOperationException {
         handPushed = false;
         if (!applied || viewToAim == null) return false;
+        Eyes drawn = eyes;
+        if (drawn != null && drawn.stands()) {
+            // The hand is where the player's own would be, and is seen from each eye at its true size.
+            posePush.invoke(poseStack);
+            poseMove.invoke(poseStack, drawn.handX(), drawn.handY(), drawn.handZ());
+            poseMul.invoke(poseStack, viewToAim);
+            handPushed = true;
+            return false;
+        }
         // Both are vertical angles in degrees at the window's shape: the level is
         // projected at the camera's fov, the hand at its hudFov (GameRenderer
         // hands hudFov to hudProjection.setupPerspective before renderItemInHand).
@@ -354,30 +386,51 @@ final class Minecraft implements Host.Module {
         posePop.invoke(poseStack);
     }
 
-    /** True hides the crosshair: the aim point is off screen or behind the view. */
-    private boolean crosshairBegin(Object graphics) throws ReflectiveOperationException {
-        crosshairPushed = false;
-        if (!applied || lastCamera == null) return false;
-        Object mcPlayer = Paths.object(player);
-        if (mcPlayer == null) return false;
-        Object tracker = Paths.object(deltaTracker);
-        float partial = (Float) partialTick.invoke(tracker, true);
-        Object eyePos = eye.invoke(mcPlayer, partial);
-        double ex = vx.getDouble(eyePos), ey = vy.getDouble(eyePos), ez = vz.getDouble(eyePos);
-
+    /** The player's eye, the way they look, and how far off what they aim at is. */
+    private double[] aim(Object mcPlayer) throws ReflectiveOperationException {
+        float partial = (Float) partialTick.invoke(Paths.object(deltaTracker), true);
+        Object from = eye.invoke(mcPlayer, partial), way = viewVector.invoke(mcPlayer, partial);
+        double ex = vx.getDouble(from), ey = vy.getDouble(from), ez = vz.getDouble(from);
         double distance = reticleDistance;
         Object hit = Paths.object(hitResult);
         if (hit != null && hitType.invoke(hit) != miss) distance = distanceTo(hitLocation.invoke(hit), ex, ey, ez);
+        return new double[] {ex, ey, ez, vx.getDouble(way), vy.getDouble(way), vz.getDouble(way), distance};
+    }
+
+    /** The headset's mark, where the game would have its crosshair, and the glass, which is there with the HUD off too. */
+    private void aimMark() throws ReflectiveOperationException {
+        boolean shown = crosshairShown;
+        crosshairShown = false;
+        Object mcPlayer = Paths.object(player);
+        if (mcPlayer == null) return;
+        double[] a = aim(mcPlayer);
+        Host.eyesAim(a[0], a[1], a[2], a[3], a[4], a[5], a[6], shown);
+    }
+
+    /** True hides the crosshair: the aim point is off screen or behind the view. */
+    private boolean crosshairBegin(Object graphics) throws ReflectiveOperationException {
+        crosshairPushed = false;
+        Eyes drawn = eyes;
+        boolean stands = drawn != null && drawn.stands(), deep = drawn != null && drawn.deep();
+        if (!(applied || deep) || lastCamera == null) return false;
+        Object mcPlayer = Paths.object(player);
+        if (mcPlayer == null) return false;
+        if (stands) {
+            // The headset has a mark of its own on what is aimed at (aimMark).
+            crosshairShown = !lastDetached;
+            return true;
+        }
+        double[] aim = aim(mcPlayer);
+        double ex = aim[0], ey = aim[1], ez = aim[2], distance = aim[6];
         long now = System.nanoTime();
         double dt = lastCrosshairNanos == 0 ? FIRST_FRAME_SECONDS
                 : Math.min(LONGEST_FRAME_SECONDS, (now - lastCrosshairNanos) / 1e9);
         lastCrosshairNanos = now;
         smoothedDistance += (distance - smoothedDistance) * (1 - Math.exp(-dt / CROSSHAIR_SMOOTHING_SECONDS));
 
-        Object view = viewVector.invoke(mcPlayer, partial);
-        double ax = ex + vx.getDouble(view) * smoothedDistance;
-        double ay = ey + vy.getDouble(view) * smoothedDistance;
-        double az = ez + vz.getDouble(view) * smoothedDistance;
+        double ax = ex + aim[3] * smoothedDistance;
+        double ay = ey + aim[4] * smoothedDistance;
+        double az = ez + aim[5] * smoothedDistance;
 
         // Behind the tracked view the perspective divide folds the point back
         // onto the screen, somewhere convincing and wrong.
@@ -386,11 +439,14 @@ final class Minecraft implements Host.Module {
         Object forward = basis[0].get(lastCamera);
         float fx = vector3fX.getFloat(forward), fy = vector3fY.getFloat(forward), fz = vector3fZ.getFloat(forward);
         double tx = ax - vx.getDouble(camPos), ty = ay - vy.getDouble(camPos), tz = az - vz.getDouble(camPos);
-        if (tx * fx + ty * fy + tz * fz <= 0) return true;
+        double ahead = tx * fx + ty * fy + tz * fz;
+        if (ahead <= 0) return true;
 
         Object ndc = project.invoke(renderer, vec3.newInstance(ax, ay, az));
         double nx = vx.getDouble(ndc), ny = vy.getDouble(ndc);
         if (Math.abs(nx) > 1 || Math.abs(ny) > 1) return true;
+        if (deep) Host.eyesCrosshair(0.5 + nx * 0.5, 0.5 - ny * 0.5, ahead);
+        if (!applied) return false;
         Object w = Paths.object(window);
         int width = (Integer) guiWidth.invoke(w);
         int height = (Integer) guiHeight.invoke(w);
@@ -434,6 +490,11 @@ final class Minecraft implements Host.Module {
         } catch (ReflectiveOperationException e) {
             throw unwrapped(e);
         }
+    }
+
+    @Override
+    public void stopped(Throwable why) {
+        if (eyes != null) eyes.stop(why);
     }
 
     /** Metres from (x, y, z) to `at`, one of the game's Vec3. */

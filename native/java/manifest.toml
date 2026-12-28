@@ -2,6 +2,7 @@ name = "java"
 label = "Java backend"
 about = "attaches to the game's Java VM, patches its classes by name, per-game profiles picked by the main class"
 dll = "UniversalHeadTracking.Java.dll"
+stereo = true
 # It refuses a game no profile names, so Headstart offers it nothing else.
 needs_profile = true
 

@@ -20,12 +20,19 @@
 #include "ansi_path.h"
 #include "class_patch.h"
 #include "config.h"
+#ifdef UHT_DEV_INPUT
+#include <cameraunlock/hooks/hook_manager.h>
+
+#include "dev_input.h"
+#endif
+#include "eyes.h"
 #include "feature_log.h"
 #include "gates.h"
 #include "host_keys.h"
 #include "hotkeys.h"
 #include "jni_support.h"
 #include "minecraft_frame.h"
+#include "paths.h"
 #include "pose_applier.h"
 #include "profile.h"
 #include "profile_shared.h"
@@ -63,6 +70,10 @@ enum FrameOut : int {
 
 // What the natives share once the host is up.
 struct Live {
+    // 3D and VR. The host asks for it only once its patches for them are in.
+    std::unique_ptr<Eyes> eyes;
+    // The headset shows a flat picture of the game, and has for longer than a menu takes to close.
+    headset::FlatFor flatFor;
     profile::Profile profile;
     gates::Set gates;
     // Host.frame's gate values, sized to gates.paths once and filled each frame.
@@ -116,7 +127,16 @@ jboolean JNICALL Frame(JNIEnv* env, jclass, jdoubleArray in, jdoubleArray gateVa
         minecraft::ToShared(minecraft::View{i[kInYaw], i[kInPitch], i[kInX], i[kInY], i[kInZ]}, location, rotation);
         LeanContext lean{env};
         view::LeanQuery query{g_live->profile.collision.enabled ? &LeanQuery : nullptr, &lean};
-        g_live->applier->Compute(0, location, rotation, i[kInFov], [&] { return gates::HeldBy(g_live->gates, values.data()); },
+        const auto heldBy = [&] {
+            std::string held = gates::HeldBy(g_live->gates, values.data());
+            // With VR up a flat frame is shown in the headset, which has the head already.
+            if (g_live->eyes->HeadsetUp()) {
+                const bool plays = held.empty(), lasts = g_live->flatFor.Tell(plays, GetTickCount64());
+                if (plays) held = lasts ? headset::kInsideFlat : headset::kInside;
+            }
+            return held;
+        };
+        g_live->applier->Compute(0, location, rotation, i[kInFov], heldBy,
                                  query);
         pose::HeadPose head;
         const bool applies = g_live->applier->Last(head);
@@ -142,7 +162,143 @@ jboolean JNICALL Frame(JNIEnv* env, jclass, jdoubleArray in, jdoubleArray gateVa
     }
 }
 
+// Host.eyesStand's `out`: FrameOut, and then this for each eye (Eyes.java EYES, EYE_COUNT).
+constexpr int kStandWidth = kOutCount, kStandHeight = kOutCount + 1, kStandGlass = kOutCount + 2, kStandGlassLens = kOutCount + 3, kStandEyes = kOutCount + 4, kEyeCount = 11, kStandCount = kStandEyes + 2 * kEyeCount;
+
+// Nothing may be thrown into the Java VM. What fails here ends 3D and VR, and not the game.
+template <class T>
+T Eyed(T without, auto&& call) noexcept {
+    try {
+        return call(*g_live->eyes);
+    } catch (const std::exception& e) {
+        g_live->eyes->Refuse(e.what());
+        return without;
+    }
+}
+
+jint JNICALL EyesBegin(JNIEnv*, jclass) {
+    return Eyed<jint>(Eyes::kOff, [](Eyes& eyes) { return static_cast<jint>(eyes.Begin()); });
+}
+
+jboolean JNICALL EyesStand(JNIEnv* env, jclass, jdoubleArray in, jdoubleArray gateValues, jboolean through, jdouble setting, jdoubleArray out) {
+    return Eyed<jboolean>(JNI_FALSE, [&](Eyes& eyes) -> jboolean {
+        double i[kInCount];
+        env->GetDoubleArrayRegion(in, 0, kInCount, i);
+        std::vector<double>& values = g_live->gateValues;
+        env->GetDoubleArrayRegion(gateValues, 0, static_cast<jsize>(values.size()), values.data());
+        if (!gates::HeldBy(g_live->gates, values.data()).empty()) {
+            eyes.Sits();
+            return JNI_FALSE;
+        }
+        Vec3 location;
+        Rot rotation;
+        minecraft::ToShared(minecraft::View{i[kInYaw], i[kInPitch], i[kInX], i[kInY], i[kInZ]}, location, rotation);
+        LeanContext lean{env};
+        const auto s = eyes.Stand(location, rotation, {i[kInFov], setting, through == JNI_TRUE}, {g_live->profile.collision.enabled ? &LeanQuery : nullptr, &lean});
+        if (!s) return JNI_FALSE;
+        g_live->flatFor.Tell(false, 0);
+        g_live->applier->Stand(s->off, headset::kInside);
+        const cameraunlock::unreal::FRotator turned = cameraunlock::unreal::QuatToRotator(s->head.turn);
+        double rollZ = 0;
+        const minecraft::View v = minecraft::FromShared(Vec3{s->head.at.X, s->head.at.Y, s->head.at.Z}, Rot{turned.Pitch, turned.Yaw, turned.Roll}, rollZ);
+        double o[kStandCount];
+        o[kOutYaw] = v.yaw;
+        o[kOutPitch] = v.pitch;
+        o[kOutRollZ] = rollZ;
+        o[kOutX] = v.x;
+        o[kOutY] = v.y;
+        o[kOutZ] = v.z;
+        o[kOutHeadYaw] = s->off.yaw;
+        o[kOutHeadPitch] = s->off.pitch;
+        o[kOutHeadRoll] = s->off.roll;
+        o[kOutApplies] = 1;
+        o[kStandWidth] = s->width;
+        o[kStandHeight] = s->height;
+        o[kStandGlass] = s->glass;
+        o[kStandGlassLens] = s->glassLens;
+        double* at = o + kStandEyes;
+        for (const vr::Eye& eye : s->eyes) {
+            const vr::Edges e = headset::EdgesOf(eye.fov);
+            at = std::copy(std::begin(eye.fromHead.at), std::end(eye.fromHead.at), at);
+            at = std::copy(std::begin(eye.fromHead.turn), std::end(eye.fromHead.turn), at);
+            for (const float edge : {e.left, e.right, e.up, e.down}) *at++ = edge;
+        }
+        env->SetDoubleArrayRegion(out, 0, kStandCount, o);
+        return JNI_TRUE;
+    });
+}
+
+void JNICALL EyesAim(JNIEnv*, jclass, jdouble x, jdouble y, jdouble z, jdouble dx, jdouble dy, jdouble dz, jdouble metres, jboolean marked) {
+    Eyed<int>(0, [&](Eyes& eyes) {
+        const Vec3 way = minecraft::ToShared(dx, dy, dz);
+        eyes.AimFrom(minecraft::ToShared(x, y, z), {way.x / 100, way.y / 100, way.z / 100}, metres * 100, marked == JNI_TRUE);
+        return 0;
+    });
+}
+
+void JNICALL EyesCrosshair(JNIEnv*, jclass, jdouble x, jdouble y, jdouble metres) {
+    Eyed<int>(0, [&](Eyes& eyes) {
+        eyes.CrosshairAt(x, y, metres * 100);
+        return 0;
+    });
+}
+
+jdouble JNICALL EyesApart(JNIEnv*, jclass, jdouble scaleX) {
+    return Eyed<jdouble>(0, [&](Eyes& eyes) { return eyes.Apart(scaleX) / 100; });
+}
+
+// Host.eyesTake's slots, as Eyes.java has them.
+enum TakeIn : int { kTakeInstance, kTakeCard, kTakeDevice, kTakeFamily, kTakeLeft, kTakeRight, kTakeEyeWidth, kTakeEyeHeight, kTakeScreen, kTakeWindow = 11, kTakeGlass = 14, kTakeCount = 17 };
+enum WorkOut : int { kWorkCommands, kWorkWaits, kWorkWaitsFor, kWorkSignals, kWorkSignalsWith, kWorkCount };
+
+jboolean PutWork(JNIEnv* env, const std::optional<stereo::BridgeVk::Work>& work, jlongArray out) {
+    if (!work) return JNI_FALSE;
+    const jlong o[kWorkCount] = {reinterpret_cast<jlong>(work->commands), static_cast<jlong>(work->waits), static_cast<jlong>(work->waitsFor), static_cast<jlong>(work->signals),
+                                 static_cast<jlong>(work->signalsWith)};
+    env->SetLongArrayRegion(out, 0, kWorkCount, o);
+    return JNI_TRUE;
+}
+
+using VulkanFind = decltype(stereo::VkGame::find);
+
+VulkanFind FindInVulkan() {
+    const HMODULE loader = GetModuleHandleW(L"vulkan-1.dll");
+    const auto find = loader ? reinterpret_cast<VulkanFind>(GetProcAddress(loader, "vkGetInstanceProcAddr")) : nullptr;
+    if (!find) throw std::runtime_error("the game has no vulkan-1.dll loaded");
+    return find;
+}
+
+stereo::VkPicture PictureAt(const jlong* image, const jlong* size) {
+    return {static_cast<vk::Object>(*image), static_cast<int>(size[0]), static_cast<int>(size[1]), vk::kRgba8};
+}
+
+jboolean JNICALL EyesTake(JNIEnv* env, jclass, jlongArray in, jlongArray work) {
+    return Eyed<jboolean>(JNI_FALSE, [&](Eyes& eyes) {
+        jlong i[kTakeCount];
+        env->GetLongArrayRegion(in, 0, kTakeCount, i);
+        const auto handle = [&i](int at) { return reinterpret_cast<vk::Handle>(i[at]); };
+        Eyes::Pictures pictures;
+        if (i[kTakeLeft]) pictures.eyes = {PictureAt(i + kTakeLeft, i + kTakeEyeWidth), PictureAt(i + kTakeRight, i + kTakeEyeWidth)};
+        if (i[kTakeGlass]) pictures.glass = PictureAt(i + kTakeGlass, i + kTakeGlass + 1);
+        pictures.screen = PictureAt(i + kTakeScreen, i + kTakeScreen + 1);
+        pictures.window = PictureAt(i + kTakeWindow, i + kTakeWindow + 1);
+        return PutWork(env, eyes.Take({handle(kTakeInstance), handle(kTakeCard), handle(kTakeDevice), static_cast<std::uint32_t>(i[kTakeFamily]), FindInVulkan()}, pictures), work);
+    });
+}
+
+jboolean JNICALL EyesTaken(JNIEnv* env, jclass, jlongArray work) {
+    return Eyed<jboolean>(JNI_FALSE, [&](Eyes& eyes) { return PutWork(env, eyes.Taken(), work); });
+}
+
+void JNICALL EyesRefuse(JNIEnv* env, jclass, jstring why) { g_live->eyes->Refuse(jni::String(env, why)); }
+
 void JNICALL Log(JNIEnv* env, jclass, jstring line) { log::Line("%s", jni::String(env, line).c_str()); }
+
+HMODULE Self() {
+    HMODULE self = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&Self), &self);
+    return self;
+}
 
 // The class the JVM was started with, the first word of sun.java.command.
 std::string MainClass(JNIEnv* env) {
@@ -222,10 +378,27 @@ jclass LoadHost(jvmtiEnv* jvmti, JNIEnv* env, const fs::path& dir, jobject gameL
     const JNINativeMethod natives[] = {
         {const_cast<char*>("frame"), const_cast<char*>("([D[D[D)Z"), reinterpret_cast<void*>(&Frame)},
         {const_cast<char*>("log"), const_cast<char*>("(Ljava/lang/String;)V"), reinterpret_cast<void*>(&Log)},
+        {const_cast<char*>("eyesBegin"), const_cast<char*>("()I"), reinterpret_cast<void*>(&EyesBegin)},
+        {const_cast<char*>("eyesStand"), const_cast<char*>("([D[DZD[D)Z"), reinterpret_cast<void*>(&EyesStand)},
+        {const_cast<char*>("eyesAim"), const_cast<char*>("(DDDDDDDZ)V"), reinterpret_cast<void*>(&EyesAim)},
+        {const_cast<char*>("eyesCrosshair"), const_cast<char*>("(DDD)V"), reinterpret_cast<void*>(&EyesCrosshair)},
+        {const_cast<char*>("eyesApart"), const_cast<char*>("(D)D"), reinterpret_cast<void*>(&EyesApart)},
+        {const_cast<char*>("eyesTake"), const_cast<char*>("([J[J)Z"), reinterpret_cast<void*>(&EyesTake)},
+        {const_cast<char*>("eyesTaken"), const_cast<char*>("([J)Z"), reinterpret_cast<void*>(&EyesTaken)},
+        {const_cast<char*>("eyesRefuse"), const_cast<char*>("(Ljava/lang/String;)V"), reinterpret_cast<void*>(&EyesRefuse)},
     };
     if (env->RegisterNatives(host, natives, static_cast<jint>(std::size(natives))) != JNI_OK)
         jni::Check(env, "RegisterNatives on uht.java.Host");
     return host;
+}
+
+std::vector<jclass> Targets(JNIEnv* env, jclass host) {
+    jmethodID targetsId = jni::Need(env, env->GetStaticMethodID(host, "targets", "()[Ljava/lang/Class;"), "Host.targets");
+    auto targetArray = jni::Need(env, static_cast<jobjectArray>(env->CallStaticObjectMethod(host, targetsId)), "Host.targets()");
+    std::vector<jclass> targets;
+    for (jsize i = 0; i < env->GetArrayLength(targetArray); ++i)
+        targets.push_back(static_cast<jclass>(env->NewGlobalRef(env->GetObjectArrayElement(targetArray, i))));
+    return targets;
 }
 
 // Host.start resolves every name the profile gives; then Host.targets names the classes to patch.
@@ -238,13 +411,45 @@ std::vector<jclass> StartHost(JNIEnv* env, jclass host, jobject gameLoader, cons
                               env->NewStringUTF(p.module.c_str()), jni::Strings(env, host_keys::ForModule(p)));
     if (std::string e = jni::TakeException(env); !e.empty())
         throw std::runtime_error("the game does not match the profile, so nothing is patched: " + e);
+    return Targets(env, host);
+}
 
-    jmethodID targetsId = jni::Need(env, env->GetStaticMethodID(host, "targets", "()[Ljava/lang/Class;"), "Host.targets");
-    auto targetArray = jni::Need(env, static_cast<jobjectArray>(env->CallStaticObjectMethod(host, targetsId)), "Host.targets()");
-    std::vector<jclass> targets;
-    for (jsize i = 0; i < env->GetArrayLength(targetArray); ++i)
-        targets.push_back(static_cast<jclass>(env->NewGlobalRef(env->GetObjectArrayElement(targetArray, i))));
-    return targets;
+void Ask(JNIEnv* env, jclass host, const char* what) {
+    jmethodID method = jni::Need(env, env->GetStaticMethodID(host, what, "()V"), std::string("Host.") + what);
+    env->CallStaticVoidMethod(host, method);
+    jni::Check(env, std::string("Host.") + what);
+}
+
+// Writes what drawing each eye needs into the game's classes. Throws with them as they were.
+void PatchForEyes(jvmtiEnv* jvmti, JNIEnv* env, jclass host, jmethodID transform) {
+    try {
+        Ask(env, host, "eyesFind");
+    } catch (const std::exception& e) {
+        log::Line("3d: not found in this game: %s", e.what());
+        throw std::runtime_error("HeadStart does not know how this version of the game draws its frames yet");
+    }
+    try {
+        class_patch::Apply(jvmti, host, transform, Targets(env, host));
+    } catch (...) {
+        // Head tracking's own patches came out with them.
+        Ask(env, host, "eyesDrop");
+        class_patch::Apply(jvmti, host, transform, Targets(env, host));
+        throw;
+    }
+    Ask(env, host, "eyesInstall");
+}
+
+// Nothing of 3D or VR is in the game until the player has either on.
+void AwaitEyes(jvmtiEnv* jvmti, JNIEnv* env, jclass host, jmethodID transform) {
+    constexpr DWORD kLookMs = 500;
+    Eyes& eyes = *g_live->eyes;
+    while (!eyes.Wanted()) Sleep(kLookMs);
+    try {
+        PatchForEyes(jvmti, env, host, transform);
+        feature::On("stereo");
+    } catch (const std::exception& e) {
+        eyes.Refuse(e.what());
+    }
 }
 
 // The pipeline every native backend runs.
@@ -259,12 +464,6 @@ view::Trackers& StartPipeline(const Config& config, Live& live) {
     live.applier->SetZoomCompensation(p.zoom.enabled);
     live.applier->SetHorizonLean(p.position.horizon);
     return trackers;
-}
-
-void InstallHooks(JNIEnv* env, jclass host) {
-    jmethodID install = jni::Need(env, env->GetStaticMethodID(host, "install", "()V"), "Host.install");
-    env->CallStaticVoidMethod(host, install);
-    jni::Check(env, "Host.install");
 }
 
 void LogFeatures(const profile::Profile& p) {
@@ -302,19 +501,25 @@ void Run(JNIEnv* env, JavaVM* vm, const fs::path& dir) {
 
     view::Trackers& trackers = StartPipeline(config, *live);
     live->host = host;
+    live->eyes = std::make_unique<Eyes>(stereo::SettingsFile(paths::ForModule(Self())));
     live->clip = jni::Need(env, env->GetStaticMethodID(host, "clip", "(DDDDDD)D"), "Host.clip");
     g_live = live.release();
 
     jmethodID transform = jni::Need(env, env->GetStaticMethodID(host, "transform", "(Ljava/lang/String;[B)[B"), "Host.transform");
     class_patch::Apply(jvmti, host, transform, targets);
-    InstallHooks(env, host);
+    Ask(env, host, "install");
 
+#ifdef UHT_DEV_INPUT
+    cameraunlock::hooks::InitializeHooksOrThrow();
+    dev::StartIsolatedInputIfAsked(dir);
+#endif
     hotkeys::Register(config, trackers, false);
     LogFeatures(p);
     log::Line("discovery: complete in %lld ms, %zu classes patched",
               static_cast<long long>(
                   std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()),
               targets.size());
+    AwaitEyes(jvmti, env, host, transform);
 }
 
 }  // namespace uht::java::host

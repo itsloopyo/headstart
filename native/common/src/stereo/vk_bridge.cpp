@@ -376,21 +376,20 @@ struct BridgeVk::Parts {
                 told.wait(hold);
                 continue;
             }
-            auto& [value, after, until] = waits.front();
+            const auto [value, after, until] = waits.front();
             const auto now = std::chrono::steady_clock::now();
             // The game's own drawing comes first, and Direct3D is not late as long as that is still going on.
             if (made.d3d->GetCompletedValue() < after) {
-                until = now + std::chrono::milliseconds(kMostMs);
+                for (Wait& behind : waits) behind.until = now + std::chrono::milliseconds(kMostMs);
                 told.wait_for(hold, std::chrono::milliseconds(20));
                 continue;
             }
             if (now < until) {
-                told.wait_until(hold, std::chrono::steady_clock::time_point(until));
+                told.wait_until(hold, until);
                 continue;
             }
-            const std::uint64_t due = value;
             waits.pop_front();
-            LetGo(due);
+            LetGo(value);
         }
     }
 };

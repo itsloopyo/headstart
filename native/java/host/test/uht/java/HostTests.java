@@ -48,8 +48,69 @@ public final class HostTests {
         group("objects", HostTests::objects);
         group("module keys", HostTests::moduleKeys);
         group("hand turn", HostTests::handTurn);
+        group("eye matrices", HostTests::eyeMatrices);
         System.out.println(checks + " checks, " + failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
+    }
+
+    /** Where `m` puts a point of view space on the picture: -1 to 1, right and up. */
+    private static double[] seen(float[] m, double x, double y, double z) {
+        double[] out = new double[4];
+        for (int row = 0; row < 4; row++) out[row] = m[row] * x + m[4 + row] * y + m[8 + row] * z + m[12 + row];
+        return new double[] {out[0] / out[3], out[1] / out[3], out[2] / out[3]};
+    }
+
+    private static boolean near(double a, double b) {
+        return Math.abs(a - b) < 1e-4;
+    }
+
+    private static void eyeMatrices() {
+        // A projection whose near is 1 and whose far is 0, as 26.4 draws with: depth = 0.05 / distance.
+        float[] game = {0.8f, 0, 0, 0, 0, 1.4f, 0, 0, 0, 0, 0, -1, 0, 0, 0.05f, 0};
+        float[] lens = EyeMath.lens(game, -1.2, 0.9, 1.0, -1.1);
+        double[] corner = seen(lens, -1.2 * 5, 1.0 * 5, -5), other = seen(lens, 0.9 * 5, -1.1 * 5, -5);
+        check(near(corner[0], -1) && near(corner[1], 1) && near(other[0], 1) && near(other[1], -1), "a lens's picture ends where the lens does");
+        check(near(corner[2], 0.01), "a lens keeps the game's depth: " + corner[2]);
+
+        // An eye 3 cm to the right that looks 90 degrees to the left: what lies left of the head is ahead of it.
+        double h = Math.sqrt(0.5);
+        double[] eyes = new double[2 * Eyes.EYE_COUNT];
+        double[] right = {0.03, 0, 0, 0, h, 0, h, -1, 1, 1, -1};
+        System.arraycopy(right, 0, eyes, Eyes.EYE_COUNT, right.length);
+        System.arraycopy(new double[] {-0.03, 0, 0, 0, 0, 0, 1, -1, 1, 1, -1}, 0, eyes, 0, Eyes.EYE_COUNT);
+        float[] square = EyeMath.lens(game, -1, 1, 1, -1);
+        double[] ahead = seen(EyeMath.product(square, EyeMath.toEye(eyes, Eyes.EYE_COUNT)), -4.97, 0, 0);
+        check(near(ahead[0], 0) && near(ahead[1], 0) && near(ahead[2], 0.01), "an eye sees from its own place and the way it is turned");
+        double[] far = seen(EyeMath.product(square, EyeMath.turnedBack(eyes, Eyes.EYE_COUNT)), -5, 0, 0);
+        check(near(far[0], 0) && near(far[2], 0.01), "what stays before the player is not moved by the eye's place");
+        double[] nearer = seen(EyeMath.product(square, EyeMath.toEye(eyes, 0)), 0, 0, -0.5);
+        check(near(nearer[0], 0.06), "what is ahead of the head is right of the left eye: " + nearer[0]);
+        check(near(seen(EyeMath.product(game, EyeMath.moved(-0.1, 0, 0)), 0.1, 0, -3)[0], 0), "the eye moved to the right sees what is there ahead");
+
+        double[] canted = new double[2 * Eyes.EYE_COUNT];
+        double a = Math.toRadians(10) / 2, edge = Math.tan(Math.toRadians(45));
+        System.arraycopy(new double[] {0, 0, 0, 0, Math.sin(a), 0, Math.cos(a), -edge, edge, 1, -1}, 0, canted, 0, Eyes.EYE_COUNT);
+        System.arraycopy(new double[] {0, 0, 0, 0, -Math.sin(a), 0, Math.cos(a), -edge, edge, 1, -1}, 0, canted, Eyes.EYE_COUNT, Eyes.EYE_COUNT);
+        double[] reach = EyeMath.reach(canted, 0, 2);
+        check(near(reach[0], Math.tan(Math.toRadians(55))) && reach[1] > 1, "eyes turned outwards see that much further to the side: " + reach[0]);
+        double[] with = java.util.Arrays.copyOf(canted, 3 * Eyes.EYE_COUNT);
+        double side = Math.toRadians(70) / 2, behind = Math.toRadians(100) / 2, small = 0.03;
+        System.arraycopy(new double[] {0, 0, 0, 0, Math.sin(side), 0, Math.cos(side), -small, small, small, -small}, 0, with, 2 * Eyes.EYE_COUNT, Eyes.EYE_COUNT);
+        check(EyeMath.reach(with, 0, 3)[0] > Math.tan(Math.toRadians(70)), "a spyglass held to the side is seen through");
+        System.arraycopy(new double[] {0, 0, 0, 0, Math.sin(behind), 0, Math.cos(behind), -small, small, small, -small}, 0, with, 2 * Eyes.EYE_COUNT, Eyes.EYE_COUNT);
+        check(near(EyeMath.reach(with, 0, 3)[0], reach[0]), "one the player has turned away from widens nothing");
+
+        // The body faces 60 degrees round, and the head 90, 10 cm to the side: the glass looks where the body does.
+        double body = Math.toRadians(60) / 2, face = Math.toRadians(90) / 2;
+        double[] aim = {0, Math.sin(body - face), 0, Math.cos(body - face)}, at = {0.1, 0, 0};
+        float[] glass = EyeMath.product(square, EyeMath.toEye(Eyes.glassEye(at, aim, 0.05), 0));
+        double[] aimed = Minecraft.rotate(0, Math.sin(body), 0, Math.cos(body), 0, 0, -5);
+        double[] before = Minecraft.rotate(0, -Math.sin(face), 0, Math.cos(face), aimed[0], aimed[1], aimed[2]);
+        double[] through = seen(glass, before[0] + at[0], before[1], before[2]);
+        check(near(through[0], 0) && near(through[1], 0) && near(through[2], 0.01), "the glass shows what is aimed at, whichever way the head and the body face");
+
+        float[] ahead0 = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, rolled = {0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        check(near(EyeMath.along(ahead0, ahead0), 3) && near(EyeMath.along(ahead0, rolled), 1), "a roll turns a view as much as a look to the side");
     }
 
     private static void paths() {

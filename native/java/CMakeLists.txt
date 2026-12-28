@@ -74,12 +74,17 @@ add_library(UniversalHeadTracking.Java SHARED
     src/backend.cpp
     src/agent.cpp
     src/host.cpp
+    src/eyes.cpp
     src/class_patch.cpp
     src/jni_support.cpp
 )
 target_include_directories(UniversalHeadTracking.Java PRIVATE src ${CORE_DIR}/include)
 target_include_directories(UniversalHeadTracking.Java SYSTEM PRIVATE ${JNI_INCLUDE} ${JNI_MD_INCLUDE})
 target_link_libraries(UniversalHeadTracking.Java PRIVATE uht_java_vr uht_java_core uht_common cameraunlock ws2_32)
+option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)
+if(UHT_DEV_INPUT)
+    target_link_libraries(UniversalHeadTracking.Java PRIVATE uht_common_dev_input)
+endif()
 
 # The host: the bridge jar goes on the game's boot class path, since the
 # patched game classes call it through their own loader; the host jar loads
