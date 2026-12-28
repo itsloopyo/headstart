@@ -31,7 +31,7 @@ use headstart_webcam::session::MoveFilter;
 use serde::{Deserialize, Serialize};
 
 use checked::{Amount, AppKey, ArtIds, CountsPerDegree, CurveSide, Fov, GameKeys, LanguageCode, Port, SendPort, Sensitivity};
-use checked::{StereoDepth, StereoHudDepth, StereoPopOut};
+use checked::{StereoDepth, StereoHudDepth, StereoPopOut, VrResolution};
 pub use checked::Players;
 pub use edit::{Edit, Key, Setting};
 use legacy::carry_over;
@@ -46,7 +46,7 @@ use crate::vr::{self, Mode, Vr};
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 23;
+pub const VERSION: i64 = 24;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -192,6 +192,11 @@ pub struct VrTable {
     /// Missing is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub headset_tracking: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<VrResolution>,
+    /// Missing is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automatic_resolution: Option<bool>,
 }
 
 /// The Games page's offer to download box art from Steam or the Microsoft Store.
@@ -553,7 +558,13 @@ impl File {
     pub fn vr(&self) -> Vr {
         let unset = VrTable::default();
         let v = self.vr.as_ref().unwrap_or(&unset);
-        Vr { enabled: v.enabled.unwrap_or(false), mode: v.mode.unwrap_or_default(), headset_tracking: v.headset_tracking.unwrap_or(true) }
+        Vr {
+            enabled: v.enabled.unwrap_or(false),
+            mode: v.mode.unwrap_or_default(),
+            headset_tracking: v.headset_tracking.unwrap_or(true),
+            resolution: v.resolution.map_or(vr::DEFAULT_RESOLUTION, VrResolution::get),
+            automatic_resolution: v.automatic_resolution.unwrap_or(false),
+        }
     }
 
     /// Whether the player has ever turned VR on.
@@ -685,8 +696,9 @@ pub fn parse(text: &str, path: &Path) -> Result<File, LoadError> {
         // 12 quiet_games, version 13 told_about_minimize, version 14 the name headlock for the webcam
         // engine hold, which is still read, version 15 test_updates, version 16 the webcam's share, version 17 firewall_warning,
         // version 18 the webcam's response, version 19 the tracker's response, version 20
-        // plugin_games, version 21 prerelease_games, version 22 stereo, and version 23 vr, which took the
-        // headset out of stereo. A version 2 to 21 file reads as it stands.
+        // plugin_games, version 21 prerelease_games, version 22 stereo, version 23 vr, which took the
+        // headset out of stereo, and version 24 the size VR is drawn at. A version 2 to 21 file reads as it stands,
+        // and so does a version 23 one.
         Some(toml::Value::Integer(22)) => {
             if let Some(apart) = with_v22_headset_in_vr(table) {
                 return apart.try_into().map_err(|e: toml::de::Error| unreadable(e.to_string()));

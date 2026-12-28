@@ -13,11 +13,13 @@ import { onWindows } from "@/lib/system";
 import { useHeadset } from "@/lib/useHeadset";
 import { useWindowShown } from "@/lib/windowShown";
 import { Failed } from "./Failed";
-import { Problem, Select, Switch } from "./OptionControls";
+import { Problem, Select, Slider, Switch } from "./OptionControls";
 import { HotkeyRecorder } from "./OptionValue";
 import { SettingRow } from "./StereoSettings";
 
 const MODES: VrMode[] = ["inside", "screen"];
+// The range src-tauri/src/vr.rs takes.
+const RESOLUTION = { min: 50, max: 100, step: 5 };
 
 /** How games come into a VR headset. The switch that turns it on is on the rail. */
 export function VrGroup({ games }: { games: GameRow[] }) {
@@ -67,6 +69,37 @@ export function VrGroup({ games }: { games: GameRow[] }) {
             ))}
           </Select>
         </SettingRow>
+        {vr.mode === "inside" && (
+          <>
+            <SettingRow
+              id="vr-resolution"
+              label={t("settings.vr.resolution.label")}
+              help={t("settings.vr.resolution.help")}
+              onReset={vr.set.resolution ? () => void change({ kind: "reset", key: { key: "vr_resolution" } }) : undefined}
+            >
+              <Slider
+                id="vr-resolution"
+                label={t("settings.vr.resolution.label")}
+                {...RESOLUTION}
+                value={vr.resolution}
+                text={(value) => t("tracker.percent", { value })}
+                disabled={vr.automatic_resolution}
+                onRelease
+                onSet={(value) => change({ kind: "set", setting: { key: "vr_resolution", value } })}
+              />
+            </SettingRow>
+            <SettingRow id="vr-automatic_resolution" label={t("settings.vr.automatic_resolution.label")} help={t("settings.vr.automatic_resolution.help")} labelsById>
+              <Switch
+                on={vr.automatic_resolution}
+                labelledBy="vr-automatic_resolution-label"
+                describedBy="vr-automatic_resolution-help"
+                onChange={(on) =>
+                  void change(on ? { kind: "set", setting: { key: "vr_automatic_resolution", value: true } } : { kind: "reset", key: { key: "vr_automatic_resolution" } })
+                }
+              />
+            </SettingRow>
+          </>
+        )}
         {vr.mode === "screen" && (
           <SettingRow id="vr-headset_tracking" label={t("settings.vr.headset_tracking.label")} help={t("settings.vr.headset_tracking.help")} labelsById>
             <Switch

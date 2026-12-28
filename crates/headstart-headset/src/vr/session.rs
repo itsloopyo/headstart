@@ -17,11 +17,13 @@ use windows::core::Interface;
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
+use super::card::Card;
 use super::gpu::Gpu;
 use super::notice;
 use super::pace::{wait_for, Steps, Tally, Wait};
 use super::panel::{Panel, Way};
 use super::share::{self, Eye, Shared, View, ViewBlock};
+use super::size::{self, Automatic, Goal, Resolution};
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
 use crate::picture::Block;
 use crate::screen::{DISTANCE, WIDTH};
@@ -33,6 +35,8 @@ pub(super) const RETRY: Duration = Duration::from_secs(3);
 const ANEW: Duration = Duration::from_secs(30);
 /// How often the runtime is asked for news while it wants no frames.
 const LOOK_EVERY: Duration = Duration::from_millis(20);
+/// How often the runtime is asked for the headset's rate, which the player may change in the headset.
+const RATE_EVERY: Duration = Duration::from_secs(1);
 /// How long the runtime is given to end the session in its own way once HeadStart stops.
 const LEAVE_WITHIN: Duration = Duration::from_secs(1);
 /// How many views are remembered, for the pictures drawn from them. A HUD is laid out by the view of the game's frame
@@ -49,6 +53,9 @@ const HOLD_TRIES: usize = 8;
 const LONGEST_FRAME: i64 = 50_000_000;
 /// A game that has shown nothing new for this many of the headset's frames is not waited for.
 const KEEPS_UP: i64 = 3;
+/// For so long after a game is asked for pictures of another size a flat one of its is left out, and what was round the player
+/// stays there: an engine has no eyes to show while it makes the new ones.
+const RESIZING: i64 = 2_000_000_000;
 const STEREO: ViewConfigurationType = ViewConfigurationType::PRIMARY_STEREO;
 
 /// Why there is no session, or none any more.
@@ -106,6 +113,7 @@ fn find<'a>(keeper: &'a mut Keeper, entry: Entry) -> Result<Option<Session<'a>>,
         return Err(Ended::Failed("the OpenXR runtime takes no pictures from Direct3D 11".into()));
     }
     wanted.khr_win32_convert_performance_counter_time = offered.khr_win32_convert_performance_counter_time;
+    wanted.fb_display_refresh_rate = offered.fb_display_refresh_rate;
     let app = ApplicationInfo { application_name: "HeadStart", application_version: 1, engine_name: "HeadStart", engine_version: 1, api_version: Version::new(1, 0, 0) };
     let instance = entry.create_instance(&app, &wanted, &[], &()).map_err(ended("xrCreateInstance"))?;
     let runtime = instance.properties().map_err(ended("xrGetInstanceProperties"))?;
@@ -181,6 +189,15 @@ impl Chain {
     fn metres(&self, width: f32, across: u32) -> Extent2Df {
         Extent2Df { width, height: width * self.size.1 as f32 / across as f32 }
     }
+}
+
+/// How large a game is asked to draw each eye.
+struct Asked {
+    size: (u32, u32),
+    /// When that was last other than before.
+    changed: Option<Time>,
+    /// None where the player has said how large.
+    automatic: Option<Automatic>,
 }
 
 /// A frame of the headset's.
@@ -290,7 +307,15 @@ struct Session<'a> {
     tracked: SpaceLocationFlags,
     /// Whether the runtime is tracking the head in the current frame.
     tracking: bool,
+    /// Its size is what the headset asks for. Each game is told its own.
     view: View,
+    asked: BTreeMap<u32, Asked>,
+    goal: Goal,
+    /// The headset's rate where the runtime says it, and when it was asked.
+    rate: (Option<f32>, Option<Instant>),
+    luid: openxr::sys::platform::LUID,
+    /// There once a size was left to HeadStart. None inside is a PC that has no thread for it.
+    card: Option<Option<Card>>,
     given: VecDeque<Given>,
     /// The HUD's panel, and the time it is there.
     panel: (Panel, Time),
@@ -371,6 +396,11 @@ impl<'a> Session<'a> {
             tracked,
             tracking: false,
             view: View::unknown(size),
+            asked: BTreeMap::new(),
+            goal: Goal::default(),
+            rate: (None, None),
+            luid: needs.adapter_luid,
+            card: None,
             given: VecDeque::with_capacity(VIEWS),
             panel: (Panel::default(), Time::from_nanos(0)),
             looks: Way::default(),
@@ -534,7 +564,7 @@ impl<'a> Session<'a> {
         self.follow_moves(now);
         self.look(now)?;
         self.watch(wanted);
-        self.tell(&games);
+        self.tell(now, &games);
         let mut newest = self.newest(now, &games);
         let mut to_come = false;
         if wanted && self.located {
@@ -546,7 +576,7 @@ impl<'a> Session<'a> {
             to_come = wait_for(until, Instant::now, there, std::thread::sleep)?;
         }
         self.wait.looked(to_come);
-        let mut counted = None;
+        let (mut counted, mut is_new) = (None, false);
         if let Some((pid, newest)) = newest.filter(|_| wanted && self.located) {
             let before = self.shown.as_ref().map(|s| (s.pid, s.frames));
             self.take(now, pid, newest)?;
@@ -554,8 +584,10 @@ impl<'a> Session<'a> {
                 let new = self.shown.as_ref().is_some_and(|s| s.pid == pid && before != Some((pid, s.frames)));
                 self.tallies.entry(pid).or_default().frame(step.unwrap_or(period), newest.both.frames, new);
                 counted = Some(pid);
+                is_new = new;
             }
         }
+        self.fit(step, period, counted, is_new);
         self.tallies.iter_mut().filter(|(pid, _)| Some(**pid) != counted).for_each(|(_, tally)| tally.away());
         let notice = if newest.is_none() && wanted && self.located && self.visible() { self.tell_player()? } else { None };
         self.end(now, wanted, notice.is_some())?;
@@ -636,11 +668,32 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    fn tell(&mut self, games: &[u32]) {
+    fn tell(&mut self, now: Time, games: &[u32]) {
         self.views.retain(|pid, _| games.contains(pid));
+        self.asked.retain(|pid, _| games.contains(pid));
+        let resolution = self.keeper.resolution();
         let up = self.looked.is_some_and(|at| at.elapsed() < self.keeper.patience.unseen);
-        let view = View { up, ..self.view };
         for &pid in games {
+            let asked = self.asked.entry(pid).or_insert(Asked { size: (0, 0), changed: None, automatic: None });
+            let percent = match resolution {
+                Resolution::Percent(percent) => {
+                    asked.automatic = None;
+                    percent
+                }
+                Resolution::Automatic => asked.automatic.get_or_insert_default().percent(),
+            };
+            let size = size::part_of(self.view.size, percent);
+            if asked.size != size {
+                let first = asked.size == (0, 0);
+                asked.size = size;
+                if !first {
+                    asked.changed = Some(now);
+                }
+                if !first || percent != size::FULL {
+                    self.keeper.log(&format!("vr: process {pid} is asked for {}x{} for each eye, {percent}% of what the headset asks for", size.0, size.1));
+                }
+            }
+            let view = View { up, size, ..self.view };
             let block = self.views.entry(pid).or_insert_with(|| match ViewBlock::make(pid) {
                 Ok(block) => Some(block),
                 Err(e) => {
@@ -650,6 +703,32 @@ impl<'a> Session<'a> {
             });
             if let Some(block) = block {
                 block.show(&view);
+            }
+        }
+    }
+
+    /// Has the sizes that are left to HeadStart follow the pace. `inside` is the game that the player was shown in this frame, and
+    /// `new` whether its picture is.
+    fn fit(&mut self, step: Option<i64>, period: i64, inside: Option<u32>, new: bool) {
+        if self.instance.exts().fb_display_refresh_rate.is_some() && self.rate.1.is_none_or(|at| at.elapsed() >= RATE_EVERY) {
+            self.rate = (self.session.get_display_refresh_rate().ok(), Some(Instant::now()));
+        }
+        let goal = step.and_then(|_| self.goal.next(period, self.rate.0));
+        for (pid, asked) in &mut self.asked {
+            let Some(automatic) = &mut asked.automatic else { continue };
+            let world = self.shown.as_ref().is_some_and(|s| s.pid == *pid && s.world.is_some());
+            let (Some(step), Some(goal), true) = (step, goal, world && inside == Some(*pid)) else {
+                automatic.away();
+                continue;
+            };
+            let unread = |why: String| self.keeper.log(&format!("vr: how busy the graphics card is cannot be read, so the size of the pictures stays as it is: {why}"));
+            let card = self.card.get_or_insert_with(|| Card::watch(self.luid, self.keeper.counters).map_err(|e| unread(e.to_string())).ok());
+            if let Some(why) = card.as_ref().and_then(Card::failed) {
+                unread(why);
+            }
+            let card = card.as_ref().map_or((0, None), |c| c.of(*pid));
+            if let Some(why) = automatic.next(size::Frame { step, goal, new, card }) {
+                self.keeper.log(&format!("vr: process {pid} is asked for pictures of another size: {why}"));
             }
         }
     }
@@ -715,6 +794,10 @@ impl<'a> Session<'a> {
         }
         // The game may draw over the picture before this one from the moment another is held.
         if !self.gpu.copies_done().map_err(Ended::Lost)? {
+            return Ok(());
+        }
+        let resizing = self.asked.get(&pid).and_then(|a| a.changed).is_some_and(|at| (now - at).as_nanos() < RESIZING);
+        if resizing && newest.world.is_none() && self.shown.as_ref().is_some_and(|s| s.pid == pid && s.world.is_some()) {
             return Ok(());
         }
         let Some(Some(view)) = self.views.get(&pid) else { return Ok(()) };

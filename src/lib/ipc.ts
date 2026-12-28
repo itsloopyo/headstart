@@ -495,7 +495,11 @@ export interface VrSettings {
   /** The key that jumps between VR and flat in a game, as the in-game keys' list syntax, empty for
    * no key. It does nothing until VR has been turned on once. */
   key: string;
-  set: { mode: boolean; key: boolean };
+  /** How large each eye's picture is inside a game, in percent of the width and height the headset asks for. */
+  resolution: number;
+  /** HeadStart picks the size in place of `resolution`. */
+  automatic_resolution: boolean;
+  set: { mode: boolean; key: boolean; resolution: boolean };
 }
 
 /** What the VR headset shows (src-tauri/src/headset.rs). */
@@ -561,8 +565,9 @@ export type Setting =
   | { key: "keep_old_mod"; value: string }
   | { key: "box_art_ask"; value: boolean }
   | { key: "box_art_offered"; value: ArtId[] }
-  | { key: "stereo_enabled" | "stereo_swap_eyes" | "vr_enabled" | "vr_headset_tracking"; value: boolean }
+  | { key: "stereo_enabled" | "stereo_swap_eyes" | "vr_enabled" | "vr_headset_tracking" | "vr_automatic_resolution"; value: boolean }
   | { key: "vr_mode"; value: VrMode }
+  | { key: "vr_resolution"; value: number }
   | { key: "vr_key"; value: string }
   | { key: "stereo_output"; value: StereoOutput }
   | { key: "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth"; value: number }
@@ -607,7 +612,7 @@ export type SettingKey =
   | { key: "box_art_ask" }
   | { key: "box_art_offered" }
   | { key: "stereo_enabled" | "stereo_output" | "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth" | "stereo_swap_eyes" }
-  | { key: "vr_mode" | "vr_key" | "vr_headset_tracking" };
+  | { key: "vr_mode" | "vr_key" | "vr_headset_tracking" | "vr_resolution" | "vr_automatic_resolution" };
 
 /** One change to one setting. Reset removes it from the file, so it takes its default. */
 export type SettingsEdit = { kind: "set"; setting: Setting } | { kind: "reset"; key: SettingKey };

@@ -73,6 +73,7 @@ pub struct VrValues {
 pub struct VrSet {
     pub mode: bool,
     pub key: bool,
+    pub resolution: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -214,7 +215,11 @@ impl Store {
             vr: VrValues {
                 values: f.vr(),
                 key: f.vr_key().to_string(),
-                set: VrSet { mode: f.vr.as_ref().is_some_and(|v| v.mode.is_some()), key: f.vr.as_ref().is_some_and(|v| v.key.is_some()) },
+                set: VrSet {
+                    mode: f.vr.as_ref().is_some_and(|v| v.mode.is_some()),
+                    key: f.vr.as_ref().is_some_and(|v| v.key.is_some()),
+                    resolution: f.vr.as_ref().is_some_and(|v| v.resolution.is_some()),
+                },
             },
             path: self.path.display().to_string(),
         }

@@ -120,6 +120,8 @@ pub struct Script {
     pub size: (u32, u32),
     /// From one frame to the next, in nanoseconds.
     pub period: i64,
+    /// The headset's rate, where the runtime has the extension that says it.
+    pub rate: Option<f32>,
     pub should_render: bool,
     /// A frame handed in this long after it was let go of is missed, and the time of the next is one more frame on.
     pub late_after: Option<Duration>,
@@ -218,6 +220,7 @@ impl Default for Runtime {
             head: Posef::IDENTITY,
             size: (16, 12),
             period: 10_000_000,
+            rate: None,
             should_render: true,
             late_after: None,
             hangs: false,
@@ -536,7 +539,9 @@ unsafe extern "system" fn enumerate_instance_extension_properties(_: *const c_ch
         return sys::Result::ERROR_RUNTIME_UNAVAILABLE;
     }
     let offered = if s.direct3d_11 { "XR_KHR_D3D11_enable" } else { "XR_KHR_vulkan_enable2" };
-    let extensions = [offered, "XR_KHR_win32_convert_performance_counter_time"].map(|name| sys::ExtensionProperties { ty: sys::ExtensionProperties::TYPE, next: std::ptr::null_mut(), extension_name: text(name), extension_version: 1 });
+    let rate = s.rate.map(|_| "XR_FB_display_refresh_rate");
+    let property = |name| sys::ExtensionProperties { ty: sys::ExtensionProperties::TYPE, next: std::ptr::null_mut(), extension_name: text(name), extension_version: 1 };
+    let extensions: Vec<_> = [offered, "XR_KHR_win32_convert_performance_counter_time"].into_iter().chain(rate).map(property).collect();
     unsafe { answer(&extensions, room, count, out) }
 }
 
@@ -973,6 +978,12 @@ unsafe extern "system" fn poll_event(_: sys::Instance, out: *mut sys::EventDataB
     sys::Result::SUCCESS
 }
 
+unsafe extern "system" fn get_display_refresh_rate(_: sys::Session, out: *mut f32) -> sys::Result {
+    script!("xrGetDisplayRefreshRateFB", inner, s);
+    unsafe { out.write(s.rate.expect("only asked where it is offered")) };
+    sys::Result::SUCCESS
+}
+
 unsafe extern "system" fn unused() -> sys::Result {
     sys::Result::ERROR_FUNCTION_UNSUPPORTED
 }
@@ -993,6 +1004,7 @@ unsafe extern "system" fn get_instance_proc_addr(_: sys::Instance, name: *const 
         "xrEnumerateInstanceExtensionProperties" => enumerate_instance_extension_properties as EnumerateInstanceExtensionProperties,
         "xrCreateInstance" => create_instance as CreateInstance,
         "xrDestroyInstance" => destroy_instance as DestroyInstance,
+        "xrGetDisplayRefreshRateFB" => get_display_refresh_rate as GetDisplayRefreshRateFB,
         "xrGetInstanceProperties" => get_instance_properties as GetInstanceProperties,
         "xrGetSystem" => get_system as GetSystem,
         "xrGetSystemProperties" => get_system_properties as GetSystemProperties,

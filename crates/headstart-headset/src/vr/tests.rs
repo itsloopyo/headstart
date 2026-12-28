@@ -30,6 +30,10 @@ const NEVER: Duration = Duration::from_secs(3600);
 /// Nothing is over in it because the PC that runs the tests is slow.
 const PATIENT: Patience = Patience { deserted: NEVER, answers: NEVER, ..PATIENCE };
 
+fn no_counters() -> Result<Box<dyn card::Counters>, String> {
+    Err("no such counter".into())
+}
+
 struct Rig {
     vr: Vr,
     headset: Runtime,
@@ -44,7 +48,7 @@ fn start(headset: &Runtime, games: Vec<u32>, patience: Patience) -> (Vr, Arc<Mut
         let lines = lines.clone();
         Box::new(move |line: &str| lines.lock().unwrap().push(line.to_string()))
     };
-    (Vr::with(patience, headset.entry(), games, log).unwrap(), lines)
+    (Vr::with(patience, no_counters, headset.entry(), games, log).unwrap(), lines)
 }
 
 impl Rig {
@@ -208,6 +212,120 @@ fn a_game_is_told_where_the_head_is_from_the_centre_and_what_each_eye_sees() {
     assert_eq!(then.id, first.id + 1);
     assert!(same(&then.head, &turned_left(0.5, 1.6, 2.0, 120.0)), "{then:?}");
     rig.is(State::Waiting);
+    rig.end();
+}
+
+#[test]
+fn a_game_is_asked_for_a_part_of_the_size_from_the_next_view_on() {
+    let mut rig = Rig::with(|s| s.size = (160, 120));
+    assert_eq!(rig.look(Posef::IDENTITY).size, (160, 120));
+    rig.vr.draw_at(Resolution::Percent(80));
+    rig.headset.frame();
+    let view = rig.look(Posef::IDENTITY);
+    assert_eq!((view.up, view.size), (true, (128, 96)));
+    assert_eq!(rig.said("is asked for 128x96"), 1);
+    rig.vr.draw_at(Resolution::Percent(100));
+    rig.headset.frame();
+    assert_eq!(rig.look(Posef::IDENTITY).size, (160, 120));
+    rig.end();
+}
+
+/// An engine has nothing but a flat picture while it makes what it draws the eyes into.
+#[test]
+fn the_world_stays_round_the_player_while_a_game_makes_pictures_of_another_size() {
+    let mut rig = Rig::with(|s| s.size = (160, 120));
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.vr.draw_at(Resolution::Percent(80));
+    rig.headset.frame();
+    rig.headset.frame();
+    rig.draw_flat();
+    for _ in 0..5 {
+        assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    }
+    rig.is(State::Inside(rig.pid()));
+    // One that has none for so long has none, as in its menu.
+    rig.headset.pass(3 * SECOND);
+    rig.draw_flat();
+    rig.headset.frame();
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.end();
+}
+
+#[test]
+fn a_flat_picture_is_shown_at_once_where_the_size_stays() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.draw_flat();
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.end();
+}
+
+/// A card that is nearly full with whatever process this test's game is.
+struct Full(u32);
+
+impl card::Counters for Full {
+    fn read(&mut self) -> Result<Vec<card::Reading>, String> {
+        let warp = unsafe {
+            use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory4};
+            CreateDXGIFactory1::<IDXGIFactory4>().unwrap().EnumWarpAdapter::<IDXGIAdapter1>().unwrap().GetDesc1().unwrap().AdapterLuid
+        };
+        Ok(vec![(format!("pid_{}_luid_0x{:08X}_0x{:08X}_phys_0_eng_0_engtype_3D", self.0, warp.HighPart, warp.LowPart), 95.0)])
+    }
+}
+
+/// The runtime makes its frames twice as long, as for a game that is late, and says that the headset has not changed.
+#[test]
+fn a_game_the_card_holds_up_is_asked_for_smaller_pictures_by_itself() {
+    static PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let headset = Runtime::default();
+    headset.script(|s| (s.size, s.period, s.rate, s.looks) = ((1000, 1000), 22_222_222, Some(90.0), false));
+    let process = Process::new();
+    PID.store(process.id(), Ordering::Relaxed);
+    let game = Game::new(process.id(), software_card(), EYE, PANEL);
+    let lines = Arc::new(Mutex::new(Vec::new()));
+    let kept = lines.clone();
+    let log = Box::new(move |line: &str| kept.lock().unwrap().push(line.to_string()));
+    let vr = Vr::with(PATIENT, || Ok(Box::new(Full(PID.load(Ordering::Relaxed)))), headset.entry(), vec![process.id()], log).unwrap();
+    vr.draw_at(Resolution::Automatic);
+    let mut rig = Rig { vr, headset, game, process, lines };
+    rig.draw_flat();
+    assert_eq!(rig.look(Posef::IDENTITY).size, (1000, 1000));
+    let from = Instant::now();
+    while rig.view().size == (1000, 1000) {
+        assert!(from.elapsed() < Duration::from_secs(30), "{:?}", rig.lines.lock().unwrap());
+        let view = rig.view();
+        rig.draw(view.id);
+        rig.headset.frame();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert_eq!(rig.view().size, (704, 704));
+    assert_eq!(rig.said("50% of the headset's frames had a new picture, and the game kept the graphics card 95% busy at 100%"), 1, "{:?}", rig.lines.lock().unwrap());
+    // The player says how large instead.
+    rig.vr.draw_at(Resolution::Percent(100));
+    rig.headset.frame();
+    assert_eq!(rig.look(Posef::IDENTITY).size, (1000, 1000));
+    rig.end();
+}
+
+#[test]
+fn a_pc_that_does_not_say_how_busy_the_card_is_has_all_of_the_size_and_the_log_says_why() {
+    let mut rig = Rig::with(|s| s.looks = false);
+    rig.vr.draw_at(Resolution::Automatic);
+    until("it is said", || {
+        let view = rig.look(Posef::IDENTITY);
+        rig.draw(view.id);
+        rig.said("cannot be read, so the size of the pictures stays as it is: no such counter") == 1
+    });
+    for _ in 0..20 {
+        let view = rig.look(Posef::IDENTITY);
+        assert_eq!(view.size, (16, 12));
+        rig.draw(view.id);
+    }
+    assert_eq!(rig.said("no such counter"), 1);
     rig.end();
 }
 

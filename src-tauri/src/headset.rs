@@ -24,7 +24,7 @@ use headstart_headset::screen::State as Screen;
 #[cfg(windows)]
 use headstart_core::process;
 #[cfg(windows)]
-use headstart_headset::vr::{State as Inside, Told, Vr};
+use headstart_headset::vr::{Resolution, State as Inside, Told, Vr};
 use headstart_headset::{vrpath, Headset};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -73,6 +73,15 @@ impl Holder {
         match self {
             Holder::Screen(_) => {}
             Holder::Inside(vr) => vr.notices(notices, told),
+        }
+    }
+
+    /// How large a game draws the player's view. SteamVR's screen shows the game's own picture.
+    #[cfg(windows)]
+    fn draw_at(&self, resolution: Resolution) {
+        match self {
+            Holder::Screen(_) => {}
+            Holder::Inside(vr) => vr.draw_at(resolution),
         }
     }
 
@@ -288,6 +297,8 @@ impl Turn {
 struct Wanted {
     way: Way,
     games: Vec<u32>,
+    #[cfg(windows)]
+    resolution: Resolution,
 }
 
 /// None while nothing is to be shown in a headset.
@@ -302,7 +313,12 @@ fn wanted(state: &App) -> Option<Wanted> {
     };
     let mut games: Vec<u32> = state.relays.lock().keys().copied().collect();
     games.extend(state.headset.lock().windowless().filter(|pid| !games.contains(pid)));
-    (!games.is_empty()).then_some(Wanted { way, games })
+    (!games.is_empty()).then_some(Wanted {
+        way,
+        games,
+        #[cfg(windows)]
+        resolution: if vr.automatic_resolution { Resolution::Automatic } else { Resolution::Percent(vr.resolution) },
+    })
 }
 
 /// The headset is to be player one's tracker: a game is on SteamVR's screen, the player has it
@@ -364,7 +380,10 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
         match &slot.running {
             Some(h) => {
                 #[cfg(windows)]
-                h.notices(notices, &slot.told);
+                {
+                    h.notices(notices, &slot.told);
+                    h.draw_at(wanted.resolution);
+                }
                 h.games(wanted.games);
                 if h.view(false) == HeadsetView::RuntimeNotAnswering {
                     applog::line_when_changed("headset", &format!("headset: {} does not answer", h.software()));
@@ -381,6 +400,8 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                 }
                 None => match start(&wanted) {
                     Ok(h) => {
+                        #[cfg(windows)]
+                        h.draw_at(wanted.resolution);
                         if let Some(from) = h.source() {
                             state.shaping.headset_started(from);
                         }
@@ -1225,6 +1246,27 @@ mod tests {
             assert_eq!(w.way, Way::Inside);
             Vr::start(headset.entry(), w.games.clone(), Box::new(|_| {})).map(Holder::Inside).map_err(|e| e.to_string())
         });
+    }
+
+    #[test]
+    fn a_game_is_told_to_draw_as_large_as_the_settings_say_and_takes_a_change_as_it_runs() {
+        let process = Process::new();
+        let (app, headset) = (playing_inside(process.id()), Runtime::default());
+        headset.script(|s| (s.size, s.looks) = ((1000, 1000), false));
+        set(&app, Setting::VrResolution(80));
+        let mut game = Game::new(process.id(), software_card(), (6, 4), (8, 3));
+        game.show(0, None);
+        headset.run_free();
+        until("the game is told", || {
+            look_inside(&app, &headset);
+            game.view().is_some_and(|v| v.size == (800, 800))
+        });
+        set(&app, Setting::VrResolution(60));
+        until("the change is told", || {
+            look_inside(&app, &headset);
+            game.view().is_some_and(|v| v.size == (600, 600))
+        });
+        end(&app);
     }
 
     #[test]

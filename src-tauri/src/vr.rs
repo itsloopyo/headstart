@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 /// The key a fresh settings file has.
 pub const DEFAULT_KEY: &str = "Home, Ctrl+Shift+V";
 
+/// How large each eye's picture may be drawn, in percent of the width and height the headset asks for.
+pub const RESOLUTION_RANGE: std::ops::RangeInclusive<i64> = 50..=100;
+pub const DEFAULT_RESOLUTION: u32 = 100;
+
 /// How games come into the headset.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -26,6 +30,10 @@ pub struct Vr {
     pub mode: Mode,
     /// Whether a headset showing a game on a screen is player one's head tracker.
     pub headset_tracking: bool,
+    /// How large each eye's picture is with the player inside the game, in `RESOLUTION_RANGE`.
+    pub resolution: u32,
+    /// HeadStart picks the size in place of `resolution`.
+    pub automatic_resolution: bool,
 }
 
 #[cfg(windows)]

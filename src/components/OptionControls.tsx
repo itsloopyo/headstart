@@ -172,6 +172,7 @@ export function Slider({
   box,
   revision = 0,
   disabled = false,
+  onRelease = false,
   onSet,
 }: {
   /** Set when a visible label names the slider with htmlFor. */
@@ -187,11 +188,15 @@ export function Slider({
   /** Changes after every write, so a write that did not change the value still puts the handle back. */
   revision?: number;
   disabled?: boolean;
+  /** A drag is sent once, when it is let go of, for a value that is costly to change. */
+  onRelease?: boolean;
   onSet: (v: number) => unknown;
 }) {
   const [draft, setDraft] = useState<number | null>(null);
   // The pointer or a key is down on the handle.
   const held = useRef(false);
+  // Where a drag that is sent on release has come to.
+  const kept = useRef<number | null>(null);
   const onSetNow = useRef(onSet);
   onSetNow.current = onSet;
   const writer = useRef<LiveWriter<number> | null>(null);
@@ -211,6 +216,8 @@ export function Slider({
   }, [value, revision]);
   const release = () => {
     held.current = false;
+    if (kept.current !== null) writer.current!.push(kept.current);
+    kept.current = null;
     writer.current!.whenIdle(() => {
       if (held.current) return;
       setDraft(null);
@@ -234,7 +241,8 @@ export function Slider({
         onChange={(e) => {
           const v = Number(e.target.value);
           setDraft(v);
-          writer.current!.push(v);
+          if (onRelease && held.current) kept.current = v;
+          else writer.current!.push(v);
         }}
         onPointerDown={() => {
           held.current = true;

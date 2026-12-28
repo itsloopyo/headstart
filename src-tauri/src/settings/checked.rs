@@ -12,6 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::{FOV_RANGE, MAX_TRACKER_PORT};
 use crate::boxart::{ArtId, RawArtId};
 use crate::stereo::{DEPTH_RANGE, HUD_DEPTH_RANGE, POP_OUT_RANGE};
+use crate::vr::RESOLUTION_RANGE;
 
 macro_rules! checked {
     ($name:ident, $inner:ty, $read:ty, $check:expr) => {
@@ -93,6 +94,13 @@ checked!(StereoHudDepth, f64, f64, |v| {
         Ok(v)
     } else {
         Err(format!("the 3D hud_depth is {v}; it is from {} to {}", HUD_DEPTH_RANGE.start(), HUD_DEPTH_RANGE.end()))
+    }
+});
+checked!(VrResolution, u32, i64, |v| {
+    if RESOLUTION_RANGE.contains(&v) {
+        Ok(v as u32)
+    } else {
+        Err(format!("the VR resolution is {v}; it is from {} to {} percent", RESOLUTION_RANGE.start(), RESOLUTION_RANGE.end()))
     }
 });
 

@@ -21,6 +21,8 @@
 //!   after its view it was done, and how long after the game was last told where the head is. HeadStart looks
 //!   for a picture at that moment and, where there is no new one, for a third of a frame after it. This keeps a
 //!   processor core busy, and another run in the same folder writes over the file.
+//! - `size:<percent>,<seconds>`: the game is asked for pictures of another size, by HeadStart itself for 0 percent, and `handed.json` has what the headset was
+//!   shown in each of its frames from then on: how large, whether it was flat, and whether it was new.
 //! - `wait:<seconds>`, and `off` and `on` for VR.
 //!
 //! `handed.json` says of each what it was drawn for. With no steps, it is [`STEPS`].
@@ -42,7 +44,7 @@ mod on_windows {
     use std::time::{Duration, Instant};
 
     use headstart_headset::vr::testing::{Frame, Layer, Pixels, Runtime};
-    use headstart_headset::vr::{State, Vr};
+    use headstart_headset::vr::{Resolution, State, Vr};
     use openxr::sys::{self, pfn};
     use openxr::{Entry, Fovf, Posef, Quaternionf, Vector3f};
     use serde_json::{json, Value};
@@ -411,6 +413,34 @@ mod on_windows {
                 "on" => worn = Some(put_on(pid, size, rate)),
                 "wait" => std::thread::sleep(Duration::from_secs_f32(numbers[0])),
                 "run" => handed.push(json!({ "name": "run", "run": run(pid, &folder, numbers[0].into()) })),
+                "size" => {
+                    let worn = worn.as_ref().expect("VR is on");
+                    let seen = || CLOCK.lock().unwrap().as_ref().and_then(|c| c.blocks.as_ref().map(Blocks::seen)).expect("the game shows pictures");
+                    worn.runtime.go();
+                    worn.runtime.handed_in();
+                    worn.vr.draw_at(if numbers[0] == 0.0 { Resolution::Automatic } else { Resolution::Percent(numbers[0] as u32) });
+                    let (from, mut taken, mut last) = (Instant::now(), seen().taken, Duration::ZERO);
+                    let (mut frames, mut longest, mut flat) = (Vec::new(), Duration::ZERO, 0);
+                    while from.elapsed().as_secs_f32() < numbers[1] {
+                        let frame = worn.runtime.frame();
+                        let (at, now) = (from.elapsed(), seen());
+                        let new = now.taken != taken;
+                        taken = now.taken;
+                        if new {
+                            longest = longest.max(at - last);
+                            last = at;
+                        }
+                        let size = match frame.layers.first() {
+                            Some(Layer::World { eyes, .. }) => Some((eyes[0].2.width, eyes[0].2.height)),
+                            _ => None,
+                        };
+                        flat += u32::from(size.is_none());
+                        frames.push(json!({ "ms": at.as_secs_f64() * 1000.0, "size": size, "new": new, "handed_over_flat": now.drawn == 0 }));
+                    }
+                    worn.runtime.run_free();
+                    println!("size {}: longest without a new picture {:.0} ms, {flat} of {} frames flat", numbers[0], longest.as_secs_f64() * 1000.0, frames.len());
+                    handed.push(json!({ "name": step, "size": frames }));
+                }
                 "flip" => {
                     let worn = worn.as_ref().expect("VR is on");
                     let mut kept = Vec::new();

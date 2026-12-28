@@ -6,12 +6,14 @@
 //! around the player, or on a screen in front of them while the game has only a flat picture. No
 //! OpenXR code is loaded into a game.
 
+mod card;
 mod gpu;
 mod notice;
 mod pace;
 mod panel;
 pub mod pose;
 mod session;
+pub mod size;
 pub mod share;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -33,6 +35,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority,
 use crate::picture::{Block, Mapped, Unread};
 use crate::screen::Log;
 use session::{Ended, RETRY};
+pub use size::Resolution;
 
 /// How wide the panel with the game's HUD is, in metres.
 pub const HUD_WIDTH: f32 = 2.8;
@@ -222,6 +225,7 @@ struct Shared {
     games: Mutex<Vec<u32>>,
     /// What the player is told in the headset of each game that has not had a picture.
     notices: Mutex<(BTreeMap<u32, String>, Told)>,
+    resolution: Mutex<Resolution>,
     state: Mutex<State>,
     /// When the thread last came back from the runtime, None while it has no session.
     back: Mutex<Option<Instant>>,
@@ -241,11 +245,11 @@ impl Vr {
     /// Looks for a headset through `runtime`, for a picture from `games`. `runtime` is
     /// [`installed`], and is asked again at each try.
     pub fn start(runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        Vr::with(PATIENCE, runtime, games, log)
+        Vr::with(PATIENCE, card::windows, runtime, games, log)
     }
 
-    fn with(patience: Patience, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        let shared = Arc::new(Shared { games: Mutex::new(games), notices: Mutex::default(), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
+    fn with(patience: Patience, counters: card::Open, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
+        let shared = Arc::new(Shared { games: Mutex::new(games), notices: Mutex::default(), resolution: Mutex::new(Resolution::Percent(size::FULL)), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vr".into()).spawn(move || {
@@ -255,7 +259,7 @@ impl Vr {
                 if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } == 0 {
                     log(&format!("vr: its thread has no priority over the game's: {}", std::io::Error::last_os_error()));
                 }
-                run(&mut Keeper::new(shared, log, patience), runtime);
+                run(&mut Keeper::new(shared, log, patience, counters), runtime);
             })?
         };
         Ok(Vr { shared, answers: patience.answers, thread: Some(thread) })
@@ -264,6 +268,14 @@ impl Vr {
     /// The games whose pictures may be shown, and which are told where the head is.
     pub fn games(&self, games: Vec<u32>) {
         *self.shared.games.lock().unwrap() = games;
+    }
+
+    /// How large the games are to draw each eye. All of what the headset asks for until this is said.
+    pub fn draw_at(&self, resolution: Resolution) {
+        if let Resolution::Percent(percent) = resolution {
+            assert!((size::LEAST..=size::FULL).contains(&percent), "{percent}%");
+        }
+        *self.shared.resolution.lock().unwrap() = resolution;
     }
 
     /// What to tell the player, in their language, of each game that will have no picture, or none any
@@ -321,6 +333,7 @@ struct Keeper {
     shared: Arc<Shared>,
     log: Log,
     patience: Patience,
+    counters: card::Open,
     /// The lines that are said once.
     said: BTreeSet<String>,
     /// The last [`share::View`]'s.
@@ -333,11 +346,11 @@ struct Keeper {
 }
 
 impl Keeper {
-    fn new(shared: Arc<Shared>, log: Log, patience: Patience) -> Keeper {
+    fn new(shared: Arc<Shared>, log: Log, patience: Patience, counters: card::Open) -> Keeper {
         // A game may still draw from a view that an earlier HeadStart gave it, which must not pass
         // for one of these. Fewer than a thousand are given a second, so the clock is ahead of them.
         let since = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970");
-        Keeper { shared, log, patience, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None, had: BTreeSet::new() }
+        Keeper { shared, log, patience, counters, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None, had: BTreeSet::new() }
     }
 
     fn next_id(&mut self) -> u64 {
@@ -432,6 +445,10 @@ impl Keeper {
         let (notices, told) = &*self.shared.notices.lock().unwrap();
         games.iter().filter(|pid| notices.contains_key(pid)).for_each(|pid| told.done(*pid));
         true
+    }
+
+    fn resolution(&self) -> Resolution {
+        *self.shared.resolution.lock().unwrap()
     }
 
     fn asked(&self) -> Vec<u32> {

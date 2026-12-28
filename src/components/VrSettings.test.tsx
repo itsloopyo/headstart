@@ -62,7 +62,7 @@ describe("the VR settings", () => {
     ]);
     expect(help("mode")).toContain("Puts you inside the game");
     expect(reset("Headset view")).toBeNull();
-    ipcMock.changeSettings.mockResolvedValue(view({ mode: "screen", set: { mode: true, key: false } }));
+    ipcMock.changeSettings.mockResolvedValue(view({ mode: "screen", set: { mode: true, key: false, resolution: false } }));
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, "screen");
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -73,6 +73,43 @@ describe("the VR settings", () => {
     expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "vr_mode" } });
   });
 
+  it("send a new resolution once, as the slider is let go of", async () => {
+    await show({ set: { mode: false, key: false, resolution: true } });
+    const slider = container.querySelector<HTMLInputElement>("#vr-resolution")!;
+    expect([slider.min, slider.max, slider.value, slider.parentElement!.textContent]).toEqual(["50", "100", "100", "100%"]);
+    const drag = (to: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider, to);
+        slider.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await act(async () => slider.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    await drag("90");
+    await drag("75");
+    expect(slider.parentElement!.textContent).toBe("75%");
+    expect(ipcMock.changeSettings).not.toHaveBeenCalled();
+    await act(async () => slider.dispatchEvent(new Event("pointerup", { bubbles: true })));
+    expect(ipcMock.changeSettings.mock.calls).toEqual([[{ kind: "set", setting: { key: "vr_resolution", value: 75 } }]]);
+    await act(async () => reset("Resolution")!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "vr_resolution" } });
+  });
+
+  it("leave the resolution to HeadStart where the player asks for that, and show neither for a screen", async () => {
+    await show();
+    const automatic = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="vr-automatic_resolution-label"]');
+    expect(automatic()!.getAttribute("aria-checked")).toBe("false");
+    ipcMock.changeSettings.mockResolvedValue(view({ automatic_resolution: true }));
+    await act(async () => automatic()!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "vr_automatic_resolution", value: true } });
+    expect(container.querySelector<HTMLInputElement>("#vr-resolution")!.disabled).toBe(true);
+    await act(async () => automatic()!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "vr_automatic_resolution" } });
+    act(() => root.unmount());
+    root = createRoot(container);
+    await show({ mode: "screen" });
+    expect(automatic()).toBeNull();
+    expect(container.querySelector("#vr-resolution")).toBeNull();
+  });
+
   it("say on Linux only that VR is not there", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
     await show({ enabled: true });
@@ -81,7 +118,7 @@ describe("the VR settings", () => {
   });
 
   it("say why a change was not saved", async () => {
-    await show({ set: { mode: true, key: false } });
+    await show({ set: { mode: true, key: false, resolution: false } });
     ipcMock.changeSettings.mockRejectedValue({ changed_outside: false, message: "making C:\\R\\games: Access is denied." });
     await act(async () => reset("Headset view")!.click());
     expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not save that setting.making C:\\R\\games: Access is denied.");
@@ -97,7 +134,7 @@ describe("the VR key", () => {
   };
 
   it("is shown before the key names are read, and taken off or reset once they are", async () => {
-    await show({ set: { mode: false, key: true } });
+    await show({ set: { mode: false, key: true, resolution: false } });
     expect(row().textContent).toContain("Home, Ctrl+Shift+V");
     await act(async () => publishDefaults(inGames("End")));
     expect(row().textContent).toContain("Home");
