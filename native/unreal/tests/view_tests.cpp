@@ -6,6 +6,8 @@
 // camera's flight a frame at a time, and which local player a view is for, and what 3D
 // decides by itself.
 
+#include <Windows.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -31,6 +33,7 @@
 #include "vr/headset.h"
 #include "headset_math.h"
 #include "level_hold.h"
+#include "stereo_detour.h"
 #include "stereo_rules.h"
 #include "view_flight.h"
 #include "view_fov.h"
@@ -1441,6 +1444,62 @@ void CheckSeenVolume(int count) {
     CHECK(headset::PutSeenAt<T>(start, 0x1800, readTo(live.size()), clean, ahead, planes) == kAt && live == expected);
 }
 
+using CountFn = int(__fastcall*)(int);
+CountFn g_past = nullptr;
+int __fastcall CountOurs(int n) { return g_past(n) + 100; }
+
+// Hogwarts Legacy, 2026-12-28: MinHook had found memory near CalcSceneView in one start and none in the next, and 3D stayed off.
+void TestDetourWithNoMemoryNear() {
+    std::printf("-- a detour on a function with no free memory near it\n");
+    constexpr std::size_t kAround = 0x50000000, kPage = 0x1000;
+    auto* const all = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 2 * kAround, MEM_RESERVE, PAGE_NOACCESS));
+    CHECK(all != nullptr);
+    if (!all) return;
+    auto* const code = static_cast<std::uint8_t*>(VirtualAlloc(all + kAround, kPage, MEM_COMMIT, PAGE_READWRITE));
+    CHECK(code != nullptr);
+    if (!code) return;
+    // push rbx, push rbp, push r12; sub rsp, 20h; nop; mov r11d, 2, which byte 14 is inside; lea eax, [rcx+1]; add rsp, 20h; pops; ret
+    constexpr std::uint8_t kCounts[] = {0x40, 0x53, 0x55, 0x41, 0x54, 0x48, 0x83, 0xEC, 0x20, 0x90, 0x41, 0xBB, 0x02, 0, 0, 0,
+                                        0x8D, 0x41, 0x01, 0x48, 0x83, 0xC4, 0x20, 0x41, 0x5C, 0x5D, 0x5B, 0xC3};
+    // cmp byte ptr [rip+0], 0 and what follows: it reads by where it stands.
+    constexpr std::uint8_t kByPlace[] = {0x40, 0x53, 0x80, 0x3D, 0, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x5B, 0xC3};
+    // xor eax, eax; ret, and another function right behind it.
+    constexpr std::uint8_t kShort[] = {0x33, 0xC0, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+    std::memcpy(code, kCounts, sizeof kCounts);
+    std::memcpy(code + 0x40, kByPlace, sizeof kByPlace);
+    std::memcpy(code + 0x80, kShort, sizeof kShort);
+    // Jumps back to its second byte at the end, and the module says where that is.
+    std::uint8_t loops[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0xEB, 0xF0, 0xC3};
+    std::memcpy(code + 0xC0, loops, sizeof loops);
+    std::memcpy(code + 0x101, kCounts, sizeof kCounts);
+    static RUNTIME_FUNCTION table[] = {{0xC0, 0xC0 + sizeof loops, 0x200}};
+    CHECK(RtlAddFunctionTable(table, 1, reinterpret_cast<DWORD64>(code)) != 0);
+    DWORD old = 0;
+    CHECK(VirtualProtect(code, kPage, PAGE_EXECUTE_READ, &old) != 0);
+    const auto count = reinterpret_cast<CountFn>(code);
+    const auto at = reinterpret_cast<std::uintptr_t>(code);
+    const std::uintptr_t past = eyes::DetourInPlace(at, reinterpret_cast<void*>(&CountOurs), 0, "Count");
+    g_past = reinterpret_cast<CountFn>(past);
+    CHECK(count(1) == 2);
+    CHECK(eyes::SwitchInPlace(at, true, "Count").empty());
+    CHECK(count(1) == 102);
+    CHECK(g_past(1) == 2);
+    CHECK(eyes::DetourInPlace(at, reinterpret_cast<void*>(&CountOurs), past, "Count") == past);
+    CHECK(eyes::SwitchInPlace(at, false, "Count").empty());
+    CHECK(count(1) == 2 && std::memcmp(code, kCounts, sizeof kCounts) == 0);
+    CHECK(eyes::SwitchInPlace(at, true, "Count").empty() && count(1) == 102);
+    CHECK(eyes::SwitchInPlace(at, false, "Count").empty());
+    for (const std::size_t other : {0x40, 0x80, 0xC0, 0x101}) {
+        std::string why;
+        try {
+            eyes::DetourInPlace(at + other, reinterpret_cast<void*>(&CountOurs), 0, "Other");
+        } catch (const std::exception& e) {
+            why = e.what();
+        }
+        CHECK(why == "no detour on Other: no memory near it, and its first 14 bytes cannot be moved");
+    }
+}
+
 // The game's viewport is copied whole with the word its object begins by, which may be the first of the memory there is.
 void TestCopyAround() {
     std::printf("-- a copy of an object and what lies before it\n");
@@ -2432,5 +2491,6 @@ int main() {
     uht::test::Run("TestSettingsBetweenLevels", [] { TestSettingsBetweenLevels(); });
     uht::test::Run("TestEntriesPutBack", [] { TestEntriesPutBack(); });
     uht::test::Run("TestCopyAround", [] { TestCopyAround(); });
+    uht::test::Run("TestDetourWithNoMemoryNear", [] { TestDetourWithNoMemoryNear(); });
     return uht::test::Tally();
 }
