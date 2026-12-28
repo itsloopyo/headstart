@@ -7,6 +7,7 @@
 #include <Windows.h>
 #include <MinHook.h>
 #include <d3d11.h>
+#include <d3d11_4.h>
 #include <d3d11sdklayers.h>
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
@@ -20,7 +21,9 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <map>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -695,6 +698,188 @@ void TestSplit() {
     }
     CHECK(held() == before);
     CHECK(g.gpu.Complaints() == 0);
+}
+
+// Direct3D sends a context's calls to other functions after a Flush, with multithread protection on and in another
+// context state. The debug layer has one table of its own for all of them, so these devices are without it.
+void TestSplitForms() {
+    std::printf("-- the HUD kept apart whichever of Direct3D's functions a call goes to\n");
+    constexpr float kHalfRed[4] = {1, 0, 0, 0.5f}, kBlackColor[4] = {0, 0, 0, 1};
+    const auto protect = [](Gpu& gpu, bool on) {
+        ComPtr<ID3D11Multithread> threads;
+        CHECK(SUCCEEDED(gpu.context.As(&threads)));
+        threads->SetMultithreadProtected(on);
+    };
+    const auto near2 = [](Px p, int r, int gr, int b) { return std::abs(p.r - r) <= 2 && std::abs(p.g - gr) <= 2 && std::abs(p.b - b) <= 2; };
+    const auto anotherState = [](Gpu& gpu) {
+        ComPtr<ID3D11Device1> device;
+        ComPtr<ID3DDeviceContextState> state;
+        const D3D_FEATURE_LEVEL level = gpu.device->GetFeatureLevel();
+        CHECK(SUCCEEDED(gpu.device.As(&device)));
+        CHECK(SUCCEEDED(device->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), nullptr, &state)));
+        return state;
+    };
+    const auto swapTo = [](Gpu& gpu, ID3DDeviceContextState* to, ID3DDeviceContextState** old) {
+        ComPtr<ID3D11DeviceContext1> context;
+        CHECK(SUCCEEDED(gpu.context.As(&context)));
+        context->SwapDeviceContextState(to, old);
+    };
+    // The first bytes of every function the four calls are known to lead to.
+    std::array<std::set<const void*>, 4> forms;
+    const auto code = [&] {
+        std::map<const void*, std::array<std::uint8_t, 16>> at;
+        for (const bool isProtected : {false, true}) {
+            Gpu gpu(false);
+            protect(gpu, isProtected);
+            ID3D11DeviceContext* const c = gpu.context.Get();
+            const auto look = [&] {
+                constexpr int kSlots[] = {33, 46, 47, 50};
+                for (std::size_t i = 0; i < forms.size(); ++i) {
+                    const void* const function = (*reinterpret_cast<void***>(c))[kSlots[i]];
+                    forms[i].insert(function);
+                    std::memcpy(at[function].data(), function, 16);
+                }
+            };
+            look();
+            ComPtr<ID3D11RenderTargetView> view;
+            gpu.device->CreateRenderTargetView(gpu.Texture(Image(1, 1)).Get(), nullptr, &view);
+            const auto both = [&] {
+                c->ClearRenderTargetView(view.Get(), kBlackColor);
+                look();
+                c->Flush();
+                look();
+            };
+            both();
+            ComPtr<ID3DDeviceContextState> old;
+            const ComPtr<ID3DDeviceContextState> other = anotherState(gpu);
+            swapTo(gpu, other.Get(), &old);
+            look();
+            both();
+            swapTo(gpu, old.Get(), nullptr);
+        }
+        return at;
+    };
+    const auto untouched = code();
+    // Another Windows may have fewer, or one.
+    std::printf("   the four calls have %zu, %zu, %zu and %zu functions here\n", forms[0].size(), forms[1].size(), forms[2].size(), forms[3].size());
+    for (const auto& of : forms) CHECK(of.size() <= 8);
+    const auto play = [&](SplitD3D11& split, bool isProtected) {
+        std::printf("   protection %s\n", isProtected ? "on" : "off");
+        Gpu gpu(false);
+        protect(gpu, isProtected);
+        ID3D11DeviceContext* const c = gpu.context.Get();
+        const auto screen = gpu.Texture(Image(kW, kH, kGreen)), eyes = gpu.Texture(Image(kW * 2, kH, kBlue)), other = gpu.Texture(Image(kW, kH));
+        ComPtr<ID3D11RenderTargetView> target, eyesView;
+        gpu.device->CreateRenderTargetView(screen.Get(), nullptr, &target);
+        gpu.device->CreateRenderTargetView(eyes.Get(), nullptr, &eyesView);
+        const auto present = [&] {
+            const std::optional<SplitD3D11::Pictures> p = split.Presenting(gpu.device.Get(), c, screen.Get());
+            const auto hud = p ? std::optional<Image>(gpu.Read(p->hud)) : std::nullopt;
+            split.Presented();
+            return hud;
+        };
+        const auto apart = [&](const std::optional<Image>& hud) {
+            return hud && Same(hud->At(5, 5), {255, 0, 0}) && std::abs(hud->At(5, 5).a - 128) <= 1 && Same(gpu.Read(screen.Get()).At(5, 5), kBlue);
+        };
+        enum { kNoFlush, kFlushEyes, kFlushHud };
+        const auto frame = [&](int flush) {
+            c->ClearState();
+            c->UpdateSubresource(screen.Get(), 0, nullptr, Image(kW, kH, kGreen).px.data(), kW * 4, 0);
+            if (flush == kFlushEyes) {
+                c->Flush();
+                const float blue[4] = {0, 0, 200 / 255.0f, 1};
+                c->ClearRenderTargetView(eyesView.Get(), blue);
+            }
+            c->OMSetRenderTargets(1, eyesView.GetAddressOf(), nullptr);
+            c->OMSetRenderTargets(1, target.GetAddressOf(), nullptr);
+            if (flush == kFlushHud) c->Flush();
+            c->ClearRenderTargetView(target.Get(), kHalfRed);
+        };
+        // A frame that binds no target tells its picture by its clear alone.
+        const auto clearsOnly = [&] {
+            c->Flush();
+            c->ClearRenderTargetView(eyesView.Get(), kBlackColor);
+            return present().has_value();
+        };
+        // What a HUD reads of the screen has the HUD so far over it.
+        const auto reads = [&](bool part) {
+            frame(kNoFlush);
+            c->Flush();
+            if (part) c->CopySubresourceRegion(other.Get(), 0, 0, 0, 0, screen.Get(), 0, nullptr);
+            else c->CopyResource(other.Get(), screen.Get());
+            const Px p = gpu.Read(other.Get()).At(5, 5);
+            present();
+            return near2(p, 255, 0, kBlue.b / 2);
+        };
+        const auto all = [&] {
+            for (const int flush : {kNoFlush, kFlushEyes, kFlushHud}) {
+                frame(flush);
+                CHECK(apart(present()));
+            }
+            CHECK(reads(false));
+            CHECK(reads(true));
+            CHECK(clearsOnly());
+            c->UpdateSubresource(eyes.Get(), 0, nullptr, Image(kW * 2, kH, kBlue).px.data(), kW * 8, 0);
+        };
+        split.Watch(eyes.Get());
+        CHECK(!present() && split.Ready());
+        all();
+        CHECK(code() != untouched);
+
+        // A video player in the game may change it. The Present after that is the first to see it.
+        std::printf("   and changed\n");
+        protect(gpu, !isProtected);
+        frame(kNoFlush);
+        // The hooks are taken with a batch just ended, as a game's Flush leaves it.
+        c->Flush();
+        present();
+        all();
+        protect(gpu, isProtected);
+        present();
+        all();
+
+        std::printf("   and in another context state\n");
+        ComPtr<ID3DDeviceContextState> old;
+        const ComPtr<ID3DDeviceContextState> state = anotherState(gpu);
+        swapTo(gpu, state.Get(), &old);
+        frame(kNoFlush);
+        present();
+        all();
+        swapTo(gpu, old.Get(), nullptr);
+
+        if (isProtected) {
+            std::printf("   and another thread's copy held up in the middle\n");
+            ComPtr<ID3D11Multithread> threads;
+            CHECK(SUCCEEDED(gpu.context.As(&threads)));
+            const auto apartFrom = gpu.Texture(Image(kW, kH));
+            threads->Enter();
+            std::atomic<bool> begun = false;
+            std::thread video([&] {
+                begun = true;
+                c->CopyResource(other.Get(), apartFrom.Get());
+            });
+            while (!begun) Sleep(1);
+            Sleep(100);
+            frame(kNoFlush);
+            const std::optional<Image> hud = present();
+            threads->Leave();
+            video.join();
+            CHECK(apart(hud));
+        }
+
+        split.Unwatch();
+        for (int i = 0; i < 12; ++i) present();
+    };
+    for (const bool first : {false, true}) {
+        std::printf("   the first device is %s\n", first ? "protected" : "not protected");
+        {
+            SplitD3D11 split;
+            // The hooks outlive a device, and the next one may be of the other kind.
+            for (const bool isProtected : {first, !first, first}) play(split, isProtected);
+            CHECK(code() == untouched);
+        }
+        CHECK(code() == untouched);
+    }
 }
 
 // The eyes have 10 bits a colour. A back buffer with 8, or one of another size than an eye, has the left eye drawn
@@ -1816,6 +2001,7 @@ int main() {
     Run("TestSplit", TestSplit);
     Run("TestSplitBehind", TestSplitBehind);
     Run("TestSplitRead", TestSplitRead);
+    Run("TestSplitForms", TestSplitForms);
     Run("TestTookAll", TestTookAll);
     Run("TestDirect3D12", TestDirect3D12);
     Run("TestCoarseHud", TestCoarseHud);

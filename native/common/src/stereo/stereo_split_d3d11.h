@@ -6,7 +6,9 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <mutex>
@@ -32,7 +34,8 @@ class CompositorD3D11;
 // another target or copies from it.
 //
 // The four calls it watches, OMSetRenderTargets, ClearRenderTargetView, CopyResource and
-// CopySubresourceRegion, are hooked only while there is a picture to watch. MinHook must be initialised.
+// CopySubresourceRegion, are hooked only while there is a picture to watch. Direct3D has several functions for
+// each, and a context goes from one to another, so every one that it is seen to use is hooked. MinHook must be initialised.
 // One for the process.
 class SplitD3D11 {
 public:
@@ -67,11 +70,18 @@ private:
         bool wanted = true;
         int idle = 0;
     };
+    template <std::size_t Form>
     static void STDMETHODCALLTYPE OnSetTargets(ID3D11DeviceContext* context, UINT count, ID3D11RenderTargetView* const* views, ID3D11DepthStencilView* depth);
+    template <std::size_t Form>
     static void STDMETHODCALLTYPE OnClear(ID3D11DeviceContext* context, ID3D11RenderTargetView* view, const FLOAT color[4]);
+    template <std::size_t Form>
     static void STDMETHODCALLTYPE OnCopy(ID3D11DeviceContext* context, ID3D11Resource* to, ID3D11Resource* from);
+    template <std::size_t Form>
     static void STDMETHODCALLTYPE OnCopyPart(ID3D11DeviceContext* context, ID3D11Resource* to, UINT toPart, UINT x, UINT y, UINT z,
                                              ID3D11Resource* from, UINT fromPart, const D3D11_BOX* box);
+    static SplitD3D11* Watching(ID3D11DeviceContext* context);
+    template <class Call>
+    static void Pass(const Call& call);
     ID3D11RenderTargetView* InPlaceOf(ID3D11RenderTargetView* view);
     void PutBehind(ID3D11Texture2D* screen);
     void PutHudBehind();
@@ -81,7 +91,12 @@ private:
     void Know(ID3D11Texture2D* screen);
     void MatchLayer(ID3D11Device* device, ID3D11Texture2D* screen);
     bool Switch(bool on);
-    void Hook(ID3D11DeviceContext* context);
+    // Where a context's four calls lead now, in the order of forms_.
+    using Addresses = std::array<void*, 4>;
+    static Addresses Now(ID3D11DeviceContext* context);
+    bool Knows(const Addresses& now) const;
+    void Learn(const Addresses& now);
+    void Hook(ID3D11Device* device, ID3D11DeviceContext* context);
     void RemoveHooks();
     void Unhook();
 
@@ -104,6 +119,7 @@ private:
     std::exception_ptr failed_;
     bool hooked_ = false;
     std::vector<void*> hooks_;
+    std::array<std::size_t, 4> forms_{};  // how many of hooks_ are of each call
     Microsoft::WRL::ComPtr<ID3D11Texture2D> layer_;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> plain_, srgb_;
     D3D11_TEXTURE2D_DESC layerDesc_{};

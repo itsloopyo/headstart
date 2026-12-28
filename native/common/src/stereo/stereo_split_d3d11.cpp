@@ -4,6 +4,7 @@
 #include "stereo_split_d3d11.h"
 
 #include <MinHook.h>
+#include <d3d11_4.h>
 #include <cameraunlock/logging/file_log.h>
 
 #include <algorithm>
@@ -22,6 +23,8 @@ using Microsoft::WRL::ComPtr;
 
 // ID3D11DeviceContext's, counted from IUnknown's QueryInterface.
 constexpr std::size_t kSetTargetsSlot = 33, kCopyPartSlot = 46, kCopySlot = 47, kClearSlot = 50;
+// The most functions of one call that are hooked. Windows 11 was seen to use four.
+constexpr std::size_t kForms = 8;
 // A picture the engine is done with is let go after this many frames that did not draw into it.
 constexpr int kIdleFrames = 8;
 
@@ -29,11 +32,14 @@ using SetTargetsFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, ID3D11
 using ClearFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11RenderTargetView*, const FLOAT[4]);
 using CopyFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, ID3D11Resource*);
 using CopyPartFn = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, ID3D11Resource*, UINT, UINT, UINT, UINT, ID3D11Resource*, UINT, const D3D11_BOX*);
-SetTargetsFn g_setTargets = nullptr;
-ClearFn g_clear = nullptr;
-CopyFn g_copy = nullptr;
-CopyPartFn g_copyPart = nullptr;
+SetTargetsFn g_setTargets[kForms]{};
+ClearFn g_clear[kForms]{};
+CopyFn g_copy[kForms]{};
+CopyPartFn g_copyPart[kForms]{};
 SplitD3D11* g_split = nullptr;
+// One form of a call may lead to another that is hooked as well, which has nothing left to do. With multithread
+// protection another thread may be in a call of its own.
+thread_local bool t_passing = false;
 
 void Check(HRESULT hr, const char* what) {
     if (FAILED(hr)) throw std::runtime_error(std::string("3D: ") + what + " failed for the HUD's layer");
@@ -173,11 +179,25 @@ void SplitD3D11::DrawInside(const Call& call) {
     ours_ = false;
 }
 
+// Null for a call that is not the game's own on its immediate context.
+SplitD3D11* SplitD3D11::Watching(ID3D11DeviceContext* context) {
+    SplitD3D11* const s = g_split;
+    return s && !t_passing && !s->ours_ && context == s->context_ ? s : nullptr;
+}
+
+template <class Call>
+void SplitD3D11::Pass(const Call& call) {
+    const bool within = std::exchange(t_passing, true);
+    call();
+    t_passing = within;
+}
+
+template <std::size_t Form>
 void STDMETHODCALLTYPE SplitD3D11::OnSetTargets(ID3D11DeviceContext* context, UINT count, ID3D11RenderTargetView* const* views,
                                                 ID3D11DepthStencilView* depth) {
-    SplitD3D11* const s = g_split;
-    if (!s || s->ours_ || context != s->context_ || !views || count > D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT) {
-        g_setTargets(context, count, views, depth);
+    SplitD3D11* const s = Watching(context);
+    if (!s || !views || count > D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT) {
+        Pass([&] { g_setTargets[Form](context, count, views, depth); });
         return;
     }
     std::array<ID3D11RenderTargetView*, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> to{};
@@ -188,25 +208,29 @@ void STDMETHODCALLTYPE SplitD3D11::OnSetTargets(ID3D11DeviceContext* context, UI
         elsewhere |= views[i] && to[i] == views[i];
     }
     if (elsewhere && s->hudOver_) s->PutHudBehind();
-    g_setTargets(context, count, to.data(), depth);
+    Pass([&] { g_setTargets[Form](context, count, to.data(), depth); });
 }
 
+template <std::size_t Form>
 void STDMETHODCALLTYPE SplitD3D11::OnCopy(ID3D11DeviceContext* context, ID3D11Resource* to, ID3D11Resource* from) {
-    SplitD3D11* const s = g_split;
-    if (s && !s->ours_ && context == s->context_ && s->hudOver_ && from == s->screen_) s->PutHudBehind();
-    g_copy(context, to, from);
+    SplitD3D11* const s = Watching(context);
+    if (s && s->hudOver_ && from == s->screen_) s->PutHudBehind();
+    Pass([&] { g_copy[Form](context, to, from); });
 }
 
+template <std::size_t Form>
 void STDMETHODCALLTYPE SplitD3D11::OnCopyPart(ID3D11DeviceContext* context, ID3D11Resource* to, UINT toPart, UINT x, UINT y, UINT z, ID3D11Resource* from,
                                               UINT fromPart, const D3D11_BOX* box) {
-    SplitD3D11* const s = g_split;
-    if (s && !s->ours_ && context == s->context_ && s->hudOver_ && from == s->screen_) s->PutHudBehind();
-    g_copyPart(context, to, toPart, x, y, z, from, fromPart, box);
+    SplitD3D11* const s = Watching(context);
+    if (s && s->hudOver_ && from == s->screen_) s->PutHudBehind();
+    Pass([&] { g_copyPart[Form](context, to, toPart, x, y, z, from, fromPart, box); });
 }
 
+template <std::size_t Form>
 void STDMETHODCALLTYPE SplitD3D11::OnClear(ID3D11DeviceContext* context, ID3D11RenderTargetView* view, const FLOAT color[4]) {
-    SplitD3D11* const s = g_split;
-    g_clear(context, s && !s->ours_ && context == s->context_ ? s->InPlaceOf(view) : view, color);
+    SplitD3D11* const s = Watching(context);
+    ID3D11RenderTargetView* const to = s ? s->InPlaceOf(view) : view;
+    Pass([&] { g_clear[Form](context, to, color); });
 }
 
 bool SplitD3D11::Switch(bool on) {
@@ -215,20 +239,56 @@ bool SplitD3D11::Switch(bool on) {
     return std::ranges::all_of(hooks_, [&](void* h) { return queue(h) == MH_OK; }) && MH_ApplyQueued() == MH_OK;
 }
 
-void SplitD3D11::Hook(ID3D11DeviceContext* context) {
-    void** const vtable = *reinterpret_cast<void***>(context);
-    if (hooks_.empty()) {
-        const auto hook = [&](std::size_t slot, auto* ours, auto& theirs, const char* name) {
-            if (MH_CreateHook(vtable[slot], reinterpret_cast<void*>(ours), reinterpret_cast<void**>(&theirs)) != MH_OK) {
-                RemoveHooks();
-                throw std::runtime_error(std::string("3D: ") + name + " could not be hooked");
-            }
-            hooks_.push_back(vtable[slot]);
-        };
-        hook(kSetTargetsSlot, &OnSetTargets, g_setTargets, "OMSetRenderTargets");
-        hook(kClearSlot, &OnClear, g_clear, "ClearRenderTargetView");
-        hook(kCopySlot, &OnCopy, g_copy, "CopyResource");
-        hook(kCopyPartSlot, &OnCopyPart, g_copyPart, "CopySubresourceRegion");
+SplitD3D11::Addresses SplitD3D11::Now(ID3D11DeviceContext* context) {
+    void** const table = *reinterpret_cast<void***>(context);
+    return {table[kSetTargetsSlot], table[kClearSlot], table[kCopySlot], table[kCopyPartSlot]};
+}
+
+bool SplitD3D11::Knows(const Addresses& now) const {
+    return std::ranges::all_of(now, [&](void* at) { return std::ranges::find(hooks_, at) != hooks_.end(); });
+}
+
+void SplitD3D11::Learn(const Addresses& now) {
+    static constexpr const char* kNames[] = {"OMSetRenderTargets", "ClearRenderTargetView", "CopyResource", "CopySubresourceRegion"};
+    const auto refuse = [&](std::size_t call, const std::string& why) { throw std::runtime_error(std::string("3D: ") + kNames[call] + why); };
+    [&]<std::size_t... Form>(std::index_sequence<Form...>) {
+        void* const ours[][kForms] = {{reinterpret_cast<void*>(&OnSetTargets<Form>)...},
+                                      {reinterpret_cast<void*>(&OnClear<Form>)...},
+                                      {reinterpret_cast<void*>(&OnCopy<Form>)...},
+                                      {reinterpret_cast<void*>(&OnCopyPart<Form>)...}};
+        void** const theirs[] = {reinterpret_cast<void**>(g_setTargets), reinterpret_cast<void**>(g_clear), reinterpret_cast<void**>(g_copy),
+                                 reinterpret_cast<void**>(g_copyPart)};
+        for (std::size_t call = 0; call < now.size(); ++call) {
+            if (std::ranges::find(hooks_, now[call]) != hooks_.end()) continue;
+            const std::size_t form = forms_[call];
+            if (form == kForms) refuse(call, " has more forms than there is room for");
+            if (const MH_STATUS s = MH_CreateHook(now[call], ours[call][form], &theirs[call][form]); s != MH_OK)
+                refuse(call, std::string(" could not be hooked: ") + MH_StatusToString(s));
+            hooks_.push_back(now[call]);
+            ++forms_[call];
+        }
+    }(std::make_index_sequence<kForms>());
+}
+
+// Direct3D writes a context's table over as it goes. After a Flush it has other addresses for the calls that start a
+// new batch, until one of them is made, and all of them change with multithread protection.
+void SplitD3D11::Hook(ID3D11Device* device, ID3D11DeviceContext* context) {
+    Unhook();
+    if (const Addresses now = Now(context); !Knows(now)) {
+        const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, 1, D3D11_BIND_RENDER_TARGET);
+        ComPtr<ID3D11Texture2D> spare;
+        ComPtr<ID3D11RenderTargetView> view;
+        Check(device->CreateTexture2D(&desc, nullptr, &spare), "CreateTexture2D");
+        Check(device->CreateRenderTargetView(spare.Get(), nullptr, &view), "CreateRenderTargetView");
+        Learn(now);
+        context->Flush();
+        Learn(Now(context));
+        constexpr FLOAT kNothing[4] = {0, 0, 0, 0};
+        context->ClearRenderTargetView(view.Get(), kNothing);
+        Learn(Now(context));
+        ComPtr<ID3D11Multithread> threads;
+        const bool guarded = SUCCEEDED(context->QueryInterface(IID_PPV_ARGS(&threads))) && threads->GetMultithreadProtected();
+        log::Line("3d: %zu of Direct3D 11's functions are hooked, with multithread protection %s", hooks_.size(), guarded ? "on" : "off");
     }
     if (!Switch(true)) {
         Switch(false);
@@ -240,6 +300,7 @@ void SplitD3D11::Hook(ID3D11DeviceContext* context) {
 void SplitD3D11::RemoveHooks() {
     for (void* const h : hooks_) MH_RemoveHook(h);
     hooks_.clear();
+    forms_ = {};
 }
 
 void SplitD3D11::Unhook() {
@@ -316,7 +377,7 @@ std::optional<SplitD3D11::Pictures> SplitD3D11::Presenting(ID3D11Device* device,
         ours_ = true;
         if (failed_) std::rethrow_exception(std::exchange(failed_, nullptr));
     }
-    if (!hooked_) Hook(context);
+    if (!hooked_ || !Knows(Now(context))) Hook(device, context);
     const std::lock_guard<std::mutex> hold(lock_);
     if (coming_.empty() && !unwatch_ && watched_.back().wanted) ready_.store(true, std::memory_order_release);
     return frame;

@@ -50,13 +50,13 @@ struct Gpu {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<ID3D11InfoQueue> said;
-    Gpu() {
+    explicit Gpu(bool debug = true) {
         const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
         const auto make = [&](UINT flags) {
             return SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, &level, 1, D3D11_SDK_VERSION, &device, nullptr, &context));
         };
         // The debug layer is an optional part of Windows.
-        if (!make(D3D11_CREATE_DEVICE_DEBUG) && !make(0)) throw std::runtime_error("no WARP device");
+        if (!(debug && make(D3D11_CREATE_DEVICE_DEBUG)) && !make(0)) throw std::runtime_error("no WARP device");
         device.As(&said);
     }
     // What the debug layer found wrong so far: calls a graphics card's driver is free to drop.
