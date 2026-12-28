@@ -132,6 +132,7 @@ namespace UniversalHeadTracking.Unity
             if (vr) Patch(harmony, haze, nameof(HazeOfEye), before: true);
             foreach (MethodInfo pass in MotionBlurs.In(types.Find)) Patch(harmony, pass, nameof(NoBlur), before: true);
             for (int i = 0; vr && i < Lens.GetLength(0); i++) Patch(harmony, types.Find(Lens[i, 0]), Lens[i, 1], nameof(NoLens));
+            if (vr) Patch(harmony, types.Find("UnityEngine.PostProcessing.BloomComponent")?.GetMethod("Prepare", new[] { typeof(RenderTexture), typeof(Material), typeof(Texture) }), nameof(CleanLens));
             _lookedAt = Environment.TickCount - LookEveryMs;
         }
 
@@ -171,6 +172,13 @@ namespace UniversalHeadTracking.Unity
         private static void No(ref bool __result) => __result &= !EyeDrawing.Any;
 
         private static void NoLens(ref bool __result) => __result &= !EyeDrawing.Inside;
+
+        // Smudges on the lens that light up in a bloom. They lie at one place of the picture, which for the two eyes is two
+        // directions: Valheim's stood about 30 degrees apart. The stack sets the strength anew each time.
+        private static void CleanLens(Material __1)
+        {
+            if (EyeDrawing.Inside) __1.SetFloat("_Bloom_DirtIntensity", 0f);
+        }
 
         // The first post-processing stack's own FXAA, where the game asks for its TAA.
         private static void ForTaa(object __instance, ref bool __result)

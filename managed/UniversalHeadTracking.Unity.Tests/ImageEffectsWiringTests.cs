@@ -76,6 +76,13 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Contains("Matrix4x4 lens = cam.projectionMatrix;", body);
         }
 
+        [Fact]
+        public void The_dirt_on_a_lens_is_off_in_a_headset()
+        {
+            Assert.Matches(@"if \(vr\) Patch\(harmony, types\.Find\(""UnityEngine\.PostProcessing\.BloomComponent""\)\?\.GetMethod\(""Prepare"", new\[\] \{ typeof\(RenderTexture\), typeof\(Material\), typeof\(Texture\) \}\), nameof\(CleanLens\)\);", Method("Seams/TemporalEffects.cs", "public TemporalEffects("));
+            Assert.Contains("if (EyeDrawing.Inside) __1.SetFloat(\"_Bloom_DirtIntensity\", 0f);", Method("Seams/TemporalEffects.cs", "void CleanLens("));
+        }
+
         // Below Zero's craft stood up to 42 degrees to the left of the view (2026-12-27).
         [Fact]
         public void The_view_turns_all_the_way_with_a_camera_that_the_game_turns_itself()
