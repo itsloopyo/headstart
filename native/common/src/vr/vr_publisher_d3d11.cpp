@@ -239,6 +239,7 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
             std::ranges::copy(glass.middle, k.glassMiddle);
             std::ranges::copy(glass.right, k.glassRight);
             std::ranges::copy(glass.up, k.glassUp);
+            k.glassUp[3] = glass.cross;
             const auto length = [](const Vec& v) { return std::hypot(v[0], v[1], v[2]); };
             k.glassMiddle[3] = length(glass.right) / length(glass.middle) * k.size[0] / (e.right - e.left);
         }

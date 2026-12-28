@@ -48,7 +48,7 @@ struct PassConstants {
     int inside[4]{};
     // The tangents to the left, right, upper and lower edge of the eye's picture.
     float lens[4]{};
-    // Glass, with its radius in pixels behind the middle. That is 0 where there is none.
+    // Glass, with its radius in pixels behind the middle, which is 0 where there is none, and 1 behind up where it has a cross.
     float glassMiddle[4]{}, glassRight[4]{}, glassUp[4]{};
 };
 static_assert(sizeof(PassConstants) == 176);
@@ -149,7 +149,7 @@ float3 Glass(float3 c, float2 at) {
     float bar = down > 0.05 && down < 0.3 ? across : 1;
     float mid = min(bar, max(reach - 1.5 * px, 0));
     float dark = 1 - smoothstep(1.5 * px, 2.5 * px, mid), light = 1 - smoothstep(0.25 * px, 1.25 * px, mid);
-    seen = lerp(lerp(seen, 0, dark * 0.7), 1, light);
+    if (glassUp.w > 0) seen = lerp(lerp(seen, 0, dark * 0.7), 1, light);
     seen = lerp(seen, 0.02, smoothstep(0.97 - px, 0.97 + px, reach));
     return lerp(seen, c, smoothstep(1.03 - px, 1.03 + px, reach));
 }

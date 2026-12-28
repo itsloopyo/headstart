@@ -533,6 +533,8 @@ struct Vr {
     // All of these read truthy while the player looks through glass: a scope, binoculars, a visor's zoom. Its picture is then
     // in a round glass before the aim. Iron sights are none.
     std::vector<ue::Path> glass;
+    // It has a cross in its middle, where the shot goes. False for a camera.
+    bool glassCross = true;
     // Why nobody can stand inside this game; empty where they can.
     std::string off;
 };

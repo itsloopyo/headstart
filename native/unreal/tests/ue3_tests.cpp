@@ -39,6 +39,7 @@
 #include "ue3_reflection.h"
 #include "ue3_hud_matrix.h"
 #include "ue3_holds.h"
+#include "ue3_glass.h"
 #include "ue3_inside.h"
 #include "ue3_reticle.h"
 #include "ue3_speed_blur.h"
@@ -5603,6 +5604,52 @@ void TestCountAlone() {
     CHECK(painted(lenses));
     ue3::CountAlone(views[2].data(), {lenses[0].data(), lenses[1].data()});
     CHECK(!painted(lenses));
+    // The view for a glass beside two eyes fills the box round all three, in a game whose call to its renderer is not found.
+    const float across = 2856, high = 2328, glass = 1024;
+    CHECK(!painted({{0, 0, across, high}, {across, 0, across, high}, {across * 2, 0, glass, high}}));
+    CHECK(painted({{0, 0, across, high}, {across, 0, across, high}, {across * 2, 0, glass, glass}}));
+}
+
+// A game whose profile knows no glass is drawn just as it was before there was one: no pixel beside the eyes, and no view more.
+void TestGlassBeside() {
+    std::printf("-- what is seen through glass\n");
+    const vr::View v = Headset();
+    const ue3::Extent eye = ue3inside::ShapeFor(v).size;
+    CHECK(ue3glass::WidthFor(v, false) == 0 && (ue3glass::PictureFor(eye, 0) == ue3::Extent{eye.width * 2, eye.height}));
+    const int glass = ue3glass::WidthFor(v, true);
+    const ue3::Extent all = ue3glass::PictureFor(eye, glass);
+    CHECK(glass == vr::GlassPixels(v) && glass >= 256 && glass <= 1024 && all.width == eye.width * 2 + glass && all.height == eye.height);
+
+    // One that comes out wrong for good is given up, and one that does for a moment is not.
+    ue3glass::Misses misses;
+    for (int i = 0; i < 100; ++i) CHECK(!misses.GivesUp(i % 20 == 0));
+    CHECK(!misses.GivesUp(true));
+    int frames = 1;
+    while (!misses.GivesUp(false) && frames < 1000) ++frames;
+    CHECK(frames == 30);
+    // The first pictures without the room for it are as unfit to be seen as those of eyes of another size.
+    ue3::Resizing resizing;
+    for (const int beside : {glass, 0}) {
+        const ue3::Extent whole = ue3glass::PictureFor(eye, beside);
+        CHECK(resizing.Is(whole) && resizing.Is(whole) && !resizing.Is(whole));
+    }
+
+    int views[4]{};
+    std::array<std::uintptr_t, 5> list{7, reinterpret_cast<std::uintptr_t>(&views[0]), reinterpret_cast<std::uintptr_t>(&views[1]),
+                                       reinterpret_cast<std::uintptr_t>(&views[2]), reinterpret_cast<std::uintptr_t>(&views[3])};
+    const auto lists = [&](std::int32_t count, const std::vector<const void*>& wanted) { return ue3glass::Lists({list.data(), count, 5}, 1, wanted); };
+    CHECK(lists(4, {&views[0], &views[1], &views[2]}) && lists(5, {&views[0], &views[1], &views[2], &views[3]}));
+    CHECK(!lists(5, {&views[0], &views[1], &views[2]}) && !lists(4, {&views[0], &views[2], &views[1]}));
+    CHECK(!ue3glass::Lists({list.data(), 4, 3}, 1, {&views[0], &views[1], &views[2]}) && !ue3glass::Lists({nullptr, 4, 5}, 1, {&views[0], &views[1], &views[2]}));
+
+    // The view is as high as the eyes', and the glass has the square in its middle.
+    const double lens = vr::GlassLens(6), x = eye.width * 2, w = glass, h = eye.height;
+    const auto part = ue3glass::PartOf(x, 0, w, h, lens, lens * h / w, lens);
+    CHECK((part == ue3glass::Square{eye.width * 2, (eye.height - glass) / 2, glass}));
+    // One that came out wider has less of it in the glass, and one that came out narrower is not shown.
+    const auto wide = ue3glass::PartOf(x, 0, w, h, lens * 2, lens * 2 * h / w, lens);
+    CHECK(wide && wide->side == glass / 2 && wide->x == eye.width * 2 + glass / 4);
+    CHECK(!ue3glass::PartOf(x, 0, w, h, lens * 0.9, lens * 0.9 * h / w, lens) && !ue3glass::PartOf(x, 0, w, w / 2, lens, lens / 2, lens));
 }
 
 // The frame's own call to its renderer, with both eyes' views in its list.
@@ -6180,6 +6227,9 @@ void TestProfileChecks() {
     CHECK(Refused("[vr]\nculls_before_draw = true", true));
     CHECK(Refused("[vr]\nhands = [\"pawn.Mesh\"]\nhands_scale = 2", true));
     CHECK(!Refused("[vr]\nscale = 0.5", true));
+    CHECK(!Refused("[vr]\nglass = [\"pawn.CamcorderState\"]\nglass_cross = false\n[[follow]]\ncomponent = \"pawn.L\"\naims_in_glass = true", true));
+    CHECK(Refused("[vr]\nglass = [\"view_target.bScoped\"]", true));
+    CHECK(Refused("[vr]\nglass = [\"pawn.CamcorderState\"]\n[stereo]\neye_by_eye = true", true));
     CHECK(Refused("[[follow]]\ncomponent = \"pawn.Mask\"\nlight = false\nframed = true", true));
     CHECK(!Refused("[[follow]]\ncomponent = \"pawn.Mask\"\nlight = false", true));
 
@@ -6256,6 +6306,7 @@ int main() {
     Run("TestSurfacePlaces", [] { TestSurfacePlaces(); });
     Run("TestFindFrameDraw", [] { TestFindFrameDraw(); });
     Run("TestCountAlone", [] { TestCountAlone(); });
+    Run("TestGlassBeside", [] { TestGlassBeside(); });
     Run("TestWithoutLineCheck", [] { TestWithoutLineCheck(); });
     Run("TestProfileChecks", [] { TestProfileChecks(); });
     Run("TestReticleMath", [] { TestReticleMath(); });

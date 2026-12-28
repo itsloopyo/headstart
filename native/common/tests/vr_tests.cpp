@@ -745,6 +745,16 @@ void TestPictures() {
         }
     }
     through.upsideDown = false;
+    // A camera's has no cross, and is the picture through and through.
+    for (auto& glass : through.glass) glass.cross = false;
+    both = p.Show(through);
+    {
+        const Fov& f = through.fov[0];
+        const auto at = [&](float right, float up) { return both.At(column(f, right + 0.03f), row(f, up)); };
+        CHECK(Same(at(-0.01f, 0.01f), kGreen, 2) && Same(at(0.01f, -0.01f), {250, 120, 0}, 2) && Same(at(0.05f, 0.003f), kBlue, 2) && at(0.268f, 0).r < 30);
+    }
+    for (auto& glass : through.glass) glass.cross = true;
+    CHECK(p.Show(through).At(column(through.fov[0], 0.03f), row(through.fov[0], 0)).r > 200);
     // The black a flat scope lays over the screen is left off the HUD, and its own marks are not. Without glass it stays.
     Image scope(kW, kH, {2, 0, 3, 255});
     scope.Set(9, 9, {200, 100, 0, 255});

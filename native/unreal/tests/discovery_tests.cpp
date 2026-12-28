@@ -1755,6 +1755,11 @@ void TestStereoProfile() {
     CHECK(profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no glass").vr.glass.empty());
     const auto glass = profile::Parse("schema = 1\n[vr]\nglass = [\"pawn.bScoped\", \"game_state.bA\"]\n", "glass").vr.glass;
     CHECK(glass.size() == 2 && glass[0].text == "pawn.bScoped");
+    const std::string scoped = "schema = 1\n[vr]\nglass = [\"pawn.bScoped\"]\n";
+    CHECK(profile::Parse(scoped, "cross").vr.glassCross && !profile::Parse(scoped + "glass_cross = false\n", "no cross").vr.glassCross);
+    CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\nglass_cross = false\n", "cross of no glass"); }));
+    const std::string lit = "[[follow]]\ncomponent = \"pawn.L\"\naims_in_glass = true\n";
+    CHECK(profile::Parse(scoped + lit, "lit").follows[0].aimsInGlass && Throws([&] { profile::Parse("schema = 1\n" + lit, "lit without glass"); }));
     for (const char* bad : {"glass = true", "glass = [1]", "glass = [\"nowhere.bA\"]"})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[vr]\n") + bad + "\n", bad); }));
     const std::string moved = "schema = 1\n[reticle]\nwidget = [\"Dot_C\", \"Tip_C\"]\nname = \"Middle\"\n[vr]\ncrosshair = ";

@@ -594,6 +594,43 @@ void TestSplit() {
     g.split.Presented();
 }
 
+// An engine that draws one more view beside both eyes, which is no part of theirs.
+void SplitBeside(int larger) {
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    constexpr int kGlass = 24, kAll = 2 * kW + kGlass;
+    g.eyes = g.gpu.Target(kAll + larger, kH + larger, D3DFMT_A8R8G8B8);
+    g.split.Watch(g.eyes.Get(), kAll, kH, kGlass);
+    g.Presenting();
+    g.split.Presented();
+    g.Scene(0xFFFF0000, 0xFF00FFFF);
+    // The engine draws in shares of all of it.
+    D3DVIEWPORT9 all;
+    d->GetViewport(&all);
+    CHECK(all.Width == kAll && all.Height == kH);
+    const D3DRECT there{2 * kW, 0, kAll, kH};
+    d->Clear(1, &there, D3DCLEAR_TARGET, 0xFFFFFF00, 1, 0);
+    g.Hud();
+    // What is behind the HUD is the left eye, and nothing of the right one.
+    const auto copy = g.gpu.Target(kW, kH, D3DFMT_X8R8G8B8);
+    CHECK(SUCCEEDED(d->StretchRect(g.screen.Get(), nullptr, copy.Get(), nullptr, D3DTEXF_NONE)));
+    CHECK(Same(g.gpu.Read(copy.Get()).At(kW - 1, kH - 1), {255, 0, 0, 255}));
+    const auto frame = g.Presenting();
+    CHECK(frame.has_value() && frame->all == g.eyes.Get());
+    if (!frame) return;
+    const Image eyes = g.gpu.Read(frame->eyes), whole = g.gpu.Read(frame->all);
+    CHECK(eyes.w == 2 * kW && eyes.h == kH && whole.w == kAll + larger);
+    CHECK(Same(eyes.At(kW - 1, 5), {255, 0, 0, 255}) && Same(eyes.At(kW, 5), {0, 255, 255, 255}) && Same(eyes.At(2 * kW - 1, 5), {0, 255, 255, 255}));
+    CHECK(Same(whole.At(2 * kW, 5), {255, 255, 0, 255}));
+    g.split.Presented();
+}
+
+void TestSplitBeside() {
+    std::printf("-- a view beside both eyes\n");
+    SplitBeside(0);
+    SplitBeside(6);  // in a picture the engine made larger than it was asked to
+}
+
 // Eyes of a headset's size, narrower than the screen and higher: what the game copies from behind its HUD is the middle of
 // the left one.
 void TestSplitForLenses() {
@@ -1125,7 +1162,7 @@ void TestSplitScreenKept() {
         g.split.ScreenAsked();
         g.Hud();
         const auto frame = g.Presenting();
-        CHECK(frame && frame->eyes == g.eyes.Get());
+        CHECK(frame && frame->eyes == g.eyes.Get() && !frame->all);
         if (!frame) return;
         const Image hud = g.gpu.Read(frame->hud), eyes = g.gpu.Read(frame->eyes), own = g.gpu.Read(g.screen.Get());
         // The second one's clear went over the first eye.
@@ -1299,6 +1336,7 @@ int main() {
     Run("TestSplit", TestSplit);
     Run("TestSplitForLenses", TestSplitForLenses);
     Run("TestSplitSmallerScreen", TestSplitSmallerScreen);
+    Run("TestSplitBeside", TestSplitBeside);
     Run("TestSplitLarger", TestSplitLarger);
     Run("TestSplitApart", TestSplitApart);
     Run("TestSplitStateBlock", TestSplitStateBlock);

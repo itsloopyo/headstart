@@ -76,9 +76,9 @@ private:
 // places: Dishonored's first one for a headset had the scene small in a corner of one eye and nothing in the other.
 class Resizing {
 public:
-    // For each picture that comes, whose eyes are this large. Whether it is one of those.
-    bool Is(Extent eye) {
-        if (last_ != eye) last_ = eye, left_ = kFrames;
+    // For each picture that comes, which is this large. Whether it is one of those.
+    bool Is(Extent picture) {
+        if (last_ != picture) last_ = picture, left_ = kFrames;
         return left_ && left_--;
     }
 
@@ -95,6 +95,7 @@ public:
     struct Frame {
         int slot = 0;
         Extent eye;
+        int beside = 0;  // how much wider than both eyes the picture is
     };
     explicit Coming(std::size_t behind) : behind_(behind) {}
 

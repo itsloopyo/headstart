@@ -5113,13 +5113,21 @@ struct Standing {
     cu::FVector head;
     std::array<float, 3> at{};
     std::array<std::int32_t, 3> turned{};
+    // What the player looks through, and the way what is seen in it is looked at.
+    std::optional<ue3::Stereo::Game::Glass> glass;
+    std::array<std::int32_t, 3> through{};
 };
 std::optional<Standing> g_standing;
 std::optional<cu::FQuat4d> g_vrBody;
 vr::AimDepth g_vrDepth;
+vr::Zoom g_vrZoom;
+vr::GlassDepth g_vrGlassDepth;
+double g_gameFovDeg = 0;  // the game's own camera's, which an eye is not drawn at
+void LookThroughGlass(const Roots& roots, const Vec3& clean, const cu::FRotator& faces, double cmPerMetre);
 
 // The view asked for by the CalcSceneView of a frame that is drawn for the eyes of a player inside the game: each eye's
-// own, then the clean one, which the game aims and picks by. Everything that goes with the frame is done at the first.
+// own, then what is seen through glass, if anything is, then the clean one, which the game aims and picks by. Everything
+// that goes with the frame is done at the first.
 void StandInside(std::uintptr_t controller, float* outLocation, std::int32_t* outRotation) {
     const auto place = [&](const headset::Place& p) {
         const cu::FRotator r = cu::QuatToRotator(p.turn);
@@ -5130,6 +5138,11 @@ void StandInside(std::uintptr_t controller, float* outLocation, std::int32_t* ou
     if (g_stereo->Inside() == ue3::Stereo::View::Hud) {
         std::ranges::copy(g_standing->at, outLocation);
         std::ranges::copy(g_standing->turned, outRotation);
+        return;
+    }
+    if (g_stereo->Inside() == ue3::Stereo::View::Glass) {
+        std::ranges::copy(g_standing->at, outLocation);
+        std::ranges::copy(g_standing->through, outRotation);
         return;
     }
     g_undrawnCalls.store(0, std::memory_order_relaxed);
@@ -5173,6 +5186,7 @@ void StandInside(std::uintptr_t controller, float* outLocation, std::int32_t* ou
     }
     if (atEye && g_eyeCacheWanted) WriteEyeCache(roots, clean, facing);
     HoldOwnFovs(roots, true);
+    if (!g.profile.vr.glass.empty() && g_stereo->ShowsGlass()) LookThroughGlass(roots, clean, faces, cmPerMetre);
     if (g_lights || g_headTurner || g_boneTurner) Carry(roots, clean, facing, {head.at.X, head.at.Y, head.at.Z}, {turned.Pitch, turned.Yaw, turned.Roll}, true);
     place(now.eyes[0]);
 }
@@ -5616,7 +5630,8 @@ void Carry(const Roots& r, const Vec3& cleanEye, const Rot& clean, const Vec3& e
             } else {
                 light[i] = v->object;
                 // A light by the LightMultiplier; something worn on the face by the view's turn.
-                const std::optional<cu::FQuat4d>& mine = g.profile.follows[i].light ? turn : worn;
+                std::optional<cu::FQuat4d> mine = g.profile.follows[i].light ? turn : worn;
+                if (inside && g.profile.follows[i].aimsInGlass && g_standing->glass) mine.reset();
                 if (g_lights->PlacedFromOwner(v->object)) {
                     said[i] = &g_lights->Apply(v->object, mine, {cleanEye.x, cleanEye.y, cleanEye.z}, {eye.x, eye.y, eye.z});
                 } else if (const auto hanger = ue3carry::HangerOf(*g.refl, v->object, why[i])) {
@@ -5767,7 +5782,8 @@ void HoldOwnFovs(const Roots& r, bool inside) {
     g_ownFovWhy = why;
 }
 
-ue3inside::Lens g_lens;
+// Each picture of another shape has its own: a game may take its FOV for the height.
+ue3inside::Lens g_lens, g_glassLens;
 
 // What a view that CalcSceneView has worked out is seen through, and where it lies in what it is drawn into.
 std::optional<ue3::Stereo::Seen> SeenBy(void* view) {
@@ -5829,9 +5845,12 @@ void* EyeView(std::uintptr_t player, const ue3::Stereo::Calc& calc, float* locat
         g_stereo->CannotBeInside(why);
         return nullptr;
     }
+    const bool glass = g_stereo->Inside() == ue3::Stereo::View::Glass;
+    ue3inside::Lens& lens = glass ? g_glassLens : g_lens;
     void* view;
     {
-        const float deg = static_cast<float>(g_lens.DegFor(tanH)), game = *camera->fov;
+        const float deg = static_cast<float>(lens.DegFor(tanH)), game = *camera->fov;
+        g_gameFovDeg = game;
         const ue3wide::Held<float> fov(camera->fov, deg);
         std::optional<ue3wide::Held<float>> detail;
         // By the two together the engine picks how finely things are drawn.
@@ -5840,13 +5859,37 @@ void* EyeView(std::uintptr_t player, const ue3::Stereo::Calc& calc, float* locat
         if (camera->constrained) shape.emplace(camera->constrained, camera->constrainedBit);
         view = calc(location, rotation);
     }
-    if (const auto seen = view ? SeenBy(view) : std::nullopt; seen && !g_lens.Drew(tanH, seen->tanH)) {
+    if (const auto seen = view ? SeenBy(view) : std::nullopt; seen && !lens.Drew(tanH, seen->tanH)) {
         char text[160];
         std::snprintf(text, sizeof text, "the game draws %.1f degrees wide where its camera is asked for %.1f", std::atan(seen->tanH) / ue3wide::kHalfRad,
                       std::atan(tanH) / ue3wide::kHalfRad);
-        g_stereo->CannotBeInside(text);
+        if (glass) g_stereo->NoGlass(text);
+        else g_stereo->CannotBeInside(text);
     }
     return view;
+}
+
+// What the player looks through in the frame that is being drawn: a glass over what the game is aimed at, with the clean
+// camera's own view in it. The head never steers that.
+void LookThroughGlass(const Roots& roots, const Vec3& clean, const cu::FRotator& faces, double cmPerMetre) {
+    const bool aiming = g.profile.ads && AnyTruthy(g.profile.ads->aiming, roots);
+    const double times = g_vrZoom.Update(g_gameFovDeg, AllTruthy(g.profile.vr.glass, roots), aiming, NowMs());
+    if (times <= 1) return;
+    const double reach = vr::kFarAimMetres * cmPerMetre;
+    auto* const trace = g_vrAimTrace ? &*g_vrAimTrace : g_lean ? &*g_lean : nullptr;
+    const Aimed aim = AimedNow(reach, trace).value_or(Aimed{ue3reticle::RotatorBasis(g_drawn.clean).forward, std::nullopt});
+    const double depth = g_vrGlassDepth.Update(static_cast<float>(aim.along.value_or(reach) / cmPerMetre), NowMs()) * cmPerMetre;
+    const cu::FRotator along = headset::Along({aim.dir.x, aim.dir.y, aim.dir.z}, faces);
+    Standing& now = *g_standing;
+    ue3::Stereo::Game::Glass through{vr::GlassLens(times),
+                                     headset::GlassAt(now.eyes, now.head, {clean.x + aim.dir.x * depth, clean.y + aim.dir.y * depth, clean.z + aim.dir.z * depth},
+                                                      cu::QuatFromEulerDeg(along.Pitch, along.Yaw, along.Roll), cmPerMetre)};
+    if (!through.glass[0].shown) return;
+    for (vr::Glass& glass : through.glass) glass.cross = g.profile.vr.glassCross;
+    now.through = {ToUnits(along.Pitch), ToUnits(along.Yaw), ToUnits(along.Roll)};
+    now.glass = through;
+    static bool said = false;
+    if (!std::exchange(said, true)) log::Line("vr: the game's zoom is seen in a round glass before the aim, %.2f times as large at first", times);
 }
 
 // Has what the HUD's draw puts on things in the world where the player sees them through the HUD's panel, and answers
@@ -5874,6 +5917,7 @@ std::array<vr::Mark, 2> FinishInside(void* hud) {
             else log::Line("vr: a frame's view does not hold its world-to-picture matrix, and the marks the HUD puts on the world stay by the clean view for it");
         }
     }
+    if (s.glass) return {};
     const double cmPerMetre = 100 * g.profile.vr.scale;
     const double reach = vr::kFarAimMetres * cmPerMetre;
     auto* trace = g_vrAimTrace ? &*g_vrAimTrace : g_lean ? &*g_lean : nullptr;
@@ -5897,8 +5941,10 @@ void StartStereo() {
                 if (!ReadProjection(reinterpret_cast<std::uintptr_t>(view)) || !(g_tanH > 0)) return std::nullopt;
                 return 1 / g_tanH;
             };
+            std::function<std::optional<ue3::Stereo::Game::Glass>()> glass;
+            if (!g.profile.vr.glass.empty()) glass = [] { return g_standing ? g_standing->glass : std::nullopt; };
             g_stereo = new ue3::Stereo(*g.refl, *g.module, g_engine, g.profile.stereo.screenM * 100, g.profile.stereo.eyeByEye, &CallProcessEvent, scale, &StereoAim,
-                                       ue3::Stereo::Game{&EyeView, &SeenBy, &FinishInside});
+                                       ue3::Stereo::Game{&EyeView, &SeenBy, &FinishInside, glass});
             if (!g.profile.vr.off.empty()) g_stereo->CannotBeInside(g.profile.vr.off);
             if (!g.profile.modules.empty()) {
                 const std::vector<std::uintptr_t> kept = ue3::FindSpeedBlur(g.refl->Mem(), *g.module);

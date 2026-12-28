@@ -62,6 +62,9 @@ T& At(std::uintptr_t object, std::int32_t offset) {
     return *reinterpret_cast<T*>(object + static_cast<std::uintptr_t>(offset));
 }
 
+// Of a player's part of the screen. The engine cuts off what is left of a pixel.
+float Share(int pixels, int of) { return (static_cast<float>(pixels) + 0.25f) / static_cast<float>(of); }
+
 std::int32_t Require(const Reflection& refl, std::uintptr_t type, const char* name, const char* kind) {
     const auto p = refl.FindProperty(type, name);
     if (!p) throw std::runtime_error(refl.Name(type) + " has no " + name);
@@ -112,7 +115,7 @@ bool Stereo::OnePlayer(std::uintptr_t player) const {
 
 void Stereo::KeepAlive(std::uintptr_t object) const { At<std::uint64_t>(object, flagsAt_) |= kRootSet; }
 
-void Stereo::Make(Extent eye) {
+void Stereo::Make(Extent eye, int glass) {
     if (picture_) At<std::uint64_t>(picture_->object, flagsAt_) &= ~kRootSet;
     picture_.reset();
     split_.Unwatch();
@@ -126,7 +129,8 @@ void Stereo::Make(Extent eye) {
     std::string why;
     const auto argb = format ? refl_.EnumValue(*format, "PF_A8R8G8B8", why) : std::nullopt;
     if (!argb) throw std::runtime_error("Create's format cannot be said: " + why);
-    const std::int32_t w = eye.width * 2, h = eye.height;
+    const Extent whole = ue3glass::PictureFor(eye, glass);
+    const std::int32_t w = whole.width, h = whole.height;
     std::memcpy(at("InSizeX"), &w, 4);
     std::memcpy(at("InSizeY"), &h, 4);
     *at("InFormat") = *argb;
@@ -136,6 +140,7 @@ void Stereo::Make(Extent eye) {
     if (!p.object) throw std::runtime_error("the engine makes no render target for the two eyes");
     KeepAlive(p.object);
     p.size = eye;
+    p.glass = glass;
     p.made = {At<std::int32_t>(p.object, Require(refl_, targetClass_, "SizeX", nullptr)), At<std::int32_t>(p.object, Require(refl_, targetClass_, "SizeY", nullptr))};
     if (p.made.width < w || p.made.height < h)
         throw std::runtime_error("the engine makes a render target no larger than " + std::to_string(p.made.width) + " x " + std::to_string(p.made.height));
@@ -177,7 +182,7 @@ bool Stereo::FindTarget(std::uintptr_t viewport) {
     if (ExtentOf(mem, target, part_->widthSlot) != p.made) return false;
     // Mirror's Edge makes the picture a power of two each way, with a gamma of 1.
     // An eye that is drawn by itself is all there is to its scene.
-    const Extent both{eyeByEye_ ? p.size.width : p.size.width * 2, p.size.height};
+    const Extent both = eyeByEye_ ? p.size : ue3glass::PictureFor(p.size, p.glass);
     const bool plain = display_ && gammaAt_ < 0 && HasPlainGamma(mem, target, part_->widthSlot);
     if (p.made != both || plain || eyeByEye_)
         At<std::uintptr_t>(target, 0) =
@@ -245,7 +250,8 @@ bool Stereo::FindSurface() {
         return table && std::ranges::find(tables, table) != tables.end() && stereo::HoldsEyes(reinterpret_cast<IDirect3DSurface9*>(object), p.made.width, p.made.height);
     });
     if (!p.direct3D) return false;
-    split_.Watch(reinterpret_cast<IDirect3DSurface9*>(p.direct3D), static_cast<UINT>(p.size.width) * 2, static_cast<UINT>(p.size.height));
+    split_.Watch(reinterpret_cast<IDirect3DSurface9*>(p.direct3D), static_cast<UINT>(ue3glass::PictureFor(p.size, p.glass).width), static_cast<UINT>(p.size.height),
+                 static_cast<UINT>(p.glass));
     if (known) return true;
     const SurfacePlaces::Place at = *surfacePlaces_.Used();
     if (at.inner) log::Line("3d: the picture's surface is %td bytes from what its resource points to at +0x%zx", *at.inner, at.outer);
@@ -256,7 +262,7 @@ bool Stereo::FindSurface() {
 // Each view needs a state of its own, by which the engine knows what the last frame hid and where things were. It is made
 // by the constructor of the player it belongs to, so one of those is run on memory of ours, and no object of the engine's
 // comes of it.
-void Stereo::MakeViewState(std::uintptr_t player) {
+std::uintptr_t Stereo::MakeViewState(std::uintptr_t player, std::vector<std::uint8_t>& with) {
     const Memory& mem = refl_.Mem();
     const std::uintptr_t cls = refl_.Class(player);
     originAt_ = Require(refl_, cls, "Origin", "StructProperty");
@@ -265,7 +271,7 @@ void Stereo::MakeViewState(std::uintptr_t player) {
     const std::size_t classSize = std::clamp<std::size_t>(static_cast<std::size_t>(refl_.PropertiesSize(refl_.Class(cls))), 0x100, kMostClassSize);
     std::string why;
     const std::uintptr_t constructor = FindClassConstructor(mem, module_, cls, kPtr, classSize, mem.Ptr(player), why);
-    if (!constructor) throw std::runtime_error("the right eye gets no view of its own: " + why);
+    if (!constructor) throw std::runtime_error("the engine makes no more views of a player: " + why);
     const std::uintptr_t own = At<std::uintptr_t>(player, viewStateAt_);
     if (!own) throw std::runtime_error("the player has no view state");
     // The header names the class, and marks no default object, which would get none.
@@ -275,17 +281,17 @@ void Stereo::MakeViewState(std::uintptr_t player) {
         header = std::max(header, static_cast<std::size_t>(at));
     // One of the engine's own to compare with: a player goes once nothing refers to it.
     if (At<std::uint64_t>(player, flagsAt_) & kRootSet) throw std::runtime_error("a player is marked as an object to keep, so that mark is another one's in this engine");
-    player_.assign(static_cast<std::size_t>(refl_.PropertiesSize(cls)) + 0x100, 0);
-    std::memcpy(player_.data(), reinterpret_cast<const void*>(player), header);
-    log::Line("3d: the right eye gets its view state from the constructor at RVA 0x%llx", static_cast<unsigned long long>(constructor - module_.base));
+    with.assign(static_cast<std::size_t>(refl_.PropertiesSize(cls)) + 0x100, 0);
+    std::memcpy(with.data(), reinterpret_cast<const void*>(player), header);
+    log::Line("3d: another view gets its state from the constructor at RVA 0x%llx", static_cast<unsigned long long>(constructor - module_.base));
 #if defined(_WIN64)
-    reinterpret_cast<void(__fastcall*)(void*)>(constructor)(player_.data());
+    reinterpret_cast<void(__fastcall*)(void*)>(constructor)(with.data());
 #else
-    reinterpret_cast<void(__cdecl*)(void*)>(constructor)(player_.data());
+    reinterpret_cast<void(__cdecl*)(void*)>(constructor)(with.data());
 #endif
-    const std::uintptr_t made = At<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(player_.data()), viewStateAt_);
+    const std::uintptr_t made = At<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(with.data()), viewStateAt_);
     if (!made || made == own || mem.Ptr(made) != mem.Ptr(own)) throw std::runtime_error("the engine made no second view state");
-    viewState_ = made;
+    return made;
 }
 
 // Every frame, those that are shown flat as well: a player changes the resolution in a menu.
@@ -296,14 +302,14 @@ void Stereo::TellScreen(std::uintptr_t viewport) {
 }
 
 // Has the picture two eyes of the size `eye`, or of the screen's, go into.
-bool Stereo::Prepare(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport, std::optional<Extent> eye) {
+bool Stereo::Prepare(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport, std::optional<Extent> eye, int glass) {
     const std::uint64_t screen = screen_.load();
     Extent size{static_cast<int>(screen >> 32), static_cast<int>(screen & 0xffffffff)};
     if (part_)
         if (const auto own = ExtentOf(refl_.Mem(), viewport, part_->widthSlot)) size = *own;
     if (size.width <= 0 || size.height <= 0) return false;
     if (eye) size = *eye;
-    if (!picture_ || picture_->size != size) Make(size);
+    if (!picture_ || picture_->size != size || picture_->glass != glass) Make(size, glass);
     MatchBrightness();
     if (!FindTarget(viewport)) return false;
     ListenToWindow(viewport);
@@ -313,7 +319,8 @@ bool Stereo::Prepare(std::uintptr_t player, std::uintptr_t family, std::uintptr_
         if (!familyTargetAt_) throw std::runtime_error("the engine's frame does not say what it is drawn into");
         log::Line("3d: a frame says what it is drawn into at +0x%zx", *familyTargetAt_);
     }
-    if (!viewState_) MakeViewState(player);
+    if (!viewState_) viewState_ = MakeViewState(player, player_);
+    if (glass && !glassState_) glassState_ = MakeViewState(player, glassPlayer_);
     if (std::string why; eyeByEye_ && !HookFrameDraw(why)) throw std::runtime_error("the engine cannot be made to draw one eye after the other: " + why);
     return split_.Ready();
 }
@@ -379,6 +386,30 @@ bool Stereo::KeepsShape(const Seen& seen, Extent asked) {
     return ++misshapen_ < kTries;
 }
 
+void Stereo::NoGlass(const std::string& why) {
+    if (!noGlass_.exchange(true)) log::Line("vr: the game's zoom magnifies nothing in the headset: %s", why.c_str());
+}
+
+// The view of the engine's that is seen through glass, and what of the picture the glass shows. Nothing for a frame in which
+// it came out narrower than it was asked to be.
+std::optional<ue3glass::Square> Stereo::DrawGlass(std::uintptr_t player, const Calc& calc, const Game::Glass& through, Extent screen, void*& view, float*& place) {
+    auto& origin = At<std::array<float, 2>>(player, originAt_);
+    auto& size = At<std::array<float, 2>>(player, sizeAt_);
+    auto& state = At<std::uintptr_t>(player, viewStateAt_);
+    alignas(16) std::array<float, 4> at{};
+    alignas(16) std::array<std::int32_t, 4> turned{};
+    origin = {Share(picture_->size.width * 2, screen.width), 0};
+    size = {Share(picture_->glass, screen.width), Share(picture_->size.height, screen.height)};
+    const std::uintptr_t own = std::exchange(state, glassState_);
+    inside_ = View::Glass;
+    view = game_.eye(player, calc, at.data(), turned.data(), through.lens);
+    glassState_ = std::exchange(state, own);
+    const std::optional<Seen> seen = view ? game_.seen(view) : std::nullopt;
+    if (!seen) return std::nullopt;
+    place = seen->place;
+    return ue3glass::PartOf(seen->x, seen->y, seen->width, seen->height, seen->tanH, seen->tanV, through.lens);
+}
+
 // The game's own frame is held to the headset's pace. While it is flat the whole of it is what the headset shows.
 void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport, float* location, std::int32_t* rotation, const Calc& calc) {
     const auto flat = [&] { return calc(location, rotation); };
@@ -390,13 +421,18 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
         return flat();
     }
     const ue3inside::Shape shape = ue3inside::ShapeFor(HeadsetView(), across_);
+    // The view for the glass would leave a part of the picture bare.
+    if (game_.glass && across_ && !noGlass_) NoGlass("the game draws in a shape of its own");
+    const int wide = ue3glass::WidthFor(HeadsetView(), game_.glass && !eyeByEye_ && !noGlass_);
     std::optional<Extent> screen;
     try {
-        if (!OnePlayer(player) || !Late(Prepare(player, family, viewport, shape.size)) || !WholeScreen(player)) return flat();
+        if (!OnePlayer(player) || !Late(Prepare(player, family, viewport, shape.size, wide)) || !WholeScreen(player)) return flat();
         screen = ExtentOf(refl_.Mem(), viewport, part_->widthSlot);
         if (!screen || screen->width <= 0 || screen->height <= 0) throw std::runtime_error("the engine's viewport no longer says how large it is");
     } catch (const std::exception& e) {
-        Refuse(e.what());
+        // The next frame is tried without the room for a glass.
+        if (wide) NoGlass(e.what());
+        else Refuse(e.what());
         return flat();
     }
     Views& views = ListIn(family);
@@ -411,16 +447,14 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
     const std::int32_t before = views.count;
     alignas(16) std::array<float, 4> at{};
     alignas(16) std::array<std::int32_t, 4> turned{};
-    // The engine cuts off what is left of a pixel.
-    const auto share = [](int pixels, int of) { return (static_cast<float>(pixels) + 0.25f) / static_cast<float>(of); };
-    size = {share(shape.size.width, screen->width), share(shape.size.height, screen->height)};
+    size = {Share(shape.size.width, screen->width), Share(shape.size.height, screen->height)};
     target = picture_->target;
     inside_ = View::Left;
     void* const left = game_.eye(player, calc, at.data(), turned.data(), shape.tanH);
     void* right = nullptr;
     if (left) {
         const std::uintptr_t own = state;
-        if (!eyeByEye_) origin = {share(shape.size.width, screen->width), 0};
+        if (!eyeByEye_) origin = {Share(shape.size.width, screen->width), 0};
         state = viewState_;
         inside_ = View::Right;
         right = game_.eye(player, calc, at.data(), turned.data(), shape.tanH);
@@ -428,6 +462,11 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
         viewState_ = state;
         state = own;
     }
+    const std::optional<Game::Glass> through = wide && left && right ? game_.glass() : std::nullopt;
+    void* magnified = nullptr;
+    float* magnifiedAt = nullptr;
+    const std::optional<ue3glass::Square> inGlass = through ? DrawGlass(player, calc, *through, *screen, magnified, magnifiedAt) : std::nullopt;
+    if (through && glassMisses_.GivesUp(inGlass.has_value())) NoGlass("the engine works out no view for it that is as wide as it is asked for");
     origin = {0, 0};
     size = {1, 1};
     if (!left || !right) {
@@ -445,9 +484,13 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
     std::array<vr::Mark, 2> marks{};
     if (hud) marks = game_.finish(hud);
     inside_ = View::None;
-    if (!hud || views.count != before + 3 || views.room < views.count || views.of[before] != reinterpret_cast<std::uintptr_t>(left) ||
-        views.of[before + 1] != reinterpret_cast<std::uintptr_t>(right) || views.of[before + 2] != reinterpret_cast<std::uintptr_t>(hud)) {
-        stop("the engine's frame does not list its views where it is looked for");
+    std::vector<const void*> listed{left, right};
+    if (magnified) listed.push_back(magnified);
+    listed.push_back(hud);
+    if (!hud || !ue3glass::Lists(views, before, listed)) {
+        constexpr const char* kWhy = "the engine's frame does not list its views where it is looked for";
+        if (magnified) NoGlass(kWhy);
+        else stop(kWhy);
         target = viewport;
         return hud;
     }
@@ -463,6 +506,7 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
         if (g_frameDraw) turns_ = Turns{family, before, {reinterpret_cast<std::uintptr_t>(left), reinterpret_cast<std::uintptr_t>(right)}, false};
     }
     if (turns_ && seen && other && all) turns_->counted = all->place, turns_->others = {seen->place, other->place};
+    if (turns_ && turns_->counted && magnifiedAt) turns_->others.push_back(magnifiedAt);
     if (!seen || !other || !all) {
         // As in the first frames of a level.
         if (plays_ && ++unseen_ >= kMostUnseen) stop("a view does not say what it is seen through");
@@ -481,11 +525,13 @@ void* Stereo::DrawInside(std::uintptr_t player, std::uintptr_t family, std::uint
     const auto from = [](double at) { return static_cast<int>(std::ceil(at)); };
     const auto to = [](double at) { return static_cast<int>(std::floor(at)); };
     headset_.InsideAt(slot, {from(all->x), from(all->y), to(all->x + all->width), to(all->y + all->height)});
+    if (inGlass) headset_.GlassAt(slot, through->glass);
     if (plays_) headset_.MarkAt(slot, marks);
     else headset_.Drop(slot);
     const std::lock_guard<std::mutex> hold(lock_);
     cuts_[static_cast<std::size_t>(slot)] = cuts;
-    coming_.Add({kDepthSlots + slot, shape.size});
+    glassAt_[static_cast<std::size_t>(slot)] = inGlass ? GlassPart{*inGlass, wide} : GlassPart{};
+    coming_.Add({kDepthSlots + slot, shape.size, wide});
     return hud;
 }
 
@@ -595,6 +641,7 @@ void Stereo::BeforeReset(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*) {
     g_stereo->headset_.LetGo9();
     g_stereo->forLenses_.Reset();
     g_stereo->forWindow_.Reset();
+    g_stereo->forGlass_.Reset();
     ++g_stereo->resets_;
 }
 
@@ -661,7 +708,7 @@ bool Stereo::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen
         stereo::d3d9::Check(frame->eyes->GetDesc(&eyes), "GetDesc (the two eyes)");
         const std::lock_guard<std::mutex> hold(lock_);
         if (const auto of = coming_.Came({static_cast<int>(eyes.Width / 2), static_cast<int>(eyes.Height)})) {
-            if (!resizing_.Is(of->eye)) slot = of->slot;
+            if (!resizing_.Is(ue3glass::PictureFor(of->eye, of->beside))) slot = of->slot;
             arrived_[of->slot >= kDepthSlots] = true;
         }
         missed_ = 0;
@@ -697,15 +744,38 @@ bool Stereo::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen
         headset_.Down();
         forLenses_.Reset();
         forWindow_.Reset();
+        forGlass_.Reset();
     }
     return up || (frame && (!slot || inside)) || presenter_.Present(device, mark, window);
 }
 
+// What is seen through glass, by itself, or null where the engine has not drawn it.
+IDirect3DSurface9* Stereo::InGlass(IDirect3DDevice9* device, IDirect3DSurface9* all, const GlassPart& part) {
+    if (!all) {
+        NoGlass("the engine ends its scene in the window's own picture");
+        return nullptr;
+    }
+    D3DSURFACE_DESC from, had{};
+    stereo::d3d9::Check(all->GetDesc(&from), "GetDesc (what is seen through glass)");
+    if (forGlass_) stereo::d3d9::Check(forGlass_->GetDesc(&had), "GetDesc (the glass)");
+    const auto side = static_cast<UINT>(part.pixels);
+    if (had.Width != side || had.Format != from.Format) {
+        forGlass_.Reset();
+        stereo::d3d9::Check(device->CreateRenderTarget(side, side, from.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &forGlass_, nullptr), "CreateRenderTarget (the glass)");
+    }
+    const ue3glass::Square& at = part.from;
+    const RECT square{at.x, at.y, at.x + at.side, at.y + at.side};
+    stereo::d3d9::Check(device->StretchRect(all, &square, forGlass_.Get(), nullptr, at.side == part.pixels ? D3DTEXF_NONE : D3DTEXF_LINEAR), "StretchRect (the glass)");
+    return forGlass_.Get();
+}
+
 void Stereo::ShowInside(IDirect3DDevice9* device, IDirect3DSurface9* screen, SIZE window, const stereo::SplitD3D9::Pictures& frame, int slot) {
     ue3inside::Cuts cuts;
+    GlassPart glass;
     {
         const std::lock_guard<std::mutex> hold(lock_);
         cuts = cuts_[static_cast<std::size_t>(slot)];
+        glass = glassAt_[static_cast<std::size_t>(slot)];
     }
     D3DSURFACE_DESC eyes, had{};
     stereo::d3d9::Check(frame.eyes->GetDesc(&eyes), "GetDesc (the two eyes)");
@@ -721,7 +791,14 @@ void Stereo::ShowInside(IDirect3DDevice9* device, IDirect3DSurface9* screen, SIZ
         const RECT part{x, y, x + cuts.size.width, y + cuts.size.height}, there{to, 0, to + cuts.size.width, cuts.size.height};
         stereo::d3d9::Check(device->StretchRect(frame.eyes, &part, forLenses_.Get(), &there, D3DTEXF_NONE), "StretchRect (what the lenses show)");
     }
-    headset_.Show(device, frame.hud, forLenses_.Get(), slot);
+    IDirect3DSurface9* magnified = nullptr;
+    try {
+        if (glass.pixels) magnified = InGlass(device, frame.all, glass);
+    } catch (const std::exception& e) {
+        if (stereo::d3d9::Lost(device)) throw;
+        NoGlass(e.what());
+    }
+    headset_.Show(device, frame.hud, forLenses_.Get(), slot, magnified);
     ToWindow(device, forLenses_.Get(), cuts.size.width, cuts.size.height, screen, window);
 }
 

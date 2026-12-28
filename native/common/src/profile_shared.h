@@ -180,6 +180,10 @@ struct BasicFollow {
     // across the view to frame the drawn one the same. Only a backend whose
     // reader takes [[follow]] framed honours it.
     bool framed = false;
+    // true: in VR, while the player looks through glass ([vr] glass), it stays
+    // on the aim as the glass does, and the head does not turn it. Only a
+    // backend whose reader takes [[follow]] aims_in_glass honours it.
+    bool aimsInGlass = false;
 };
 
 // Aiming down the sights: the sights are up while any `aiming` path reads

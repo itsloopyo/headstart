@@ -110,9 +110,9 @@ SplitD3D9::~SplitD3D9() {
     g_split = nullptr;
 }
 
-void SplitD3D9::Watch(IDirect3DSurface9* eyes, UINT width, UINT height) {
+void SplitD3D9::Watch(IDirect3DSurface9* eyes, UINT width, UINT height, UINT beside) {
     const std::lock_guard<std::mutex> hold(lock_);
-    coming_.push_back({eyes, width, height});
+    coming_.push_back({eyes, width, height, beside});
     ready_.store(false, std::memory_order_release);
 }
 
@@ -317,7 +317,7 @@ HRESULT STDMETHODCALLTYPE SplitD3D9::OnSetState(IDirect3DDevice9* device, D3DREN
 // on without it where Direct3D refuses.
 void SplitD3D9::PutBehind() {
     const auto eyes = Picture(drawn_);
-    const RECT left = CutToShape(static_cast<LONG>(eyes->width / 2), static_cast<LONG>(eyes->height), static_cast<UINT>(used_.cx), static_cast<UINT>(used_.cy));
+    const RECT left = CutToShape(static_cast<LONG>((eyes->width - eyes->beside) / 2), static_cast<LONG>(eyes->height), static_cast<UINT>(used_.cx), static_cast<UINT>(used_.cy));
     const bool same = left.right - left.left == used_.cx && left.bottom - left.top == used_.cy;
     const RECT there{0, 0, used_.cx, used_.cy};
     g_stretch(device_, drawn_, &left, screen_, &there, same ? D3DTEXF_NONE : D3DTEXF_LINEAR);
@@ -425,8 +425,8 @@ std::optional<SplitD3D9::Pictures> SplitD3D9::Presenting(IDirect3DDevice9* devic
     std::optional<Pictures> frame;
     if (drawn_) {
         const auto eyes = Picture(drawn_);
-        frame = Pictures{TopLeft(device, drawn_, {static_cast<LONG>(eyes->width), static_cast<LONG>(eyes->height)}, part_),
-                         TopLeft(device, layer_.Get(), used_, hudPart_), apart_ && !second_};
+        frame = Pictures{TopLeft(device, drawn_, {static_cast<LONG>(eyes->width - eyes->beside), static_cast<LONG>(eyes->height)}, part_),
+                         TopLeft(device, layer_.Get(), used_, hudPart_), apart_ && !second_, direct_ ? drawn_ : nullptr};
     }
     for (Watched& w : watched_) w.idle = w.surface.Get() == drawn_ ? 0 : w.idle + 1;
     std::erase_if(watched_, [&](const Watched& w) { return !w.wanted && w.idle > kIdleFrames; });
@@ -444,7 +444,7 @@ std::optional<SplitD3D9::Pictures> SplitD3D9::Presenting(IDirect3DDevice9* devic
     if (!watched_.empty()) {
         const Watched& last = watched_.back();
         eyes_ = last.surface.Get();
-        eyesWidth_ = last.width, eyesHeight_ = last.height;
+        eyesWidth_ = last.width - last.beside, eyesHeight_ = last.height;
     }
     if (watched_.empty()) {
         Unhook();

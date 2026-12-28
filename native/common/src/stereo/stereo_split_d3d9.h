@@ -59,9 +59,11 @@ bool HoldsEyes(IDirect3DSurface9* surface, int width, int height);
 class SplitD3D9 {
 public:
     struct Pictures {
-        IDirect3DSurface9* eyes = nullptr;  // as large as Watch was told
+        IDirect3DSurface9* eyes = nullptr;  // as large as Watch was told, without what lies beside them
         IDirect3DSurface9* hud = nullptr;   // as large as the screen
         bool leftOnly = false;  // the engine drew no second scene, and the right half is black
+        // All of the picture handed to Watch where the engine drew its scene there itself, with what lies beside the eyes.
+        IDirect3DSurface9* all = nullptr;
     };
 
     SplitD3D9();
@@ -70,8 +72,9 @@ public:
     SplitD3D9& operator=(const SplitD3D9&) = delete;
 
     // The engine is about to draw its scenes into the `width` x `height` at the top left of `eyes`. A reference is held until
-    // a few frames after Unwatch, so that a new surface at its address is not taken for it.
-    void Watch(IDirect3DSurface9* eyes, UINT width, UINT height);
+    // a few frames after Unwatch, so that a new surface at its address is not taken for it. The last `beside` pixels of the
+    // width are no part of the eyes: the engine has a view of its own there.
+    void Watch(IDirect3DSurface9* eyes, UINT width, UINT height, UINT beside = 0);
     // The engine is told to draw no more into any of them. Frames on their way still count.
     void Unwatch();
     // Whether a frame drawn into the last picture handed to Watch would be split.
@@ -116,7 +119,7 @@ public:
 private:
     struct Watched {
         Microsoft::WRL::ComPtr<IDirect3DSurface9> surface;
-        UINT width = 0, height = 0;
+        UINT width = 0, height = 0, beside = 0;
         bool wanted = true;
         int idle = 0;
     };

@@ -584,7 +584,7 @@ the eyes see. The log says when a game works out such a view and from where. Lea
 what to lock on to, to use or to see an enemy by that frustum, for the same reason.
 
 Zoom in a headset magnifies inside the scope only. The world round it stays as wide as the lenses have it.
-In an Unreal 4 or 5 game, or a Unity one, `glass` in `[vr]` lists paths, and while all of
+In an Unreal 3, 4 or 5 game, or a Unity one, `glass` in `[vr]` lists paths, and while all of
 them read true the player looks through a scope, binoculars or a visor's zoom. It has to be false at the hip, so it
 includes the path that says the sights are up. A round glass 30 degrees across, 1 m away, then stands over what the
 clean aim meets, and shows it as many times larger as the game's own field of view says. The shot lands on the dot in
@@ -609,11 +609,16 @@ on. A game that is under half with the scope down as well keeps its glass. The l
 
 A backend draws the picture in the glass and `native/common` does the rest (`vr/vr_glass.h` explains the parts). Once a
 frame `vr::Zoom` turns the game's field of view into a magnification, or 1 for no glass. While there is one, the backend
-has the engine draw one more view, `GlassPixels` square and `GlassLens` wide, from the clean camera along the shot, says
+has the engine draw one more view, `GlassPixels` and `GlassLens` wide, from the clean camera along the shot, says
 where each eye sees the glass (`GlassAt`, handed to `Headset::GlassAt` in place of the aim's mark), and hands the picture
 to `Headset::Show` with the eyes. The publishers draw it into both eyes, so the app needs to know nothing of it. In
 Unreal 4 and 5 the extra view is a `SceneCapture2D` (`scope_capture.cpp`), drawn with the exposure and colours the eye's
 own view came out with in the frame before (`view_settings.h`).
+In Unreal 3 it is one more view of the frame, to the right of both eyes' in the same picture, with the game's own effects
+(`ue3_glass.h`). A game with `glass` has that room beside the eyes all the time it is played in VR, and any other game has
+none. An Unreal profile says `glass_cross = false` for a camera, which shoots nothing, and in Unreal 3 `aims_in_glass = true`
+in a `[[follow]]` keeps that light on the aim while the glass is up. There is no glass with `[stereo] eye_by_eye`,
+in a game that draws in a shape of its own, or in one that ends its scene in the window's back buffer: the log says why.
 In Unity the game's own cameras draw a third time, after both eyes, without the ones that draw the held gun or lay
 something over the picture, and without the HUD (`DrawGlass` in `Seams/Vr.cs` and in `vr.cpp`). A game on HDRP has
 no glass yet: HDRP keeps its exposure and last picture for each camera, so the eyes would go on from what the glass

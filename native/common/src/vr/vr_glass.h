@@ -20,7 +20,7 @@
 // A backend asks Zoom once a frame how much the game magnifies. While that is something, it has the engine draw one more
 // view, square, GlassLens wide, from the game's own clean camera along its clean aim, and hands that picture over with
 // where each eye sees the glass (GlassAt). The publishers draw the glass into the eyes, over everything but the HUD, with
-// a reticle in its middle, which is where the shot goes. The aim mark is left out meanwhile.
+// a cross in its middle, which is where the shot goes. The aim mark is left out meanwhile.
 namespace uht::vr {
 
 // How far the glass is from the head and how much of the view it takes up. Nearer than half a metre two eyes tire of it,
@@ -33,6 +33,8 @@ struct Glass {
     Vec middle{};
     // From the middle to its rim.
     Vec right{}, up{};
+    // A cross marks where the shot goes. What does not shoot, as a camera, may have none.
+    bool cross = true;
 };
 
 // The tangent of half the field of view of the picture in it, which is square, for the glass to magnify that many times.

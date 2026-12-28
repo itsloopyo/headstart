@@ -22,6 +22,7 @@
 #include "vr/headset.h"
 #include "stereo/stereo_presenter_d3d9.h"
 #include "stereo/stereo_split_d3d9.h"
+#include "ue3_glass.h"
 #include "ue3_headset_effects.h"
 #include "ue3_inside.h"
 #include "ue3_reflection.h"
@@ -67,9 +68,16 @@ public:
         // With all three worked out: has the HUD's one place marks on the world where the player sees them through its panel,
         // and answers where each eye sees what the game is aimed at.
         std::function<std::array<vr::Mark, 2>(void* hud)> finish;
+        // Null for a game whose profile knows no glass. With the left eye worked out: what the player sees through glass in
+        // this frame, or nothing.
+        struct Glass {
+            double lens = 0;  // the tangent of half its field of view, either way
+            std::array<vr::Glass, 2> glass;
+        };
+        std::function<std::optional<Glass>()> glass;
     };
     // Which view is being worked out for a player inside the game.
-    enum class View { None, Left, Right, Hud };
+    enum class View { None, Left, Right, Glass, Hud };
 
     // Throws std::runtime_error with the reason where this engine has not got what it takes.
     // `eyeByEye` is for an engine whose renderer draws the first of a frame's views and no other: it is handed the frame once
@@ -102,6 +110,9 @@ public:
     void HudDraws();
     // The player cannot be inside this game.
     void CannotBeInside(const std::string& why) { headset_.CannotBe(why); }
+    // Any thread: nothing can be seen through glass in this game. VR goes on without.
+    void NoGlass(const std::string& why);
+    bool ShowsGlass() const { return !noGlass_; }
     // Mirror's Edge's blur is kept apart for the two eyes. Before the first frame.
     void KeepSpeedBlur(SpeedBlur* kept);
 
@@ -111,12 +122,18 @@ private:
         std::uintptr_t resource = 0;  // what the engine's renderer has of it
         std::uintptr_t target = 0;    // the FRenderTarget in that
         Extent size;                  // of one eye
+        int glass = 0;                // how much of it lies beside both, for what is seen through glass
         Extent made;                  // of the whole, which the engine may have made larger than it was asked to
         // The Direct3D object that has the surface split_ watches. No reference is held here, which would keep the game
         // from resetting its device.
         std::uintptr_t direct3D = 0;
     };
 
+    // What of the picture is seen through glass, and how many pixels wide and high that is shown: 0 where there is no glass.
+    struct GlassPart {
+        ue3glass::Square from;
+        int pixels = 0;
+    };
 
     bool Begin(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport);
     void* DrawInside(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport, float* location, std::int32_t* rotation, const Calc& calc);
@@ -124,14 +141,16 @@ private:
     void ViewsLie(const Seen& left, const Seen& right);
     bool KeepsShape(const Seen& seen, Extent asked);
     void StartOverlay();
-    bool Prepare(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport, std::optional<Extent> eye = std::nullopt);
+    bool Prepare(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport, std::optional<Extent> eye = std::nullopt, int glass = 0);
     bool OnePlayer(std::uintptr_t player) const;
-    void Make(Extent eye);
+    void Make(Extent eye, int glass);
     bool FindTarget(std::uintptr_t viewport);
     bool FindSurface();
     void ListenToWindow(std::uintptr_t viewport);
     void TellScreen(std::uintptr_t viewport);
-    void MakeViewState(std::uintptr_t player);
+    std::uintptr_t MakeViewState(std::uintptr_t player, std::vector<std::uint8_t>& with);
+    std::optional<ue3glass::Square> DrawGlass(std::uintptr_t player, const Calc& calc, const Game::Glass& through, Extent screen, void*& view, float*& place);
+    IDirect3DSurface9* InGlass(IDirect3DDevice9* device, IDirect3DSurface9* all, const GlassPart& part);
     void KeepAlive(std::uintptr_t object) const;
     void LoudAgain();
     void Refuse(const std::string& why);
@@ -174,8 +193,8 @@ private:
     std::optional<RenderTargetPart> part_;
     bool listening_ = false;
     cameraunlock::hooks::SlotSwaps windowSlot_;
-    std::vector<std::uint8_t> player_;  // what the second view state came with
-    std::uintptr_t viewState_ = 0;
+    std::vector<std::uint8_t> player_, glassPlayer_;  // what the view states of the right eye and the glass came with
+    std::uintptr_t viewState_ = 0, glassState_ = 0;
 
     stereo::PresenterD3D9 presenter_;
     stereo::SplitD3D9 split_;
@@ -232,8 +251,12 @@ private:
     Resizing resizing_;
     // What the headset gets of the pictures in each slot of its own, which come after the presenter's in coming_.
     std::array<ue3inside::Cuts, headset::Headset::kSlots> cuts_{};
+    // The same of what is seen through glass.
+    std::array<GlassPart, headset::Headset::kSlots> glassAt_{};
+    std::atomic<bool> noGlass_{false};
+    ue3glass::Misses glassMisses_;
     // The presenting thread's: those parts of both, side by side.
-    Microsoft::WRL::ComPtr<IDirect3DSurface9> forLenses_, forWindow_;
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> forLenses_, forGlass_, forWindow_;
 };
 
 }  // namespace uht::ue3

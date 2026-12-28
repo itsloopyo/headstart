@@ -56,6 +56,7 @@ Profile Parse(const std::string& text, const std::string& source) {
         for (std::size_t i = 0; i < follows.size() && i < p.follows.size(); ++i) {
             p.follows[i].light = r.Bool(*follows[i], "light").value_or(true);
             p.follows[i].framed = r.Bool(*follows[i], "framed").value_or(false);
+            p.follows[i].aimsInGlass = r.Bool(*follows[i], "aims_in_glass").value_or(false);
             if (p.follows[i].framed && p.follows[i].light)
                 r.Fail("[[follow]] framed is for something worn on the face, which turns with the view: give it light = false too");
         }
@@ -727,6 +728,9 @@ Profile Parse(const std::string& text, const std::string& source) {
             if (moved) r.Fail("[vr] hands: " + hand.text + " is moved by [[follow]], [[eye_anchor]] or [weapon] already");
         }
         p.vr.glass = detail::Paths(r, kRules, *t, "glass");
+        p.vr.glassCross = r.Bool(*t, "glass_cross").value_or(true);
+        if (t->contains("glass_cross") && p.vr.glass.empty()) r.Fail("[vr] glass_cross goes with glass");
+        if (!p.vr.glass.empty() && p.stereo.eyeByEye) r.Fail("[vr] glass cannot be drawn with [stereo] eye_by_eye");
         if (t->contains("crosshair")) {
             p.vr.crosshair = r.Strings(*t, "crosshair", true);
             if (!p.reticle && p.crosshair.rfind("backend:", 0) != 0) r.Fail("[vr] crosshair needs a [reticle], or a [game] crosshair that is the backend's: nothing would show the aim");
@@ -750,6 +754,8 @@ Profile Parse(const std::string& text, const std::string& source) {
             p.absent[name] = why;
         }
     }
+    for (const Follow& f : p.follows)
+        if (f.aimsInGlass && p.vr.glass.empty()) r.Fail("[[follow]] aims_in_glass goes with [vr] glass");
     r.Finish();
     return p;
 }
@@ -789,6 +795,8 @@ void RefuseUe3Only(const Profile& p) {
                                  ": [head] skel_control is UE3's; UE4 and UE5 turn the head bone themselves");
     if (p.hudProjection)
         throw std::runtime_error("profile " + p.source + ": [hud_projection] is UE3's");
+    if (std::ranges::any_of(p.follows, &Follow::aimsInGlass))
+        throw std::runtime_error("profile " + p.source + ": [[follow]] aims_in_glass is UE3's");
     if (p.viewFovAspect > 0)
         throw std::runtime_error("profile " + p.source + ": [view] fov_aspect is UE3's");
     if (p.firstPerson && !p.firstPerson->faceView.empty())
