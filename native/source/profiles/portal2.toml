@@ -29,3 +29,8 @@ reason = "dead"
 # (portal-2-headtracking, 2026-09-29 audit).
 [absent]
 ads = "the player's one tool is the portal gun, which has no sights or scope; the zoom key narrows the view, which zoom compensation handles"
+
+# In VR the zoom key (+zoom, which sets m_iFOV as [ads] in hl2.toml has it)
+# magnifies inside a round glass, and the world round it stays as it is.
+[vr]
+glass = ["local.m_iFOV"]
