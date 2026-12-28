@@ -211,6 +211,121 @@ bool FindMovieLoad(const Image& img, const Analysis& an, const std::string& movi
 
 namespace {
 
+// Whether `body` does nothing but copy 0x34 bytes in a row from the object it is handed to where rdx points.
+bool CopiesViewport(const Insns& body) {
+    std::int64_t from = -1, read = 0, written = 0;
+    for (const Insn& in : body) {
+        if (in.opcode == 0xC3) return read == 0x34 && written == 0x34;
+        const bool sse = in.map == 1 && (in.opcode2 == 0x10 || in.opcode2 == 0x11);
+        const bool plain = in.map == 0 && (in.opcode == 0x8B || in.opcode == 0x89) && !in.rex_w;
+        if (!sse && !plain) return false;
+        const int bytes = sse ? 16 : 4;
+        if (in.IsMem(kRcx)) {
+            if (from < 0) from = in.disp;
+            if (in.disp != from + read) return false;
+            read += bytes;
+        } else if (in.IsMem(kRdx) && in.disp == written) {
+            written += bytes;
+        } else {
+            return false;
+        }
+    }
+    return false;
+}
+
+// The one slot of a movie that `body`, a menu's virtual, calls, handing it nothing but numbers. -1 where it does more.
+int OnlyMovieSlot(const Insns& body) {
+    Regs regs = Regs::Entry();
+    std::array<bool, 16> movie{}, vtable{};
+    int slot = -1;
+    for (const Insn& in : body) {
+        const bool jumps = in.map == 0 && in.opcode == 0xFF && in.has_modrm && (in.reg & 7) == 4;
+        if (insn::IsCall(in)) return -1;
+        if (IsIndirectCall(in) || jumps) {
+            if (slot >= 0 || !in.HasMemory() || in.index != Insn::kNone || in.base < 0 || in.base >= 16 || !vtable[in.base] || in.disp % 8) return -1;
+            slot = static_cast<int>(in.disp / 8);
+        }
+        const bool loads = insn::IsMovRegFromMem(in, in.reg) && in.rex_w && in.index == Insn::kNone && in.base >= 0 && in.base < 16;
+        const bool isMovie = loads && regs.off[in.base] == 0 && in.disp > 0, isTable = loads && movie[in.base] && in.disp == 0;
+        if (slot < 0 && insn::Clobbers(in, kRdx) && !in.has_imm) return -1;
+        regs.Step(in);
+        for (int r = 0; r < 16; ++r)
+            if (insn::Clobbers(in, r)) movie[r] = vtable[r] = false;
+        if (isMovie) movie[in.reg] = true;
+        if (isTable) vtable[in.reg] = true;
+        if (in.opcode == 0xC3 || jumps) return slot;
+    }
+    return slot;
+}
+
+// The pointer the game keeps its menus' cursor in: CursorMenu reads it, and what centres the cursor writes four floats in a
+// row into what it points at.
+void ReadCursor(const Image& img, const Analysis& an, MovieViews& out) {
+    std::uint32_t vtable = 0;
+    std::string why;
+    Fail ignored(why);
+    if (!FindVtable(img, MangledClass("CursorMenu"), vtable, ignored)) return;
+    std::set<std::uint32_t> globals;
+    for (const std::uint32_t fn : Virtuals(img, vtable))
+        for (const Insn& in : an.Body(fn))
+            if (in.map == 0 && in.opcode == 0x8B && in.rex_w && in.IsRipRelative()) globals.insert(in.RipTarget());
+    std::set<std::pair<std::uint32_t, std::uint64_t>> found;
+    for (const std::uint32_t global : globals)
+        for (const auto& ref : an.RipTo(global)) {
+            const std::uint32_t fn = an.PrimaryOf(ref.site);
+            if (!fn) continue;
+            const Insns& body = an.Function(fn);
+            for (std::size_t i = 0; i + 4 < body.size(); ++i) {
+                if (!insn::IsMovRegFromMem(body[i], body[i].reg) || !body[i].IsRipRelative() || body[i].RipTarget() != global) continue;
+                bool all = true;
+                for (int k = 0; k < 4; ++k) all = all && IsFloatStore(body[i + 1 + k]) && body[i + 1 + k].IsMem(body[i].reg) && body[i + 1 + k].disp == body[i + 1].disp + 4 * k;
+                if (all && body[i + 1].disp > 8) found.insert({global, static_cast<std::uint64_t>(body[i + 1].disp - 8)});
+            }
+        }
+    if (found.size() == 1) std::tie(out.cursor, out.cursorAt) = *found.begin();
+}
+
+}  // namespace
+
+bool FindMovieViews(const Image& img, const Analysis& an, MovieViews& out, Fail& fail) {
+    MovieViews v;
+    // mov [rdx + 0x30], eax; ret
+    constexpr std::uint8_t kLast[] = {0x89, 0x42, 0x30, 0xC3};
+    std::set<std::pair<std::uint32_t, std::uint32_t>> found;  // the function and its place in a vtable
+    for (const std::uint32_t last : img.Find(img.Text(), kLast, sizeof kLast))
+        for (std::uint32_t at = last & ~15u; at + 0x40 > last && img.Text().Contains(at); at -= 16) {
+            if (!CopiesViewport(an.Body(at))) continue;
+            const std::uint64_t pointer = img.PointerBase() + at;
+            for (const std::uint32_t entry : img.Find(img.Rdata(), &pointer, sizeof pointer)) found.insert({at, entry});
+        }
+    if (found.size() != 1) return fail("movies: expected one virtual that copies a movie's viewport out, found %zu", found.size());
+    const std::uint32_t entry = found.begin()->second;
+    v.get = found.begin()->first;
+
+    std::uint32_t menuTable = 0;
+    if (!FindVtable(img, MangledClass("IMenu"), menuTable, fail)) return false;
+    std::set<int> slots;
+    for (const std::uint32_t fn : Virtuals(img, menuTable))
+        if (const int slot = OnlyMovieSlot(an.Body(fn)); slot >= 0) slots.insert(slot);
+    if (slots.size() != 1) return fail("movies: expected one virtual of a movie's that IMenu calls by itself, found %zu", slots.size());
+
+    // Only the first entry of a vtable is ever referred to.
+    std::uint32_t table = entry;
+    while (an.RipTo(table).empty()) {
+        table -= 8;
+        if (!img.Rdata().Contains(table, 8) || entry - table > 0x400) return fail("movies: where the vtable around RVA 0x%X begins was not found", entry);
+    }
+    const std::vector<std::uint32_t> virtuals = Virtuals(img, table);
+    const std::size_t set = (entry - table) / 8 - 1, shown = static_cast<std::size_t>(*slots.begin());
+    if (table == entry || shown >= virtuals.size()) return fail("movies: the vtable at RVA 0x%X has %zu entries, too few", table, virtuals.size());
+    v.set = virtuals[set], v.shown = virtuals[shown];
+    ReadCursor(img, an, v);
+    out = v;
+    return true;
+}
+
+namespace {
+
 // A Flash path as the game writes one: names joined by dots, two at least.
 bool IsMoviePath(const Image& img, std::uint32_t at) {
     if (!img.Rdata().Contains(at, 1) || (at > img.Rdata().rva && img.U8(at - 1) != 0)) return false;

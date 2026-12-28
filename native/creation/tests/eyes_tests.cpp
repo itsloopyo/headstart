@@ -17,6 +17,7 @@
 #include "aim_projection.h"
 #include "creation_aim_depth.h"
 #include "creation_history.h"
+#include "creation_movies.h"
 #include "creation_screen.h"
 
 using namespace uht;
@@ -414,6 +415,72 @@ void TestTheGameDrawsAtTheHeadsetsSize() {
     CHECK(swap.resizes == 8 && swap.width == 640 && !screen.Changed() && g_drawnAt[0] == 640);
 }
 
+struct FakeMovie {
+    Movies::Viewport view{};
+    int set = 0;
+};
+void GetView(const void* movie, Movies::Viewport* view) { *view = static_cast<const FakeMovie*>(movie)->view; }
+void SetView(void* movie, const Movies::Viewport* view) { static_cast<FakeMovie*>(movie)->view = *view, ++static_cast<FakeMovie*>(movie)->set; }
+float g_cursor[8];
+void* g_cursorAt = g_cursor;
+
+void TestMenusFillTheHeadsetsPictureInTheWindowsShape() {
+    using Size = Movies::Size;
+    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto rva = [&](auto* at) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(at) - base); };
+    code::MovieViews found;
+    found.get = rva(&GetView), found.set = rva(&SetView), found.cursor = rva(&g_cursorAt), found.cursorAt = 4;
+    Movies movies(found, base);
+    const auto movie = [](Size picture, Size at, Size size) {
+        FakeMovie m;
+        m.view.picture = picture, m.view.at = at, m.view.size = size, m.view.rest[4] = 77;
+        return m;
+    };
+    const auto near1 = [](Size a, Size b) { return std::abs(a[0] - b[0]) <= 1 && std::abs(a[1] - b[1]) <= 1; };
+    const auto is = [&](const FakeMovie& m, Size picture, Size at, Size size) {
+        return m.view.picture == picture && near1(m.view.at, at) && near1(m.view.size, size) && m.view.rest[4] == 77;
+    };
+    const auto pointer = [](std::array<float, 6> want) {
+        for (std::size_t i = 0; i < want.size(); ++i)
+            if (std::fabs(g_cursor[i + 1] - want[i]) > 0.1f) return false;
+        return g_cursor[0] == 3 && g_cursor[7] == 5;
+    };
+    const Size window{1280, 720}, headset{2064, 2208};
+    FakeMovie hud = movie(window, {0, 0}, window), part = movie(window, {640, 360}, {320, 180}), own = movie({876, 700}, {0, 0}, {876, 700});
+    const float cursor[] = {3, 640, 360, 0, 0, 1280, 720, 5};
+    std::copy(std::begin(cursor), std::end(cursor), g_cursor);
+
+    // Nothing is touched while the game has always drawn at its window's size.
+    movies.SizeIs({}, {});
+    movies.Shown(&hud);
+    CHECK(!movies.Changed() && hud.set == 0);
+
+    movies.SizeIs(headset, window);
+    movies.Shown(&hud), movies.Shown(&part), movies.Shown(&own);
+    CHECK(movies.Changed() && is(hud, headset, {0, 523}, {2064, 1161}) && is(part, headset, {1032, 1104}, {516, 290}));
+    // One that draws into a picture of its own keeps it.
+    CHECK(own.set == 0);
+    CHECK(pointer({1032, 580.5f, 0, 0, 2064, 1161}));
+    movies.SizeIs(headset, window);
+    movies.Shown(&hud), movies.Shown(&part);
+    CHECK(hud.set == 1 && part.set == 1 && pointer({1032, 580.5f, 0, 0, 2064, 1161}));
+    // One that is loaded meanwhile is handed all of the picture by the game.
+    FakeMovie late = movie(headset, {0, 0}, headset);
+    movies.Shown(&late), movies.Shown(&late);
+    CHECK(late.set == 1 && is(late, headset, {0, 523}, {2064, 1161}));
+
+    // Another size, wider than the window is.
+    movies.SizeIs({3000, 1000}, window);
+    movies.Shown(&late);
+    CHECK(is(late, {3000, 1000}, {611, 0}, {1778, 1000}));
+
+    // The way back, also for those that were not shown for a while.
+    movies.SizeIs(window, window);
+    movies.Shown(&hud), movies.Shown(&late), movies.Shown(&part);
+    CHECK(is(hud, window, {0, 0}, window) && is(late, window, {0, 0}, window) && is(part, window, {640, 360}, {320, 180}));
+    CHECK(pointer({640, 360, 0, 0, 1280, 720}));
+}
+
 void TestThePicturesTheEngineForgetsAreLetGoOf() {
     FakeSwap swap;
     swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
@@ -607,6 +674,7 @@ int main() {
     test::Run("pictures that are refused leave the engine's", TestPicturesThatAreRefusedLeaveTheEngines);
     test::Run("the depth buffer is the one of the screen's size", TestTheDepthBufferIsTheOneOfTheScreensSize);
     test::Run("a mark goes through the panel", TestAMarkGoesThroughThePanel);
+    test::Run("the menus fill the headset's picture in the window's shape", TestMenusFillTheHeadsetsPictureInTheWindowsShape);
     test::Run("the pictures the engine forgets are let go of", TestThePicturesTheEngineForgetsAreLetGoOf);
     test::Run("depth buffers after a gap and cube maps are let go of as the size changes", TestDepthBuffersAfterAGapAreLetGoOf);
     test::Run("the window's picture and one that somebody has are left alone as the size changes", TestTheWindowsPictureIsFreeAsItsSizeChanges);

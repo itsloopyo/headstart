@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "creation_movies.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace uht::creation {
+
+Movies::Box Movies::In(const Size& picture) const {
+    const double width = picture[0], height = picture[1];
+    const double shape = static_cast<double>(window_[0]) / window_[1];
+    const std::array<double, 2> size = width / height > shape ? std::array{height * shape, height} : std::array{width, width / shape};
+    return {{(width - size[0]) / 2, (height - size[1]) / 2}, size};
+}
+
+void Movies::SizeIs(const Size& picture, const Size& window) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    if (picture == picture_ || window[0] <= 0 || window[1] <= 0) return;
+    const Size was = picture_ == Size{} ? window : picture_;
+    window_ = window, picture_ = picture;
+    for (const Size& size : {was, picture})
+        if (std::find(had_.begin(), had_.end(), size) == had_.end()) had_.push_back(size);
+    changed_ = true;
+    std::uint8_t* const cursor = cursor_ ? *cursor_ : nullptr;
+    if (!cursor) return;
+    // Where the pointer is, then the least and the most of it, each across and down, from the movies' own corner.
+    auto* const held = reinterpret_cast<float*>(cursor + cursorAt_);
+    const Box from = In(was), to = In(picture);
+    for (std::size_t i = 0; i < 6; ++i) held[i] = static_cast<float>(held[i] * to.size[i % 2] / from.size[i % 2]);
+}
+
+void Movies::Shown(void* movie) {
+    if (!changed_) return;
+    const std::lock_guard<std::mutex> hold(lock_);
+    Viewport view;
+    get_(movie, &view);
+    const bool whole = view.at == Size{} && view.size == view.picture;
+    // One that was loaded at the headset's size has all of the picture.
+    if (view.picture == picture_ ? !whole || picture_ == window_ : std::find(had_.begin(), had_.end(), view.picture) == had_.end()) return;
+    const Box from = whole ? Box{{0, 0}, {static_cast<double>(view.size[0]), static_cast<double>(view.size[1])}} : In(view.picture), to = In(picture_);
+    Viewport now = view;
+    now.picture = picture_;
+    for (std::size_t i = 0; i < 2; ++i) {
+        const double scale = to.size[i] / from.size[i];
+        now.at[i] = static_cast<std::int32_t>(std::lround(to.at[i] + (view.at[i] - from.at[i]) * scale));
+        now.size[i] = static_cast<std::int32_t>(std::lround(view.size[i] * scale));
+    }
+    // A picture of the window's very shape: there is nothing to give.
+    if (now.at == view.at && now.size == view.size && now.picture == view.picture) return;
+    set_(movie, &now);
+}
+
+}  // namespace uht::creation

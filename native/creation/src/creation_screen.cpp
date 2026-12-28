@@ -156,6 +156,7 @@ std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original)
         RECT client{};
         GetClientRect(desc.OutputWindow, &client);
         const Size windows{static_cast<UINT>(client.right), static_cast<UINT>(client.bottom)};
+        drawn_ = now, window_ = windows;
         if (want_ != Size{} && now != want_) {
             refused_ = std::exchange(want_, have_);
             log::Line("vr: the game could not be made to draw at %u x %u and goes on at %u x %u", refused_[0], refused_[1], now[0], now[1]);

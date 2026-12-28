@@ -28,6 +28,7 @@
 #include "aim_marker_overlay.h"
 #include "creation_aim_depth.h"
 #include "creation_history.h"
+#include "creation_movies.h"
 #include "creation_screen.h"
 #include "creation_view.h"
 #include "feature_log.h"
@@ -49,6 +50,7 @@ using DrawFn = void (*)(void* self, int marker);
 using FrustumFn = void (*)(void* camera, float fov, float nearPlane, float farPlane, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
                            std::uintptr_t);
 using UpdateFn = void (*)(void* node, float* time);
+using MovieFn = std::uint64_t (*)(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c);
 using HistoryFn = std::uintptr_t (*)(void* effect, std::uintptr_t from, std::uintptr_t to);
 
 // Nothing nearer than this along the aim is what it lands on: it is the player's own hands.
@@ -63,6 +65,8 @@ struct ViewArray {
     std::uint8_t* data;
     std::uint32_t room, unused, count;
 };
+
+Movies::Size AsSigned(const std::array<UINT, 2>& size) { return {static_cast<std::int32_t>(size[0]), static_cast<std::int32_t>(size[1])}; }
 
 class Eyes {
 public:
@@ -80,6 +84,7 @@ public:
           presenter_(settingsFile, {false, false}, &uht::view::PresentOurOwn),
           size_(found.screen, base) {
         if (found.history) histories_.emplace(*found.history, base);
+        if (found.movies) movies_.emplace(*found.movies, base);
         if (found.lightGrids) lightGrids_.emplace(*found.lightGrids, base);
     }
 
@@ -89,6 +94,7 @@ public:
     void SetFrustum(void* camera);
     std::uintptr_t FrameStarts(void* renderer, int window);
     std::uintptr_t DrawHistory(void* effect, std::uintptr_t from, std::uintptr_t to);
+    void MovieShown(void* movie) { movies_->Shown(movie); }
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
 
     bool HeadsetUp() const { return in_ && Up(); }
@@ -103,6 +109,7 @@ public:
     FrustumFn frustumOriginal = nullptr;
     HistoryFn historyOriginal = nullptr;
     Screen::FrameFn frameOriginal = nullptr;
+    MovieFn movieOriginal = nullptr;
 
 private:
     bool Up() const { return headset_.Up() && !gone_; }
@@ -185,6 +192,8 @@ private:
     std::array<std::vector<std::uint8_t>, 2> kept_;
     std::optional<Histories> histories_;
     std::optional<LightGrids> lightGrids_;
+    std::optional<Movies> movies_;
+    bool movieStays_ = false;  // its hook is in while 3D and VR are off
     Screen size_;
     std::optional<std::uint8_t> lock_;  // the frame lock's own value while the headset is up
     std::size_t eye_ = 0;
@@ -216,6 +225,11 @@ void FrustumDetour(void* camera, float fov, float nearPlane, float farPlane, std
 }
 
 std::uintptr_t HistoryDetour(void* effect, std::uintptr_t from, std::uintptr_t to) { return g->DrawHistory(effect, from, to); }
+
+std::uint64_t MovieDetour(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c) {
+    g->MovieShown(movie);
+    return g->movieOriginal(movie, a, b, c);
+}
 
 std::uintptr_t FrameDetour(void* renderer, int window) { return g->FrameStarts(renderer, window); }
 
@@ -255,11 +269,14 @@ void Eyes::PutIn() {
                 log::Line("3d: what temporal anti-aliasing keeps from frame to frame was not found (%s), so it mixes the two eyes; turn it off in the game",
                            found_.noHistory.c_str());
             make(found_.screen.frame, &FrameDetour, &frameOriginal, "what starts a frame");
+            if (movies_) make(found_.movies->shown, &MovieDetour, &movieOriginal, "what shows a menu's movie");
             made_ = true;
         }
-        for (const std::uintptr_t at : hooked_)
+        for (const std::uintptr_t at : hooked_) {
+            if (movieStays_ && at == base_ + found_.movies->shown) continue;
             if (const auto s = hm.EnableHook(reinterpret_cast<void*>(at)); s != hooks::HookStatus::Ok)
                 throw std::runtime_error(std::string("a hook that 3D needs did not go in: ") + hooks::HookStatusToString(s));
+        }
         if (!std::exchange(composes_, true)) uht::view::ComposeD3D11Frames(&PresentFrame);
     } catch (const std::exception& e) {
         Refuse(e.what());
@@ -272,9 +289,15 @@ void Eyes::PutIn() {
 
 void Eyes::TakeOut() {
     auto& hm = hooks::HookManager::Instance();
-    for (const std::uintptr_t at : hooked_)
+    for (const std::uintptr_t at : hooked_) {
+        // A menu that is closed now is given the window's size back when it is next shown.
+        if (movies_ && movies_->Changed() && at == base_ + found_.movies->shown) {
+            movieStays_ = true;
+            continue;
+        }
         if (const auto s = hm.DisableHook(reinterpret_cast<void*>(at)); s != hooks::HookStatus::Ok)
             log::Line("3d: a hook did not come out (%s); it passes everything on", hooks::HookStatusToString(s));
+    }
     in_ = false;
     // No frame's start may come after the headset is off to do it.
     KeepLock(true);
@@ -295,6 +318,7 @@ std::uintptr_t Eyes::FrameStarts(void* renderer, int window) {
         KeepLock(!view && (!Up() || refused_));
     }
     const std::uintptr_t result = size_.FrameStarts(renderer, window, frameOriginal);
+    if (movies_) movies_->SizeIs(AsSigned(size_.Drawn()), AsSigned(size_.Window()));
     // A back buffer made anew is known from its own Present on.
     if (window == 0 && context_ && !size_.Has(renderer, screen_, screenDesc_.Width, screenDesc_.Height)) context_ = nullptr;
     return result;

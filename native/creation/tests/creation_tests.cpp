@@ -3907,6 +3907,62 @@ void TestScreenSize() {
     CHECK(run(3) && found.size == 0 && found.targets == 0 && found.kept == 0);
 }
 
+// FindMovieViews on Skyrim's shape, and on Fallout 4's menu for shape 1. 2: no virtual copies the viewport out. 3: a menu calls
+// two of the movie's virtuals by themselves. 4: nothing refers to the movie's vtable. 5: two places take the pointer's bounds.
+void TestMovieViews() {
+    std::string why;
+    code::MovieViews found, want;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        want = {};
+        const std::uint32_t menu = ClassOfRets(s, "IMenu", 8), movie = ClassOfRets(s, "Movie", 48), cursor = ClassOfRets(s, "CursorMenu", 8);
+        want.cursor = s.Data(), want.cursorAt = shape == 5 ? 0 : 4;
+        Asm copies{s.Next()};
+        copies.Bytes({0x0F, 0x10, 0x41, 0x78, 0x0F, 0x11, 0x02});                                      // movups xmm0, [rcx + 0x78]; movups [rdx], xmm0
+        copies.Bytes({0x0F, 0x10, 0x89, 0x88, 0, 0, 0, 0x0F, 0x11, 0x4A, 0x10});                       // ... 0x88, 0x10
+        copies.Bytes({0x0F, 0x10, 0x81, static_cast<std::uint8_t>(shape == 2 ? 0xA8 : 0x98), 0, 0, 0, 0x0F, 0x11, 0x42, 0x20});  // ... 0x98, 0x20
+        copies.Bytes({0x8B, 0x81, 0xA8, 0, 0, 0, 0x89, 0x42, 0x30});                                   // mov eax, [rcx + 0xA8]; mov [rdx + 0x30], eax
+        want.get = s.Function(copies.Ret().out);
+        want.set = s.Function(Asm{s.Next()}.Bytes({0x33, 0xC0}).Ret().out);
+        want.shown = s.Function(Asm{s.Next()}.Bytes({0x33, 0xC9}).Ret().out);
+        s.Slot(movie, 25, want.set), s.Slot(movie, 26, want.get), s.Slot(movie, shape == 1 ? 24 : 38, want.shown);
+        if (shape != 4) s.Function(Asm{s.Next()}.Bytes({0x48, 0x8D, 0x05}).Rel32(movie).Ret().out);     // lea rax, [rip + movie]
+        const auto shows = [&](std::uint8_t slot) {
+            Asm a{s.Next()};
+            a.Bytes({0x48, 0x8B, 0x49, 0x10, 0x48, 0x85, 0xC9, 0x74, 0x09});                            // mov rcx, [rcx + 0x10]; test rcx, rcx; je
+            return s.Function(a.Bytes({0x48, 0x8B, 0x01, 0x48, 0xFF, 0xA0, slot, 0x01, 0, 0}).Ret().out);  // mov rax, [rcx]; jmp [rax + 0x100 + slot]
+        };
+        if (shape == 1) {
+            Asm a{s.Next()};
+            a.Bytes({0x48, 0x8B, 0xD9, 0x48, 0x8B, 0x49, 0x40, 0x41, 0xB1, 0x01, 0x41, 0xB8, 2, 0, 0, 0});  // mov rbx, rcx; mov rcx, [rcx + 0x40]; mov r9b, 1; mov r8d, 2
+            s.Slot(menu, 4, s.Function(a.Bytes({0x48, 0x8B, 0x01, 0xFF, 0x90, 0xC0, 0, 0, 0, 0xC6, 0x43, 0x63, 0x01}).Ret().out));  // ...; call [rax + 0xC0]
+        } else {
+            s.Slot(menu, 6, shows(0x30));
+        }
+        if (shape == 3) s.Slot(menu, 7, shows(0x38));
+        // A message handed on to the movie is no sign of it being shown.
+        s.Slot(menu, 5, s.Function(Asm{s.Next()}.Bytes({0x48, 0x8B, 0x49, 0x10, 0x48, 0x8B, 0x52, 0x10, 0x48, 0x8B, 0x01, 0xFF, 0x90, 0x68, 0x01, 0, 0}).Ret().out));
+        s.Slot(cursor, 4, s.Function(Asm{s.Next()}.Bytes({0x48, 0x8B, 0x05}).Rel32(want.cursor).Ret().out));
+        for (int at = 0x0C; at <= (shape == 5 ? 0x2C : 0x0C); at += 0x20) {
+            Asm a{s.Next()};
+            a.Bytes({0x48, 0x8B, 0x35}).Rel32(want.cursor);                                             // mov rsi, [rip + cursor]
+            for (int k = 0; k < 4; ++k) a.Bytes({0xF3, 0x0F, 0x11, 0x46, static_cast<std::uint8_t>(at + 4 * k)});  // movss [rsi + at], xmm0
+            s.Function(a.Ret().out);
+        }
+        if (shape == 5) want.cursor = 0;
+        found = {};
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindMovieViews(img, an, found, fail); }, why);
+    };
+    for (const int shape : {0, 1, 5}) {
+        CHECK(run(shape));
+        CHECK(found.shown == want.shown && found.get == want.get && found.set == want.set);
+        CHECK(found.cursor == want.cursor && found.cursorAt == want.cursorAt);
+    }
+    CHECK(!run(2) && why.find("copies a movie's viewport out, found 0") != std::string::npos);
+    CHECK(!run(3) && why.find("by itself, found 2") != std::string::npos);
+    CHECK(!run(4) && why.find("begins was not found") != std::string::npos);
+}
+
 // Starfield's render passes: a SceneSetupRenderPass virtual reads the
 // renderer's registry global and calls the pass builder, which another function
 // calls for the world, weapon and overlay passes (mov byte [rsp + 0x30], pass);
@@ -4515,6 +4571,12 @@ void InstalledGame(std::string entry) {
             read("the first window's swap chain at", screen.swapAt, 0x80);
             read("the size its pictures are for at", screen.windowAt, 0x78);
             read("the targets the resize lets go of", screen.targets, 0);
+            code::MovieViews movies;
+            CHECK(step("how a movie is told its part of the picture", [&] { return code::FindMovieViews(img, an, movies, fail); }));
+            read("a movie shown by", movies.shown, 0x1B09FA0);
+            read("its viewport copied out by", movies.get, 0x1B0DD80);
+            read("its viewport set by", movies.set, 0x1B14C30);
+            std::printf("  the menus' pointer at 0x%X + 0x%llX\n", movies.cursor, static_cast<unsigned long long>(movies.cursorAt));
             code::History kept;
             CHECK(step("the pictures kept from frame to frame", [&] { return code::FindKeptPictures(img, an, eyes.draw, kept, fail); }));
             CHECK((kept.targets == std::set<std::uint32_t>{0x3A, 0x3B}) && kept.flips.empty() && !kept.draw);
@@ -4547,6 +4609,13 @@ void InstalledGame(std::string entry) {
         same("the targets the resize lets go of", screen.targets, 0x74);
         same("its depth buffers and cube maps at", screen.keptAt, 0x2018);
         same("the pictures and views of them", screen.kept, 12 * 0x98 / 8 + 8);
+        code::MovieViews movies;
+        CHECK(step("how a movie is told its part of the picture", [&] { return code::FindMovieViews(img, an, movies, fail); }));
+        same("a movie shown by", movies.shown, 0xD45C50);
+        same("its viewport copied out by", movies.get, 0xD49870);
+        same("its viewport set by", movies.set, 0xD53280);
+        same("the menus' pointer kept at", movies.cursor, 0x3210E38);
+        same("with its place at", movies.cursorAt, 4);
         std::uint32_t lock = 0;
         CHECK(step("the frame lock", [&] { return code::FindFrameLock(img, an, lock, fail); }));
         same("the frame lock's byte at", lock, 0x20D0200);
@@ -5124,6 +5193,7 @@ int main() {
     Run("TestHistory", [] { TestHistory(); });
     Run("TestLightGrids", [] { TestLightGrids(); });
     Run("TestScreenSize", [] { TestScreenSize(); });
+    Run("TestMovieViews", [] { TestMovieViews(); });
     Run("TestWeaponPassFinder", [] { TestWeaponPassFinder(); });
     Run("TestWeaponPassMath", [] { TestWeaponPassMath(); });
     Run("TestLaserBeamFinder", [] { TestLaserBeamFinder(); });

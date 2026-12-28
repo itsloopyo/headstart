@@ -608,6 +608,15 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
               e.draw, e.armsEye, e.setFrustum, e.update, static_cast<unsigned long long>(e.viewsAt), e.viewState, static_cast<unsigned long long>(e.viewBytes));
     log::Line("3d: a frame starts in RVA 0x%X, the back buffers are resized by RVA 0x%X, and the size drawn at is at RVA 0x%X", f.screen.frame,
               f.screen.resize, f.screen.size);
+    std::string noMovies;
+    code::Fail moviesFail(noMovies);
+    if (code::MovieViews m; code::FindMovieViews(img, an, m, moviesFail)) {
+        f.movies = m;
+        log::Line("vr: a menu's movie is shown by RVA 0x%X, its part of the picture is read by RVA 0x%X and set by RVA 0x%X, and the menus' pointer is at RVA 0x%X",
+                  m.shown, m.get, m.set, m.cursor);
+    } else {
+        log::Line("vr: the menus and the HUD keep the window's size in a corner of the headset's picture: %s", noMovies.c_str());
+    }
     std::string noLock;
     code::Fail lockFail(noLock);
     if (code::FindFrameLock(img, an, f.frameLock, lockFail)) log::Line("vr: the setting that holds the game to 60 frames a second is at RVA 0x%X", f.frameLock);

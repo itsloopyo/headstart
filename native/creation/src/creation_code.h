@@ -785,4 +785,15 @@ struct ScreenSize {
 };
 bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, ScreenSize& out, Fail& fail);
 
+// How a Scaleform movie is told which part of the game's picture is its own. `get`, void(movie, viewport*), is the one virtual
+// that copies its 0x34 bytes out, `set`, void(movie, const viewport*), the one before it, and `shown` the one that IMenu calls
+// for a menu's movie in each frame. `cursor` is the global that the menus' pointer is kept in, with x, y, the least of both and
+// the most of both as floats from `cursorAt` on. 0 where it was not found.
+struct MovieViews {
+    std::uint32_t shown = 0, get = 0, set = 0;
+    std::uint32_t cursor = 0;
+    std::uint64_t cursorAt = 0;
+};
+bool FindMovieViews(const Image& img, const Analysis& an, MovieViews& out, Fail& fail);
+
 }  // namespace uht::creation::code

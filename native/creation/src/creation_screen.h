@@ -34,6 +34,9 @@ public:
     std::uintptr_t FrameStarts(void* renderer, int window, FrameFn original);
     // Whether `buffer` is what the renderer draws on now, and still of this size. `buffer` is only compared.
     bool Has(void* renderer, const ID3D11Texture2D* buffer, UINT width, UINT height) const;
+    // The size the game draws at, and its window's as that last changed. Nothing until it has.
+    const std::array<UINT, 2>& Drawn() const { return drawn_; }
+    const std::array<UINT, 2>& Window() const { return window_; }
     // Whether the game draws at another size than its window's, or is about to. Any thread.
     bool Changed() const { return changed_; }
 
@@ -49,6 +52,7 @@ private:
     const ResizeFn resize_;
     std::uint32_t* const size_;
     Size want_{}, have_{}, next_{};
+    Size drawn_{}, window_{};
     int asked_ = 0;  // for next_, in frames in a row
     int waits_ = 0;  // frames until the window's size is asked for again
     Size refused_{};  // Direct3D would not have a back buffer of this one

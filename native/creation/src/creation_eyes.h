@@ -52,6 +52,7 @@ struct Found {
     std::string noHistory;
     std::optional<std::array<std::uint32_t, 2>> lightGrids;  // none where the game's light keeps nothing
     code::ScreenSize screen;
+    std::optional<code::MovieViews> movies;
     std::uint32_t frameLock = 0;  // 0 where the game has none
 };
 

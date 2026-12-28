@@ -62,6 +62,7 @@ add_library(UniversalHeadTracking.Creation SHARED
     src/creation_history.cpp
     src/creation_screen.cpp
     src/creation_menus.cpp
+    src/creation_movies.cpp
     src/creation_follow.cpp
     src/creation_head.cpp
     src/creation_lean.cpp
@@ -112,6 +113,7 @@ add_executable(uht_creation_auto_aim_tests
     src/creation_history.cpp
     src/creation_lean.cpp
     src/creation_menus.cpp
+    src/creation_movies.cpp
     src/creation_player.cpp
     src/creation_rig.cpp
     src/creation_screen.cpp
@@ -120,11 +122,11 @@ add_executable(uht_creation_auto_aim_tests
 target_include_directories(uht_creation_auto_aim_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_creation_auto_aim_tests PRIVATE uht_creation_discovery cameraunlock cameraunlock_hooks minhook ws2_32 uht_common_marker uht_common_stereo)
 add_test(NAME creation_auto_aim COMMAND uht_creation_auto_aim_tests)
-add_executable(uht_creation_eyes_tests tests/eyes_tests.cpp src/creation_aim_depth.cpp src/creation_history.cpp src/creation_screen.cpp)
+add_executable(uht_creation_eyes_tests tests/eyes_tests.cpp src/creation_aim_depth.cpp src/creation_history.cpp src/creation_movies.cpp src/creation_screen.cpp)
 target_include_directories(uht_creation_eyes_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_creation_eyes_tests PRIVATE uht_creation_discovery cameraunlock d3d11 d3dcompiler)
 add_test(NAME creation_eyes COMMAND uht_creation_eyes_tests)
-add_executable(uht_creation_draw_tests tests/draw_tests.cpp src/creation_aim_depth.cpp src/creation_history.cpp src/creation_screen.cpp)
+add_executable(uht_creation_draw_tests tests/draw_tests.cpp src/creation_aim_depth.cpp src/creation_history.cpp src/creation_movies.cpp src/creation_screen.cpp)
 target_include_directories(uht_creation_draw_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_creation_draw_tests PRIVATE uht_creation_discovery cameraunlock cameraunlock_hooks minhook uht_common_marker uht_common_stereo)
 add_test(NAME creation_draw COMMAND uht_creation_draw_tests)
