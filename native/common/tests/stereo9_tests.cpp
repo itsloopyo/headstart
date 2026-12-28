@@ -26,6 +26,7 @@
 
 #include "check.h"
 #include "gpu9.h"
+#include "stereo/d3d9_bridge.h"
 #include "stereo/d3d9_check.h"
 #include "stereo/stereo_d3d11.h"
 #include "stereo/stereo_d3d9.h"
@@ -1813,6 +1814,137 @@ void TestPresentPart() {
     CHECK(g.presenter->Failure().empty());
 }
 
+// A Direct3D 9Ex game on this machine's own graphics card, as the software renderer shares nothing with Direct3D 11.
+struct GameEx {
+    ComPtr<IDirect3D9Ex> d3d;
+    ComPtr<IDirect3DDevice9Ex> device;
+
+    bool Made() {
+        ComPtr<ID3D11Device> card;
+        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &card, nullptr, nullptr))) return false;
+        if (FAILED(Direct3DCreate9Ex(D3D_SDK_VERSION, &d3d))) return false;
+        D3DPRESENT_PARAMETERS present{};
+        present.Windowed = TRUE;
+        present.SwapEffect = D3DSWAPEFFECT_DISCARD;
+        present.BackBufferWidth = kW, present.BackBufferHeight = kH;
+        present.hDeviceWindow = GetDesktopWindow();
+        return SUCCEEDED(d3d->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, present.hDeviceWindow,
+                                             D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE | D3DCREATE_NOWINDOWCHANGES, &present, nullptr, &device));
+    }
+};
+
+ComPtr<IDirect3DSurface9> Plain(IDirect3DDevice9* device, int w, int h, Px p, D3DMULTISAMPLE_TYPE samples = D3DMULTISAMPLE_NONE) {
+    ComPtr<IDirect3DSurface9> t;
+    uht::test::Must(device->CreateRenderTarget(static_cast<UINT>(w), static_cast<UINT>(h), D3DFMT_A8R8G8B8, samples, 0, FALSE, &t, nullptr), "CreateRenderTarget");
+    const D3DCOLOR c = D3DCOLOR_ARGB(p.a, p.r, p.g, p.b);
+    if (samples == D3DMULTISAMPLE_NONE) {
+        // Two colours, so that a picture on its head or beside its place is seen.
+        const RECT top{0, 0, w, h / 4};
+        device->ColorFill(t.Get(), nullptr, c);
+        device->ColorFill(t.Get(), &top, D3DCOLOR_ARGB(77, 10, 20, 30));
+    } else {
+        ComPtr<IDirect3DSurface9> had;
+        device->GetRenderTarget(0, &had);
+        device->SetRenderTarget(0, t.Get());
+        device->Clear(0, nullptr, D3DCLEAR_TARGET, c, 0, 0);
+        device->SetRenderTarget(0, had.Get());
+    }
+    return t;
+}
+
+// What the bridge brings out, as Read would have it: its bytes are blue first.
+Image Brought(const BridgeD3D9& bridge, std::size_t which) {
+    Gpu ours;
+    ours.device = bridge.Device11();
+    ours.context = bridge.Context11();
+    Image i = ours.Read(bridge.Picture(which));
+    for (auto& p : i.px) std::swap(p[0], p[2]);
+    return i;
+}
+
+void CheckCarried(BridgeD3D9& bridge, IDirect3DDevice9* device) {
+    CHECK(!bridge.Picture(0));
+    std::optional<Px> before;
+    int beforeW = 0;
+    for (int frame = 0; frame < 9; ++frame) {
+        const Px p{20 + frame * 25, 240 - frame * 25, frame * 7, 200};
+        // It grows in the middle, as with a new size of window or eye.
+        const int w = frame < 5 ? 64 : 96;
+        const auto screen = Plain(device, w, 32, p), eyes = Plain(device, w * 2, 48, {p.g, p.r, p.b, 255});
+        const auto glass = Plain(device, w, 16, {p.b, p.g, p.r, 255}, D3DMULTISAMPLE_4_SAMPLES);
+        // Every other frame has no glass, as SharedD3D9 takes turns with its textures.
+        bridge.Carry({screen.Get(), eyes.Get(), nullptr, frame % 2 ? glass.Get() : nullptr});
+        CHECK((bridge.Picture(0) != nullptr) == before.has_value());
+        if (before) {
+            const Px b = *before;
+            const Image one = Brought(bridge, 0), two = Brought(bridge, 1);
+            CHECK(one.w == beforeW && one.h == 32 && two.w == beforeW * 2 && two.h == 48);
+            CHECK(Same(one.At(beforeW / 2, 20), b) && one.At(3, 20).a == 200 && Same(one.At(beforeW / 2, 2), {10, 20, 30}) && one.At(3, 2).a == 77);
+            CHECK(Same(two.At(beforeW, 40), {b.g, b.r, b.b}));
+            CHECK(!bridge.Picture(2) && (bridge.Picture(3) != nullptr) == (frame % 2 == 0));
+            if (bridge.Picture(3)) CHECK(Same(Brought(bridge, 3).At(5, 5), {b.b, b.g, b.r}));
+        }
+        before = p, beforeW = w;
+    }
+}
+
+void TestBridge() {
+    std::printf("-- a game's pictures on their way to Direct3D 11\n");
+    {
+        // The software renderer, whose device is no Ex one.
+        Gpu9 gpu;
+        BridgeD3D9 bridge(gpu.device.Get(), D3D_DRIVER_TYPE_WARP, BridgeD3D9::Order::Theirs, BridgeD3D9::Way::Shared);
+        CHECK(!bridge.Shares());
+        CheckCarried(bridge, gpu.device.Get());
+    }
+    GameEx game;
+    if (!game.Made()) {
+        ++uht::test::g_skips;
+        std::printf("skipped: this machine has no graphics card to share pictures on\n");
+        return;
+    }
+    {
+        BridgeD3D9 bridge(game.device.Get(), D3D_DRIVER_TYPE_HARDWARE, BridgeD3D9::Order::Theirs);
+        CHECK(!bridge.Shares());
+        CheckCarried(bridge, game.device.Get());
+    }
+    {
+        // Not on the card that the game draws on.
+        BridgeD3D9 bridge(game.device.Get(), D3D_DRIVER_TYPE_WARP, BridgeD3D9::Order::Theirs, BridgeD3D9::Way::Shared);
+        CHECK(!bridge.Shares());
+        CheckCarried(bridge, game.device.Get());
+    }
+    BridgeD3D9 bridge(game.device.Get(), D3D_DRIVER_TYPE_HARDWARE, BridgeD3D9::Order::Theirs, BridgeD3D9::Way::Shared);
+    CHECK(bridge.Shares());
+    CheckCarried(bridge, game.device.Get());
+    CHECK(bridge.Shares());
+}
+
+HRESULT __stdcall NoTexture(IDirect3DDevice9*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, IDirect3DTexture9**, HANDLE*) { return D3DERR_OUTOFVIDEOMEMORY; }
+
+void TestBridgeStopsSharing() {
+    std::printf("-- a picture that can be shared no more goes by way of memory\n");
+    GameEx game;
+    if (!game.Made()) {
+        ++uht::test::g_skips;
+        std::printf("skipped: this machine has no graphics card to share pictures on\n");
+        return;
+    }
+    IDirect3DDevice9* const device = game.device.Get();
+    BridgeD3D9 bridge(device, D3D_DRIVER_TYPE_HARDWARE, BridgeD3D9::Order::Theirs, BridgeD3D9::Way::Shared);
+    const auto narrow = Plain(device, 64, 32, kRed), wide = Plain(device, 128, 32, kBlue);
+    bridge.Carry({narrow.Get()});
+    bridge.Carry({narrow.Get()});
+    CHECK(bridge.Shares() && bridge.Picture(0));
+    void* const create = (*reinterpret_cast<void***>(device))[23];
+    CHECK(MH_CreateHook(create, reinterpret_cast<void*>(&NoTexture), nullptr) == MH_OK && MH_EnableHook(create) == MH_OK);
+    bridge.Carry({wide.Get()});
+    MH_RemoveHook(create);
+    CHECK(!bridge.Shares() && !bridge.Picture(0));
+    bridge.Carry({wide.Get()});
+    CHECK(bridge.Picture(0) && Same(Brought(bridge, 0).At(100, 20), kBlue));
+}
+
 }  // namespace
 
 int main() {
@@ -1850,5 +1982,7 @@ int main() {
     Run("TestLargerSceneGoes", TestLargerSceneGoes);
     Run("TestTookAll", TestTookAll);
     Run("TestPresentPart", TestPresentPart);
+    Run("TestBridge", TestBridge);
+    Run("TestBridgeStopsSharing", TestBridgeStopsSharing);
     return uht::test::Tally();
 }

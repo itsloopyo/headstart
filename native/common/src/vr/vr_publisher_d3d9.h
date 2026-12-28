@@ -26,7 +26,7 @@ public:
     };
 
     // Throws std::runtime_error naming what Direct3D refused, as Show does.
-    PublisherD3D9(IDirect3DDevice9* device, D3D_DRIVER_TYPE on, const ViewReader& view);
+    PublisherD3D9(IDirect3DDevice9* device, D3D_DRIVER_TYPE on, const ViewReader& view, stereo::BridgeD3D9::Way way = stereo::BridgeD3D9::Way::Memory);
 
     // `drawn` has all of the frame but its pictures.
     void Show(const Drawn& drawn, const Pictures& pictures);

@@ -95,6 +95,8 @@ public:
     // off itself. With no `slot` the frame is flat. False when it was left out, as every picture is still on its way or its
     // frame was dropped, or after something failed for good. Throws stereo::NoGlPicture for pictures that cannot be read.
     bool Show(const vr::GlPictures& pictures, std::optional<int> slot, bool alphaSquared);
+    // Before the first Show: its Direct3D 9 pictures are shared where the game's device can.
+    void Share9() { way9_ = stereo::BridgeD3D9::Way::Shared; }
     // Presenting thread, before the game resets its Direct3D 9 device.
     void LetGo9() { publisher9_.reset(); }
     // Presenting thread, after a Show on Direct3D 12.
@@ -143,6 +145,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
     std::unique_ptr<vr::PublisherD3D12> publisher12_;
     std::unique_ptr<vr::PublisherD3D9> publisher9_;
+    stereo::BridgeD3D9::Way way9_ = stereo::BridgeD3D9::Way::Memory;
     std::unique_ptr<vr::PublisherGl> publisherGl_;
 };
 

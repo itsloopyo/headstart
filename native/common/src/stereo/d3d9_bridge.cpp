@@ -7,6 +7,8 @@
 #include <string>
 #include <utility>
 
+#include <cameraunlock/logging/file_log.h>
+
 #include "d3d11_state.h"
 #include "d3d9_check.h"
 
@@ -25,12 +27,32 @@ DXGI_FORMAT FormatOf(D3DFORMAT format, BridgeD3D9::Order order) {
 
 }  // namespace
 
-BridgeD3D9::BridgeD3D9(IDirect3DDevice9* device, D3D_DRIVER_TYPE on, Order order) : order_(order), device_(device) {
+BridgeD3D9::BridgeD3D9(IDirect3DDevice9* device, D3D_DRIVER_TYPE on, Order order, Way way) : order_(order), device_(device) {
     d3d11::Check(D3D11CreateDevice(nullptr, on, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device11_, nullptr, &context11_),
                  "D3D11CreateDevice (for a Direct3D 9 game)");
+    if (way == Way::Memory) return;
+    try {
+        shared_ = std::make_unique<SharedD3D9>(device, device11_.Get(), kPictures);
+        cameraunlock::logging::Line("vr: the pictures go to Direct3D 11 without leaving the graphics card, as the game's device is a Direct3D 9Ex one");
+    } catch (const std::exception& e) {
+        if (d3d9::Lost(device)) throw;
+        ByMemory(e.what());
+    }
+}
+
+void BridgeD3D9::ByMemory(const std::string& why) {
+    shared_.reset();
+    cameraunlock::logging::Line("vr: the pictures go to Direct3D 11 by way of memory: %s", why.c_str());
 }
 
 void BridgeD3D9::Carry(const std::array<IDirect3DSurface9*, kPictures>& pictures) {
+    if (shared_) try {
+        shared_->Carry(pictures.data());
+        return;
+    } catch (const std::exception& e) {
+        if (d3d9::Lost(device_.Get())) throw;
+        ByMemory(e.what());
+    }
     for (std::size_t i = 0; i < kPictures; ++i)
         if (pictures[i]) Send(pictures[i], sent_[next_][i], resolved_[i]);
     next_ = 1 - next_;

@@ -203,7 +203,7 @@ void Headset::Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3
             Tell(picture, *frame);
         }
         if (publisher9_ && publisher9_->Device() != device) publisher9_.reset();
-        if (!publisher9_) publisher9_ = std::make_unique<vr::PublisherD3D9>(device, D3D_DRIVER_TYPE_HARDWARE, reader_);
+        if (!publisher9_) publisher9_ = std::make_unique<vr::PublisherD3D9>(device, D3D_DRIVER_TYPE_HARDWARE, reader_, way9_);
         publisher9_->Show(picture, {screen, {eyes, nullptr}, eyes ? magnified : nullptr});
     } catch (const std::exception& e) {
         publisher9_.reset();
