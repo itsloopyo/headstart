@@ -41,6 +41,9 @@ private:
     using Size = std::array<UINT, 2>;
     // Around a call of the engine's: its swap chain says that it is as large as the window, and takes our size for the window's.
     class AsWindow;
+    // Has the engine make its pictures anew. It does not let go of the views that shaders write into the old ones by, each
+    // of which would keep its picture for good, so that is done here.
+    void Resize(void* renderer, int window);
 
     const code::ScreenSize found_;
     const ResizeFn resize_;
@@ -49,6 +52,7 @@ private:
     int asked_ = 0;  // for next_, in frames in a row
     Size refused_{};  // Direct3D would not have a back buffer of this one
     std::atomic<bool> changed_{false};
+    bool saidLeft_ = false;
 };
 
 }  // namespace uht::creation

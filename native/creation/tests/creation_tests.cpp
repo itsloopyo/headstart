@@ -3837,6 +3837,12 @@ void TestScreenSize() {
         resize.Bytes({0x42, 0x3B, 0x44, 0xF7, 0x68});                                               // cmp eax, [rdi + r14*8 + 0x68]
         resize.Bytes({0x42, 0x3B, 0x44, 0xF7, static_cast<std::uint8_t>(shape == 2 ? 0x74 : 0x6C)});  // cmp eax, [rdi + r14*8 + 0x6C]
         if (shape != 1) resize.Bytes({0xFF, 0x90, 0x70, 0x03, 0, 0, 0xFF, 0x90, 0x78, 0x03, 0, 0});  // call [rax + 0x370]; call [rax + 0x378]
+        if (shape != 3) {
+            want.targetsAt = 0xA70, want.targets = 0x74;
+            resize.Bytes({0xBE, 0x74, 0, 0, 0}).Bytes({0x48, 0x8D, 0x9F, 0x70, 0x0A, 0, 0});  // mov esi, 0x74; lea rbx, [rdi + 0xA70]
+            resize.Bytes({0x48, 0x83, 0xC3, 0x30, 0x48, 0x83, 0xEE, 0x01, 0x75, 0xF6});       // add rbx, 0x30; sub rsi, 1; jne
+            resize.Bytes({0xBE, 8, 0, 0, 0, 0x48, 0x83, 0xC3, 0x08, 0x48, 0x83, 0xEE, 0x01});  // the same by 8, which is no target's
+        }
         want.resize = s.Function(resize.Bytes({0xFF, 0x50, 0x68}).Ret().out);                       // call [rax + 0x68]
         Asm frame{s.Next()};
         frame.Call(want.resize);
@@ -3849,9 +3855,10 @@ void TestScreenSize() {
     CHECK(run(0));
     CHECK(found.frame == want.frame && found.resize == want.resize && found.size == want.size);
     CHECK(found.swapAt == want.swapAt && found.windowAt == want.windowAt);
+    CHECK(found.targetsAt == want.targetsAt && found.targets == want.targets);
     CHECK(!run(1) && why.find("found 0") != std::string::npos);
     CHECK(!run(2) && why.find("keeps its window's size") != std::string::npos);
-    CHECK(run(3) && found.size == 0);
+    CHECK(run(3) && found.size == 0 && found.targets == 0);
 }
 
 // Starfield's render passes: a SceneSetupRenderPass virtual reads the
@@ -4461,6 +4468,7 @@ void InstalledGame(std::string entry) {
             read("a size drawn at each frame at", screen.size, 0);
             read("the first window's swap chain at", screen.swapAt, 0x80);
             read("the size its pictures are for at", screen.windowAt, 0x78);
+            read("the targets the resize lets go of", screen.targets, 0);
             code::History kept;
             CHECK(step("the pictures kept from frame to frame", [&] { return code::FindKeptPictures(img, an, eyes.draw, kept, fail); }));
             CHECK((kept.targets == std::set<std::uint32_t>{0x3A, 0x3B}) && kept.flips.empty() && !kept.draw);
@@ -4489,6 +4497,8 @@ void InstalledGame(std::string entry) {
         same("the size drawn at", screen.size, 0x3335600);
         same("the first window's swap chain at", screen.swapAt, 0x70);
         same("the size its pictures are for at", screen.windowAt, 0x68);
+        same("the first target's view to read at", screen.targetsAt, 0xA70);
+        same("the targets the resize lets go of", screen.targets, 0x74);
         std::uint32_t lock = 0;
         CHECK(step("the frame lock", [&] { return code::FindFrameLock(img, an, lock, fail); }));
         same("the frame lock's byte at", lock, 0x20D0200);

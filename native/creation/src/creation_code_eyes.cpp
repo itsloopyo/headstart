@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -154,6 +155,22 @@ bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, S
     if (!s.swapAt || kept.size() != 2 || *kept.begin() + 4 != *kept.rbegin())
         return fail("two eyes: where %s keeps its window's size was not read (%zu members)", Hex(s.resize).c_str(), kept.size());
     s.windowAt = static_cast<std::uint64_t>(*kept.begin());
+
+    // lea r, [renderer + at]; mov n, targets; ...; add r, 0x30; sub n, 1.
+    const Insns& resize = an.Function(s.resize);
+    std::map<int, std::int64_t> starts, counts;
+    for (std::size_t i = 0; i + 1 < resize.size(); ++i) {
+        const Insn &in = resize[i], &next = resize[i + 1];
+        if (in.map != 0) continue;
+        if (in.opcode == 0x8D && in.HasMemory() && in.base >= 0 && in.index < 0) starts[in.reg] = in.disp;
+        if (in.opcode >= 0xB8 && in.opcode < 0xC0 && !in.rex_w) counts[(in.opcode & 7) + (in.rex_b ? 8 : 0)] = in.imm;
+        const bool steps = in.opcode == 0x83 && in.mod == 3 && (in.reg & 7) == 0 && in.imm == 0x30 && next.map == 0 && next.opcode == 0x83 && next.mod == 3 &&
+                           (next.reg & 7) == 5 && next.imm == 1;
+        if (steps && starts.count(in.rm) && counts.count(next.rm)) {
+            s.targetsAt = static_cast<std::uint64_t>(starts[in.rm]);
+            s.targets = static_cast<std::uint32_t>(counts[next.rm]);
+        }
+    }
 
     for (const auto& [k, site] : Calls(an.Function(s.frame)))
         if (IsDirectCall(img, an.Function(s.frame)[k])) s.size = StaticArgs(site).first;

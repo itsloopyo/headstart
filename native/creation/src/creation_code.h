@@ -765,6 +765,10 @@ struct ScreenSize {
     std::uint32_t frame = 0, resize = 0;
     std::uint32_t size = 0;
     std::uint64_t swapAt = 0, windowAt = 0;
+    // How many targets the resize lets go of itself, and where in the renderer the first one's view to read is. 0 where it
+    // has another function do that.
+    std::uint64_t targetsAt = 0;
+    std::uint32_t targets = 0;
 };
 bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, ScreenSize& out, Fail& fail);
 
