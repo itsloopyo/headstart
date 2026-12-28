@@ -1,5 +1,6 @@
 # The push build. From `on:` to `jobs:` it is the fleet's
-# cameraunlock-core/scripts/templates/build-workflow.yml as it stands. Each job
+# cameraunlock-core/scripts/templates/build-workflow.yml, but for paths-ignore,
+# which leaves '**.md' out. Each job
 # (the Linux one is in linux.yml) runs the same `pixi run package` a developer
 # runs, which runs the tests and then builds the packages, so there is no build
 # logic here. Only the Linux sandbox tests, which `package` leaves out, have a step.
@@ -9,14 +10,22 @@ name: Build
 on:
   push:
     branches: ['**']
+    # Not '**.md': src/lib/runtimeLicence.test.ts reads THIRD-PARTY-NOTICES.md.
     paths-ignore:
-      - '**.md'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'CONTRIBUTING.md'
+      - 'locales/glossary/**'
       - 'docs/**'
       - 'LICENSE'
   pull_request:
     branches: [main]
+    # Not '**.md': src/lib/runtimeLicence.test.ts reads THIRD-PARTY-NOTICES.md.
     paths-ignore:
-      - '**.md'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'CONTRIBUTING.md'
+      - 'locales/glossary/**'
       - 'docs/**'
       - 'LICENSE'
 

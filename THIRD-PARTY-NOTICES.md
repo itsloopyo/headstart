@@ -22,7 +22,7 @@ projects credited below.
 | Component | Version | Licence | How it ships |
 |-----------|---------|---------|--------------|
 | cameraunlock-core | the commit the submodule pins (`356b65d18c818363094a80e08481794a1f0da907` when this was written) | MIT | Statically linked into every native backend DLL; `CameraUnlock.Core.dll` and `CameraUnlock.Core.Unity.dll` ship in `backend/unity/host/net35` and `backend/unity/host/net472`; `CameraUnlock.Core.dll` ships in `backend/unity/host/legacy`, whose `UniversalHeadTracking.Unity.dll` compiles in two of `CameraUnlock.Core.Unity`'s source files |
-| headshot-runtime (the Headshot tracker) | the commit the submodule pins (`6b86e7158c0c6ccdaa579f93f83234fb11551e17` when this was written) | Headshot Runtime Licence, copyright itsloopyo; its text is below | Its `headshot`, `headshot-host` and `headshot-ort` crates are compiled into `headstart.exe` |
+| headshot-runtime (the Headshot tracker) | the commit the submodule pins (`b7b70722d9161b77829ae8ec6028d0531fda213e`, v0.3.0, when this was written) | Headshot Runtime Licence, copyright itsloopyo; its text is below | Its `headshot`, `headshot-host` and `headshot-ort` crates are compiled into `headstart.exe` |
 | MinHook, with the Hacker Disassembler Engine (hde32, hde64) it carries | v1.3.4 (`c3fcafdc10146beb5919319d0683e44e3c30d537`) with the one change recorded in `cameraunlock-core/vendor/minhook/LOCAL-CHANGES.md`, via cameraunlock-core | BSD-2-Clause | Statically linked into every native backend DLL except the Java and Kunos ones; the backends' discovery code also calls the disassembler directly |
 | toml++ | v3.4.0 (`30172438cee64926dc41fdd9c11fb3ba5b2ba9de`) | MIT | Header vendored at `native/common/vendor/tomlplusplus/`, compiled into every native backend DLL |
 | SCS SDK headers | 1.14 | MIT | Five headers vendored at `native/prism3d/scs-sdk/include/`, compiled into the Prism3D backend DLL and its Linux library |
@@ -1076,7 +1076,7 @@ that the pipeline ported from it can run them; no opentrack model weights are am
 them.
 
 How the models were made, as headshot-runtime's THIRD-PARTY-NOTICES.md records it at its release
-v0.0.1 (fa1fc99):
+v0.3.0 (b7b7072):
 
 itsloopyo trained all of them. pose-c5 started from random weights and was fine-tuned from
 that start in several steps; its weights are the average of the last three epochs of the last

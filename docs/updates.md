@@ -146,8 +146,10 @@ file in it open.
 installer carries the pack as `webcam.pack`, and HeadStart only downloads it if that isn't there or
 isn't the right one. The pack is on a GitHub release of
 its own, `webcam-windows-<key>` or `webcam-linux-<key>`. The key is a hash of everything the pack is
-made from, so versions share one until that changes. Don't delete those releases: installed copies
-name them.
+made from, so versions share one until that changes. Don't delete the ones the current
+versions name: installed copies download them. The packs of v0.1.0 to v0.2.0, which carried version 1.0
+of the Headshot Model Licence, were deleted in December 2026, so a copy that old
+with neither the tracker nor a working `webcam.pack` has to update HeadStart to get one.
 
 ### The log
 

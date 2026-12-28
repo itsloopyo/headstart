@@ -205,7 +205,8 @@ The `-updater-only` one doesn't, and it's the one the catalog names for updates.
 on a pre-release of its own, `webcam-<system>-<key>`, which the Release workflow publishes first if
 what it's made from has changed. To make a release's files here: `pixi run webcam-pack make`,
 `pixi run package slim`, `pixi run release-bundles`. Every other build carries the
-tracker's files. Never delete a `webcam-...` release: installed copies of HeadStart download from it.
+tracker's files. Don't delete a `webcam-...` release that a published version names: installed copies of
+HeadStart download from it.
 
 headstart.decoupled.cam serves the full files, which the catalog names under `downloads`.
 
