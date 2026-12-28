@@ -63,7 +63,7 @@ bone = "Head"
 spare_bone = "R_UpperLegNoTwist_ik"
 # It swims flat out with the head first, which goes into what it is pressed against.
 keep_off_walls = true
-# The eye is held off walls by 3 times this, 6 cm, so that it still gets out to the head where the diver lies on the
+# The eye is held off walls by 3 times this and 1 cm, so that it still gets out to the head where the diver lies on the
 # floor. At the usual 5 cm a wall that close was cut open.
 near_clip_m = 0.02
 # The scenes the game shows in play are each a CameraMoment in the level, which DiverCameraManager takes its picture from

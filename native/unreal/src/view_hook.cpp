@@ -1296,9 +1296,11 @@ bool InPlay(const std::string& held) { return held.empty() && !StoppedForAntiChe
 
 lean::WallHold g_standingLean;
 
-// How much closer than [collision]'s radius an eye at a character's head may come to a wall, as its near plane is closer.
+// What an eye at a character's head adds to [collision]'s radius: less than nothing, as its near plane is closer.
 double CloserAtHead() {
-    return lean::EyeRadiusCm(g.profile.firstPerson->nearClipM * 100) - g.profile.collision.radiusCm;
+    const std::optional<SIZE> window = GameWindowSize();
+    const double aspect = window && window->cy > 0 ? static_cast<double>(window->cx) / window->cy : 0;
+    return lean::EyeRadiusCm(g.profile.firstPerson->nearClipM * 100, view::GameFov(), aspect) - g.profile.collision.radiusCm;
 }
 
 // How far the right eye of the 3D on a screen is from the left one, which is where the character's eye is.

@@ -1689,7 +1689,10 @@ void TestWallHold() {
     };
     // Past the corner of what is drawn, at 74 degrees up and down on a 32:9 screen.
     const double up = std::tan(37 * uht::steering::kDegToRad), side = up * 32 / 9;
-    CHECK(uht::lean::EyeRadiusCm(2) == 6 && uht::lean::EyeRadiusCm(2) > 2 * std::sqrt(1 + up * up + side * side));
+    CHECK(uht::lean::EyeRadiusCm(2, 0, 0) == 6 && uht::lean::EyeRadiusCm(2, 74, 32.0 / 9) == 6 && 6 > 2 * std::sqrt(1 + up * up + side * side));
+    // A player's own 90 degrees reaches further there, and not on a 16:9 screen; and however wide, 5 times is the most.
+    CHECK(uht::lean::EyeRadiusCm(2, 90, 32.0 / 9) > 7.6 && uht::lean::EyeRadiusCm(2, 90, 32.0 / 9) < 7.7);
+    CHECK(uht::lean::EyeRadiusCm(2, 90, 16.0 / 9) == 6 && uht::lean::EyeRadiusCm(2, 140, 32.0 / 9) == 10);
 
     uht::lean::WallHold hold;
     double now = 1000;
@@ -1719,6 +1722,7 @@ void TestWallHold() {
     eye(80, {60, 0, 0});
     now += 1000;
     CHECK(std::fabs(eye(80, {0, 60, 0}).Y - 60) < 1e-4);
+    CHECK(wall.asked > 200);
 }
 
 void TestSeenVolume() {
