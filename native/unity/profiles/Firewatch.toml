@@ -43,6 +43,10 @@ pivot_forward_m = 0.01
 [reticle]
 elements = ["find(vgHudManager).reticuleParent.transform.parent.parent"]
 
+# vgPlayerController.IsZoomed is true while Henry looks closer. He holds nothing up for it.
+[vr]
+glass = ["find(vgPlayerController).IsZoomed()"]
+
 # A walking and talking game: Henry carries no weapon.
 [absent]
 ads = "a walking game with no weapon or sights"
