@@ -4,15 +4,19 @@
 // A plugin for Euro Truck Simulator 2 and American Truck Simulator on SCS Software's own SDK.
 // The game loads it from its plugins folder and asks it for input every frame, as it would a
 // joystick; the inputs are the head pose, which the game's own head tracking draws. Nothing of
-// the game is hooked or written.
+// the game is hooked or written until 3D or VR is on (two_eyes.h).
 
 #ifdef _WIN32
 #include <Windows.h>
+
+#include "stereo/stereo_settings.h"
+#include "two_eyes.h"
 #else
 #include <dlfcn.h>
 #endif
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -42,6 +46,9 @@ namespace log = cameraunlock::logging;
 
 std::unique_ptr<view::Trackers> g_trackers;
 std::unique_ptr<view::PoseApplier> g_applier;
+#ifdef _WIN32
+std::unique_ptr<TwoEyes> g_eyes;
+#endif
 // The game's thread only, all of these.
 bool g_started = false;
 bool g_failed = false;
@@ -79,10 +86,17 @@ Inputs ReadHead() {
         log::Line("plugin: %s, so head tracking is off until the game is started again", kTruckersMp);
     }
     if (g_truckersmp) return {};
+    std::optional<Inputs> inside;
+    const char* held = "";
+#ifdef _WIN32
+    inside = g_eyes->Head();
+    if (inside) held = headset::kInside;
+#endif
     // A clean view at the origin: only the pose the applier settles on is wanted.
     Vec3 location{};
     Rot rotation{};
-    g_applier->Compute(1, location, rotation, view::DrawnFov(0.0), [] { return std::string(); }, {});
+    g_applier->Compute(1, location, rotation, view::DrawnFov(0.0), [held] { return std::string(held); }, {});
+    if (inside) return *inside;
     pose::HeadPose head;
     return g_applier->Last(head) && pose::Finite(head) ? ToGame(head) : Inputs{};
 }
@@ -174,6 +188,10 @@ void Start(paths::Module self) {
     g_applier->SetZoomCompensation(false);
     LogFeatures();
     hotkeys::Register(config, *g_trackers, false);
+#ifdef _WIN32
+    g_eyes = std::make_unique<TwoEyes>(stereo::SettingsFile(paths::ForModule(self)));
+    g_eyes->Start();
+#endif
     log::Line("plugin: ready, tracking %s; the game asks before it lets plugins run", config.enable_on_startup ? "on" : "off until the toggle key");
 }
 

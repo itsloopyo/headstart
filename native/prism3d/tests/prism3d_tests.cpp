@@ -18,6 +18,7 @@
 
 #include "check.h"
 #include "device.h"
+#include "eyes_tests.h"
 #include "scssdk_input.h"
 
 namespace {
@@ -256,5 +257,7 @@ int main() {
     uht::test::Run("each axis", EachAxisGoesTheWayTheGameTurnsIt);
     uht::test::Run("a failed start", APluginThatCannotStartSaysSo);
     uht::test::Run("the plugin", TheGameReadsTheHeadPoseFromThePlugin);
+    RunEyesTests();
+    RunTwoEyesTests();
     return uht::test::Tally();
 }

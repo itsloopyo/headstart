@@ -26,13 +26,16 @@ if(NOT TARGET uht_common)
     add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../common ${CMAKE_BINARY_DIR}/common)
 endif()
 
-add_library(UniversalHeadTracking.Prism3D SHARED src/plugin.cpp src/plugin.def)
+add_library(UniversalHeadTracking.Prism3D SHARED src/plugin.cpp src/engine.cpp src/two_eyes.cpp src/turned_lens.cpp src/plugin.def)
 # SCS Software's SDK headers, MIT (scs-sdk/LICENSE.txt).
 target_include_directories(UniversalHeadTracking.Prism3D SYSTEM PRIVATE scs-sdk/include)
 target_link_libraries(UniversalHeadTracking.Prism3D PRIVATE
     uht_common
+    uht_common_stereo
+    uht_common_marker
     cameraunlock
     cameraunlock_hooks
+    d3dcompiler
     ws2_32
 )
 target_link_options(UniversalHeadTracking.Prism3D PRIVATE /MAP)
@@ -48,10 +51,11 @@ add_custom_command(TARGET UniversalHeadTracking.Prism3D POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.Prism3D>/manifest.toml)
 
 enable_testing()
-add_executable(uht_prism3d_tests tests/prism3d_tests.cpp)
+add_executable(uht_prism3d_tests tests/prism3d_tests.cpp tests/eyes_tests.cpp tests/two_eyes_tests.cpp
+    src/engine.cpp src/two_eyes.cpp src/turned_lens.cpp)
 target_include_directories(uht_prism3d_tests PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_include_directories(uht_prism3d_tests SYSTEM PRIVATE scs-sdk/include)
-target_link_libraries(uht_prism3d_tests PRIVATE uht_common)
+target_link_libraries(uht_prism3d_tests PRIVATE uht_common uht_common_stereo uht_common_marker cameraunlock cameraunlock_hooks d3dcompiler)
 # The tests load the plugin as the game does.
 add_dependencies(uht_prism3d_tests UniversalHeadTracking.Prism3D)
 target_compile_definitions(uht_prism3d_tests PRIVATE UHT_PRISM3D_PLUGIN="$<TARGET_FILE:UniversalHeadTracking.Prism3D>")
