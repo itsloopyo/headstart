@@ -987,6 +987,7 @@ void TestKeptObjects() {
     engine[0] = 0x999;
     // The picture is outdated once the engine has thrown it away, and both are made again.
     CHECK(eyes::Outdated({1280, 720}, {1280, 720}, false) && !eyes::Outdated({1280, 720}, {1280, 720}, true));
+    CHECK(eyes::AgainAtOnce(true, true) && !eyes::AgainAtOnce(false, true) && !eyes::AgainAtOnce(true, false));
     CHECK(eyes::Outdated({1280, 720}, {1280, 800}, true) && eyes::Outdated({1280, 720}, {1290, 720}, true));
     CHECK(!k.Alive() && !k.Player() && !k.Any());
     k.LetGo();

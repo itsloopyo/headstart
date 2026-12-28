@@ -1011,8 +1011,7 @@ bool Stereo::Prepare(void* viewport, std::optional<std::array<int, 2>> eye) {
     if (target_.object && Outdated({target_.width, target_.height}, {size[0], size[1]}, live)) {
         Unwatch();
         target_ = right_ = {};
-        // The headset's size is a new one for good, where a window's may be one of many, and the game is flat until it has it.
-        if (eye && live) MakeTarget(size[0], size[1]);
+        if (AgainAtOnce(eye.has_value(), live)) MakeTarget(size[0], size[1]);
     }
     if (!target_.object) {
         if (settled) MakeTarget(size[0], size[1]);

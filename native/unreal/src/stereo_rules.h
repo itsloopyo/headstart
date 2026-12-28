@@ -253,6 +253,10 @@ private:
 // size, or because the engine threw it away, as it does once the game has put an object of its own where it was kept.
 inline bool Outdated(std::array<int, 2> madeFor, std::array<int, 2> size, bool live) { return !live || madeFor != size; }
 
+// Whether that is done at once, as the game is flat until it is. The headset's size is a new one for good, where a window's may
+// be one of many while it is dragged. One the engine threw away waits: it may be loading a level.
+inline bool AgainAtOnce(bool headset, bool live) { return headset && live; }
+
 // What 3D has the engine make: a second LocalPlayer, and the picture of the eyes, whose outer that player is. The
 // engine points at neither, so both live by one empty field of its own that is given the picture. A player with no
 // picture there goes with the next garbage collection, so it is not known here before it has one. An engine that says
