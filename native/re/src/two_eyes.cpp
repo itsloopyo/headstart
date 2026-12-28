@@ -33,6 +33,14 @@ constexpr int kTypeSlot = 3, kResizeSlot = 8, kEnabledSlot = 9, kSetupSlot = 14,
 constexpr int kSlots = 16;
 // A layer's list of its children, and how many.
 constexpr std::size_t kParent = 0x40, kChildren = 0x48, kChildCount = 0x50;
+// What draws a mesh reads the layer's type, its parent and the picture at +1f8, and nothing past it.
+constexpr std::size_t kMeshLayerBytes = 0x200;
+// The layer under a Composite output that has the HUD's picture: its set of targets and that set's colour. A set keeps a
+// list of its colours and its rectangle.
+constexpr std::size_t kHudSet = 0x88, kHudColour = 0x98, kSetColours = 0x10, kSetArea = 0x24;
+// What the targets for the HUD's meshes are made from: a scene's set, a number that is handed on, and its rectangle.
+constexpr std::size_t kSceneSet = 0x130, kSceneNumber = 0x1708, kSceneArea = 0x1738;
+constexpr std::size_t kAreaBytes = 0x10;
 // Where a RenderOutput of type database 70 keeps what the stage reads (Resident Evil 7, whose code that fills in a scene
 // layer from it was read). What the setters write is checked against these before they are used.
 constexpr std::size_t kObject = 0x10, kRegion = 0x48, kTarget = 0xb0, kLayers = 0xb8, kLayerCount = 0xc0;
@@ -112,8 +120,8 @@ Frame g_frame;
 std::atomic<void*> g_hudOutputs[2]{}, g_hudScene{nullptr};
 void* (*g_sceneAbove)(void* layer) = nullptr;
 
-void* OnSceneAbove(void* layer) {
-    if (void* const scene = g_sceneAbove(layer)) return scene;
+// The layer of ours, over all it draws, that `layer` is in, or null.
+void* HudOver(void* layer) {
     for (const std::atomic<void*>& hudOutput : g_hudOutputs) {
         const auto output = static_cast<std::uint8_t*>(hudOutput.load(std::memory_order_acquire));
         if (!output) continue;
@@ -125,9 +133,78 @@ void* OnSceneAbove(void* layer) {
         if (!count || !list) continue;
         void* const hud = *list;
         for (void* at = layer; at; at = *reinterpret_cast<void**>(static_cast<std::uint8_t*>(at) + kParent))
-            if (at == hud) return g_hudScene.load(std::memory_order_acquire);
+            if (at == hud) return hud;
     }
     return nullptr;
+}
+
+thread_local void* t_sceneInstead = nullptr;  // while the targets for the HUD's meshes are made
+
+void* OnSceneAbove(void* layer) {
+    if (void* const scene = g_sceneAbove(layer)) return scene;
+    if (t_sceneInstead) return t_sceneInstead;
+    return HudOver(layer) ? g_hudScene.load(std::memory_order_acquire) : nullptr;
+}
+
+// The set of targets the HUD of the output whose layer is `hud` is drawn with, or null before the engine has made it.
+std::uintptr_t HudSet(void* hud) {
+    const auto at = reinterpret_cast<std::uintptr_t>(hud);
+    const std::uintptr_t children = rt::Read<std::uintptr_t>(at + kChildren).value_or(0);
+    const std::uint32_t count = std::min<std::uint32_t>(rt::Read<std::uint32_t>(at + kChildCount).value_or(0), 64);
+    for (std::uint32_t i = 0; children && i < count; ++i) {
+        const std::uintptr_t child = rt::Read<std::uintptr_t>(children + i * sizeof(void*)).value_or(0);
+        if (!child) continue;
+        const std::uintptr_t set = rt::Read<std::uintptr_t>(child + kHudSet).value_or(0), colour = rt::Read<std::uintptr_t>(child + kHudColour).value_or(0);
+        if (!set || !colour) continue;
+        const std::uintptr_t colours = rt::Read<std::uintptr_t>(set + kSetColours).value_or(0);
+        if (colours && rt::Read<std::uintptr_t>(colours) == colour) return set;
+    }
+    return 0;
+}
+
+// The targets the HUD's meshes are drawn into (the visor in Not a Hero) are made once, from the picture and the size of the
+// scene above. For the HUD's own outputs that would be the left eye's, where nobody sees them, so they are made from the
+// HUD's picture.
+void (*g_meshTargets)(void* layer, unsigned which) = nullptr;
+
+void OnMeshTargets(void* layer, unsigned which) {
+    void* const hud = g_sceneAbove(layer) ? nullptr : HudOver(layer);
+    void* const scene = g_hudScene.load(std::memory_order_acquire);
+    if (!hud || !scene) return g_meshTargets(layer, which);
+    const std::uintptr_t set = HudSet(hud);
+    static std::atomic<bool> said{false};
+    if (!said.exchange(true)) log::Line("3d: the HUD's meshes are drawn into %s", set ? "the HUD's picture" : "the left eye's, as the HUD has no picture yet, so they are not seen");
+    if (!set) return g_meshTargets(layer, which);
+    alignas(16) std::uint8_t instead[kSceneArea + kAreaBytes]{};
+    std::memcpy(instead + kSceneSet, &set, sizeof set);
+    std::memcpy(instead + kSceneNumber, static_cast<std::uint8_t*>(scene) + kSceneNumber, sizeof(std::uint32_t));
+    std::memcpy(instead + kSceneArea, reinterpret_cast<const void*>(set + kSetArea), kAreaBytes);
+    t_sceneInstead = instead;
+    g_meshTargets(layer, which);
+    t_sceneInstead = nullptr;
+}
+
+// What draws a mesh of the HUD (the visor in Not a Hero) looks for the scene above its layer by itself and reads from it
+// without asking whether there is one. It is given a copy of the layer that has one: with the layer's own parent changed,
+// the engine's walks through its tree of layers never end.
+struct MeshDraw {
+    void* list;
+    std::uint64_t flag;
+    void* layer;
+    void* rest;
+};
+void* (*g_drawMesh)(void* mesh, void* bindings, const MeshDraw* draw) = nullptr;
+
+void* OnDrawMesh(void* mesh, void* bindings, const MeshDraw* draw) {
+    if (g_sceneAbove(draw->layer)) return g_drawMesh(mesh, bindings, draw);
+    void* const scene = OnSceneAbove(draw->layer);
+    if (!scene) return g_drawMesh(mesh, bindings, draw);
+    alignas(16) std::uint8_t layer[kMeshLayerBytes];
+    std::memcpy(layer, draw->layer, sizeof layer);
+    std::memcpy(layer + kParent, &scene, sizeof scene);
+    MeshDraw under = *draw;
+    under.layer = layer;
+    return g_drawMesh(mesh, bindings, &under);
 }
 
 // The automatic exposure belongs to the camera, whichever layer is drawn, and moves on with every picture measured. With
@@ -546,6 +623,8 @@ void TwoEyes::HookCamera(void* layer) {
     void* const projection = Source("get_ProjectionMatrix", "get_ViewMatrix", update);
     const auto typeOf = reinterpret_cast<const void* (*)(void*)>((*static_cast<void***>(layer))[kTypeSlot]);
     void* const above = reinterpret_cast<void*>(code::FindLayerAbove(typeOf(layer)));
+    void* const drawMesh = reinterpret_cast<void*>(code::FindMeshDraw(typeOf(layer)));
+    void* const meshTargets = reinterpret_cast<void*>(code::FindMeshTargets(reinterpret_cast<std::uintptr_t>(above)));
     void* const metering = reinterpret_cast<void*>(code::FindMetering());
     void* const clear = reinterpret_cast<void*>(code::FindClear());
     void* const matrices = reinterpret_cast<void*>(code::FindMatrices(update, reinterpret_cast<std::uintptr_t>(view), reinterpret_cast<std::uintptr_t>(projection)));
@@ -553,12 +632,14 @@ void TwoEyes::HookCamera(void* layer) {
         MH_CreateHook(view, reinterpret_cast<void*>(&OnView), reinterpret_cast<void**>(&g_view)) != MH_OK ||
         MH_CreateHook(projection, reinterpret_cast<void*>(&OnProjection), reinterpret_cast<void**>(&g_projection)) != MH_OK ||
         MH_CreateHook(above, reinterpret_cast<void*>(&OnSceneAbove), reinterpret_cast<void**>(&g_sceneAbove)) != MH_OK || MH_QueueEnableHook(above) != MH_OK ||
+        MH_CreateHook(drawMesh, reinterpret_cast<void*>(&OnDrawMesh), reinterpret_cast<void**>(&g_drawMesh)) != MH_OK || MH_QueueEnableHook(drawMesh) != MH_OK ||
+        MH_CreateHook(meshTargets, reinterpret_cast<void*>(&OnMeshTargets), reinterpret_cast<void**>(&g_meshTargets)) != MH_OK || MH_QueueEnableHook(meshTargets) != MH_OK ||
         MH_CreateHook(metering, reinterpret_cast<void*>(&OnMetering), reinterpret_cast<void**>(&g_metering)) != MH_OK || MH_QueueEnableHook(metering) != MH_OK ||
         MH_CreateHook(clear, reinterpret_cast<void*>(&OnClear), reinterpret_cast<void**>(&g_clear)) != MH_OK || MH_QueueEnableHook(clear) != MH_OK ||
         MH_QueueEnableHook(view) != MH_OK || MH_QueueEnableHook(projection) != MH_OK || MH_ApplyQueued() != MH_OK)
-        throw std::runtime_error("the functions a scene layer has its camera's view and projection from, or the ones that fill in its matrices, answer the scene above a layer, measure a picture and clear a target, could not be hooked");
+        throw std::runtime_error("the functions a scene layer has its camera's view and projection from, or the ones that fill in its matrices, answer the scene above a layer, draw a mesh and make its targets, measure a picture and clear a target, could not be hooked");
     const auto from = [](void* f) { return static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(f) - rt::Game().base); };
-    log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx, the scene above a layer is answered at exe+%llx, a picture is measured at exe+%llx, and a target is cleared at exe+%llx", from(view), from(projection), from(above), from(metering), from(clear));
+    log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx, the scene above a layer is answered at exe+%llx, a mesh is drawn at exe+%llx into targets made at exe+%llx, a picture is measured at exe+%llx, and a target is cleared at exe+%llx", from(view), from(projection), from(above), from(drawMesh), from(meshTargets), from(metering), from(clear));
 }
 
 void TwoEyes::LetGo() {

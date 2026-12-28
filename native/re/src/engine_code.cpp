@@ -181,6 +181,36 @@ std::uintptr_t FindLayerAbove(const void* type) {
     return *found;
 }
 
+std::uintptr_t FindMeshDraw(const void* type) {
+    std::optional<std::uintptr_t> found;
+    // It keeps what it is given to draw (r8) and starts at the parent of the layer in there (mov rax, [r8 + 10h]).
+    for (const std::uintptr_t at : rt::ScanAll("48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 54 41 55 41 56 41 57 48 83 EC 20 49 8B 40 10 33 F6")) {
+        std::uint8_t code[128] = {};
+        if (!rt::SafeRead(at, code, sizeof code)) continue;
+        for (std::size_t i = 34; i + 10 <= sizeof code; ++i) {
+            // mov rbx, [rip + type]; call [rax + 18h], which answers the parent's type.
+            if (code[i] != 0x48 || code[i + 1] != 0x8B || code[i + 2] != 0x1D || code[i + 7] != 0xFF || code[i + 8] != 0x50 || code[i + 9] != 0x18) continue;
+            const std::optional<const void*> looksFor = rt::Read<const void*>(rt::RipTarget(at + i + 3));
+            if (!looksFor || *looksFor != type) break;
+            if (found) throw std::runtime_error("more than one function draws a mesh for a render layer");
+            found = at;
+            break;
+        }
+    }
+    if (!found) throw std::runtime_error("the function that draws a mesh for a render layer was not found");
+    return *found;
+}
+
+std::uintptr_t FindMeshTargets(std::uintptr_t above) {
+    // It has five sets of targets at most, and asks for the scene above the layer first.
+    constexpr std::size_t kCall = 39;
+    std::vector<std::uintptr_t> found;
+    for (const std::uintptr_t at : rt::ScanAll("83 FA 05 0F 83 ? ? ? ? 55 56 41 56 48 8D 6C 24 B9 48 81 EC C0 00 00 00 44 8B F2 48 8B F1 4C 89 BC 24 B0 00 00 00 E8"))
+        if (rt::RipTarget(at + kCall + 1) == above) found.push_back(at);
+    if (found.size() != 1) throw std::runtime_error("the function that makes the targets for the HUD's meshes was found " + std::to_string(found.size()) + " times");
+    return found.front();
+}
+
 std::uintptr_t FindMetering() {
     // It looks at its mode and its last flag before anything else.
     const std::vector<std::uintptr_t> found = rt::ScanAll(

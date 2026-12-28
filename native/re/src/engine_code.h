@@ -28,6 +28,14 @@ RenderTextures FindRenderTextures();
 // is what the layer's own table of functions answers. Throws where not exactly one is found.
 std::uintptr_t FindLayerAbove(const void* type);
 
+// The engine's function that draws a mesh for a render layer, which looks for the layer of `type` above that by itself and
+// takes it that there is one.
+std::uintptr_t FindMeshDraw(const void* type);
+
+// The engine's function that makes the targets an overlay layer's meshes are drawn into, from the scene that `above` (what
+// FindLayerAbove found) answers: (layer, unsigned which). Throws where not exactly one is found.
+std::uintptr_t FindMeshTargets(std::uintptr_t above);
+
 // The engine's function that writes the clearing of a whole colour target to one colour into its list of commands:
 // (list, target, float[4] colour, bool). Throws where not exactly one is found.
 std::uintptr_t FindClear();
