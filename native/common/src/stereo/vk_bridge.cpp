@@ -89,10 +89,11 @@ struct BridgeVk::Parts {
     std::thread guard;
     std::mutex lock;
     std::condition_variable told;
-    // The game's queue waits for `value`, which Direct3D gives once the game has come to `after`.
+    // The game's queue waits for `value`, which Direct3D gives once the game has come to `after`. `until` is
+    // set when the game has.
     struct Wait {
         std::uint64_t value, after;
-        std::chrono::steady_clock::time_point until;
+        std::optional<std::chrono::steady_clock::time_point> until;
     };
     std::deque<Wait> waits;
     bool over = false;
@@ -360,8 +361,14 @@ struct BridgeVk::Parts {
         Vulkan(begin(commands, &once), "vkBeginCommandBuffer");
     }
 
+    // A device that is gone answers with the highest value there is, and has come to nothing.
+    bool ReadTo(std::uint64_t value) const {
+        const std::uint64_t completed = read.d3d->GetCompletedValue();
+        return completed >= value && completed != UINT64_MAX;
+    }
+
     void LetGo(std::uint64_t value) {
-        if (read.d3d->GetCompletedValue() >= value) return;
+        if (ReadTo(value)) return;
         letGo = true;
         vk::SemaphoreSignalInfo go;
         go.semaphore = read.semaphore;
@@ -376,18 +383,19 @@ struct BridgeVk::Parts {
                 told.wait(hold);
                 continue;
             }
-            const auto [value, after, until] = waits.front();
+            Wait& first = waits.front();
             const auto now = std::chrono::steady_clock::now();
+            if (ReadTo(first.value)) {
+                waits.pop_front();
+                continue;
+            }
             // The game's own drawing comes first, and Direct3D is not late as long as that is still going on.
-            if (made.d3d->GetCompletedValue() < after) {
-                for (Wait& behind : waits) behind.until = now + std::chrono::milliseconds(kMostMs);
+            if (!first.until && made.d3d->GetCompletedValue() >= first.after) first.until = now + std::chrono::milliseconds(kMostMs);
+            if (!first.until || now < *first.until) {
                 told.wait_for(hold, std::chrono::milliseconds(20));
                 continue;
             }
-            if (now < until) {
-                told.wait_until(hold, until);
-                continue;
-            }
+            const std::uint64_t value = first.value;
             waits.pop_front();
             LetGo(value);
         }
@@ -497,7 +505,7 @@ BridgeVk::Work BridgeVk::Back(const VkPicture& to) {
     const std::uint64_t taken = std::exchange(f.made, ++p.made.last);
     {
         const std::lock_guard<std::mutex> hold(p.lock);
-        p.waits.push_back({f.read, taken, std::chrono::steady_clock::now() + std::chrono::milliseconds(kMostMs)});
+        p.waits.push_back({f.read, taken, std::nullopt});
     }
     p.told.notify_one();
     return {f.back, p.read.semaphore, f.read, p.made.semaphore, f.made};

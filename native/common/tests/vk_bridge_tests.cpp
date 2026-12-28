@@ -10,8 +10,10 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "check.h"
 #include "vk.h"
@@ -160,6 +162,35 @@ void WhatIsSeenInTheGlassComesWithTheEyes(Game& game) {
     }
 }
 
+// Direct3D does nothing it is asked from here until GoOn.
+class HeldUp {
+public:
+    explicit HeldUp(const BridgeVk& bridge) {
+        ComPtr<ID3D11Device5> device;
+        ComPtr<ID3D11DeviceContext4> context;
+        CHECK(SUCCEEDED(bridge.Device()->QueryInterface(IID_PPV_ARGS(&device))) && SUCCEEDED(bridge.Context()->QueryInterface(IID_PPV_ARGS(&context))));
+        CHECK(SUCCEEDED(device->CreateFence(0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(&fence_))));
+        CHECK(SUCCEEDED(context->Wait(fence_.Get(), 1)));
+        HANDLE shared = nullptr;
+        CHECK(SUCCEEDED(fence_->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &shared)));
+        ComPtr<ID3D11Device> other;
+        ComPtr<ID3D11DeviceContext> otherContext;
+        CHECK(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &other, nullptr, &otherContext)));
+        ComPtr<ID3D11Device5> other5;
+        CHECK(SUCCEEDED(other.As(&other5)) && SUCCEEDED(otherContext.As(&other_)) && SUCCEEDED(other5->OpenSharedFence(shared, IID_PPV_ARGS(&same_))));
+        CloseHandle(shared);
+    }
+
+    void GoOn() {
+        CHECK(SUCCEEDED(other_->Signal(same_.Get(), 1)));
+        other_->Flush();
+    }
+
+private:
+    ComPtr<ID3D11Fence> fence_, same_;
+    ComPtr<ID3D11DeviceContext4> other_;
+};
+
 void NothingWaitsForAFrame(Game& game) {
     BridgeVk bridge(game.vulkan.Game());
     game.Draw(1);
@@ -167,12 +198,7 @@ void NothingWaitsForAFrame(Game& game) {
     // Direct3D was not told to do anything with them, so each is free as soon as it has come.
     for (; taken < 20 && game.Take(bridge); ++taken) game.vulkan.Finish();
     CHECK(taken == 20);
-    ComPtr<ID3D11Device5> device;
-    ComPtr<ID3D11DeviceContext4> context;
-    ComPtr<ID3D11Fence> never;
-    CHECK(SUCCEEDED(bridge.Device()->QueryInterface(IID_PPV_ARGS(&device))) && SUCCEEDED(bridge.Context()->QueryInterface(IID_PPV_ARGS(&context))));
-    CHECK(SUCCEEDED(device->CreateFence(0, D3D11_FENCE_FLAG_SHARED, IID_PPV_ARGS(&never))));
-    CHECK(SUCCEEDED(context->Wait(never.Get(), 1)));
+    HeldUp held(bridge);
     taken = 0;
     const auto start = std::chrono::steady_clock::now();
     while (taken < 20 && game.Take(bridge)) {
@@ -193,18 +219,7 @@ void NothingWaitsForAFrame(Game& game) {
     CHECK(!Refusal([&] { bridge.Check(); }).empty());
 
     // It is Direct3D's to go on after all, or letting go of the bridge would wait for it.
-    HANDLE shared = nullptr;
-    CHECK(SUCCEEDED(never->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &shared)));
-    ComPtr<ID3D11Device> other;
-    ComPtr<ID3D11DeviceContext> otherContext;
-    CHECK(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &other, nullptr, &otherContext)));
-    ComPtr<ID3D11Device5> other5;
-    ComPtr<ID3D11DeviceContext4> other4;
-    ComPtr<ID3D11Fence> same;
-    CHECK(SUCCEEDED(other.As(&other5)) && SUCCEEDED(otherContext.As(&other4)) && SUCCEEDED(other5->OpenSharedFence(shared, IID_PPV_ARGS(&same))));
-    CHECK(SUCCEEDED(other4->Signal(same.Get(), 1)));
-    otherContext->Flush();
-    CloseHandle(shared);
+    held.GoOn();
 }
 
 void TheGamesOwnSlowFrameIsNotDirect3DsFault(Game& game) {
@@ -222,6 +237,39 @@ void TheGamesOwnSlowFrameIsNotDirect3DsFault(Game& game) {
     std::this_thread::sleep_for(std::chrono::milliseconds(BridgeVk::kMostMs * 2));
     game.vulkan.Submit(*take);
     game.vulkan.Submit(back);
+    CHECK(Off(game.vulkan.Read(screen), Pattern(100, 50, 200, 3)) == 0);
+    CHECK(Refusal([&] { bridge.Check(); }).empty());
+}
+
+void AFrameBehindASlowOneHasItsWholeTime(Game& game) {
+    const auto wait = [](double share) { std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(BridgeVk::kMostMs * share))); };
+    BridgeVk bridge(game.vulkan.Game());
+    const VulkanGame::Picture screen = game.vulkan.Make(100, 50);
+    game.Draw(3);
+    std::vector<BridgeVk::Work> asked;
+    std::optional<HeldUp> held;
+    for (int frame = 0; frame < 2; ++frame) {
+        const auto take = bridge.Take(nullptr, game.hud);
+        CHECK(take.has_value());
+        if (!take) return;
+        asked.push_back(*take);
+        bridge.Taken();
+        if (frame == 1) held.emplace(bridge);
+        bridge.Context()->CopyResource(bridge.Packed(), bridge.Screen());
+        bridge.Done();
+        asked.push_back(bridge.Back(screen));
+    }
+    // The game comes to the first late, and to the second just before the time of the first is over. Direct3D is
+    // busy with the second for less than the time it has.
+    wait(2);
+    game.vulkan.Submit(asked[0]);
+    game.vulkan.Submit(asked[1]);
+    wait(0.8);
+    game.vulkan.Submit(asked[2]);
+    game.vulkan.Submit(asked[3]);
+    wait(0.6);
+    CHECK(Refusal([&] { bridge.Check(); }).empty());
+    held->GoOn();
     CHECK(Off(game.vulkan.Read(screen), Pattern(100, 50, 200, 3)) == 0);
     CHECK(Refusal([&] { bridge.Check(); }).empty());
 }
@@ -318,6 +366,7 @@ int main(int argc, char** argv) {
         Run("what is seen in the glass comes with the eyes", [&] { WhatIsSeenInTheGlassComesWithTheEyes(game); });
         Run("nothing waits for a frame", [&] { NothingWaitsForAFrame(game); });
         Run("the game's own slow frame is not Direct3D's fault", [&] { TheGamesOwnSlowFrameIsNotDirect3DsFault(game); });
+        Run("a frame behind a slow one has its whole time", [&] { AFrameBehindASlowOneHasItsWholeTime(game); });
         Run("what is no picture is said", [&] { WhatIsNoPictureIsSaid(game); });
         Run("a device without the extensions is refused", ADeviceWithoutTheExtensionsIsRefused);
     } catch (const NoVulkan& e) {
