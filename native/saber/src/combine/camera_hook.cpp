@@ -20,6 +20,7 @@
 
 #include "basis.h"
 #include "dialog_gate.h"
+#include "eyes.h"
 #include "game_fov.h"
 #include "game_memory.h"
 #include "hooking.h"
@@ -56,6 +57,10 @@ double g_gameFov = 0;
 // sets it in play, in the chase and cab views, and stops while the pause menu
 // or photo mode is up (read in game 2026-11-08).
 std::atomic<ULONGLONG> g_lastDriveView{0};
+std::optional<basis::Basis> g_clean;  // under g_lock
+float g_away = 0;                     // the same
+// The shape the main camera has of the game's own, while a headset had it given another. The game's thread only.
+float g_ownAspect = 0;
 constexpr ULONGLONG kDriveViewLiveMs = 250;
 // Where SPIN_TIRES keeps the main camera, learnt from the camera views: the one
 // member that points at the camera a view was written into. Looked for on each
@@ -141,6 +146,9 @@ void* __fastcall SetLookAtDetour(void* camera, const float* eye, const float* at
     static std::vector<std::uintptr_t> callers;
     if (const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress()); NewCaller(callers, caller))
         log::Line("dev: the main camera's view is set from RVA 0x%llx", static_cast<unsigned long long>(caller - g.base));
+    static ULONGLONG saidAway = 0;
+    if (const ULONGLONG now = GetTickCount64(); now - saidAway > 10000 && (saidAway = now))
+        log::Line("dev: the drive camera looks at a point %.2f m away", std::hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]));
 #endif
     g_lastDriveView.store(GetTickCount64());
     basis::Basis clean{};
@@ -150,11 +158,15 @@ void* __fastcall SetLookAtDetour(void* camera, const float* eye, const float* at
     basis::Basis b{};
     {
         const std::lock_guard<std::mutex> guard(g_lock);
+        g_clean = clean;
+        g_away = distance;
         basis::Neutral n = basis::ToNeutral(clean);
         g.applier->Compute(reinterpret_cast<std::uintptr_t>(camera), n.location, n.rotation, g_gameFov, dialogs::HeldBy,
                            {});
         b = basis::FromNeutral(n.location, n.rotation, n.mirror);
     }
+    // What the game gets ready from the camera before it draws is for the head as a VR headset last had it.
+    if (const std::optional<basis::Basis> head = eyes::HeadFrom(clean)) b = *head;
     float target[3];
     for (int k = 0; k < 3; ++k) target[k] = b.eye[k] + b.forward[k] * distance;
     return g_setLookAt(camera, b.eye, target, b.up);
@@ -169,9 +181,12 @@ void* __fastcall SetLookAtDetour(void* camera, const float* eye, const float* at
 void* __fastcall SetPerspectiveDetour(void* camera, float verticalFov, float aspect, float zNear, float zFar, int flags,
                                       const void* depthRange) {
     if (!g_cameraMember.load()) LearnCameraMember(reinterpret_cast<std::uintptr_t>(camera));
-    const ULONGLONG lastDriveView = g_lastDriveView.load();
-    if (!(verticalFov > 0) || static_cast<std::uint8_t*>(camera) != MainCamera() ||
-        GetTickCount64() - lastDriveView > kDriveViewLiveMs)
+    // The game keeps the shape its camera has by giving none, and that is not to be the one a headset had it given.
+    if (g_ownAspect > 0 && static_cast<std::uint8_t*>(camera) == MainCamera()) {
+        if (!(aspect > 0)) aspect = g_ownAspect;
+        g_ownAspect = 0;
+    }
+    if (!(verticalFov > 0) || static_cast<std::uint8_t*>(camera) != MainCamera() || !DriveViewLive())
         return g_setPerspective(camera, verticalFov, aspect, zNear, zFar, flags, depthRange);
 #ifdef UHT_DEV_INPUT
     static std::vector<std::uintptr_t> callers;
@@ -192,6 +207,10 @@ void* __fastcall SetPerspectiveDetour(void* camera, float verticalFov, float asp
         g_fov->SetBase(gameDeg);
         drawn = g_fov->Draw(gameDeg, !dialogs::HeldBy().empty(), ::cameraunlock::camera::FovAxis::Vertical, shape);
     }
+    if (const std::optional<eyes::Wide> wide = eyes::LensOfBoth()) {
+        g_ownAspect = shape;
+        return g_setPerspective(camera, wide->vertical, wide->aspect, zNear, zFar, flags, depthRange);
+    }
     return g_setPerspective(camera, static_cast<float>(drawn / basis::kDeg), aspect, zNear, zFar, flags, depthRange);
 }
 
@@ -204,6 +223,28 @@ std::uint8_t* MainCamera() {
         !ReadGameValue(game + member, camera))
         return nullptr;
     return reinterpret_cast<std::uint8_t*>(camera);
+}
+
+std::optional<basis::Basis> CleanView() {
+    const std::lock_guard<std::mutex> guard(g_lock);
+    return g_clean;
+}
+
+float LookedAtAway() {
+    const std::lock_guard<std::mutex> guard(g_lock);
+    return g_away;
+}
+
+void SetEdges(std::uint8_t* camera, float verticalFov, float aspect) {
+    std::array<float, 2> shift{};
+    if (!ReadGameValue(reinterpret_cast<std::uintptr_t>(camera) + g.found.verticalFov + 0x10, shift)) return;
+    g_setPerspective(camera, verticalFov, aspect, -1, -1, 0, shift.data());
+}
+
+bool DriveViewLive() {
+    // Read first: the drive camera may set it between the two.
+    const ULONGLONG last = g_lastDriveView.load();
+    return GetTickCount64() - last <= kDriveViewLiveMs;
 }
 
 void Install(const Discovery& found, std::uintptr_t moduleBase, const profile::Profile& profile,

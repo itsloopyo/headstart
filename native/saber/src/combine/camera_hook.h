@@ -4,7 +4,9 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
+#include "basis.h"
 #include "discovery.h"
 #include "profile.h"
 #include "trackers.h"
@@ -27,5 +29,18 @@ void Install(const Discovery& found, std::uintptr_t moduleBase, const profile::P
 // null while there is no game and never a camera a level has freed. Null until
 // a camera view shows which SPIN_TIRES member holds it.
 std::uint8_t* MainCamera();
+
+// SnowRunner: whether the player is in play, in the chase or cab view, as the drive camera has set the view just now. Any
+// thread.
+bool DriveViewLive();
+
+// The view the drive camera last set, before the head's pose. Nothing before one.
+std::optional<basis::Basis> CleanView();
+
+// How far off the point is that the drive camera last looked at, in metres. 0 before one.
+float LookedAtAway();
+
+// The camera's own perspective setter, past what the profile makes of it. SnowRunner only.
+void SetEdges(std::uint8_t* camera, float verticalFov, float aspect);
 
 }  // namespace uht::saber::combine

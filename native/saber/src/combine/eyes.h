@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+#include "basis.h"
+#include "discovery.h"
+#include "eyes_discovery.h"
+
+// 3D in SnowRunner: the function that draws the world is called twice in a frame, with the camera where each eye is. The
+// game has moved the world on by then, and the next frame's update waits for the second call. The HUD is drawn once, over
+// nothing. Nothing of the game is hooked until the player has 3D on.
+namespace uht::saber::combine::eyes {
+
+// Where a player inside the game has their head by the headset's last pose, for a camera that the game set to `clean`.
+// Nothing while the game is not drawn for a headset. Any thread.
+std::optional<basis::Basis> HeadFrom(const basis::Basis& clean);
+
+// The lens such a camera is to have: how much it sees upwards, in radians, and its shape. Nothing in the same cases. Any
+// thread.
+struct Wide {
+    float vertical = 0, aspect = 0;
+};
+std::optional<Wide> LensOfBoth();
+
+// What was found of the game. Without the parts that may be missing, 3D and VR go on.
+struct Code {
+    EyesCode scene;
+    std::optional<EffectsCode> effects;
+    std::optional<SizeCode> size;
+    unsigned hudCamera = 0;
+};
+
+// Once per process.
+void Install(const Discovery& camera, const Code& code, std::uintptr_t moduleBase, const std::wstring& settingsFile);
+
+}  // namespace uht::saber::combine::eyes

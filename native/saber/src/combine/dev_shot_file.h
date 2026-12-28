@@ -16,6 +16,7 @@ class ShotRequests {
 public:
     // Reads requests from beside the DLL.
     void Start();
+    bool Asked() const;
     // Called on every Present; every tenth reads Shot.txt. The file to save the
     // frame to when it holds a new number. What it holds at the first read is
     // not a request.

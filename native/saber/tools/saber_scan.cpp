@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "combine/discovery.h"
+#include "combine/eyes_discovery.h"
 #include "gs/discovery.h"
 
 namespace {
@@ -79,6 +80,24 @@ int main(int argc, char** argv) {
                     "DRIVE_LOGIC slot 0x%X, SPIN_TIRES slot 0x%X\n",
                     r.inverseView, r.guiSystemSlot, r.guiSystemBase, r.guiDialog, r.driveLogicSlot, r.spinTiresSlot);
         std::printf("projection +0x%X", r.projection);
+        if (r.setLookAt) {
+            uht::saber::combine::EyesCode e;
+            std::string why;
+            if (!uht::saber::combine::FindEyesCode(view, e, why)) std::printf("\neyes: rejected: %s", why.c_str());
+            else
+                std::printf("\neyes: scene 0x%X, history 0x%X, kept +0x%X, its depth +0x%X %s", e.scene, e.history, e.kept, e.keptDepth, e.noHistory.c_str());
+            uht::saber::combine::EffectsCode f;
+            if (!uht::saber::combine::FindEffectsCode(view, e, f, why)) std::printf("\neffects: rejected: %s", why.c_str());
+            else
+                std::printf("\neffects: settings at 0x%X, motion blur +0x%X, post +0x%X, depth of field +0x%X, film grain +0x%X; vignette +0x%X of the renderer",
+                            f.quality, f.motionBlur, f.post, f.depthOfField, f.filmGrain, f.vignette);
+            const unsigned hud = uht::saber::combine::FindHudCamera(view, why);
+            std::printf("\nthe HUD's camera: 0x%X %s", hud, hud ? "" : why.c_str());
+            uht::saber::combine::SizeCode z;
+            if (!uht::saber::combine::FindSizeCode(view, z, why)) std::printf("\nsize: rejected: %s", why.c_str());
+            else
+                std::printf("\nsize: apply 0x%X, remake 0x%X, settings at 0x%X, mode +0x%X, width +0x%X", z.apply, z.remake, z.settings, z.mode, z.width);
+        }
         if (r.aspect)
             std::printf(", aspect +0x%X, near clip +0x%X, far clip +0x%X", r.aspect, r.nearClip, r.farClip);
         std::printf("\n");

@@ -18,6 +18,8 @@ namespace log = cameraunlock::logging;
 
 void ShotRequests::Start() { dir_ = cameraunlock::os::SelfModuleDirectory(); }
 
+bool ShotRequests::Asked() const { return GetFileAttributesW((dir_ + L"\\Shot.txt").c_str()) != INVALID_FILE_ATTRIBUTES; }
+
 std::optional<std::wstring> ShotRequests::Poll() {
     if (++frames_ % 10 != 0) return std::nullopt;
     FILE* f = _wfopen((dir_ + L"\\Shot.txt").c_str(), L"r");

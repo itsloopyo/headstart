@@ -126,6 +126,7 @@ void* PresentAddress() {
 
 void StartDxgiShots() {
     g_requests.Start();
+    if (!g_requests.Asked()) return;
     void* target = PresentAddress();
     if (!target) {
         log::Line("dev: no throwaway swap chain, so no shots");

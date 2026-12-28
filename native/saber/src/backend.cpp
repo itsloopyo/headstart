@@ -17,6 +17,8 @@
 #include "combine/dev_shot_dxgi.h"
 #endif
 #include "combine/discovery.h"
+#include "combine/eyes.h"
+#include "combine/eyes_discovery.h"
 #include "combine/mirror/mirror_renderer.h"
 #include "config.h"
 #include "dev_input.h"
@@ -25,7 +27,9 @@
 #include "gs/discovery.h"
 #include "gs/hook.h"
 #include "hotkeys.h"
+#include "paths.h"
 #include "profile.h"
+#include "stereo/stereo_settings.h"
 #include "trackers.h"
 
 namespace uht::saber {
@@ -77,8 +81,34 @@ long long MsSince(std::chrono::steady_clock::time_point started) {
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count());
 }
 
+void StartEyes(x64::ImageView image, const combine::Discovery& camera, const std::wstring& settingsFile) {
+    combine::eyes::Code found;
+    combine::EyesCode& code = found.scene;
+    std::string why;
+    if (!combine::FindEyesCode(image, code, why)) return feature::Off("stereo", why);
+    log::Line("3d: the world is drawn by RVA 0x%x", code.scene);
+    if (code.history)
+        log::Line("3d: anti-aliasing keeps its state at RVA 0x%x and its pictures at +0x%x and +0x%x of the renderer", code.history, code.kept,
+                  code.keptDepth);
+    else
+        log::Line("3d: what temporal anti-aliasing keeps was not found (%s), so it mixes the two eyes; turn it off in the game", code.noHistory.c_str());
+    if (combine::EffectsCode effects; combine::FindEffectsCode(image, code, effects, why)) {
+        found.effects = effects;
+        log::Line("3d: the quality settings are at RVA 0x%x, motion blur +0x%x, depth of field +0x%x, film grain +0x%x and post +0x%x of them, the vignette +0x%x of the renderer",
+                  effects.quality, effects.motionBlur, effects.depthOfField, effects.filmGrain, effects.post, effects.vignette);
+    } else {
+        log::Line("3d: the game's motion blur and vignette cannot be left out (%s); turn motion blur off in the game", why.c_str());
+    }
+    found.hudCamera = combine::FindHudCamera(image, why);
+    if (!found.hudCamera) log::Line("vr: the HUD's markers do not stand on what they mark (%s)", why.c_str());
+    if (combine::SizeCode size; combine::FindSizeCode(image, size, why)) found.size = size;
+    else log::Line("vr: the game cannot be made to draw at the headset's size (%s) and draws at its window's", why.c_str());
+    combine::eyes::Install(camera, found, static_cast<std::uintptr_t>(image.base), settingsFile);
+    feature::On("stereo");
+}
+
 // MudRunner and SnowRunner.
-void StartCombine(x64::ImageView image, std::chrono::steady_clock::time_point started,
+void StartCombine(x64::ImageView image, const std::wstring& stereoSettings, std::chrono::steady_clock::time_point started,
                   const profile::Profile& gameProfile, const Config& config, view::Trackers& trackers) {
     combine::Discovery found;
     if (!combine::Discover(image, found)) throw std::runtime_error("combine engine: " + found.error);
@@ -101,6 +131,7 @@ void StartCombine(x64::ImageView image, std::chrono::steady_clock::time_point st
         throw std::runtime_error("[mirrors] is drawn through Direct3D 9 only, and this game draws through Direct3D 11");
     combine::Install(found, static_cast<std::uintptr_t>(image.base), gameProfile, trackers);
     if (d3d11) {
+        StartEyes(image, found, stereoSettings);
         feature::Off("first-person", "the game draws its own cab view");
         feature::Off("mirrors", "the mirrors are drawn through Direct3D 9 only, and this game draws through Direct3D 11");
 #ifdef UHT_DEV_INPUT
@@ -157,7 +188,7 @@ void RunBackend(HMODULE self) {
     if (gameProfile.worldSpaceYaw) view::PinWorldSpaceYaw(*gameProfile.worldSpaceYaw);
 
     const x64::ImageView module{image.data(), image.size(), base};
-    if (combine::IsCombineImage(module)) StartCombine(module, started, gameProfile, config, trackers);
+    if (combine::IsCombineImage(module)) StartCombine(module, stereo::SettingsFile(paths::ForModule(self)), started, gameProfile, config, trackers);
     else StartGs(module, started, gameProfile, trackers);
     if (gameProfile.zoom.enabled) feature::On("zoom");
     else feature::Off("zoom", "the profile turns zoom compensation off");
