@@ -135,6 +135,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11BlendState> behind_;
     // A copy of a screen that the shader cannot read as it is.
     Source copy_, hudCopy_, glassCopy_;
+    bool glassShown_ = false;
     stereo::PointerLayer pointer_;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> cursor_;
     std::uint64_t ticket_ = 0;

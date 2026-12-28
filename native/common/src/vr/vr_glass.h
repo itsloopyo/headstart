@@ -98,10 +98,13 @@ public:
         last_ = nowMs;
         if (!(fovDeg > 0 && fovDeg < 180)) return Shown(1, goes);
         if (!through && !aiming) reference_.Add(fovDeg, seconds);
-        const double base = setting > 0 ? setting : reference_.Base();
-        if (!through || !(base > 0)) return Shown(1, goes);
-        return Shown(Tan(base) / Tan(fovDeg), goes);
+        base_ = setting > 0 ? setting : reference_.Base();
+        if (!through || !(base_ > 0)) return Shown(1, goes);
+        return Shown(Tan(base_) / Tan(fovDeg), goes);
     }
+
+    // The field of view that the last Update took for the one without the zoom, or 0 where none had been seen.
+    double Unzoomed() const { return base_; }
 
 private:
     static constexpr double kMostSeconds = 0.1;
@@ -113,6 +116,7 @@ private:
 
     ::cameraunlock::camera::ZoomReference reference_;
     std::optional<double> last_;
+    double base_ = 0;
     bool shown_ = false;
 };
 

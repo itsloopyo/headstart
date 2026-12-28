@@ -12,12 +12,16 @@
 #include <stdexcept>
 #include <utility>
 
+#include <cameraunlock/logging/file_log.h>
+
 #include "stereo/d3d11_state.h"
 #include "stereo/stereo_d3d11.h"
 #include "vr_math.h"
 #include "vr_shader.h"
 
 namespace uht::vr {
+namespace log = ::cameraunlock::logging;
+
 namespace {
 
 using Microsoft::WRL::ComPtr;
@@ -220,6 +224,10 @@ bool PublisherD3D11::Show(const Drawn& drawn, const std::optional<stereo::Pointe
 
 void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
     const std::optional<Source> magnified = drawn.magnified ? std::optional(Readable(drawn.magnified, glassCopy_)) : std::nullopt;
+    if (const bool glass = magnified && (drawn.glass[0].shown || drawn.glass[1].shown); glass != glassShown_) {
+        glassShown_ = glass;
+        if (glass) log::Line("vr: the scope's picture, %u x %u, goes into the eyes", magnified->width, magnified->height);
+    }
     for (int eye = 0; eye < 2; ++eye) {
         const Source source = Readable(drawn.eyes[drawn.together ? 0 : eye], copy_);
         const UINT width = drawn.together ? source.width / 2 : source.width;

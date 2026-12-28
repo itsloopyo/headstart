@@ -7,6 +7,7 @@
 #include <d3d9.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -84,6 +85,8 @@ Vector3 g_aimFrom{};
 float g_aimScale = 1;
 vr::AimDepth g_aimDepth;
 vr::Zoom g_zoom;
+bool g_through = false;
+double g_mostTimes = 1;
 vr::SlowGlass g_slowGlass;
 vr::GlassDepth g_glassDepth;
 int g_next = 0;
@@ -382,6 +385,12 @@ EventFn Events() { return &Event; }
 
 float GlassField(float field, bool through, bool aiming, float setting) {
     const double times = g_zoom.Update(field, through, aiming, NowMs(), setting);
+    if (through) g_mostTimes = std::max(g_mostTimes, times);
+    if (through != g_through) {
+        g_through = through;
+        if (through) log::Line("vr: the player looks through a scope: the game's view is %.1f degrees, and %.1f without the zoom", field, g_zoom.Unzoomed());
+        else log::Line("vr: the scope is down, after magnifying %.1f times at most", std::exchange(g_mostTimes, 1.0));
+    }
     return vr::KeepsGlass(g_slowGlass, times > 1, g_reader, g_frame.view, NowMs()) ? 2 * std::atan(vr::GlassLens(times)) * 57.29577951f : 0;
 }
 
