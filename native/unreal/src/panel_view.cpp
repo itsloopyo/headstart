@@ -37,44 +37,54 @@ const std::vector<std::string> kPicks = {
 const std::vector<std::string> kPuts = {
     "/Script/Engine.GameplayStatics:ProjectWorldToScreen",
     "/Script/Engine.PlayerController:ProjectWorldLocationToScreen",
+    "/Script/UMG.WidgetLayoutLibrary:ProjectWorldLocationToWidgetPosition",
 };
 
+// What the native functions of those names run, in any class: a game's own library may have one that does the same, as
+// RoboCop's GlobalFunctionLibrary has a ProjectWorldLocationToScreen.
+std::unordered_set<std::uintptr_t> NativesOf(const cu::Objects& objects, const cu::Reflection& refl, const cameraunlock::memory::CodeMap& code,
+                                             const cameraunlock::memory::ModuleMap& module, const std::vector<std::string>& paths) {
+    std::unordered_set<std::uint32_t> names;
+    std::uintptr_t function = 0;
+    for (const std::uintptr_t fn : objects.FindPaths(paths)) {
+        if (!fn) continue;
+        names.insert(objects.mem->Or0<std::uint32_t>(fn + objects.header.name));
+        function = objects.Class(fn);
+    }
+    std::unordered_set<std::uintptr_t> all;
+    objects.ForEach([&](std::uintptr_t fn) {
+        if (!names.contains(objects.mem->Or0<std::uint32_t>(fn + objects.header.name)) || objects.Class(fn) != function) return false;
+        if (!(objects.mem->Or0<std::uint32_t>(fn + static_cast<std::uintptr_t>(refl.Layout().functionFlags)) & kNative)) return false;
+        const std::uintptr_t thunk = refl.NativeFunc(fn);
+        if (const std::uintptr_t root = code.RootOf(thunk)) all.insert(root);
+        const auto calls = ue::DirectCallsOf(*objects.mem, code, module, thunk);
+        all.insert(calls.begin(), calls.end());
+        return false;
+    });
+    return all;
+}
+
 }  // namespace
+
+Crossings CrossingsOf(const cu::Objects& objects, const cu::Reflection& refl, const cameraunlock::memory::CodeMap& code,
+                      const cameraunlock::memory::ModuleMap& module) {
+    Crossings all{NativesOf(objects, refl, code, module, kPicks), NativesOf(objects, refl, code, module, kPuts), {}};
+    std::ranges::copy_if(all.picks, std::inserter(all.shared, all.shared.end()), [&](std::uintptr_t fn) { return all.puts.contains(fn); });
+    for (const std::uintptr_t fn : all.shared) all.picks.erase(fn), all.puts.erase(fn);
+    return all;
+}
 
 PanelView::PanelView(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code,
                      const std::vector<std::string>& late)
     : code_(code) {
     const cu::Objects& objects = discovery.objects;
-    // The native functions of those names in any class: a game's own library may have one that does the same, as
-    // RoboCop's GlobalFunctionLibrary has a ProjectWorldLocationToScreen.
-    const auto functions = [&](const std::vector<std::string>& paths) {
-        std::unordered_set<std::uint32_t> names;
-        std::uintptr_t function = 0;
-        for (const std::uintptr_t fn : objects.FindPaths(paths)) {
-            if (!fn) continue;
-            names.insert(objects.mem->Or0<std::uint32_t>(fn + objects.header.name));
-            function = objects.Class(fn);
-        }
-        std::unordered_set<std::uintptr_t> all;
-        objects.ForEach([&](std::uintptr_t fn) {
-            if (!names.contains(objects.mem->Or0<std::uint32_t>(fn + objects.header.name)) || objects.Class(fn) != function) return false;
-            if (!(objects.mem->Or0<std::uint32_t>(fn + static_cast<std::uintptr_t>(refl.Layout().functionFlags)) & kNative)) return false;
-            const std::uintptr_t thunk = refl.NativeFunc(fn);
-            if (const std::uintptr_t root = code.RootOf(thunk)) all.insert(root);
-            const auto calls = ue::DirectCallsOf(*objects.mem, code, code.Map(), thunk);
-            all.insert(calls.begin(), calls.end());
-            return false;
-        });
-        return all;
-    };
-    const auto picks = functions(kPicks), puts = functions(kPuts);
-    // What the thunks of both call is what every native's calls, to read what it is given.
-    std::ranges::copy_if(picks, std::inserter(picks_, picks_.end()), [&](std::uintptr_t fn) { return !puts.contains(fn); });
-    std::ranges::copy_if(puts, std::inserter(puts_, puts_.end()), [&](std::uintptr_t fn) { return !picks.contains(fn); });
+    const cameraunlock::memory::ModuleMap& module = code.Map();
+    Crossings crossings = CrossingsOf(objects, refl, code, module);
+    picks_ = std::move(crossings.picks), puts_ = std::move(crossings.puts);
     if (picks_.empty() || puts_.empty()) throw std::runtime_error("the engine's functions between the screen and the world are not in the game's code");
     for (const std::string& path : late) {
-        std::unordered_set<std::uintptr_t> own = functions({path});
-        std::erase_if(own, [&](std::uintptr_t fn) { return picks.contains(fn) || puts.contains(fn); });
+        std::unordered_set<std::uintptr_t> own = NativesOf(objects, refl, code, module, {path});
+        std::erase_if(own, [&](std::uintptr_t fn) { return picks_.contains(fn) || puts_.contains(fn) || crossings.shared.contains(fn); });
         if (own.empty()) log::Line("vr: [vr] marks_late: %s is not in the game's code, so its marks lag while the HUD's panel moves", path.c_str());
         late_.merge(own);
     }

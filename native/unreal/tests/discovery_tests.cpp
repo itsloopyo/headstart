@@ -55,6 +55,7 @@
 #include "gta_trilogy_camera.h"
 #include "gta_trilogy_walk.h"
 #include "im2d_quads.h"
+#include "panel_view.h"
 #include "pose.h"
 #include "profile.h"
 #include "weapon_fov.h"
@@ -647,6 +648,22 @@ private:
         if (!g_.noDestroyActor) ActorNative("K2_DestroyActor");
         ActorNative("GetActorForwardVector");
         ActorNative("K2_GetActorRotation");
+        // The natives between the screen and the world. The thunk of each calls what reads its parameters, then its own.
+        if (natives_ < 0) {
+            obj["readsParameters"] = arena.Function(Ret());
+            const auto Crossing = [&](const char* name, std::uintptr_t owner) {
+                const std::uintptr_t own = arena.Function(Ret());
+                std::vector<std::uint8_t> body{0xE8, 0, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0xC3};
+                const std::uintptr_t at = arena.Function(body);
+                arena.Put<std::int32_t>(at + 1, static_cast<std::int32_t>(obj["readsParameters"] - (at + 5)));
+                arena.Put<std::int32_t>(at + 6, static_cast<std::int32_t>(own - (at + 10)));
+                Native(name, owner, at);
+                obj[name] = own;
+            };
+            Crossing("DeprojectScreenPositionToWorld", playerController);
+            Crossing("ProjectWorldLocationToScreen", playerController);
+            Crossing("ProjectWorldLocationToWidgetPosition", Cls("WidgetLayoutLibrary", NewObject("/Script/UMG", package, 0), object));
+        }
         // PlayerController's functions and Actor's Blueprint event with
         // function flags of each kind: two remote server functions, a remote
         // client one, a remote client one not named Client..., local ones
@@ -921,6 +938,22 @@ void TestGeneration(const Generation& g) {
     CHECK(d.objects.PathName(numbered) == unnumbered + "_3");
     CHECK_EQ(d.objects.FindPath(unnumbered + "_3"), numbered);
     CHECK_EQ(d.objects.FindPath(unnumbered), std::uintptr_t{0});
+}
+
+// A mark may be laid out by the widgets' own function for it, as the green flame's in Hogwarts Legacy is.
+void TestMarksArePutByTheWidgetsFunctionToo() {
+    World w(kUE427);
+    const DiscoveryResult r = Discover(w.arena, w.arena.module, w.arena);
+    CHECK(r.found.has_value());
+    if (!r.found) return;
+    const Reflection refl(r.found->objects, r.found->layout);
+    const panel::Crossings all = panel::CrossingsOf(r.found->objects, refl, w.arena, w.arena.module);
+    CHECK(all.puts.contains(w.obj["ProjectWorldLocationToScreen"]));
+    CHECK(all.puts.contains(w.obj["ProjectWorldLocationToWidgetPosition"]));
+    CHECK(!all.puts.contains(w.obj["DeprojectScreenPositionToWorld"]));
+    CHECK(all.picks.contains(w.obj["DeprojectScreenPositionToWorld"]));
+    CHECK(!all.picks.contains(w.obj["readsParameters"]) && !all.puts.contains(w.obj["readsParameters"]));
+    CHECK(all.shared.contains(w.obj["readsParameters"]));
 }
 
 // A game's own PlayerController class with no class default yet when the
@@ -5045,6 +5078,7 @@ int main() {
     Run("TestGeneration", [&] { TestGeneration(kCasePreserving); });
     Run("TestClassDefaultNotYetCreated", [] { TestClassDefaultNotYetCreated(); });
     Run("TestNativeFunctionsNotYetMade", [] { TestNativeFunctionsNotYetMade(); });
+    Run("TestMarksArePutByTheWidgetsFunctionToo", [] { TestMarksArePutByTheWidgetsFunctionToo(); });
     Run("TestViewPointMadeAfterAttach", [] { TestViewPointMadeAfterAttach(); });
     Run("TestBaseVirtual", [] { TestBaseVirtual(); });
     Run("TestQwordScanSkipsUnreadablePage", [] { TestQwordScanSkipsUnreadablePage(); });

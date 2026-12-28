@@ -147,6 +147,11 @@ hide_components = [
 [stereo]
 eye_by_eye = true
 
+# The markers over things in the world are placed before the draw, by one of the game's two WorldToViewport (0x337b980, 0x34dac90)
+# that runs the engine's WidgetLayoutLibrary:ProjectWorldLocationToWidgetPosition (0x52e16e0).
+[vr]
+marks_before_draw = true
+
 # Not set:
 # - [[follow]] for Lumos: the light is BP_LumosSpell / ALumosSpellTool, and
 #   companions cast Lumos too (ULumosScalabilitySettingsRuleIsCompanion), so the

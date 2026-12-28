@@ -158,7 +158,7 @@ add_custom_command(TARGET UniversalHeadTracking.Unreal POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.Unreal>/manifest.toml)
 
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-    add_executable(uht_unreal_tests tests/discovery_tests.cpp src/headset_effects.cpp src/view_settings.cpp src/scope_capture.cpp)
+    add_executable(uht_unreal_tests tests/discovery_tests.cpp src/panel_view.cpp src/headset_effects.cpp src/view_settings.cpp src/scope_capture.cpp)
     target_include_directories(uht_unreal_tests PRIVATE ${CORE_DIR}/include)
     target_link_libraries(uht_unreal_tests PRIVATE uht_unreal_discovery)
     target_compile_definitions(uht_unreal_tests PRIVATE UHT_PROFILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/profiles")

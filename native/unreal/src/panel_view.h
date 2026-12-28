@@ -25,6 +25,16 @@
 // those, so a profile has to say so ([vr] marks_before_draw).
 namespace uht::panel {
 
+// The code of the engine's natives that go between the screen and the world.
+struct Crossings {
+    // Those that pick through the screen, and those that put a point of the world on it.
+    std::unordered_set<std::uintptr_t> picks, puts;
+    // What both kinds call, as every native does, to read what it is given.
+    std::unordered_set<std::uintptr_t> shared;
+};
+Crossings CrossingsOf(const ::cameraunlock::unreal::Objects& objects, const ::cameraunlock::unreal::Reflection& refl,
+                      const ::cameraunlock::memory::CodeMap& code, const ::cameraunlock::memory::ModuleMap& module);
+
 class PanelView {
 public:
     // `late` is [vr] marks_late. `code` must outlive it. Throws when the engine's functions that pick through the screen are not found.
