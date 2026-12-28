@@ -99,6 +99,7 @@ public:
         if (found.history) histories_.emplace(*found.history, base);
         if (found.movies) movies_.emplace(*found.movies, base);
         if (found.lightGrids) lightGrids_.emplace(*found.lightGrids, base);
+        if (found.lightShafts) lightShafts_.emplace(*found.lightShafts, base);
     }
 
     // A few times a second, on a thread of ours.
@@ -235,6 +236,7 @@ private:
     std::array<std::vector<std::uint8_t>, 2> kept_;
     std::optional<Histories> histories_;
     std::optional<LightGrids> lightGrids_;
+    std::optional<LightShafts> lightShafts_;
     struct Told {
         bool isSafe;
         std::uint32_t with;
@@ -525,15 +527,17 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     if (begin_ && drawn.at) BeginAgain();
     const bool own = histories_ && histories_->OverView();
     if (own) histories_->Before(nullptr, eye, device_.Get(), context_);
-    if (lightGrids_ && eye == 1) {
+    const auto ownLight = [&](auto& light) {
+        if (!light || eye != 1) return;
         try {
-            lightGrids_->Before(device_.Get(), context_);
+            light->Before(device_.Get(), context_);
         } catch (const std::exception& e) {
-            lightGrids_->After();
-            lightGrids_.reset();
+            light->After();
+            light.reset();
             log::Line("3d: the right eye has no volumetric light of its own (%s), so shafts of light mix the two eyes; turn it off in the game", e.what());
         }
-    }
+    };
+    ownLight(lightGrids_), ownLight(lightShafts_);
     reached_ = true;
     (eye == 0 ? holder_ : teller_) = GetCurrentThreadId();
     drawOriginal(self, marker);
@@ -542,6 +546,7 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     // What the second had no cause to tell again, of something that is done once a frame.
     if (eye == 1) TellHeld();
     if (lightGrids_) lightGrids_->After();
+    if (lightShafts_) lightShafts_->After();
     if (own) histories_->After(nullptr, eye);
     KeepViews(eye);
     ArmsBack();
@@ -551,6 +556,7 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
 void Eyes::PutBack(const Camera& camera) {
     edges_ = nullptr;
     if (lightGrids_) lightGrids_->After();
+    if (lightShafts_) lightShafts_->After();
     if (histories_) histories_->PutBack();
     ArmsBack();
     // A flat frame after this one starts from the left eye's, whose pictures are the engine's own.

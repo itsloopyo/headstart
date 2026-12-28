@@ -4681,6 +4681,11 @@ void InstalledGame(std::string entry) {
             CHECK(step("what draws the HUD", [&] { return code::FindHudCalls(img, an, eyes.finish, hud, fail); }));
             CHECK((hud.at == std::vector<std::uint32_t>{0x3E62280, 0x3E62270, 0x3E62278}));
             read("the number of the target the HUD goes on at", hud.target, 0x3E62240);
+            code::LightShafts shafts;
+            CHECK(step("the library that draws volumetric light", [&] { return code::FindLightShafts(img, an, shafts, fail); }));
+            read("its context at", shafts.context, 0x3E71388);
+            read("its version", shafts.version, 0x10002);
+            read("its function that opens one at", shafts.open, 0x2440118);
             code::ScreenSize screen;
             CHECK(step("how the window's size is taken on", [&] { return code::FindScreenSize(img, an, eyes.frame, screen, fail); }));
             read("a frame started at", screen.frame, 0x1818300);

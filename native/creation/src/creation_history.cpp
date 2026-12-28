@@ -176,4 +176,23 @@ void LightGrids::After() {
 
 void LightGrids::LetGo() { twins_ = {}; }
 
+LightShafts::LightShafts(const code::LightShafts& found, std::uintptr_t base)
+    : open_(*reinterpret_cast<const OpenFn*>(base + found.open)), version_(found.version),
+      at_(reinterpret_cast<void**>(base + found.context)) {}
+
+void LightShafts::Before(ID3D11Device* device, ID3D11DeviceContext*) {
+    if (!*at_) return;
+    if (!own_) {
+        void* made = nullptr;
+        if (const int status = open_(version_, &made, device, 0, nullptr); status != 0 || !made)
+            throw std::runtime_error("GFSDK_GodraysLib gave no second context (" + std::to_string(status) + ")");
+        own_ = made;
+    }
+    engines_ = std::exchange(*at_, own_);
+}
+
+void LightShafts::After() {
+    if (engines_) *at_ = std::exchange(engines_, nullptr);
+}
+
 }  // namespace uht::creation

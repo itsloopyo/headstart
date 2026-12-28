@@ -789,6 +789,14 @@ bool FindDrawSignals(const Image& img, const Analysis& an, std::uint32_t draw, D
 // and its two views. The function that makes them names each for Direct3D, and hands a third one the renderer and a number.
 bool FindLightGrids(const Image& img, const Analysis& an, std::array<std::uint32_t, 2>& out, Fail& fail);
 
+// Fallout 4's volumetric light is a library's of NVIDIA's, GFSDK_GodraysLib, whose context mixes each picture with the last one
+// it made. The engine opens one, status(uint version, void** context, ID3D11Device*, uint flags, void* memory), and keeps it in
+// a global. `open` is where the exe has the address of the library's function.
+struct LightShafts {
+    std::uint32_t open = 0, context = 0, version = 0;
+};
+bool FindLightShafts(const Image& img, const Analysis& an, LightShafts& out, Fail& fail);
+
 // The byte of the setting that holds the game to 60 frames a second, bLockFramerate:Display. Skyrim's, which waits for it
 // ahead of each Present.
 bool FindFrameLock(const Image& img, const Analysis& an, std::uint32_t& out, Fail& fail);

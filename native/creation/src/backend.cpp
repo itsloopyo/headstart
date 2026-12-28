@@ -650,13 +650,16 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
         log::Line("3d: temporal anti-aliasing is drawn by RVA 0x%X (0 where that does not matter), it keeps %zu pictures, and the renderer's targets are at RVA 0x%X",
                   h.draw, h.targets.size(), h.table);
     }
-    std::string noGrids;
-    code::Fail gridsFail(noGrids);
+    std::string noGrids, noShafts;
+    code::Fail gridsFail(noGrids), shaftsFail(noShafts);
     if (std::array<std::uint32_t, 2> grids; code::FindLightGrids(img, an, grids, gridsFail)) {
         f.lightGrids = grids;
         log::Line("3d: volumetric light adds up in the grids at RVA 0x%X and 0x%X", grids[0], grids[1]);
+    } else if (code::LightShafts shafts; code::FindLightShafts(img, an, shafts, shaftsFail)) {
+        f.lightShafts = shafts;
+        log::Line("3d: volumetric light is drawn by GFSDK_GodraysLib, whose context is at RVA 0x%X", shafts.context);
     } else {
-        log::Line("3d: volumetric light, if the game has it, mixes the two eyes: %s", noGrids.c_str());
+        log::Line("3d: volumetric light, if the game has it, mixes the two eyes: %s; %s", noGrids.c_str(), noShafts.c_str());
     }
     if (f.history && code::SameTargets(f.screen, *f.history)) {
         log::Line("vr: the renderer has %u targets, read from 0x%llX on, and %u pictures and views of depth buffers and cube maps from 0x%llX on",

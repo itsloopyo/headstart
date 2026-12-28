@@ -711,6 +711,48 @@ void TestEachEyeHasItsOwnVolumetricLight() {
     CHECK(entries[0][0] == texture.Get());
 }
 
+int g_opened = 0;
+int FakeOpen(unsigned version, void** context, ID3D11Device* device, unsigned, void*) {
+    CHECK(version == 7 && device == g_device.Get());
+    *context = &g_opened;
+    return g_opened++ < 0 ? -1 : 0;
+}
+
+void TestTheRightEyeHasALightContextOfItsOwn() {
+    int engines = 0;
+    struct {
+        void* open = reinterpret_cast<void*>(&FakeOpen);
+        void* context = nullptr;
+    } exe;
+    code::LightShafts found;
+    found.open = 8, found.context = 16, found.version = 7;
+    LightShafts light(found, reinterpret_cast<std::uintptr_t>(&exe) - 8);
+    // None while the game's volumetric light is off.
+    light.Before(g_device.Get(), g_context.Get());
+    light.After();
+    CHECK(g_opened == 0 && !exe.context);
+    exe.context = &engines;
+    for (int i = 0; i < 2; ++i) {
+        light.Before(g_device.Get(), g_context.Get());
+        CHECK(g_opened == 1 && exe.context == &g_opened);
+        light.After();
+        CHECK(exe.context == &engines);
+        light.After();
+        CHECK(exe.context == &engines);
+    }
+    // Refused, the engine keeps its own.
+    LightShafts refused(found, reinterpret_cast<std::uintptr_t>(&exe) - 8);
+    g_opened = -5;
+    bool threw = false;
+    try {
+        refused.Before(g_device.Get(), g_context.Get());
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    refused.After();
+    CHECK(threw && exe.context == &engines);
+}
+
 void TestTheSkysRootMovesWithTheEye() {
     for (const Storage s : {Storage::Packed, Storage::Padded}) {
         std::array<float, 16> t;
@@ -746,6 +788,7 @@ int main() {
     test::Run("depth buffers after a gap and cube maps are let go of as the size changes", TestDepthBuffersAfterAGapAreLetGoOf);
     test::Run("the window's picture and one that somebody has are left alone as the size changes", TestTheWindowsPictureIsFreeAsItsSizeChanges);
     test::Run("each eye has its own volumetric light", TestEachEyeHasItsOwnVolumetricLight);
+    test::Run("the right eye has a light context of its own", TestTheRightEyeHasALightContextOfItsOwn);
     test::Run("an update has room for what the engine writes", TestAnUpdateHasRoomForWhatTheEngineWrites);
     test::Run("the sky's root moves with the eye", TestTheSkysRootMovesWithTheEye);
     test::Run("the game draws at the headset's size", TestTheGameDrawsAtTheHeadsetsSize);

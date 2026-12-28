@@ -92,4 +92,24 @@ private:
     std::array<bool, 2> swapped_{};
 };
 
+// A context of its own for the right eye in the library that Fallout 4's volumetric light is drawn by, which mixes each picture
+// with the context's last one. The engine's is the left eye's. The thread that draws only.
+class LightShafts {
+public:
+    LightShafts(const code::LightShafts& found, std::uintptr_t base);
+
+    // Around the drawing of the right eye's view. Throws std::runtime_error when the library refuses a context.
+    void Before(ID3D11Device* device, ID3D11DeviceContext* context);
+    void After();
+
+private:
+    using OpenFn = int (*)(unsigned version, void** context, ID3D11Device* device, unsigned flags, void* memory);
+    const OpenFn open_;
+    const unsigned version_;
+    void** const at_;
+    // Kept for as long as the game runs: closing a context takes down what the library has for all of them.
+    void* own_ = nullptr;
+    void* engines_ = nullptr;
+};
+
 }  // namespace uht::creation

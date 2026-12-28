@@ -50,7 +50,8 @@ struct Found {
     std::optional<code::HudCalls> hud;
     std::optional<code::History> history;
     std::string noHistory;
-    std::optional<std::array<std::uint32_t, 2>> lightGrids;  // none where the game's light keeps nothing
+    std::optional<std::array<std::uint32_t, 2>> lightGrids;  // Skyrim's volumetric light
+    std::optional<code::LightShafts> lightShafts;            // Fallout 4's
     code::ScreenSize screen;
     std::optional<code::MovieViews> movies;
     std::uint32_t frameLock = 0;  // 0 where the game has none

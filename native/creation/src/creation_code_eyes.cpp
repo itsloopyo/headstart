@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -182,6 +184,49 @@ bool FindFrameLock(const Image& img, const Analysis& an, std::uint32_t& out, Fai
     std::uint32_t setting = 0;
     if (!SettingObject(img, an, "bLockFramerate:Display", setting, fail)) return false;
     out = setting + 8;
+    return true;
+}
+
+namespace {
+
+// Where the exe has the address of the one function it imports whose name starts so, 0 for none.
+std::uint32_t Import(const Image& img, const std::string& start) {
+    constexpr std::uint32_t kDescriptor = 20, kNames = 0, kLibrary = 12, kAddresses = 16;
+    for (std::uint32_t at = img.Imports().rva; img.Imports().size && img.Has(at, kDescriptor) && img.U32(at + kLibrary); at += kDescriptor) {
+        const std::uint32_t names = img.U32(at + kNames), addresses = img.U32(at + kAddresses);
+        for (std::uint32_t i = 0; names && img.Has(names + i, 8) && img.U64(names + i); i += 8) {
+            const std::uint64_t name = img.U64(names + i) + 2;  // past the hint; by number, the top bit is set
+            if (img.Has(name, start.size()) && std::memcmp(img.At(static_cast<std::uint32_t>(name)), start.data(), start.size()) == 0) return addresses + i;
+        }
+    }
+    return 0;
+}
+
+}  // namespace
+
+bool FindLightShafts(const Image& img, const Analysis& an, LightShafts& out, Fail& fail) {
+    LightShafts s;
+    s.open = Import(img, "?GFSDK_GodraysLib_OpenDX@@");
+    if (!s.open) return fail("two eyes: the game does not use GFSDK_GodraysLib");
+    std::set<std::pair<std::uint32_t, std::uint32_t>> found;
+    for (const cameraunlock::memory::x64::Ref& r : an.RipTo(s.open)) {
+        const std::uint32_t fn = an.PrimaryOf(r.site);
+        if (!fn) continue;
+        std::uint32_t version = 0, context = 0;
+        for (const Insn& in : an.Function(fn)) {
+            if (in.map == 0 && in.opcode == 0xB8 + kRcx && !in.rex_b) version = static_cast<std::uint32_t>(in.imm);
+            if (insn::IsLea(in, kRdx) && in.IsRipRelative()) context = in.RipTarget();
+            if (in.map != 0 || in.opcode != 0xFF || (in.reg & 7) != 2 || !in.IsRipRelative() || in.RipTarget() != s.open) {
+                if (insn::IsCall(in) || IsIndirectCall(in)) version = context = 0;
+                continue;
+            }
+            if (version && img.Data().Contains(context, 8)) found.insert({version, context});
+            break;
+        }
+    }
+    if (found.size() != 1) return fail("two eyes: expected one place that opens GFSDK_GodraysLib, found %zu", found.size());
+    std::tie(s.version, s.context) = *found.begin();
+    out = s;
     return true;
 }
 
