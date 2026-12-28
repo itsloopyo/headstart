@@ -511,7 +511,8 @@ void TestGlassProfile() {
     const auto plain = GlassOf(scoped), camera = GlassOf(scoped + "glass_cross = false\nglass_least = 1.14\n");
     CHECK(plain.glass == std::vector<std::string>({"player.scoped", "player.aims"}) && plain.glassCross && plain.glassLeast == uht::vr::Zoom::kGoes);
     CHECK(!camera.glassCross && camera.glassLeast == 1.14);
-    for (const char* bad : {"glass_cross = false\n", "glass_least = 1.14\n", "glass = 3\n", "glass = [\"player.a\"]\nglass_least = 1.16\n", "glass = [\"player.a\"]\nglass_least = 1.0\n"})
+    CHECK(plain.glassFrom == uht::vr::Zoom::kComes && GlassOf(scoped + "glass_from = 2\n").glassFrom == 2);
+    for (const char* bad : {"glass_cross = false\n", "glass_least = 1.14\n", "glass_from = 2\n", "glass = [\"player.a\"]\nglass_from = 1.1\n", "glass = [\"player.a\"]\nglass_from = 11\n", "glass = 3\n", "glass = [\"player.a\"]\nglass_least = 1.16\n", "glass = [\"player.a\"]\nglass_least = 1.0\n"})
         CHECK(Throws([&] { GlassOf(bad); }));
 }
 

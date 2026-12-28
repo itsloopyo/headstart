@@ -5873,7 +5873,7 @@ void* EyeView(std::uintptr_t player, const ue3::Stereo::Calc& calc, float* locat
 // camera's own view in it. The head never steers that.
 void LookThroughGlass(const Roots& roots, const Vec3& clean, const cu::FRotator& faces, double cmPerMetre) {
     const bool aiming = g.profile.ads && AnyTruthy(g.profile.ads->aiming, roots);
-    const double times = g_vrZoom.Update(g_gameFovDeg, AllTruthy(g.profile.vr.glass, roots), aiming, NowMs(), 0, g.profile.vr.glassLeast);
+    const double times = g_vrZoom.Update(g_gameFovDeg, AllTruthy(g.profile.vr.glass, roots), aiming, NowMs(), 0, g.profile.vr.glassLeast, g.profile.vr.glassFrom);
     if (!g_stereo->KeepsGlass(times > 1)) return;
     const double reach = vr::kFarAimMetres * cmPerMetre;
     auto* const trace = g_vrAimTrace ? &*g_vrAimTrace : g_lean ? &*g_lean : nullptr;

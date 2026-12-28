@@ -1135,6 +1135,10 @@ void TestZoom() {
     };
     CHECK(after(60, 65, uht::vr::Zoom::kGoes) > 1.1 && after(83, 90, uht::vr::Zoom::kGoes) > 1.1);
     CHECK(after(83, 90, 1.14) == 1 && after(82, 90, 1.14) > 1.14);
+    // A game that zooms for plain sights as well: no glass for them, and a scope keeps its own on the way down to the hip.
+    uht::vr::Zoom sights;
+    const auto aims = [&](double fov) { return sights.Update(fov, true, true, 0, 90, uht::vr::Zoom::kGoes, 2); };
+    CHECK(aims(60) == 1 && aims(25) > 4 && aims(60) > 1.7 && aims(89) == 1 && aims(60) == 1);
 
     // A zoom that rests at the edge, a quarter of a degree to and fro, puts the glass up or away once at most.
     for (const double goes : {uht::vr::Zoom::kGoes, 1.14})
