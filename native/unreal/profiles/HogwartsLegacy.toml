@@ -18,6 +18,8 @@ name = "Hogwarts Legacy"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 990080, read 2026-12-03)"
 exe = "HogwartsLegacy.exe"
 steam = 990080
+# Both eyes' pictures captured in play on 2026-12-28, in 3D and in VR.
+seen_in = ["3d", "vr"]
 # Single player only. No EasyAntiCheat or BattlEye folder beside the game, and
 # the exe names no anti-cheat (searched in ASCII and UTF-16; its "VAC banned"
 # and bVACEnabled are the engine's OnlineSubsystemSteam strings). The store
