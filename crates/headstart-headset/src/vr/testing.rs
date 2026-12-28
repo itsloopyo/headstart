@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openxr::sys::platform::LUID as XrLuid;
 use openxr::sys::{self, pfn, Handle};
@@ -118,6 +118,8 @@ pub struct Script {
     /// From one frame to the next, in nanoseconds.
     pub period: i64,
     pub should_render: bool,
+    /// A frame handed in this long after it was let go of is missed, and the time of the next is one more frame on.
+    pub late_after: Option<Duration>,
     /// Nothing comes back from waiting for a frame.
     pub hangs: bool,
     /// HeadStart is kept waiting for a swapchain's image, with nothing copied into it yet.
@@ -156,6 +158,9 @@ struct Kept {
     wants: bool,
     waited: Option<i64>,
     begun: Option<i64>,
+    /// When the frame at hand was let go of, and whether the last was handed in too late.
+    let_go: Option<Instant>,
+    missed: bool,
     device: Option<ID3D11Device>,
     handles: u64,
     alive: BTreeMap<u64, &'static str>,
@@ -211,6 +216,7 @@ impl Default for Runtime {
             size: (16, 12),
             period: 10_000_000,
             should_render: true,
+            late_after: None,
             hangs: false,
             stops: false,
             looks: true,
@@ -826,7 +832,8 @@ unsafe extern "system" fn wait_frame(_: sys::Session, _: *const sys::FrameWaitIn
         // As a headset would, if a quick one.
         None => s = inner.moved.wait_timeout(s, Duration::from_millis(1)).unwrap().0,
     }
-    s.kept.now += s.period;
+    s.kept.now += s.period * if std::mem::take(&mut s.kept.missed) { 2 } else { 1 };
+    s.kept.let_go = Some(Instant::now());
     s.kept.wants = s.should_render && !s.kept.left_us;
     let now = s.kept.now;
     if s.kept.waited.replace(now).is_some() {
@@ -871,6 +878,7 @@ unsafe extern "system" fn end_frame(_: sys::Session, info: *const sys::FrameEndI
     if !s.kept.wants && info.layer_count != 0 {
         s.kept.wrong.push("a frame that will not be seen has something in it".into());
     }
+    s.kept.missed = s.late_after.is_some_and(|most| s.kept.let_go.unwrap().elapsed() > most);
     let (looks, wrong) = (s.looks, s.kept.wrong.len());
     let layers = (0..info.layer_count as usize).filter_map(|i| s.kept.layer(unsafe { *info.layers.add(i) }, looks)).collect();
     s.kept.frames.push(Frame { time: info.display_time, layers });

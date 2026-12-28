@@ -8,6 +8,7 @@
 
 mod gpu;
 mod notice;
+mod pace;
 mod panel;
 pub mod pose;
 mod session;

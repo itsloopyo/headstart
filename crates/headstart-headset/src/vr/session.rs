@@ -19,6 +19,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
 use super::gpu::Gpu;
 use super::notice;
+use super::pace::{Tally, Wait};
 use super::panel::{Panel, Way};
 use super::share::{self, Eye, Shared, View, ViewBlock};
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
@@ -44,15 +45,9 @@ const STILL: i64 = 2_000_000_000;
 const AGAIN: i64 = 1_000_000_000;
 /// How often a picture is looked at again for being the newest before it is left for the next frame.
 const HOLD_TRIES: usize = 8;
-/// How much of the headset's frame a picture that is not there yet is waited for: one part in this many. A game at the
-/// headset's rate whose pictures take about a whole frame, or two, has them done close to the moment they are looked for.
-/// Without the wait, one that comes just too late has the last shown twice, and is thrown away for the one after it. With it, one
-/// that comes in this time is shown at once, and one that comes later is shown in the next frame, as are all after it until one is
-/// early. So what a game wavers by, short of this, does not take it to and fro between the two.
-const AWAITED: u32 = 3;
 /// No headset's frame is longer, whatever its runtime says.
 const LONGEST_FRAME: i64 = 50_000_000;
-/// How often it is looked for meanwhile.
+/// How often a picture is looked for again while it is waited for.
 const AWAIT_EVERY: Duration = Duration::from_micros(250);
 /// A game that has shown nothing new for this many of the headset's frames is not waited for.
 const KEEPS_UP: i64 = 3;
@@ -302,6 +297,11 @@ struct Session<'a> {
     looks: Way,
     seen: BTreeMap<u32, Seen>,
     shown: Option<Shown>,
+    /// When the last frame was seen.
+    last: Option<Time>,
+    wait: Wait,
+    /// Of each game that was shown.
+    tallies: BTreeMap<u32, Tally>,
     /// Since when every picture has been drawn from a View that is not known here.
     unknown: Option<Time>,
     again: Option<Time>,
@@ -313,6 +313,9 @@ impl Drop for Session<'_> {
     fn drop(&mut self) {
         self.views.clear();
         self.unshow();
+        for line in self.tallies.iter().filter_map(|(pid, tally)| tally.said(*pid)) {
+            self.keeper.log(&line);
+        }
     }
 }
 
@@ -370,6 +373,9 @@ impl<'a> Session<'a> {
             looks: Way::default(),
             seen: BTreeMap::new(),
             shown: None,
+            last: None,
+            wait: Wait::new(),
+            tallies: BTreeMap::new(),
             unknown: None,
             again: None,
             refused: None,
@@ -506,6 +512,10 @@ impl<'a> Session<'a> {
 
     fn frame(&mut self) -> Result<(), Ended> {
         let Begun { at, now, period, wanted } = self.begin()?;
+        let step = self.last.replace(now).map_or(period, |last| now.as_nanos() - last.as_nanos());
+        if let Some(line) = self.wait.next(step, period) {
+            self.keeper.log(&line);
+        }
         // Asked for only now, so that what was asked while the runtime waited is in this frame.
         let games = self.keeper.asked();
         self.follow_moves(now);
@@ -513,15 +523,23 @@ impl<'a> Session<'a> {
         self.watch(wanted);
         self.tell(&games);
         let mut newest = self.newest(now, &games);
+        let mut waited = false;
         if wanted && self.located {
-            let until = at + Duration::from_nanos(period as u64) / AWAITED;
+            let until = at + self.wait.most(Duration::from_nanos(period as u64));
             while self.is_to_come(now, period, newest)? && Instant::now() < until {
+                waited = true;
                 std::thread::sleep(AWAIT_EVERY);
                 newest = self.newest(now, &games);
             }
         }
+        self.wait.waited(waited);
         if let Some((pid, newest)) = newest.filter(|_| wanted && self.located) {
+            let before = self.shown.as_ref().map(|s| (s.pid, s.frames));
             self.take(now, pid, newest)?;
+            if self.keeps_up(pid, now, period) {
+                let new = self.shown.as_ref().is_some_and(|s| s.pid == pid && before != Some((pid, s.frames)));
+                self.tallies.entry(pid).or_default().frame(step, newest.both.frames, new);
+            }
         }
         let notice = if newest.is_none() && wanted && self.located && self.visible() { self.tell_player()? } else { None };
         self.end(now, wanted, notice.is_some())?;
@@ -657,10 +675,14 @@ impl<'a> Session<'a> {
         newest
     }
 
+    fn keeps_up(&self, pid: u32, now: Time, period: i64) -> bool {
+        now.as_nanos() - self.seen[&pid].moved.as_nanos() <= KEEPS_UP * period
+    }
+
     /// The game shown keeps up with the headset, and has no picture yet that can be taken for this frame.
     fn is_to_come(&mut self, now: Time, period: i64, newest: Option<(u32, Shared)>) -> Result<bool, Ended> {
         let (Some(shown), Some((pid, newest))) = (&self.shown, newest) else { return Ok(false) };
-        if shown.pid != pid || now.as_nanos() - self.seen[&pid].moved.as_nanos() > KEEPS_UP * period {
+        if shown.pid != pid || !self.keeps_up(pid, now, period) {
             return Ok(false);
         }
         Ok(shown.frames == newest.both.frames || !self.gpu.copies_done().map_err(Ended::Lost)?)

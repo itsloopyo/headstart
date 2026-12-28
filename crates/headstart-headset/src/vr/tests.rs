@@ -659,6 +659,8 @@ fn a_centre_moved_no_one_knows_where_and_told_of_late_leaves_no_older_picture_up
 
 /// How many of `frames` of the headset's have a new picture of a game that makes one for each, done `takes` frames of the
 /// headset after it was told where the head is, give or take half of `wavers`.
+///
+/// The log says of it what was shown, and not what was made.
 fn new_ones_shown(frames: usize, takes: f64, wavers: f64) -> usize {
     // Slower than any headset's, so that a busy PC's own lateness is small beside it.
     const FRAME: Duration = Duration::from_millis(40);
@@ -688,7 +690,12 @@ fn new_ones_shown(frames: usize, takes: f64, wavers: f64) -> usize {
         let wavers = wavers * ((i as f64 * 0.618_034).fract() - 0.5);
         on_the_way.push_back((next + FRAME.mul_f64(takes + wavers), last));
     }
+    let lines = rig.lines.clone();
     rig.end();
+    let said = lines.lock().unwrap().iter().find(|l| l.contains("new pictures a second shown in the headset")).cloned().expect("the log has a summary");
+    let shown: f64 = said.split(" had ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+    // Of 25 frames a second. The few before the game kept time are in it too.
+    assert!((shown / 25.0 - new as f64 / frames as f64).abs() < 0.06, "{new} of {frames}: {said}");
     new
 }
 
@@ -701,6 +708,21 @@ fn a_game_whose_pictures_are_done_about_when_they_are_looked_for_has_each_shown_
         let shown: Vec<usize> = std::iter::repeat_with(|| new_ones_shown(100, takes, 0.27)).take(3).take_while(|n| *n < 98).collect();
         assert!(shown.len() < 3, "of 100 frames, with pictures that take {takes}: {shown:?}");
     }
+}
+
+/// A headset for which a frame that waited a third of it is too late, and one that waited a sixth is not.
+#[test]
+fn a_picture_is_waited_for_less_where_the_headset_misses_frames_for_it() {
+    let mut rig = Rig::with(|s| (s.period, s.late_after) = (45_000_000, Some(Duration::from_millis(13))));
+    // Half as fast as the headset, so that it is waited for in every second frame.
+    for _ in 0..12 {
+        let view = rig.look(Posef::IDENTITY);
+        rig.draw(view.id);
+        rig.headset.frame();
+    }
+    assert_eq!(rig.said("from now on that takes at most a 6th of a frame"), 1);
+    assert_eq!(rig.said("a 12th"), 0);
+    rig.end();
 }
 
 #[test]
