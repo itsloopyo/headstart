@@ -40,6 +40,7 @@ using ResizeBuffersFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT,
 
 void* const* g_own = nullptr;
 std::array<UINT, 2> g_size{};
+HRESULT g_resized = S_OK;
 
 HRESULT STDMETHODCALLTYPE GetDesc(IDXGISwapChain* swap, DXGI_SWAP_CHAIN_DESC* desc) {
     const HRESULT hr = reinterpret_cast<GetDescFn>(g_own[kGetDesc])(swap, desc);
@@ -51,7 +52,7 @@ HRESULT STDMETHODCALLTYPE GetDesc(IDXGISwapChain* swap, DXGI_SWAP_CHAIN_DESC* de
 
 HRESULT STDMETHODCALLTYPE ResizeBuffers(IDXGISwapChain* swap, UINT count, UINT width, UINT height, DXGI_FORMAT format, UINT flags) {
     if (width == 0 && height == 0) width = g_size[0], height = g_size[1];
-    return reinterpret_cast<ResizeBuffersFn>(g_own[kResizeBuffers])(swap, count, width, height, format, flags);
+    return g_resized = reinterpret_cast<ResizeBuffersFn>(g_own[kResizeBuffers])(swap, count, width, height, format, flags);
 }
 
 }  // namespace
@@ -143,6 +144,7 @@ std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original)
         auto* const drawnAt = reinterpret_cast<std::uint32_t*>(at + found_.windowAt);
         const std::array<std::uint32_t, 2> was{drawnAt[0], drawnAt[1]};
         changed_ = true;
+        g_resized = S_OK;
         // No window is of this size, so the engine finds that it has changed.
         drawnAt[0] = drawnAt[1] = 0;
         {
@@ -159,7 +161,8 @@ std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original)
         drawn_ = now, window_ = windows;
         if (want_ != Size{} && now != want_) {
             refused_ = std::exchange(want_, have_);
-            log::Line("vr: the game could not be made to draw at %u x %u and goes on at %u x %u", refused_[0], refused_[1], now[0], now[1]);
+            log::Line("vr: the game could not be made to draw at %u x %u and goes on at %u x %u (0x%08lX)", refused_[0], refused_[1], now[0], now[1],
+                      static_cast<unsigned long>(g_resized));
         } else if (want_ == Size{} && now == have_ && now != windows) {
             // It has to come back to its window's at some time, or it would be left at the headset's for good.
             waits_ = kFramesToWait;
