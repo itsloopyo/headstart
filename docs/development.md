@@ -550,6 +550,9 @@ switching it itself.
 On foot the aim moves freely in the view before the view turns with it. While one of these holds, the view turns
 with the camera all the way, or the vehicle would stay to one side of the player. It goes on for a second of game time
 after the last of them ends in play, as the game may still be turning its camera back.
+`ground` (Mono games only) is a path to a component of what the player stands on or rides, for a game that turns the player with it,
+as a planet or a ship. The view turns as much. Without it the aim drifts to one side of the view as the ground turns. A path
+that reads null is no ground, as in a jump, and a change from one body to another turns nothing by itself.
 
 In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the player
 out of a game where it can't be right. Inside the game a dot under 1 degree wide takes the crosshair's place.

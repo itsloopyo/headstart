@@ -34,6 +34,8 @@ int Look(std::uint8_t next, std::uint8_t centred, frames::Seen* seen) { return f
 
 void LevelOf(const Quaternion* camera, const Vector3* up, int hasAim, Quaternion* level) { *level = frames::Body(*camera, *up, hasAim != 0); }
 
+void Stand(int ground, const Quaternion* turned) { frames::Stand(ground, *turned); }
+
 void Place(int eye, const Vector3* from, const Quaternion* level, const Vector3* lean, float scale, Placed* placed) {
     *placed = frames::Place(eye, *from, *level, *lean, scale);
 }
@@ -78,6 +80,7 @@ void Register(const mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Start", reinterpret_cast<const void*>(&Start));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Look", reinterpret_cast<const void*>(&Look));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::LevelOf", reinterpret_cast<const void*>(&LevelOf));
+    api.add_internal_call("UniversalHeadTracking.Unity.Vr::Stand", reinterpret_cast<const void*>(&Stand));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Place", reinterpret_cast<const void*>(&Place));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Projection", reinterpret_cast<const void*>(&Projection));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::FieldOfView", reinterpret_cast<const void*>(&FieldOfView));

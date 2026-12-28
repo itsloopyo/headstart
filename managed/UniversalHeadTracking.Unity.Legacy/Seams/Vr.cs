@@ -41,5 +41,7 @@ namespace UniversalHeadTracking.Unity
         public void BeforeCamera() => throw new NotSupportedException();
         public static string RefusePipeline(string name) => throw new NotSupportedException();
         public static Quaternion Level(Quaternion camera, Vector3 up, bool hasAim) => throw new NotSupportedException();
+
+        public static void StandOn(Transform ground) { }
     }
 }

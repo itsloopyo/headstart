@@ -74,6 +74,7 @@ D3D_DRIVER_TYPE g_bridgeOn = D3D_DRIVER_TYPE_HARDWARE;
 // The main thread's.
 Frame g_frame;
 Vector3 g_bodyForward{};
+vr::Ground g_ground;
 vr::AimLimits g_aimLimits;
 Vector3 g_aimFrom{};
 float g_aimScale = 1;
@@ -320,6 +321,11 @@ int Look(bool next, bool centred, Seen* seen) {
 
 Quaternion Body(const Quaternion& camera, const Vector3& up, bool hasAim) {
     return Level(camera, up, g_aimLimits, hasAim ? g_bodyForward : Vector3{});
+}
+
+void Stand(std::int64_t ground, const Quaternion& turned) {
+    const vr::Vec to = g_ground.Turn({g_bodyForward.x, g_bodyForward.y, g_bodyForward.z}, ground, {turned.x, turned.y, turned.z, turned.w});
+    g_bodyForward = {to[0], to[1], to[2]};
 }
 
 Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector3& lean, float scale) {

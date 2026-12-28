@@ -91,6 +91,9 @@ carried = [
     "PlayerState.IsGrabbedByGhost()",
     "OWInput.IsInputMode(\"StationaryProbeLauncher\")",
 ]
+# PlayerCharacterController.UpdateTurning turns the player with the body they stand on. Timber Hearth's own turn moved the aim 8
+# degrees a minute to one side of a player who stood still (rig, 2026-12-28). Null in the air, where the game lets the turn die away.
+ground = "Locator.GetPlayerController().GetGroundBody()"
 
 # Map markers and fog-light glare project through Camera.WorldToScreenPoint
 # (MapMarker, FogLight); interaction and the translator ray read the transform,

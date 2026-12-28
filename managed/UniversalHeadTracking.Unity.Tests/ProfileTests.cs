@@ -201,6 +201,8 @@ else_main = true
             Assert.Empty(Profile.Parse("schema = 1\n[vr]\nup = \"world\"\n", "v.toml").Vr.Carried);
             Assert.Equal("Game.Player.IsPiloting()", Assert.Single(Profile.Parse("schema = 1\n[vr]\ncarried = [\"Game.Player.IsPiloting()\"]\n", "v.toml").Vr.Carried).ToString());
             Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[vr]\ncarried = true\n", "v.toml"));
+            Assert.Null(Profile.Parse("schema = 1\n[vr]\nup = \"world\"\n", "v.toml").Vr.Ground);
+            Assert.Equal("Game.Player.GetGround()", Profile.Parse("schema = 1\n[vr]\nground = \"Game.Player.GetGround()\"\n", "v.toml").Vr.Ground.ToString());
         }
 
         [Fact]

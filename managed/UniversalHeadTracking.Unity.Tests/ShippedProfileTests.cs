@@ -43,6 +43,11 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Equal(new[] { "PlayerState.AtFlightConsole()", "PlayerState.UsingShipComputer()", "PlayerState.IsPlayerCameraLockingOn()", "PlayerState.IsGrabbedByGhost()", "OWInput.IsInputMode(\"StationaryProbeLauncher\")" },
                 FirstPersonHoldTests.Shipped("OuterWilds.toml").Vr.Carried.ConvertAll(p => p.ToString()));
 
+        // Timber Hearth turned the aim 8 degrees a minute out of the middle of the view (2026-12-28).
+        [Fact]
+        public void Outer_Wilds_view_turns_with_the_planet_under_the_player() =>
+            Assert.Equal("Locator.GetPlayerController().GetGroundBody()", FirstPersonHoldTests.Shipped("OuterWilds.toml").Vr.Ground.ToString());
+
         [Fact]
         public void Every_shipped_profile_parses_and_names_its_exe()
         {

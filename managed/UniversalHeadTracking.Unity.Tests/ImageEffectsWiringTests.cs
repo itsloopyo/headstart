@@ -87,6 +87,9 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Contains("catch (Exception e)", Method("Host.Vr.cs", "bool VrCarried("));
             Assert.Contains("_rig.InsideCarried = _rig.Inside && _carriedHold.Holds(VrCarried(), Time.time);", Method("Host.Frame.cs", "void Frame("));
             Assert.Contains("_carriedHold = new CarriedHold(1f);", Source("Host.Vr.cs"));
+            Assert.Contains("if (_profile.Vr.Ground != null) Vr.StandOn(_rig.Inside ? VrGround() : null);", Method("Host.Frame.cs", "void Frame("));
+            // In a jump there is no ground, which is no fault to log.
+            Assert.Contains("if (v.Status == PathStatus.Null) return null;", Method("Host.Vr.cs", "Transform VrGround("));
         }
 
         // The Forest crashed as it closed from full screen (2026-12-27): native/unity/src/quit.h.

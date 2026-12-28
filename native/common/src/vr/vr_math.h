@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <numbers>
 
 // What an engine needs to draw one eye, apart from any engine.
@@ -93,6 +94,24 @@ inline Quat Level(const Quat& q, std::size_t up, AimLimits limits = {}, const Ve
     level[up] = std::sin(half);
     return level;
 }
+
+// What the player stands on or rides, which turns them with it: the way their body faces turns as much.
+class Ground {
+public:
+    // `heading` once the body `id` is turned to `now`, from where it was in the call before. 0 is no body. One that was
+    // not under the player in the call before turns nothing yet.
+    Vec Turn(const Vec& heading, std::int64_t id, const Quat& now) {
+        const bool same = id != 0 && id == id_;
+        const Quat back{-was_[0], -was_[1], -was_[2], was_[3]};
+        id_ = id;
+        was_ = now;
+        return same ? Turned(now, Turned(back, heading)) : heading;
+    }
+
+private:
+    std::int64_t id_ = 0;
+    Quat was_{};
+};
 
 // Where an eye's picture ends: how far to each side it reaches one unit ahead of the eye, left and
 // down below zero.

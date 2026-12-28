@@ -522,6 +522,9 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// <summary>carried: while one of these holds the game turns the player's camera itself, as a craft or a cutscene does, and the
         /// view turns all the way with it, and for a second after (CarriedHold).</summary>
         public List<MemberPath> Carried = new List<MemberPath>();
+        /// <summary>ground: a path to a component of what the player stands on or rides, where the game turns the player with it. The
+        /// view turns as much, so it stays with the game's aim. Null without the key.</summary>
+        public MemberPath Ground;
         public MemberPath UpPath;
 
         /// <summary>Whether it is the camera's own up now: also without the key, while a [[camera_yaw]] has the head turn about that.</summary>

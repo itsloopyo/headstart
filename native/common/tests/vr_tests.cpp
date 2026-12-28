@@ -165,6 +165,40 @@ void TestFreeAim() {
     }
 }
 
+void TestGround() {
+    std::printf("-- the ground turns the player's body with it\n");
+    const Vec ahead{0, 0, 1};
+    const auto same = [](const Vec& a, const Vec& b) { return Near(a[0], b[0], 1e-5) && Near(a[1], b[1], 1e-5) && Near(a[2], b[2], 1e-5); };
+    Ground ground;
+    // Nothing turns by the first sight of a body, by a change to another one or back, or by standing on nothing.
+    CHECK(ground.Turn(ahead, 7, About(1, 80)) == ahead);
+    CHECK(ground.Turn(ahead, 8, About(1, 10)) == ahead);
+    CHECK(ground.Turn(ahead, 7, About(1, 85)) == ahead);
+    CHECK(ground.Turn(ahead, 0, About(1, 0)) == ahead && ground.Turn(ahead, 0, About(1, 40)) == ahead);
+    CHECK(ground.Turn(ahead, 7, About(1, 20)) == ahead);
+    // Its own turn, whatever way round it stands and whichever axis it turns about.
+    CHECK(same(ground.Turn(ahead, 7, About(1, 50)), Turned(About(1, 30), ahead)));
+    CHECK(same(ground.Turn(ahead, 7, Times(About(0, 90), About(1, 50))), Turned(About(0, 90), ahead)));
+    // A player whose heading is not known yet does not get one.
+    CHECK(same(ground.Turn({}, 7, About(1, 0)), {}));
+
+    // A planet that turns 0.137 degrees a second under a player who stands still, for a minute at 90 frames a second: the
+    // aim stays in the middle of the view. With no ground under them it goes to the side.
+    const auto aside = [&](std::int64_t id) {
+        Ground planet;
+        Vec heading = ahead;
+        float yaw = 0;
+        for (int i = 0; i <= 60 * 90; ++i) {
+            yaw = 0.137f * static_cast<float>(i) / 90;
+            heading = planet.Turn(heading, id, Times(About(1, yaw), About(0, 63)));
+            heading = Turned(Level(About(1, yaw), 1, {-35 * kDeg, 35 * kDeg}, heading), ahead);
+        }
+        return yaw - std::atan2(heading[0], heading[2]) / kDeg;
+    };
+    CHECK(Near(aside(7), 0, 0.05));
+    CHECK(Near(aside(0), 8.22, 0.01));
+}
+
 void TestProjection() {
     std::printf("-- an eye's projection from its angles\n");
     // As a Quest 3's left eye has them, more to the outside than to the nose.
@@ -1712,6 +1746,7 @@ int main(int argc, char** argv) {
     Run("TestLevel", TestLevel);
     Run("TestAimDepth", TestAimDepth);
     Run("TestFreeAim", TestFreeAim);
+    Run("TestGround", TestGround);
     Run("TestProjection", TestProjection);
     Run("TestSights", TestSights);
     Run("TestTurnedPanel", TestTurnedPanel);

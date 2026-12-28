@@ -637,6 +637,13 @@ namespace UniversalHeadTracking.Unity
             return level;
         }
 
+        /// <summary>Once a frame before Level: the player's body turns with what they stand on or ride, null for nothing.</summary>
+        public static void StandOn(Transform ground)
+        {
+            Quaternion turned = ground != null ? ground.rotation : Quaternion.identity;
+            Stand(ground != null ? ground.GetInstanceID() : 0, ref turned);
+        }
+
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern bool Start(IntPtr texture, bool linear, bool alphaSquared);
 
@@ -647,6 +654,9 @@ namespace UniversalHeadTracking.Unity
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void LevelOf(ref Quaternion camera, ref Vector3 up, int hasAim, out Quaternion level);
+
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern void Stand(int ground, ref Quaternion turned);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void Place(int eye, ref Vector3 from, ref Quaternion level, ref Vector3 lean, float scale, out Eye placed);

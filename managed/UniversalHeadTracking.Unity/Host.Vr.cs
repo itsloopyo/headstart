@@ -208,6 +208,26 @@ namespace UniversalHeadTracking.Unity
             return false;
         }
 
+        // Null while the player stands on nothing, as in a jump.
+        private Transform VrGround()
+        {
+            string why;
+            try
+            {
+                PathValue v = _profile.Vr.Ground.Evaluate(this, _types);
+                if (v.Status == PathStatus.Null) return null;
+                if (v.Ok && v.Value is Component c) return c.transform;
+                why = v.Ok ? "is a " + v.Value.GetType().Name + ", not a component" : "is unreadable: " + v.Detail;
+            }
+            catch (Exception e)
+            {
+                // The game's own code, which the path calls.
+                why = "threw " + (e.InnerException ?? e);
+            }
+            if (_logged.Add("vr ground")) Log.Line("vr: [vr] ground " + _profile.Vr.Ground + " " + why + "; the view does not turn with it until it reads");
+            return null;
+        }
+
         // Hands the rig which way is up for the player.
         private bool VrUpright()
         {

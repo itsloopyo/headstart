@@ -42,6 +42,8 @@ struct Seen {
 int Look(bool next, bool centred, Seen* seen);
 
 Quaternion Body(const Quaternion& camera, const Vector3& up, bool hasAim);
+// Once a frame, before Body: vr::Ground's Turn for the way the player's body faces.
+void Stand(std::int64_t ground, const Quaternion& turned);
 
 // EyeInWorld, for an eye of the View that was taken in last.
 Placed Place(int eye, const Vector3& from, const Quaternion& level, const Vector3& lean, float scale);
