@@ -105,14 +105,25 @@ __declspec(noinline) std::uintptr_t EngineSafe(bool drawing) {
 std::uintptr_t (*volatile g_safe)(bool) = &EngineSafe;
 bool g_drawThrows = false;
 
+// Fallout 4's way: the world is drawn into a target of the engine's own, and brought to the back buffer after it.
+ComPtr<ID3D11Texture2D> g_own;
+ComPtr<ID3D11RenderTargetView> g_ownTarget;
+int g_finishes = 0;
+__declspec(noinline) void EngineFinish() {
+    ++g_finishes;
+    g_gpu->context->CopyResource(g_screen.Get(), g_own.Get());
+}
+void (*volatile g_finish)() = &EngineFinish;
+
 __declspec(noinline) void EngineDraw(void*, int marker) {
     g_signal(5);
     g_setFrustum(g_armsCamera, 1, 1, 100, 0, 0, 0, 0, 0);
     g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_matrices[0], marker});
     g_matrices[0] = static_cast<std::uint32_t>(100 + g_drawn.size());
     const float colour[2][4] = {{1, 0, 0, 1}, {0, 0, 1, 1}};
-    g_gpu->context->OMSetRenderTargets(1, g_target.GetAddressOf(), nullptr);
-    g_gpu->context->ClearRenderTargetView(g_target.Get(), colour[g_drawn.size() % 2 ? 0 : 1]);
+    ID3D11RenderTargetView* const to = g_ownTarget ? g_ownTarget.Get() : g_target.Get();
+    g_gpu->context->OMSetRenderTargets(1, &to, nullptr);
+    g_gpu->context->ClearRenderTargetView(to, colour[g_drawn.size() % 2 ? 0 : 1]);
     g_signal(7);
     g_safe(false);
     if (std::exchange(g_drawThrows, false)) throw std::runtime_error("a test's");
@@ -148,7 +159,7 @@ struct Game {
     void* renderer[1] = {&swap};
     std::unique_ptr<eyes::Eyes> eyes;
 
-    explicit Game(const char* settings) {
+    explicit Game(const char* settings, bool finishes = false) {
         for (Node* const n : {&g_camera, &g_root, &g_arms}) {
             *n = {};
             for (const std::size_t at : {kLocal, kWorld})
@@ -172,6 +183,10 @@ struct Game {
         view::g_shot.view = view::g_shot.clean;
         swap.own[9] = reinterpret_cast<void*>(&GetBuffer), swap.methods = swap.own.data();
         MakeScreen(kW, kH);
+        if (finishes) {
+            g_own = g_gpu->Texture(test::Image(kW, kH));
+            if (FAILED(g_gpu->device->CreateRenderTargetView(g_own.Get(), nullptr, &g_ownTarget))) throw std::runtime_error("CreateRenderTargetView");
+        }
 
         Layout layout;
         layout.unitsPerMetre = 70, layout.storage = Storage::Packed, layout.transformSize = 0x34;
@@ -182,6 +197,7 @@ struct Game {
         p.draw = Rva(reinterpret_cast<const void*>(&EngineDraw)), p.setFrustum = Rva(reinterpret_cast<const void*>(&EngineFrustum));
         found.signals.signal = Rva(reinterpret_cast<const void*>(&EngineSignal)), found.signals.safe = Rva(reinterpret_cast<const void*>(&EngineSafe));
         p.update = Rva(reinterpret_cast<const void*>(&EngineUpdate)), p.frame = Rva(reinterpret_cast<const void*>(&EngineFrame));
+        if (finishes) p.finish = Rva(reinterpret_cast<const void*>(&EngineFinish));
         p.armsEye = Rva(g_armsEye), p.armsCamera = Rva(&g_armsCamera), p.viewState = Rva(&g_views), p.viewBytes = 4;
         found.screen.frame = p.frame, found.screen.resize = Rva(reinterpret_cast<const void*>(&EngineResize));
         std::ofstream(file, std::ios::binary | std::ios::trunc) << settings;
@@ -193,10 +209,11 @@ struct Game {
         eyes->Look();
         // There is one of these in a game, whose hooks stay made.
         for (void* const at : {reinterpret_cast<void*>(&EngineDraw), reinterpret_cast<void*>(&EngineFrustum), reinterpret_cast<void*>(&EngineFrame),
-                               reinterpret_cast<void*>(&EngineSignal), reinterpret_cast<void*>(&EngineSafe)})
+                               reinterpret_cast<void*>(&EngineSignal), reinterpret_cast<void*>(&EngineSafe), reinterpret_cast<void*>(&EngineFinish)})
             cameraunlock::hooks::HookManager::Instance().RemoveHook(at);
         eyes::g = nullptr;
         eyes.reset();
+        g_ownTarget.Reset(), g_own.Reset();
         std::filesystem::remove(file);
     }
     void Set(const char* settings) {
@@ -208,7 +225,9 @@ struct Game {
     void Frame() {
         CHECK(g_frame(renderer, 0) == 7);
         g_drawn.clear(), g_told.clear();
+        g_finishes = 0;
         g_draw(nullptr, 3);
+        if (g_own) g_finish();
         const FLOAT green[4] = {0, 1, 0, 1};
         g_gpu->context->OMSetRenderTargets(1, g_target.GetAddressOf(), nullptr);
         ComPtr<ID3D11DeviceContext1> with;
@@ -261,6 +280,25 @@ void TestBothEyesAreDrawnAndEverythingIsPutBack() {
     const test::Image shown = g_gpu->Read(g_screen.Get());
     CHECK(test::Same(shown.At(16, 24), kRed) && test::Same(shown.At(48, 24), kBlue));
     CHECK(test::Same(shown.At(16, 1), kGreen) && test::Same(shown.At(48, 1), kGreen));
+}
+
+void TestEachEyeIsBroughtToTheBackBuffer() {
+    Game game("Enabled=false\n", true);
+    game.eyes->Look();
+    game.Frame();
+    CHECK(g_drawn.size() == 1 && g_finishes == 1);
+    game.Set(k3D);
+    game.eyes->Look();
+    for (int i = 0; i < 4; ++i) game.Frame();
+    // Once for each eye, and the engine's own after them not again.
+    CHECK(g_drawn.size() == 2 && g_finishes == 2);
+    const test::Image shown = g_gpu->Read(g_screen.Get());
+    CHECK(test::Same(shown.At(16, 24), kRed) && test::Same(shown.At(48, 24), kBlue));
+    CHECK(test::Same(shown.At(16, 1), kGreen) && test::Same(shown.At(48, 1), kGreen));
+    // Given up half way, the engine finishes its one picture itself.
+    g_drawThrows = true;
+    game.Frame();
+    CHECK(g_drawn.size() == 1 && g_finishes == 1);
 }
 
 void TestTheEnginesThreadsAreToldWhenBothEyesAreDrawn() {
@@ -323,6 +361,7 @@ int main() {
     test::Run("nothing of the game is hooked until 3D is wanted", TestNothingIsHookedUntilItIsWanted);
     test::Run("both eyes are drawn and everything is put back", TestBothEyesAreDrawnAndEverythingIsPutBack);
     test::Run("the engine's threads are told when both eyes are drawn", TestTheEnginesThreadsAreToldWhenBothEyesAreDrawn);
+    test::Run("each eye is brought to the back buffer", TestEachEyeIsBroughtToTheBackBuffer);
     test::Run("another size lets go of the last one's pictures", TestAnotherSizeLetsGoOfTheLastOnesPictures);
     g_screen.Reset(), g_target.Reset();
     return test::Tally();

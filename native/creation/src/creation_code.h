@@ -720,10 +720,11 @@ bool FindFirstPersonPass(const Image& img, const Analysis& an, std::uint64_t fru
 // frame's among them, are in the array (data, u32 room, u32 count at +0x10) `viewsAt` into the static at `viewState`.
 // Fallout 4's `frame`, which queues "CopyMainToMenuBG", calls `begin`, void(), which hands the view its camera and moves
 // what comes before the array in that static on by a frame, and then `draw`, void(bool). Skyrim has no `begin`, and its
-// `frame` is `draw`.
+// `frame` is `draw`. Fallout 4's `draw` leaves the picture in a target of the engine's own, and `finish`, void(), which `frame`
+// calls after it, brings it to the back buffer. Skyrim's `draw` does that itself, and `finish` is 0.
 struct EyePasses {
     std::uint32_t frame = 0, begin = 0;
-    std::uint32_t draw = 0, view = 0;
+    std::uint32_t draw = 0, view = 0, finish = 0;
     std::uint32_t armsEye = 0, armsCamera = 0;
     std::uint32_t setFrustum = 0, update = 0;
     std::uint32_t viewState = 0;

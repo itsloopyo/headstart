@@ -435,6 +435,30 @@ std::set<std::uint32_t> HandedCamera(const Image& img, const Insns& body, std::u
     return out;
 }
 
+// What brings the picture to the back buffer after `draw`: it uses the engine's image effects, as what the copy at `copy` is
+// drawn by does, and is called once here and by the other function of the frame that begins a view.
+std::set<std::uint32_t> Finishes(const Image& img, const Analysis& an, const EyePasses& e, std::uint32_t copy) {
+    std::map<std::uint32_t, int> after;
+    std::set<std::uint32_t> elsewhere, effects, out;
+    for (const Insn& in : an.Function(e.frame)) {
+        if (!IsDirectCall(img, in)) continue;
+        if (in.rva > copy) ++after[in.target];
+        const std::set<std::uint32_t> calls = Callees(img, an.Function(in.target));
+        if (calls.count(e.begin)) elsewhere.insert(calls.begin(), calls.end());
+    }
+    for (const auto& [fn, times] : after) {
+        const Insns body = an.Body(fn);
+        if (times == 2 && !body.empty())
+            if (const std::uint32_t g = GlobalInto(img, &body[0], body[0].reg)) effects.insert(g);
+    }
+    for (const auto& [fn, times] : after) {
+        if (times != 1 || !elsewhere.count(fn)) continue;
+        for (const Insn& in : an.Function(fn))
+            if (effects.count(GlobalInto(img, &in, in.reg))) out.insert(fn);
+    }
+    return out;
+}
+
 }  // namespace
 
 bool FindEyePasses(const Image& img, const Analysis& an, const FirstPersonPass& arms, std::uint64_t translateAt, EyePasses& out, Fail& fail) {
@@ -460,6 +484,10 @@ bool FindEyePasses(const Image& img, const Analysis& an, const FirstPersonPass& 
     if (begins.size() != 1) return fail("two eyes: expected one function that %s calls to set the world's camera, found %zu", Hex(e.frame).c_str(), begins.size());
     e.begin = *begins.begin();
     e.draw = e.view = last;
+    const std::set<std::uint32_t> finishes = Finishes(img, an, e, copies[0]);
+    if (finishes.size() != 1)
+        return fail("two eyes: expected one function that brings the picture to the back buffer, found %zu (%s)", finishes.size(), List(finishes).c_str());
+    e.finish = *finishes.begin();
     std::uint32_t passes = 0;
     for (const std::uint32_t fn : Callees(img, an.Body(e.draw)))
         if (Callees(img, an.Body(fn)).count(arms.setup)) passes = fn;

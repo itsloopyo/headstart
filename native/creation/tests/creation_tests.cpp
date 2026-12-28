@@ -3703,7 +3703,8 @@ void TestEyePasses() {
 
 // FindEyePasses on Fallout 4's shape, whose view is begun and drawn by two functions of a frame that queues
 // "CopyMainToMenuBG". 0: so. 1: nothing in the frame sets the world's camera. 2: the function before the copy draws no
-// arms. 3: the arms' eye is not three floats in a row. 4: a second place queues the copy.
+// arms. 3: the arms' eye is not three floats in a row. 4: a second place queues the copy. 5: what follows the drawing uses no image
+// effects. 6: two functions that do follow it.
 void TestEyePassesInTwo() {
     std::string why;
     code::EyePasses found, want;
@@ -3734,7 +3735,14 @@ void TestEyePassesInTwo() {
         const std::uint32_t prepares = s.Function(passes.LeaRcx(want.viewState).Call(keeps).Ret().out);
         want.begin = s.Function(Asm{s.Next()}.LoadRcx(shape == 1 ? arms.pass : arms.world).Call(want.setFrustum).Ret().out);
         want.draw = want.view = s.Function(Asm{s.Next()}.Call(prepares).Ret().out);
-        want.frame = s.Function(Asm{s.Next()}.Call(want.begin).Call(want.draw).LeaRcx(text).Call(other).Ret().out);
+        const std::uint32_t effects = s.Data();
+        const auto uses = [&](std::uint32_t global) { return s.Function(Asm{s.Next()}.Bytes({0x33, 0xD2}).LoadRcx(global).Ret().out); };
+        const std::uint32_t effect = s.Function(Asm{s.Next()}.LoadRcx(effects).Ret().out), menus = uses(effects);
+        want.finish = uses(shape == 5 ? want.viewState : effects);
+        const std::uint32_t second = shape == 6 ? uses(effects) : other;
+        const std::uint32_t menuOnly = s.Function(Asm{s.Next()}.Call(want.begin).Call(effect).Call(want.finish).Call(second).Ret().out);
+        want.frame = s.Function(Asm{s.Next()}.Call(menuOnly).Call(want.begin).Call(want.draw).LeaRcx(text).Call(other).Call(effect).Call(effect)
+                                    .Call(want.finish).Call(second).Call(menus).Call(menuOnly).Ret().out);
         if (shape == 4) s.Function(Asm{s.Next()}.LeaRcx(text).Ret().out);
         found = {};
         return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindEyePasses(img, an, arms, 0xA0, found, fail); }, why);
@@ -3747,6 +3755,9 @@ void TestEyePassesInTwo() {
     CHECK(!run(2) && why.find("does not set the arms' camera up") != std::string::npos);
     CHECK(!run(3) && why.find("arms' eye") != std::string::npos);
     CHECK(!run(4) && why.find("one place that queues") != std::string::npos);
+    CHECK(!run(5) && why.find("to the back buffer, found 0") != std::string::npos);
+    CHECK(!run(6) && why.find("to the back buffer, found 2") != std::string::npos);
+    CHECK(run(0) && found.finish == want.finish);
 }
 
 // FindKeptPictures on Fallout 4's shape. 0: so. 1: the pictures it reads are no pair. 2: it looks up no target.
@@ -4594,6 +4605,7 @@ void InstalledGame(std::string entry) {
             read("a frame's world and menus drawn at", eyes.frame, 0xC38240);
             read("the world's view begun at", eyes.begin, 0x21F0AC0);
             read("the world's view drawn at", eyes.draw, 0x21F9C90);
+            read("the picture brought to the back buffer at", eyes.finish, 0x21FA200);
             read("the arms' eye at", eyes.armsEye, 0x3E622B8);
             read("a camera's frustum set at", eyes.setFrustum, 0x21C8EE0);
             read("a node's update at", eyes.update, 0x16C8570);

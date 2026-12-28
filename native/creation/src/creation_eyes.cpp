@@ -50,6 +50,7 @@ using DrawFn = void (*)(void* self, int marker);
 using FrustumFn = void (*)(void* camera, float fov, float nearPlane, float farPlane, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
                            std::uintptr_t);
 using UpdateFn = void (*)(void* node, float* time);
+using FinishFn = void (*)();
 using SignalFn = std::uintptr_t (*)(std::uint32_t event);
 using SafeFn = std::uintptr_t (*)(bool drawing);
 using MovieFn = std::uint64_t (*)(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c);
@@ -96,6 +97,8 @@ public:
     void SetFrustum(void* camera);
     std::uintptr_t FrameStarts(void* renderer, int window);
     std::uintptr_t DrawHistory(void* effect, std::uintptr_t from, std::uintptr_t to);
+    // Whether the picture that the engine is about to bring to the back buffer is there already, for each eye.
+    bool Finished() { return std::exchange(finished_, false); }
     // Whether what the drawing tells the engine's other threads is kept until both eyes are drawn.
     bool Holds(bool isSafe, std::uint32_t with) {
         if (GetCurrentThreadId() != holder_) return false;
@@ -117,6 +120,7 @@ public:
     FrustumFn frustumOriginal = nullptr;
     HistoryFn historyOriginal = nullptr;
     Screen::FrameFn frameOriginal = nullptr;
+    FinishFn finishOriginal = nullptr;
     SignalFn signalOriginal = nullptr;
     SafeFn safeOriginal = nullptr;
     MovieFn movieOriginal = nullptr;
@@ -233,6 +237,7 @@ private:
     bool wasInside_ = false;               // of the last
     bool twice_ = false, said_ = false;
     bool reached_ = false;  // the engine has drawn a world for this view
+    bool finished_ = false;  // both eyes are on the back buffer, ahead of the engine bringing its picture there
     bool holds_ = false;    // pictures for the eyes, or some of them
     bool paired_ = false, saidMore_ = false;  // both eyes were drawn since the last Present
 };
@@ -248,6 +253,10 @@ void FrustumDetour(void* camera, float fov, float nearPlane, float farPlane, std
 }
 
 std::uintptr_t HistoryDetour(void* effect, std::uintptr_t from, std::uintptr_t to) { return g->DrawHistory(effect, from, to); }
+
+void FinishDetour() {
+    if (!g->Finished()) g->finishOriginal();
+}
 
 std::uintptr_t SignalDetour(std::uint32_t event) { return g->Holds(false, event) ? 0 : g->signalOriginal(event); }
 
@@ -291,6 +300,7 @@ void Eyes::PutIn() {
             };
             make(found_.passes.draw, &DrawDetour, &drawOriginal, "what draws the world's view");
             make(found_.passes.setFrustum, &FrustumDetour, &frustumOriginal, "what sets a camera's frustum");
+            if (found_.passes.finish) make(found_.passes.finish, &FinishDetour, &finishOriginal, "what brings the picture to the back buffer");
             make(found_.signals.signal, &SignalDetour, &signalOriginal, "what tells the engine's threads how far the drawing is");
             if (found_.signals.safe) make(found_.signals.safe, &SafeDetour, &safeOriginal, "what marks a thread as drawing");
             if (histories_ && !histories_->OverView()) make(found_.history->draw, &HistoryDetour, &historyOriginal, "temporal anti-aliasing");
@@ -363,12 +373,13 @@ void Eyes::KeepLock(bool keep) {
 
 void Eyes::Draw(void* self, int marker) {
     const std::lock_guard<std::mutex> hold(hold_);
-    twice_ = reached_ = false;
+    twice_ = reached_ = finished_ = false;
     bool drawn = false;
     try {
         if (in_ && !refused_) {
             FrameBegins();
             if (Prepare()) drawn = Up() ? DrawInside(self, marker) : DrawDeep(self, marker);
+            finished_ = drawn && finishOriginal;
             if (drawn && std::exchange(paired_, true) && !std::exchange(saidMore_, true)) log::Line("3d: the game draws its world more than once for a picture");
         }
     } catch (const std::exception& e) {
@@ -498,6 +509,7 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     }
     reached_ = true;
     drawOriginal(self, marker);
+    if (finishOriginal) finishOriginal();
     if (lightGrids_) lightGrids_->After();
     if (own) histories_->After(nullptr, eye);
     KeepViews(eye);
