@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <thread>
 
 #include "check.h"
 #include "vk.h"
@@ -137,6 +138,28 @@ void TheWindowShowsAPartOfTheLeftEye(Game& game) {
     CHECK(!Refusal([&] { bridge.Take(eyes, game.hud, &outside); }).empty());
 }
 
+void WhatIsSeenInTheGlassComesWithTheEyes(Game& game) {
+    BridgeVk bridge(game.vulkan.Game());
+    Reader reader(bridge);
+    const VulkanGame::Picture glass = game.vulkan.Make(32, 32);
+    const VkPicture eyes[2]{game.left, game.right}, seen = glass;
+    // It comes and goes, and the frames are used again.
+    for (int n = 0; n < 12; ++n) {
+        game.Draw(n);
+        game.vulkan.Draw(glass, Pattern(32, 32, 60 + n));
+        const bool through = n % 3 != 0;
+        const auto work = bridge.Take(eyes, game.hud, nullptr, through ? &seen : nullptr);
+        CHECK(work.has_value());
+        if (!work) return;
+        game.vulkan.Submit(*work);
+        bridge.Taken();
+        CHECK((bridge.Glass() != nullptr) == through);
+        if (bridge.Glass()) CHECK(Off(reader.Read(bridge.Glass()), Pattern(32, 32, 60 + n)) == 0);
+        CHECK(Off(reader.Read(bridge.Eyes()), Pattern(kW, kH, 100 + n), kW) == 0);
+        bridge.Done();
+    }
+}
+
 void NothingWaitsForAFrame(Game& game) {
     BridgeVk bridge(game.vulkan.Game());
     game.Draw(1);
@@ -182,6 +205,25 @@ void NothingWaitsForAFrame(Game& game) {
     CHECK(SUCCEEDED(other4->Signal(same.Get(), 1)));
     otherContext->Flush();
     CloseHandle(shared);
+}
+
+void TheGamesOwnSlowFrameIsNotDirect3DsFault(Game& game) {
+    BridgeVk bridge(game.vulkan.Game());
+    const VulkanGame::Picture screen = game.vulkan.Make(100, 50);
+    game.Draw(3);
+    const auto take = bridge.Take(nullptr, game.hud);
+    CHECK(take.has_value());
+    if (!take) return;
+    bridge.Taken();
+    bridge.Context()->CopyResource(bridge.Packed(), bridge.Screen());
+    bridge.Done();
+    const auto back = bridge.Back(screen);
+    // The game's queue comes to it long after the time Direct3D has.
+    std::this_thread::sleep_for(std::chrono::milliseconds(BridgeVk::kMostMs * 2));
+    game.vulkan.Submit(*take);
+    game.vulkan.Submit(back);
+    CHECK(Off(game.vulkan.Read(screen), Pattern(100, 50, 200, 3)) == 0);
+    CHECK(Refusal([&] { bridge.Check(); }).empty());
 }
 
 void WhatIsNoPictureIsSaid(Game& game) {
@@ -273,7 +315,9 @@ int main(int argc, char** argv) {
         Run("every pixel comes over", [&] { EveryPixelComesOver(game); });
         Run("a picture comes back", [&] { APictureComesBack(game); });
         Run("the window shows a part of the left eye", [&] { TheWindowShowsAPartOfTheLeftEye(game); });
+        Run("what is seen in the glass comes with the eyes", [&] { WhatIsSeenInTheGlassComesWithTheEyes(game); });
         Run("nothing waits for a frame", [&] { NothingWaitsForAFrame(game); });
+        Run("the game's own slow frame is not Direct3D's fault", [&] { TheGamesOwnSlowFrameIsNotDirect3DsFault(game); });
         Run("what is no picture is said", [&] { WhatIsNoPictureIsSaid(game); });
         Run("a device without the extensions is refused", ADeviceWithoutTheExtensionsIsRefused);
     } catch (const NoVulkan& e) {

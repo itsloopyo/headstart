@@ -67,7 +67,8 @@ struct BridgeVk::Parts {
         std::uint64_t last = 0;
     };
     struct Frame {
-        Shared eyes, screen, packed;
+        Shared eyes, screen, packed, glass;
+        bool hasGlass = false;
         vk::Handle take = nullptr, back = nullptr;
         // Both have to be reached before any of it is used again.
         std::uint64_t made = 0, read = 0;
@@ -88,7 +89,12 @@ struct BridgeVk::Parts {
     std::thread guard;
     std::mutex lock;
     std::condition_variable told;
-    std::deque<std::pair<std::uint64_t, std::chrono::steady_clock::time_point>> waits;
+    // The game's queue waits for `value`, which Direct3D gives once the game has come to `after`.
+    struct Wait {
+        std::uint64_t value, after;
+        std::chrono::steady_clock::time_point until;
+    };
+    std::deque<Wait> waits;
     bool over = false;
     std::atomic<bool> letGo{false};
 
@@ -110,7 +116,6 @@ struct BridgeVk::Parts {
     vk::Result(APIENTRY* end)(vk::Handle);
     void(APIENTRY* barrier)(vk::Handle, vk::Flags, vk::Flags, vk::Flags, std::uint32_t, const void*, std::uint32_t, const void*, std::uint32_t, const vk::ImageMemoryBarrier*);
     void(APIENTRY* blitImage)(vk::Handle, vk::Object, std::int32_t, vk::Object, std::int32_t, std::uint32_t, const vk::ImageBlit*, std::int32_t);
-    void(APIENTRY* copyImage)(vk::Handle, vk::Object, std::int32_t, vk::Object, std::int32_t, std::uint32_t, const vk::ImageCopy*);
     vk::Result(APIENTRY* handleTypes)(vk::Handle, vk::Flags, HANDLE, vk::MemoryWin32HandleProperties*);
     vk::Result(APIENTRY* importSemaphore)(vk::Handle, const vk::ImportSemaphoreWin32HandleInfo*);
 
@@ -150,7 +155,7 @@ struct BridgeVk::Parts {
             guard.join();
             // A wait that nobody watches any more must not be left to the game.
             for (const auto& wait : waits)
-                if (!Within(read, wait.first)) LetGo(wait.first);
+                if (!Within(read, wait.value)) LetGo(wait.value);
         }
         if (made.semaphore && read.semaphore) {
             context->Flush();
@@ -161,7 +166,7 @@ struct BridgeVk::Parts {
                 }
         }
         for (Frame& f : frames)
-            for (Shared* s : {&f.eyes, &f.screen, &f.packed}) Free(*s);
+            for (Shared* s : {&f.eyes, &f.screen, &f.packed, &f.glass}) Free(*s);
         if (pool) destroyPool(game.device, pool, nullptr);
         for (Fence* f : {&made, &read})
             if (f->semaphore) destroySemaphore(game.device, f->semaphore, nullptr);
@@ -199,7 +204,6 @@ struct BridgeVk::Parts {
         find(end, "vkEndCommandBuffer");
         find(barrier, "vkCmdPipelineBarrier");
         find(blitImage, "vkCmdBlitImage");
-        find(copyImage, "vkCmdCopyImage");
         find(handleTypes, "vkGetMemoryWin32HandlePropertiesKHR");
         find(importSemaphore, "vkImportSemaphoreWin32HandleKHR");
     }
@@ -323,18 +327,20 @@ struct BridgeVk::Parts {
         barrier(commands, vk::kAllCommands, vk::kAllCommands, 0, 0, nullptr, 0, nullptr, 1, &b);
     }
 
-    void Copy(vk::Handle commands, vk::Object from, vk::Object to, int width, int height, int x) const {
-        vk::ImageCopy part;
-        part.toAt.x = x;
-        part.extent = {static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), 1};
-        copyImage(commands, from, vk::kGeneral, to, vk::kGeneral, 1, &part);
+    void TurnOver(vk::Handle commands, vk::Object from, vk::Object to, int width, int height, int x) const {
+        constexpr std::int32_t kEachPixel = 0;
+        vk::ImageBlit part;
+        part.fromAt[1] = {width, height, 1};
+        part.toAt[0] = {x, height, 0};
+        part.toAt[1] = {x + width, 0, 1};
+        blitImage(commands, from, vk::kGeneral, to, vk::kGeneral, 1, &part, kEachPixel);
     }
 
     void Stretch(vk::Handle commands, const VkPicture& from, const VkWindow& window) const {
         constexpr std::int32_t kSmooth = 1;
         vk::ImageBlit part;
-        part.fromAt[0] = {window.part[0], window.part[1], 0};
-        part.fromAt[1] = {window.part[2], window.part[3], 1};
+        part.fromAt[0] = {window.part[0], from.height - window.part[3], 0};
+        part.fromAt[1] = {window.part[2], from.height - window.part[1], 1};
         part.toAt[1] = {window.to.width, window.to.height, 1};
         Settle(commands, from.image, true, false);
         Settle(commands, window.to.image, true, true);
@@ -370,13 +376,21 @@ struct BridgeVk::Parts {
                 told.wait(hold);
                 continue;
             }
-            const auto [value, until] = waits.front();
-            if (std::chrono::steady_clock::now() < until) {
-                told.wait_until(hold, until);
+            auto& [value, after, until] = waits.front();
+            const auto now = std::chrono::steady_clock::now();
+            // The game's own drawing comes first, and Direct3D is not late as long as that is still going on.
+            if (made.d3d->GetCompletedValue() < after) {
+                until = now + std::chrono::milliseconds(kMostMs);
+                told.wait_for(hold, std::chrono::milliseconds(20));
                 continue;
             }
+            if (now < until) {
+                told.wait_until(hold, std::chrono::steady_clock::time_point(until));
+                continue;
+            }
+            const std::uint64_t due = value;
             waits.pop_front();
-            LetGo(value);
+            LetGo(due);
         }
     }
 };
@@ -388,7 +402,7 @@ bool BridgeVk::On(vk::Handle device) const { return parts_->game.device == devic
 ID3D11Device* BridgeVk::Device() const { return parts_->device.Get(); }
 ID3D11DeviceContext* BridgeVk::Context() const { return parts_->context.Get(); }
 
-std::optional<BridgeVk::Work> BridgeVk::Take(const VkPicture* eyes, const VkPicture& screen, const VkWindow* window) {
+std::optional<BridgeVk::Work> BridgeVk::Take(const VkPicture* eyes, const VkPicture& screen, const VkWindow* window, const VkPicture* glass) {
     Parts& p = *parts_;
     Parts::Good(screen, "the screen");
     if (eyes) {
@@ -401,6 +415,7 @@ std::optional<BridgeVk::Work> BridgeVk::Take(const VkPicture* eyes, const VkPict
             if (left < 0 || top < 0 || right <= left || bottom <= top || right > eyes[0].width || bottom > eyes[0].height)
                 throw NoVkPicture("the window is to show what is not in the left eye");
         }
+        if (glass) Parts::Good(*glass, "the glass");
     }
     const std::size_t next = (p.at + 1) % kFrames;
     Parts::Frame& f = p.frames[next];
@@ -408,11 +423,13 @@ std::optional<BridgeVk::Work> BridgeVk::Take(const VkPicture* eyes, const VkPict
     p.at = next;
     if (eyes) p.Fit(f.eyes, eyes[0].width * 2, eyes[0].height);
     p.Fit(f.screen, screen.width, screen.height);
+    f.hasGlass = eyes && glass;
+    if (f.hasGlass) p.Fit(f.glass, glass->width, glass->height);
 
     p.Begin(f.take);
     const auto carry = [&](const VkPicture& from, const Parts::Shared& to, int x) {
         p.Settle(f.take, from.image, true, false);
-        p.Copy(f.take, from.image, to.image, from.width, from.height, x);
+        p.TurnOver(f.take, from.image, to.image, from.width, from.height, x);
         p.Settle(f.take, from.image, false, false);
     };
     const auto open = [&](const Parts::Shared& to) { p.Turn(f.take, to.image, 0, vk::kCopyWrites, vk::kUndefined, vk::kSameFamily, vk::kSameFamily); };
@@ -425,6 +442,11 @@ std::optional<BridgeVk::Work> BridgeVk::Take(const VkPicture* eyes, const VkPict
         carry(eyes[1], f.eyes, eyes[0].width);
         handOver(f.eyes);
         if (window) p.Stretch(f.take, eyes[0], *window);
+        if (f.hasGlass) {
+            open(f.glass);
+            carry(*glass, f.glass, 0);
+            handOver(f.glass);
+        }
     }
     open(f.screen);
     carry(screen, f.screen, 0);
@@ -441,6 +463,11 @@ void BridgeVk::Taken() {
 
 ID3D11Texture2D* BridgeVk::Eyes() const { return parts_->frames[parts_->at].eyes.texture.Get(); }
 ID3D11Texture2D* BridgeVk::Screen() const { return parts_->frames[parts_->at].screen.texture.Get(); }
+
+ID3D11Texture2D* BridgeVk::Glass() const {
+    const Parts::Frame& f = parts_->frames[parts_->at];
+    return f.hasGlass ? f.glass.texture.Get() : nullptr;
+}
 
 ID3D11Texture2D* BridgeVk::Packed() {
     Parts& p = *parts_;
@@ -464,14 +491,14 @@ BridgeVk::Work BridgeVk::Back(const VkPicture& to) {
     p.Begin(f.back);
     p.Turn(f.back, f.packed.image, 0, vk::kCopyReads, vk::kGeneral, vk::kExternalFamily, p.game.family);
     p.Settle(f.back, to.image, true, true);
-    p.Copy(f.back, f.packed.image, to.image, to.width, to.height, 0);
+    p.TurnOver(f.back, f.packed.image, to.image, to.width, to.height, 0);
     p.Settle(f.back, to.image, false, true);
     p.Turn(f.back, f.packed.image, 0, 0, vk::kGeneral, p.game.family, vk::kExternalFamily);
     Vulkan(p.end(f.back), "vkEndCommandBuffer");
-    f.made = ++p.made.last;
+    const std::uint64_t taken = std::exchange(f.made, ++p.made.last);
     {
         const std::lock_guard<std::mutex> hold(p.lock);
-        p.waits.emplace_back(f.read, std::chrono::steady_clock::now() + std::chrono::milliseconds(kMostMs));
+        p.waits.push_back({f.read, taken, std::chrono::steady_clock::now() + std::chrono::milliseconds(kMostMs)});
     }
     p.told.notify_one();
     return {f.back, p.read.semaphore, f.read, p.made.semaphore, f.made};

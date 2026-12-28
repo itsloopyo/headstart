@@ -155,13 +155,6 @@ struct ImageMemoryBarrier {
     Object image = 0;
     Range range{};
 };
-struct ImageCopy {
-    Layers from{};
-    Offset fromAt{};
-    Layers to{};
-    Offset toAt{};
-    Extent extent{};
-};
 struct ImageBlit {
     Layers from{};
     Offset fromAt[2]{};
@@ -175,6 +168,6 @@ static_assert(sizeof(void*) != 8 ||
                sizeof(SemaphoreTypeCreateInfo) == 32 && sizeof(ImportSemaphoreWin32HandleInfo) == 48 && sizeof(SemaphoreWaitInfo) == 40 && sizeof(SemaphoreSignalInfo) == 32 &&
                sizeof(PhysicalDeviceExternalSemaphoreInfo) == 24 && sizeof(ExternalSemaphoreProperties) == 32 && sizeof(PhysicalDeviceIdProperties) == 64 &&
                sizeof(PhysicalDeviceProperties2) == 840 && sizeof(CommandPoolCreateInfo) == 24 && sizeof(CommandBufferAllocateInfo) == 32 &&
-               sizeof(CommandBufferBeginInfo) == 32 && sizeof(ImageMemoryBarrier) == 72 && sizeof(ImageCopy) == 68 && sizeof(ImageBlit) == 80));
+               sizeof(CommandBufferBeginInfo) == 32 && sizeof(ImageMemoryBarrier) == 72 && sizeof(ImageBlit) == 80));
 
 }  // namespace uht::vk

@@ -79,8 +79,9 @@ public:
         return p;
     }
 
+    // An Image has its top row first, and a picture of the game's its bottom row.
     void Draw(const Picture& to, const Image& what) {
-        std::memcpy(mapped, what.px.data(), what.px.size() * 4);
+        for (int y = 0; y < what.h; ++y) std::memcpy(static_cast<std::uint8_t*>(mapped) + std::size_t(what.h - 1 - y) * what.w * 4, &what.px[std::size_t(y) * what.w], std::size_t(what.w) * 4);
         Now([&](vk::Handle c) {
             Order(c, to.image, vk::kUndefined);
             const BufferImageCopy part = Part(to);
@@ -95,7 +96,7 @@ public:
             Of<void(APIENTRY*)(vk::Handle, vk::Object, std::int32_t, vk::Object, std::uint32_t, const void*)>("vkCmdCopyImageToBuffer")(c, from.image, vk::kGeneral, buffer, 1, &part);
         });
         Image i(from.width, from.height);
-        std::memcpy(i.px.data(), mapped, i.px.size() * 4);
+        for (int y = 0; y < i.h; ++y) std::memcpy(&i.px[std::size_t(y) * i.w], static_cast<const std::uint8_t*>(mapped) + std::size_t(i.h - 1 - y) * i.w * 4, std::size_t(i.w) * 4);
         return i;
     }
 
