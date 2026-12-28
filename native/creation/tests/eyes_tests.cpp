@@ -243,7 +243,14 @@ struct FakeSwap {
     UINT width = 640, height = 480, asked[2] = {9, 9};
     int resizes = 0;
     bool refuses = false;
+    ID3D11Texture2D* buffer = nullptr;
+    IUnknown* ofBuffer = nullptr;  // a view of it
+    ULONG held = 0;                // how many had that view as the size was changed
 };
+HRESULT STDMETHODCALLTYPE FakeGetBuffer(IDXGISwapChain* swap, UINT, REFIID as, void** out) {
+    const auto* s = reinterpret_cast<FakeSwap*>(swap);
+    return s->buffer ? s->buffer->QueryInterface(as, out) : DXGI_ERROR_INVALID_CALL;
+}
 HRESULT STDMETHODCALLTYPE FakeQuery(IUnknown* swap, REFIID, void** out) {
     *out = swap;
     return S_OK;
@@ -260,6 +267,7 @@ HRESULT STDMETHODCALLTYPE FakeResize(IDXGISwapChain* swap, UINT, UINT width, UIN
     auto* s = reinterpret_cast<FakeSwap*>(swap);
     s->asked[0] = width, s->asked[1] = height;
     ++s->resizes;
+    if (s->ofBuffer) s->ofBuffer->AddRef(), s->held = s->ofBuffer->Release();
     if (s->refuses && width) return E_OUTOFMEMORY;
     s->width = width ? width : 640, s->height = height ? height : 480;
     return S_OK;
@@ -268,8 +276,8 @@ HRESULT STDMETHODCALLTYPE FakeResize(IDXGISwapChain* swap, UINT, UINT width, UIN
 struct FakeRenderer {
     std::uint32_t window[2] = {640, 480};
     FakeSwap* swap = nullptr;
-    // Of two targets: a picture, a copy, and the views to draw into it, to read it, to read the copy and to write into it.
-    std::array<IUnknown*, 12> targets{};
+    // Of four targets: a picture, a copy, and the views to draw into it, to read it, to read the copy and to write into it.
+    std::array<IUnknown*, 24> targets{};
 };
 ComPtr<ID3D11UnorderedAccessView> Writable() {
     const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, 4, 4, 1, 1, D3D11_BIND_UNORDERED_ACCESS);
@@ -278,7 +286,14 @@ ComPtr<ID3D11UnorderedAccessView> Writable() {
     if (Made(g_device->CreateTexture2D(&desc, nullptr, &texture))) Made(g_device->CreateUnorderedAccessView(texture.Get(), nullptr, &view));
     return view;
 }
-ComPtr<IUnknown> PictureOf(ID3D11UnorderedAccessView* view) {
+ComPtr<ID3D11RenderTargetView> Drawable() {
+    const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, 4, 4, 1, 1, D3D11_BIND_RENDER_TARGET);
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11RenderTargetView> view;
+    if (Made(g_device->CreateTexture2D(&desc, nullptr, &texture))) Made(g_device->CreateRenderTargetView(texture.Get(), nullptr, &view));
+    return view;
+}
+ComPtr<IUnknown> PictureOf(ID3D11View* view) {
     ComPtr<ID3D11Resource> of;
     view->GetResource(&of);
     return of;
@@ -299,6 +314,12 @@ void EngineResize(void* renderer, int) {
     // Without letting go of the old one.
     if (r->targets[5]) r->targets[5] = Writable().Detach();
     if (r->targets[0]) r->targets[0] = PictureOf(static_cast<ID3D11UnorderedAccessView*>(r->targets[5])).Detach();
+    // One with a view to draw into it, which it does let go of.
+    if (r->targets[20]) {
+        r->targets[18]->Release(), r->targets[20]->Release();
+        const ComPtr<ID3D11RenderTargetView> made = Drawable();
+        r->targets[18] = PictureOf(made.Get()).Detach(), r->targets[20] = ComPtr<IUnknown>(made).Detach();
+    }
 }
 std::uintptr_t EngineFrame(void* renderer, int) {
     DXGI_SWAP_CHAIN_DESC desc;
@@ -310,7 +331,7 @@ std::uintptr_t EngineFrame(void* renderer, int) {
 
 void TestTheGameDrawsAtTheHeadsetsSize() {
     FakeSwap swap;
-    swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
+    swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
     swap.own[0] = reinterpret_cast<void*>(&FakeQuery), swap.own[2] = reinterpret_cast<void*>(&FakeRelease);
     swap.methods = swap.own.data();
     FakeRenderer renderer;
@@ -359,7 +380,7 @@ void TestTheGameDrawsAtTheHeadsetsSize() {
 
 void TestThePicturesTheEngineForgetsAreLetGoOf() {
     FakeSwap swap;
-    swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
+    swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
     swap.own[0] = reinterpret_cast<void*>(&FakeQuery), swap.own[2] = reinterpret_cast<void*>(&FakeRelease);
     swap.methods = swap.own.data();
     FakeRenderer renderer;
@@ -393,6 +414,36 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
     g_context->Flush();
     CHECK(note.references == 1 && References(stays.Get()) == 2);
     renderer.targets[0]->Release(), renderer.targets[5]->Release(), renderer.targets[11]->Release();
+}
+
+void TestTheWindowsPictureIsFreeAsItsSizeChanges() {
+    FakeSwap swap;
+    swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
+    swap.own[0] = reinterpret_cast<void*>(&FakeQuery), swap.own[2] = reinterpret_cast<void*>(&FakeRelease);
+    swap.methods = swap.own.data();
+    FakeRenderer renderer;
+    renderer.swap = &swap;
+    const ComPtr<ID3D11UnorderedAccessView> buffers = Writable();
+    ComPtr<ID3D11Texture2D> buffer;
+    PictureOf(buffers.Get()).As(&buffer);
+    swap.buffer = buffer.Get(), swap.ofBuffer = buffers.Get();
+    renderer.targets[17] = buffers.Get();
+    // As the right eye's last pictures keep the engine's: the only one left to have it once the engine lets go.
+    const ComPtr<ID3D11RenderTargetView> drawn = Drawable();
+    ComPtr<IUnknown> kept = PictureOf(drawn.Get());
+    renderer.targets[18] = ComPtr<IUnknown>(kept).Detach(), renderer.targets[20] = ComPtr<IUnknown>(drawn).Detach();
+    code::ScreenSize found;
+    const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
+    found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
+    found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 4;
+    Screen screen(found, base);
+    CHECK(References(kept.Get()) == 2);
+    screen.Want(2064, 2208);
+    screen.FrameStarts(&renderer, 0, &EngineFrame);
+    CHECK(swap.resizes == 1 && swap.held == 1);
+    kept->AddRef();
+    CHECK(kept->Release() == 1 && References(drawn.Get()) == 1);
+    renderer.targets[18]->Release(), renderer.targets[20]->Release();
 }
 
 void TestEachEyeHasItsOwnVolumetricLight() {
@@ -472,6 +523,7 @@ int main() {
     test::Run("the depth buffer is the one of the screen's size", TestTheDepthBufferIsTheOneOfTheScreensSize);
     test::Run("a mark goes through the panel", TestAMarkGoesThroughThePanel);
     test::Run("the pictures the engine forgets are let go of", TestThePicturesTheEngineForgetsAreLetGoOf);
+    test::Run("the window's picture and one that somebody has are left alone as the size changes", TestTheWindowsPictureIsFreeAsItsSizeChanges);
     test::Run("each eye has its own volumetric light", TestEachEyeHasItsOwnVolumetricLight);
     test::Run("the sky's root moves with the eye", TestTheSkysRootMovesWithTheEye);
     test::Run("the game draws at the headset's size", TestTheGameDrawsAtTheHeadsetsSize);

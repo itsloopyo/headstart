@@ -92,24 +92,43 @@ void Screen::Want(UINT width, UINT height) {
 }
 
 void Screen::Resize(void* renderer, int window) {
-    // A target's entry: its picture and a copy of it, then the views of them, of which the view to read is the second.
-    constexpr std::size_t kMembers = 6, kPictures = 2, kRead = 3;
+    // A target's entry: its picture and a copy of it, then the views to draw into it, to read it, to read the copy and for
+    // compute shaders to write into it.
+    constexpr std::size_t kMembers = 6, kDraw = 2, kRead = 3, kWrite = 5;
     using Entry = std::array<IUnknown*, kMembers>;
-    const auto* const first = reinterpret_cast<const Entry*>(reinterpret_cast<std::uintptr_t>(renderer) + found_.targetsAt - kRead * sizeof(void*));
-    std::vector<std::array<Microsoft::WRL::ComPtr<IUnknown>, kMembers>> before(found_.targets);
-    for (std::size_t i = 0; i < before.size(); ++i) std::copy(first[i].begin(), first[i].end(), before[i].begin());
+    const auto at = reinterpret_cast<std::uintptr_t>(renderer);
+    const auto* const first = reinterpret_cast<const Entry*>(at + found_.targetsAt - kRead * sizeof(void*));
+    // The engine lets go of an entry only where there is a view to draw into it, and never of the view to write. Whatever
+    // else is gone afterwards may still be somebody's.
+    struct Lost {
+        std::size_t entry;
+        Microsoft::WRL::ComPtr<IUnknown> was;
+    };
+    std::vector<Lost> lost;
+    {
+        // DXGI refuses the new size while anybody holds the window's own picture or a view of it.
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> windows;
+        (*reinterpret_cast<IDXGISwapChain**>(at + found_.swapAt))->GetBuffer(0, IID_PPV_ARGS(&windows));
+        const auto isWindows = [&](IUnknown* member) {
+            Microsoft::WRL::ComPtr<ID3D11View> view;
+            Microsoft::WRL::ComPtr<ID3D11Resource> of;
+            if (!member || !windows) return false;
+            if (SUCCEEDED(member->QueryInterface(IID_PPV_ARGS(&view)))) view->GetResource(&of);
+            return member == windows.Get() || of.Get() == windows.Get();
+        };
+        // Views before the pictures they hold.
+        for (const std::size_t member : {kWrite, std::size_t{4}, kRead, std::size_t{1}, std::size_t{0}})
+            for (std::size_t i = 0; i < found_.targets; ++i)
+                if ((member == kWrite || !first[i][kDraw]) && first[i][member] && !isWindows(first[i][member])) lost.push_back({i, first[i][member]});
+    }
     resize_(renderer, window);
     int left = 0;
-    const auto letGo = [&](std::size_t entry, std::size_t member) {
-        IUnknown* const old = before[entry][member].Detach();
-        if (!old) return;
-        const bool gone = std::find(first[entry].begin(), first[entry].end(), old) == first[entry].end();
+    for (Lost& one : lost) {
+        IUnknown* const old = one.was.Detach();
+        const Entry& now = first[one.entry];
+        const bool gone = std::find(now.begin(), now.end(), old) == now.end();
         // One more than ours, which nobody has the address of any longer.
         if (old->Release() == 1 && gone) old->Release(), ++left;
-    };
-    for (std::size_t i = 0; i < before.size(); ++i) {
-        for (std::size_t m = kPictures; m < kMembers; ++m) letGo(i, m);
-        for (std::size_t m = 0; m < kPictures; ++m) letGo(i, m);
     }
     if (left && !std::exchange(saidLeft_, true)) log::Line("vr: the engine kept %d of the pictures and views it made anew, and they were let go of for it", left);
 }
