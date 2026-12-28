@@ -92,21 +92,26 @@ void Screen::Want(UINT width, UINT height) {
 }
 
 void Screen::Resize(void* renderer, int window) {
-    // In a target's entry, with the view to read before it.
-    constexpr std::size_t kViews = 6, kWrite = 2;
-    auto** const first = reinterpret_cast<ID3D11UnorderedAccessView**>(reinterpret_cast<std::uintptr_t>(renderer) + found_.targetsAt) + kWrite;
-    std::vector<Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView>> before;
-    for (std::uint32_t i = 0; i < found_.targets; ++i) before.push_back(first[i * kViews]);
+    // A target's entry: its picture and a copy of it, then the views of them, of which the view to read is the second.
+    constexpr std::size_t kMembers = 6, kPictures = 2, kRead = 3;
+    using Entry = std::array<IUnknown*, kMembers>;
+    const auto* const first = reinterpret_cast<const Entry*>(reinterpret_cast<std::uintptr_t>(renderer) + found_.targetsAt - kRead * sizeof(void*));
+    std::vector<std::array<Microsoft::WRL::ComPtr<IUnknown>, kMembers>> before(found_.targets);
+    for (std::size_t i = 0; i < before.size(); ++i) std::copy(first[i].begin(), first[i].end(), before[i].begin());
     resize_(renderer, window);
     int left = 0;
-    for (std::uint32_t i = 0; i < before.size(); ++i) {
-        ID3D11UnorderedAccessView* const old = before[i].Get();
-        if (!old || first[i * kViews] == old) continue;
-        old->AddRef();
-        // Ours, and one that nobody has the view's address for any more.
-        if (old->Release() == 2) old->Release(), ++left;
+    const auto letGo = [&](std::size_t entry, std::size_t member) {
+        IUnknown* const old = before[entry][member].Detach();
+        if (!old) return;
+        const bool gone = std::find(first[entry].begin(), first[entry].end(), old) == first[entry].end();
+        // One more than ours, which nobody has the address of any longer.
+        if (old->Release() == 1 && gone) old->Release(), ++left;
+    };
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        for (std::size_t m = kPictures; m < kMembers; ++m) letGo(i, m);
+        for (std::size_t m = 0; m < kPictures; ++m) letGo(i, m);
     }
-    if (left && !std::exchange(saidLeft_, true)) log::Line("vr: the engine kept %d of the pictures it made anew, and they were let go of for it", left);
+    if (left && !std::exchange(saidLeft_, true)) log::Line("vr: the engine kept %d of the pictures and views it made anew, and they were let go of for it", left);
 }
 
 std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original) {

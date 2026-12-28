@@ -268,8 +268,8 @@ HRESULT STDMETHODCALLTYPE FakeResize(IDXGISwapChain* swap, UINT, UINT width, UIN
 struct FakeRenderer {
     std::uint32_t window[2] = {640, 480};
     FakeSwap* swap = nullptr;
-    // Of two targets: the view to read, one more, and the view to write by, in entries of six.
-    std::array<ID3D11UnorderedAccessView*, 12> views{};
+    // Of two targets: a picture, a copy, and the views to draw into it, to read it, to read the copy and to write into it.
+    std::array<IUnknown*, 12> targets{};
 };
 ComPtr<ID3D11UnorderedAccessView> Writable() {
     const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, 4, 4, 1, 1, D3D11_BIND_UNORDERED_ACCESS);
@@ -277,6 +277,11 @@ ComPtr<ID3D11UnorderedAccessView> Writable() {
     ComPtr<ID3D11UnorderedAccessView> view;
     if (Made(g_device->CreateTexture2D(&desc, nullptr, &texture))) Made(g_device->CreateUnorderedAccessView(texture.Get(), nullptr, &view));
     return view;
+}
+ComPtr<IUnknown> PictureOf(ID3D11UnorderedAccessView* view) {
+    ComPtr<ID3D11Resource> of;
+    view->GetResource(&of);
+    return of;
 }
 ULONG References(IUnknown* of) {
     of->AddRef();
@@ -292,7 +297,8 @@ void EngineResize(void* renderer, int) {
     auto* const swap = reinterpret_cast<IDXGISwapChain*>(r->swap);
     swap->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0);
     // Without letting go of the old one.
-    if (r->views[2]) r->views[2] = Writable().Detach();
+    if (r->targets[5]) r->targets[5] = Writable().Detach();
+    if (r->targets[0]) r->targets[0] = PictureOf(static_cast<ID3D11UnorderedAccessView*>(r->targets[5])).Detach();
 }
 std::uintptr_t EngineFrame(void* renderer, int) {
     DXGI_SWAP_CHAIN_DESC desc;
@@ -359,13 +365,14 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
     FakeRenderer renderer;
     renderer.swap = &swap;
     const ComPtr<ID3D11UnorderedAccessView> old = Writable(), stays = Writable();
-    old.CopyTo(&renderer.views[2]), stays.CopyTo(&renderer.views[8]);
+    renderer.targets[5] = ComPtr<IUnknown>(old).Detach(), renderer.targets[11] = ComPtr<IUnknown>(stays).Detach();
+    renderer.targets[0] = PictureOf(old.Get()).Detach();
     CHECK(References(old.Get()) == 2 && References(stays.Get()) == 2);
     // Somebody else's, whom the engine still has: `old` is held by this test as well.
     code::ScreenSize found;
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
-    found.targetsAt = offsetof(FakeRenderer, views), found.targets = 2;
+    found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 2;
     Screen screen(found, base);
     screen.Want(2064, 2208);
     screen.FrameStarts(&renderer, 0, &EngineFrame);
@@ -379,14 +386,13 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
         ULONG STDMETHODCALLTYPE Release() override { return --references; }
     } note;
     static constexpr GUID kNote = {0x5b1b0c2e, 0x7a1d, 0x4c55, {0x9e, 0x11, 0x20, 0x31, 0x42, 0x53, 0x64, 0x75}};
-    renderer.views[2]->SetPrivateDataInterface(kNote, &note);
+    static_cast<ID3D11Texture2D*>(renderer.targets[0])->SetPrivateDataInterface(kNote, &note);
     CHECK(note.references == 2);
     screen.Want(0, 0);
     screen.FrameStarts(&renderer, 0, &EngineFrame);
     g_context->Flush();
     CHECK(note.references == 1 && References(stays.Get()) == 2);
-    renderer.views[2]->Release(), renderer.views[8]->Release();
-    old.Get()->Release();
+    renderer.targets[0]->Release(), renderer.targets[5]->Release(), renderer.targets[11]->Release();
 }
 
 }  // namespace

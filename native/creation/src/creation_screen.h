@@ -41,8 +41,8 @@ private:
     using Size = std::array<UINT, 2>;
     // Around a call of the engine's: its swap chain says that it is as large as the window, and takes our size for the window's.
     class AsWindow;
-    // Has the engine make its pictures anew. It does not let go of the views that shaders write into the old ones by, each
-    // of which would keep its picture for good, so that is done here.
+    // Has the engine make its pictures anew. It does not let go of the views that compute shaders write into the old ones by,
+    // each of which would keep its picture for good, nor of a picture that only those draw into, so that is done here.
     void Resize(void* renderer, int window);
 
     const code::ScreenSize found_;
