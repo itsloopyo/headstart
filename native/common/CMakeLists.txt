@@ -60,7 +60,7 @@ target_link_options(uht_common_marker INTERFACE /DELAYLOAD:d3d9.dll /DELAYLOAD:d
 # for a player who stands inside the game (src/vr). The Direct3D and compiler DLLs are delay-loaded, as
 # the marker's are.
 add_library(uht_common_stereo STATIC EXCLUDE_FROM_ALL src/stereo/stereo_settings.cpp src/stereo/d3d12_bridge.cpp src/stereo/stereo_d3d11.cpp
-    src/stereo/stereo_d3d12.cpp src/stereo/stereo_d3d9.cpp src/stereo/stereo_presenter_d3d9.cpp src/stereo/stereo_split_d3d9.cpp src/stereo/d3d9_bridge.cpp src/stereo/d3d9_shared.cpp src/stereo/gl_bridge.cpp
+    src/stereo/stereo_d3d12.cpp src/stereo/stereo_d3d9.cpp src/stereo/stereo_presenter_d3d9.cpp src/stereo/stereo_split_d3d9.cpp src/stereo/d3d9_bridge.cpp src/stereo/d3d9_shared.cpp src/stereo/gl_bridge.cpp src/stereo/vk_bridge.cpp
     src/d3d9_reset.cpp src/stereo/view_quad_d3d9.cpp src/stereo/stereo_turns_d3d9.cpp src/stereo/stereo_larger_d3d9.cpp
     src/stereo/stereo_pointer.cpp src/stereo/stereo_frames.cpp src/stereo/stereo_presenter.cpp src/stereo/stereo_share.cpp src/stereo/stereo_split_d3d11.cpp
     src/stereo/stereo_split_d3d12.cpp
@@ -94,6 +94,10 @@ if(NOT CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(uht_common_vr_gl_tests PRIVATE uht_common_stereo uht_common_marker opengl32)
     add_test(NAME common_vr_gl COMMAND uht_common_vr_gl_tests)
     set_tests_properties(common_vr_gl PROPERTIES SKIP_RETURN_CODE 77)
+    add_executable(uht_common_vk_tests tests/vk_bridge_tests.cpp)
+    target_link_libraries(uht_common_vk_tests PRIVATE uht_common_stereo uht_common_marker)
+    add_test(NAME common_vk COMMAND uht_common_vk_tests)
+    set_tests_properties(common_vk PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 add_executable(uht_common_tests tests/common_tests.cpp)
