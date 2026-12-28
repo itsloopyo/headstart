@@ -141,6 +141,12 @@ hide_components = [
     "pawn.Customization.<SkeletalMeshComponent@Mask>",
 ]
 
+# With both eyes in one frame neither looked as in flat play: the left had white ivy and a sparkling glass cabinet, the right
+# no glass dome and a light on the floor that grew from frame to frame and stayed behind as a ghost when the head turned, and
+# both lacked the haze. Drawn eye by eye both have all of it as flat play has (the Transfiguration classroom, 2026-12-28).
+[stereo]
+eye_by_eye = true
+
 # Not set:
 # - [[follow]] for Lumos: the light is BP_LumosSpell / ALumosSpellTool, and
 #   companions cast Lumos too (ULumosScalabilitySettingsRuleIsCompanion), so the
