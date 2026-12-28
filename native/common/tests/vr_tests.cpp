@@ -1126,6 +1126,30 @@ void TestZoom() {
     CHECK(std::fabs(zoom.Update(40, true, true, now += 16, 100) - std::tan(50 * 3.14159265 / 180) / std::tan(20 * 3.14159265 / 180)) < 1e-3);
     CHECK(uht::vr::Zoom{}.Update(40, true, true, 5, 90) > 2.7);
 
+    // Outer Wilds' signalscope goes no wider than 60 degrees, which magnifies 1.103 times at the game's setting of 65.
+    // Outlast's camcorder is 83 degrees against 90 when it is not zoomed at all, and its profile puts that out.
+    const auto after = [&](double fov, double setting, double goes) {
+        uht::vr::Zoom fresh;
+        fresh.Update(10, true, true, 0, setting, goes);
+        return fresh.Update(fov, true, true, 16, setting, goes);
+    };
+    CHECK(after(60, 65, uht::vr::Zoom::kGoes) > 1.1 && after(83, 90, uht::vr::Zoom::kGoes) > 1.1);
+    CHECK(after(83, 90, 1.14) == 1 && after(82, 90, 1.14) > 1.14);
+
+    // A zoom that rests at the edge, a quarter of a degree to and fro, puts the glass up or away once at most.
+    for (const double goes : {uht::vr::Zoom::kGoes, 1.14})
+        for (double rest = 75; rest < 90; rest += 0.05) {
+            uht::vr::Zoom resting;
+            bool up = resting.Update(40, true, true, 0, 90, goes) > 1;
+            int turns = 0;
+            for (int i = 1; i < 60; ++i) {
+                const bool is = resting.Update(rest + (i % 2 ? 0.25 : -0.25), true, true, i * 16, 90, goes) > 1;
+                turns += is != up;
+                up = is;
+            }
+            CHECK(turns <= 1);
+        }
+
     // Over a new distance it goes in a few frames both ways, and where it comes up it is at once.
     uht::vr::GlassDepth depth;
     CHECK(depth.Update(3, 5000) == 3);

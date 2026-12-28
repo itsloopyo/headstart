@@ -730,6 +730,10 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.vr.glass = detail::Paths(r, kRules, *t, "glass");
         p.vr.glassCross = r.Bool(*t, "glass_cross").value_or(true);
         if (t->contains("glass_cross") && p.vr.glass.empty()) r.Fail("[vr] glass_cross goes with glass");
+        p.vr.glassLeast = r.Number(*t, "glass_least").value_or(p.vr.glassLeast);
+        if (t->contains("glass_least") && p.vr.glass.empty()) r.Fail("[vr] glass_least goes with glass");
+        // Nearer to where the glass comes, a zoom that rests there would have it flicker.
+        if (!(p.vr.glassLeast >= vr::Zoom::kGoes && p.vr.glassLeast <= 1.15)) r.Fail("[vr] glass_least must be from 1.1 to 1.15");
         if (!p.vr.glass.empty() && p.stereo.eyeByEye) r.Fail("[vr] glass cannot be drawn with [stereo] eye_by_eye");
         if (t->contains("crosshair")) {
             p.vr.crosshair = r.Strings(*t, "crosshair", true);

@@ -68,6 +68,8 @@ component = "pawn.DarkLight"
 
 # The camcorder is seen through in a round glass in VR once it is zoomed. Its
 # state is 0 while it is down. Nothing is shot with it, so there is no cross.
+# Held up and not zoomed it narrows the view from 90 to 83 degrees, 1.13
+# times, read off CurrentFOV in the game.
 # The two night vision lights go with what it is pointed at meanwhile: the game
 # narrows them to 5 degrees at full zoom (NVLightZoomedInOuterAngle), and one
 # turned by the head would leave the glass dark.
@@ -75,6 +77,7 @@ component = "pawn.DarkLight"
 [vr]
 glass = ["pawn.CamcorderState"]
 glass_cross = false
+glass_least = 1.14
 
 # Miles carries no weapon. The camcorder held up narrows the view (AOLHero's
 # DefaultFOV is the angle "while the player is neither running nor holding the

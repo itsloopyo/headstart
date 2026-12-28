@@ -16,6 +16,7 @@
 
 #include "profile_shared.h"
 #include "ue_path.h"
+#include "vr/vr_glass.h"
 
 // A game's profile for the Unreal backend: the shared sections (native/common
 // profile.h) with paths read through reflection, plus what only Unreal has.
@@ -535,6 +536,8 @@ struct Vr {
     std::vector<ue::Path> glass;
     // It has a cross in its middle, where the shot goes. False for a camera.
     bool glassCross = true;
+    // It goes when the game magnifies less than this many times: a camera held up narrows some views before it is zoomed.
+    double glassLeast = vr::Zoom::kGoes;
     // Why nobody can stand inside this game; empty where they can.
     std::string off;
 };

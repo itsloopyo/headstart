@@ -84,27 +84,30 @@ private:
 // How many times the game magnifies what the player looks at through glass.
 class Zoom {
 public:
+    // A game eases into its zoom and out of it. The glass comes at the first and goes at the second, or at its profile's own.
+    // The gap keeps a zoom that rests near either from flickering.
+    static constexpr double kComes = 1.2, kGoes = 1.1;
+
     // Once a frame of play. `fovDeg` is the game's own field of view, and `through` whether its profile says that the player
     // looks through glass, which has to be false at the hip. `aiming` is any sights, whose view is not the one zoomed
     // from. `setting` is the game's own field of view setting, or 0 where that is not read: then it is what the hip has been
     // seen at for longest, which a sprint in the first seconds or a setting changed in play puts wrong for a while.
-    // Answers 1 where there is no glass to show.
-    double Update(double fovDeg, bool through, bool aiming, double nowMs, double setting = 0) {
+    // `goes` is the least it magnifies before the glass goes. Answers 1 where there is no glass to show.
+    double Update(double fovDeg, bool through, bool aiming, double nowMs, double setting = 0, double goes = kGoes) {
         const double seconds = last_ ? std::clamp((nowMs - *last_) / 1000, 0.0, kMostSeconds) : 0;
         last_ = nowMs;
-        if (!(fovDeg > 0 && fovDeg < 180)) return Shown(1);
+        if (!(fovDeg > 0 && fovDeg < 180)) return Shown(1, goes);
         if (!through && !aiming) reference_.Add(fovDeg, seconds);
         const double base = setting > 0 ? setting : reference_.Base();
-        if (!through || !(base > 0)) return Shown(1);
-        return Shown(Tan(base) / Tan(fovDeg));
+        if (!through || !(base > 0)) return Shown(1, goes);
+        return Shown(Tan(base) / Tan(fovDeg), goes);
     }
 
 private:
-    // A game eases into its zoom and out of it. The glass comes at the first and goes at the second.
-    static constexpr double kComes = 1.2, kGoes = 1.1, kMostSeconds = 0.1;
+    static constexpr double kMostSeconds = 0.1;
     static double Tan(double deg) { return std::tan(deg * std::numbers::pi / 360); }
-    double Shown(double times) {
-        shown_ = times >= (shown_ ? kGoes : kComes);
+    double Shown(double times, double goes) {
+        shown_ = times >= (shown_ ? goes : kComes);
         return shown_ ? times : 1;
     }
 

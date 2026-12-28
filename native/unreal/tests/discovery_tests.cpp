@@ -1758,6 +1758,9 @@ void TestStereoProfile() {
     const std::string scoped = "schema = 1\n[vr]\nglass = [\"pawn.bScoped\"]\n";
     CHECK(profile::Parse(scoped, "cross").vr.glassCross && !profile::Parse(scoped + "glass_cross = false\n", "no cross").vr.glassCross);
     CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\nglass_cross = false\n", "cross of no glass"); }));
+    CHECK(profile::Parse(scoped, "least").vr.glassLeast == vr::Zoom::kGoes && profile::Parse(scoped + "glass_least = 1.14\n", "own least").vr.glassLeast == 1.14);
+    for (const char* bad : {"1.0", "1.16", "nan", "\"1.14\""}) CHECK(Throws([&] { profile::Parse(scoped + "glass_least = " + bad + "\n", bad); }));
+    CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\nglass_least = 1.14\n", "least of no glass"); }));
     const std::string lit = "[[follow]]\ncomponent = \"pawn.L\"\naims_in_glass = true\n";
     CHECK(profile::Parse(scoped + lit, "lit").follows[0].aimsInGlass && Throws([&] { profile::Parse("schema = 1\n" + lit, "lit without glass"); }));
     for (const char* bad : {"glass = true", "glass = [1]", "glass = [\"nowhere.bA\"]"})
