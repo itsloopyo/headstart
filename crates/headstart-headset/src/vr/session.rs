@@ -202,6 +202,8 @@ pub(super) struct Asked {
     changed: Option<Time>,
     /// None where the player has said how large.
     automatic: Option<Automatic>,
+    /// Automatic leaves it at all of the size.
+    full: bool,
 }
 
 /// A frame of the headset's.
@@ -682,11 +684,17 @@ impl<'a> Session<'a> {
         if resolution != Resolution::Automatic {
             self.keeper.asked.values_mut().for_each(|a| a.automatic = None);
         }
+        let full_size = self.keeper.shared.full_size.lock().unwrap().clone();
         let up = self.looked.is_some_and(|at| at.elapsed() < self.keeper.patience.unseen);
         for &pid in games {
             let asked = self.keeper.asked.entry(pid).or_default();
+            asked.full |= full_size.contains(&pid);
             let percent = match resolution {
                 Resolution::Percent(percent) => percent,
+                Resolution::Automatic if asked.full => {
+                    asked.automatic = None;
+                    size::FULL
+                }
                 Resolution::Automatic => asked.automatic.get_or_insert_default().percent(),
             };
             let size = size::part_of(self.view.size, percent);

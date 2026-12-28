@@ -46,7 +46,7 @@ pub fn backend_of<'a>(backends: &'a Backends, dll: &Path) -> &'a Backend {
         .expect("identify hands back a DLL of one of the backends")
 }
 
-fn identity_of(app: &AppHandle, pid: u32) -> Result<Identity, String> {
+pub(crate) fn identity_of(app: &AppHandle, pid: u32) -> Result<Identity, String> {
     let probe = process::probe(pid).map_err(|e| e.to_string())?;
     let catalog = app.state::<Packages>().catalog();
     let (id, _) = backends(app)?.identify_packaged(&probe, &process::Live(pid), catalog.as_deref()).map_err(|e| e.to_string())?;
@@ -324,7 +324,8 @@ pub(crate) fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [Game
         let Some(exe) = &r.process.exe_path else { continue };
         match relay_of(r.process.pid, Path::new(exe)) {
             Ok(Some(relay)) => {
-                relays.insert(r.process.pid, relay);
+                let vr_full_size = r.info.as_ref().is_some_and(|i| i.vr_full_size);
+                relays.insert(r.process.pid, Relay { vr_full_size, ..relay });
             }
             Ok(None) => stopped.push(r.process.pid),
             Err(e) => unread.push((at, e)),
@@ -356,7 +357,7 @@ pub(crate) fn relay_of(pid: u32, exe: &Path) -> Result<Option<Relay>, String> {
     }
     let file = game::path(&dll, exe).map_err(|e| e.to_string())?;
     let port = game::read_udp_port(&file).map_err(|e| e.to_string())?;
-    Ok(port.map(|port| Relay { port, file, smoothing: None }))
+    Ok(port.map(|port| Relay { port, file, smoothing: None, vr_full_size: false }))
 }
 
 #[tauri::command]
@@ -634,7 +635,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_program_with_no_window_is_shown_only_when_it_is_or_may_be_a_supported_game() {
-        let info = |supported| EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported, backend: String::new(), profile: None, plugin: None, stereo: false, packaged: false };
+        let info = |supported| EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported, backend: String::new(), profile: None, plugin: None, stereo: false, packaged: false, vr_full_size: false };
         let unseen = |supported| {
             let mut r = row(1, false);
             r.process.window_unseen = true;
@@ -668,7 +669,7 @@ pub(crate) mod tests {
     fn a_relay_goes_with_a_game_that_closed_or_lost_the_backend() {
         let app = auto_app();
         for pid in [1, 2, 3] {
-            app.relays.lock().insert(pid, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None });
+            app.relays.lock().insert(pid, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false });
         }
         follow_relays(&app, &KeptAtListing::of(&app), &mut [row(1, true), row(2, false)]);
         assert_eq!(app.relays.lock().keys().copied().collect::<Vec<u32>>(), [1]);
@@ -691,7 +692,7 @@ pub(crate) mod tests {
     fn what_came_while_the_games_were_being_listed_is_kept_whatever_the_list_says() {
         let app = auto_app();
         let known = KeptAtListing::of(&app);
-        app.relays.lock().insert(2, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None });
+        app.relays.lock().insert(2, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false });
         app.auto_done.lock().insert(9, Some("Turned on by Auto inject".into()));
         app.auto_ignored.lock().insert(9, std::time::Instant::now());
         let mut rows = vec![row(2, false)];

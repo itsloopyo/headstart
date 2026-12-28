@@ -86,6 +86,8 @@ struct GameFile {
     #[serde(default)]
     description: Vec<String>,
     stereo: Option<bool>,
+    #[serde(default)]
+    vr_full_size: bool,
 }
 
 /// One `[[game]]` rule: every condition it gives must hold, and a list holds when any
@@ -104,6 +106,8 @@ pub struct Game {
     pub description: Vec<String>,
     /// Whether these games are drawn in 3D, where that is not what the backend says of all of its games.
     pub stereo: Option<bool>,
+    /// As [`EngineInfo::vr_full_size`].
+    pub vr_full_size: bool,
 }
 
 impl Game {
@@ -345,6 +349,7 @@ fn parse_game(n: usize, g: GameFile) -> Result<Game, String> {
         company: g.company,
         description: g.description,
         stereo: g.stereo,
+        vr_full_size: g.vr_full_size,
     })
 }
 
@@ -370,6 +375,10 @@ pub struct EngineInfo {
     /// is the package's own to say, with the `vr` feature line once it is in the game.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub packaged: bool,
+    /// Automatic VR resolution leaves the game's eyes as large as the headset asks for: a game that keeps too much memory at each
+    /// change of that says so in its `[[game]]`, and no package's game has been tried with it.
+    #[serde(skip)]
+    pub vr_full_size: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -492,7 +501,7 @@ impl Backends {
             prerelease,
             online_warning,
         };
-        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: None, stereo: false, packaged: true };
+        let info = EngineInfo { engine: engine.engine, label: entry.name.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin: None, stereo: false, packaged: true, vr_full_size: true };
         Ok((Identity { engine, info, dll }, Some(entry.clone())))
     }
 
@@ -530,6 +539,7 @@ impl Backends {
                 plugin: None,
                 stereo: false,
                 packaged: false,
+                vr_full_size: false,
             };
             return Ok(Identity { engine, info, dll: None });
         };
@@ -557,7 +567,7 @@ impl Backends {
         };
         let stereo_off = matches!(&profile, Profiled::Named { path, .. } if b.profiles.iter().any(|p| p.path == *path && p.stereo_off));
         let stereo = g.stereo.unwrap_or(b.stereo) && dll.is_some() && !stereo_off;
-        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin, stereo, packaged: false };
+        let info = EngineInfo { engine: engine.engine, label: g.label.clone(), supported: dll.is_some(), backend, profile: Some(profile), plugin, stereo, packaged: false, vr_full_size: g.vr_full_size };
         Ok(Identity { engine, info, dll })
     }
 }
@@ -960,6 +970,7 @@ files = ["../Data/*.pak"]
         assert_eq!(id.dll, Some(PathBuf::from(r"C:\Headstart\backend\java\UniversalHeadTracking.Java.dll")));
         assert!(id.info.supported && id.info.backend.contains("Zomboid Head Tracking"), "{:?}", id.info);
         assert!(id.info.packaged && !id.info.stereo && !claimed.info.packaged, "what it draws is the package's to say");
+        assert!(id.info.vr_full_size && !claimed.info.vr_full_size, "no package's game has been tried at other sizes");
         assert!(matches!(&id.info.profile, Some(Profiled::Named { game, refused_anticheat: None, .. }) if game == "Project Zomboid"));
         assert_eq!(set.claim_package(claimed.clone(), &pz, None).unwrap(), (claimed, None));
 
@@ -1146,6 +1157,16 @@ files = ["../Data/*.pak"]
         let one_not = format!("{in_3d}stereo = false\n[[game]]\nlabel = \"H\"\nexe = [\"Other.exe\"]\n");
         assert!(!works(&one_not, vec![], &example), "games its [[game]] table says it of");
         assert!(works(&one_not, vec![], &probe("Other.exe")), "the backend's others");
+    }
+
+    #[test]
+    fn a_manifest_says_which_games_keep_their_eyes_at_the_headsets_size() {
+        let kept = |key: &str| {
+            let set = backends(&[("g", &format!("name = \"g\"\nlabel = \"G\"\ndll = \"g.dll\"\n[[game]]\nlabel = \"G\"\nexe = [\"Example.exe\"]\n{key}"))]);
+            set.identify_with(&probe("Example.exe"), &fake_fs(&[]), &NoProcess).unwrap().info.vr_full_size
+        };
+        assert!(!kept(""));
+        assert!(kept("vr_full_size = true\n"));
     }
 
     #[test]

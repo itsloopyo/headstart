@@ -322,10 +322,15 @@ modules = ["example_core.dll"]  # modules loaded in the game
 product = ["*Example*"]         # version info of the exe: product name
 company = ["Example Studio"]    # version info: company name
 description = ["Example*"]      # version info: file description
+vr_full_size = true             # optional: Automatic resolution leaves the game at the VR headset's full size
 ```
 
 Upper and lower case don't matter. `*` matches anything, and `?` matches one character. Each `[[game]]`
 needs a detector or at least one list. Without a detector, it needs a label too.
+
+`vr_full_size` is for an engine that can't change the size of its pictures often, such as one that keeps the
+memory of the old ones. A resolution the player sets by hand still counts. Automatic resolution leaves every
+game with a package at full size too.
 
 The detectors are `unreal-engine`, `unreal-engine-3`, `unity-mono`, `unity-il2cpp`, `re-engine`,
 `red-engine`, `creation-engine` and `openvr`. They're in `crates/headstart-core/src/engine.rs`.

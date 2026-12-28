@@ -291,8 +291,9 @@ fn a_flat_picture_is_shown_at_once_where_the_size_stays() {
     rig.end();
 }
 
-/// A card that is nearly full with whatever process this test's game is.
-struct Full(u32);
+/// A card that is nearly full with each of the games in `HEAVY`.
+struct Full;
+static HEAVY: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 impl card::Counters for Full {
     fn read(&mut self) -> Result<Vec<card::Reading>, String> {
@@ -300,23 +301,23 @@ impl card::Counters for Full {
             use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory4};
             CreateDXGIFactory1::<IDXGIFactory4>().unwrap().EnumWarpAdapter::<IDXGIAdapter1>().unwrap().GetDesc1().unwrap().AdapterLuid
         };
-        Ok(vec![(format!("pid_{}_luid_0x{:08X}_0x{:08X}_phys_0_eng_0_engtype_3D", self.0, warp.HighPart, warp.LowPart), 95.0)])
+        let of = |pid: &u32| (format!("pid_{pid}_luid_0x{:08X}_0x{:08X}_phys_0_eng_0_engtype_3D", warp.HighPart, warp.LowPart), 95.0);
+        Ok(HEAVY.lock().unwrap().iter().map(of).collect())
     }
 }
 
-/// The runtime makes its frames twice as long, as for a game that is late, and says that the headset has not changed.
-#[test]
-fn a_game_the_card_holds_up_is_asked_for_smaller_pictures_by_itself() {
-    static PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// A game that keeps the card busy, after Automatic has made its eyes smaller for that. The runtime makes its frames twice as
+/// long, as for a game that is late, and says that the headset has not changed.
+fn held_up() -> Rig {
     let headset = Runtime::default();
     headset.script(|s| (s.size, s.period, s.rate, s.looks) = ((1000, 1000), 22_222_222, Some(90.0), false));
     let process = Process::new();
-    PID.store(process.id(), Ordering::Relaxed);
+    HEAVY.lock().unwrap().push(process.id());
     let game = Game::new(process.id(), software_card(), EYE, PANEL);
     let lines = Arc::new(Mutex::new(Vec::new()));
     let kept = lines.clone();
     let log = Box::new(move |line: &str| kept.lock().unwrap().push(line.to_string()));
-    let vr = Vr::with(PATIENT, || Ok(Box::new(Full(PID.load(Ordering::Relaxed)))), headset.entry(), vec![process.id()], log).unwrap();
+    let vr = Vr::with(PATIENT, || Ok(Box::new(Full)), headset.entry(), vec![process.id()], log).unwrap();
     vr.draw_at(Resolution::Automatic);
     let mut rig = Rig { vr, headset, game, process, lines };
     rig.draw_flat();
@@ -331,6 +332,38 @@ fn a_game_the_card_holds_up_is_asked_for_smaller_pictures_by_itself() {
     }
     assert_eq!(rig.view().size, (704, 704));
     assert_eq!(rig.said("50% of the headset's frames had a new picture, and the game kept the graphics card 95% busy at 100%"), 1, "{:?}", rig.lines.lock().unwrap());
+    rig
+}
+
+#[test]
+fn a_game_that_automatic_is_not_for_keeps_all_of_the_size_while_it_runs() {
+    let mut rig = held_up();
+    rig.vr.full_size(vec![rig.pid()]);
+    until("it is all of the size", || {
+        rig.headset.frame();
+        rig.view().size == (1000, 1000)
+    });
+    // As while the list of games leaves it out for a moment.
+    rig.vr.full_size(vec![]);
+    let from = Instant::now();
+    while from.elapsed() < Duration::from_secs(9) {
+        let view = rig.view();
+        assert_eq!(view.size, (1000, 1000));
+        rig.draw(view.id);
+        rig.headset.frame();
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    rig.vr.draw_at(Resolution::Percent(80));
+    until("the player's own word counts for it", || {
+        rig.headset.frame();
+        rig.view().size == (800, 800)
+    });
+    rig.end();
+}
+
+#[test]
+fn a_game_the_card_holds_up_is_asked_for_smaller_pictures_by_itself() {
+    let mut rig = held_up();
     // A session that is lost does not have it start over.
     let id = rig.view().id;
     rig.headset.script(|s| s.fails.insert("xrEndFrame", Xr::ERROR_SESSION_LOST));

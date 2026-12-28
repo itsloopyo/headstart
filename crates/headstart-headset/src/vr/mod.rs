@@ -232,6 +232,8 @@ struct Shared {
     /// What the player is told in the headset of each game that has not had a picture.
     notices: Mutex<(BTreeMap<u32, String>, Told)>,
     resolution: Mutex<Resolution>,
+    /// The games that [`Resolution::Automatic`] is not for.
+    full_size: Mutex<Vec<u32>>,
     state: Mutex<State>,
     /// When the thread last came back from the runtime, None while it has no session.
     back: Mutex<Option<Instant>>,
@@ -255,7 +257,7 @@ impl Vr {
     }
 
     fn with(patience: Patience, counters: card::Open, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        let shared = Arc::new(Shared { games: Mutex::new(games), front: Mutex::new(None), notices: Mutex::default(), resolution: Mutex::new(Resolution::Percent(size::FULL)), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
+        let shared = Arc::new(Shared { games: Mutex::new(games), front: Mutex::new(None), notices: Mutex::default(), resolution: Mutex::new(Resolution::Percent(size::FULL)), full_size: Mutex::default(), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vr".into()).spawn(move || {
@@ -290,6 +292,11 @@ impl Vr {
             assert!((size::LEAST..=size::FULL).contains(&percent), "{percent}%");
         }
         *self.shared.resolution.lock().unwrap() = resolution;
+    }
+
+    /// Automatic leaves these games at all of the size, from now on and for as long as each runs.
+    pub fn full_size(&self, games: Vec<u32>) {
+        *self.shared.full_size.lock().unwrap() = games;
     }
 
     /// What to tell the player, in their language, of each game that will have no picture, or none any

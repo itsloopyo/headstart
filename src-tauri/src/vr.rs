@@ -197,7 +197,7 @@ mod tests {
         const GAME: u32 = 77;
         let app = auto_app();
         let set = |setting| app.change_settings(&Edit::Set { setting }).map(|_| ()).unwrap();
-        app.relays.lock().insert(GAME, Relay { port: 4243, file: std::env::temp_dir().join("headstart-vr-key.ini"), smoothing: None });
+        app.relays.lock().insert(GAME, Relay { port: 4243, file: std::env::temp_dir().join("headstart-vr-key.ini"), smoothing: None, vr_full_size: false });
         let hears = |front| listens(&app, front, |_| true);
         let unread = |_| -> bool { panic!("the game is not looked into while the key does nothing") };
         assert_eq!(listens(&app, Some(GAME), unread), None, "VR was never turned on");

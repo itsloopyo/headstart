@@ -94,7 +94,7 @@ export function VrGroup({ games }: { games: GameRow[] }) {
                 labelledBy="vr-automatic_resolution-label"
                 describedBy="vr-automatic_resolution-help"
                 onChange={(on) =>
-                  void change(on ? { kind: "set", setting: { key: "vr_automatic_resolution", value: true } } : { kind: "reset", key: { key: "vr_automatic_resolution" } })
+                  void change(on ? { kind: "reset", key: { key: "vr_automatic_resolution" } } : { kind: "set", setting: { key: "vr_automatic_resolution", value: false } })
                 }
               />
             </SettingRow>

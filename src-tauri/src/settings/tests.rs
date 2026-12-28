@@ -1164,11 +1164,11 @@ fn each_3d_setting_is_kept_and_told_to_the_games_until_reset() {
 }
 
 fn usual_vr() -> Vr {
-    Vr { enabled: false, mode: Mode::Inside, headset_tracking: true, resolution: 100, automatic_resolution: false }
+    Vr { enabled: false, mode: Mode::Inside, headset_tracking: true, resolution: 100, automatic_resolution: true }
 }
 
 #[test]
-fn a_version_23_file_has_vr_drawn_at_the_size_the_headset_asks_for() {
+fn a_version_23_file_leaves_the_vr_resolution_to_headstart() {
     let file = load_text("version = 23\n\n[vr]\nenabled = true\nmode = \"inside\"\n").unwrap();
     assert_eq!(file.vr(), Vr { enabled: true, ..usual_vr() });
 }
@@ -1182,7 +1182,7 @@ fn how_a_headset_shows_games_is_kept_until_reset_and_no_game_is_told_of_it() {
         ("headset_tracking", "false", "headset_tracking = false", "true"),
         ("mode", "\"screen\"", "mode = \"screen\"", "\"inside\""),
         ("resolution", "80", "resolution = 80", "100"),
-        ("automatic_resolution", "true", "automatic_resolution = true", "false"),
+        ("automatic_resolution", "false", "automatic_resolution = false", "true"),
         ("key", "\"f9\"", "key = \"F9\"", "\"Home, Ctrl+Shift+V\""),
         ("key", "\"\"", "key = \"\"", "\"Home, Ctrl+Shift+V\""),
     ] {

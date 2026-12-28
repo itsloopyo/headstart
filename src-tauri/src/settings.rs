@@ -563,7 +563,7 @@ impl File {
             mode: v.mode.unwrap_or_default(),
             headset_tracking: v.headset_tracking.unwrap_or(true),
             resolution: v.resolution.map_or(vr::DEFAULT_RESOLUTION, VrResolution::get),
-            automatic_resolution: v.automatic_resolution.unwrap_or(false),
+            automatic_resolution: v.automatic_resolution.unwrap_or(true),
         }
     }
 

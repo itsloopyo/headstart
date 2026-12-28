@@ -75,8 +75,8 @@ whenever you aren't inside it, so you can take the headset off and carry on at t
 The game is drawn twice, so it runs slower. How much depends on the game and your graphics card. If it's
 too slow, turn down the game's own graphics settings. Inside a game you can also lower
 **Resolution** in Settings, under **VR**: it's in percent of the width and height your headset asks for, so a
-lower one is faster and softer. With **Automatic resolution** on, HeadStart lowers it when your graphics card
-can't keep up with the headset, down to 60%, and raises it again when it can. It's drawn twice for as long as VR is on, whether or
+lower one is faster and softer. **Automatic resolution** is on until you turn it off: HeadStart lowers the
+resolution when your graphics card can't keep up with the headset, down to 60%, and raises it again when it can. It's drawn twice for as long as VR is on, whether or
 not you wear the headset, so turn VR off when you play on your monitor.
 
 VR turns off the same effects as 3D does, and has the same limits: see [3d.md](3d.md#what-it-costs). While

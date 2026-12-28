@@ -94,13 +94,14 @@ describe("the VR settings", () => {
   });
 
   it("leave the resolution to HeadStart where the player asks for that, and show neither for a screen", async () => {
-    await show();
+    await show({ automatic_resolution: true });
     const automatic = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-labelledby="vr-automatic_resolution-label"]');
-    expect(automatic()!.getAttribute("aria-checked")).toBe("false");
-    ipcMock.changeSettings.mockResolvedValue(view({ automatic_resolution: true }));
+    const slider = () => container.querySelector<HTMLInputElement>("#vr-resolution")!;
+    expect([automatic()!.getAttribute("aria-checked"), slider().disabled]).toEqual(["true", true]);
+    ipcMock.changeSettings.mockResolvedValue(view({ automatic_resolution: false }));
     await act(async () => automatic()!.click());
-    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "vr_automatic_resolution", value: true } });
-    expect(container.querySelector<HTMLInputElement>("#vr-resolution")!.disabled).toBe(true);
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "vr_automatic_resolution", value: false } });
+    expect(slider().disabled).toBe(false);
     await act(async () => automatic()!.click());
     expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "vr_automatic_resolution" } });
     act(() => root.unmount());

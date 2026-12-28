@@ -76,12 +76,16 @@ impl Holder {
         }
     }
 
-    /// How large a game draws the player's view. SteamVR's screen shows the game's own picture.
+    /// How large a game draws the player's view, and which ones Automatic is not for. SteamVR's screen shows the game's own
+    /// picture.
     #[cfg(windows)]
-    fn draw_at(&self, resolution: Resolution) {
+    fn draw_at(&self, resolution: Resolution, full_size: Vec<u32>) {
         match self {
             Holder::Screen(_) => {}
-            Holder::Inside(vr) => vr.draw_at(resolution),
+            Holder::Inside(vr) => {
+                vr.full_size(full_size);
+                vr.draw_at(resolution);
+            }
         }
     }
 
@@ -310,6 +314,9 @@ struct Wanted {
     games: Vec<u32>,
     #[cfg(windows)]
     resolution: Resolution,
+    /// Those of the games that Automatic is not for.
+    #[cfg(windows)]
+    full_size: Vec<u32>,
 }
 
 /// None while nothing is to be shown in a headset.
@@ -329,6 +336,8 @@ fn wanted(state: &App) -> Option<Wanted> {
         games,
         #[cfg(windows)]
         resolution: if vr.automatic_resolution { Resolution::Automatic } else { Resolution::Percent(vr.resolution) },
+        #[cfg(windows)]
+        full_size: state.relays.lock().iter().filter(|(_, r)| r.vr_full_size).map(|(pid, _)| *pid).collect(),
     })
 }
 
@@ -397,7 +406,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                 #[cfg(windows)]
                 {
                     h.notices(notices, &slot.told);
-                    h.draw_at(wanted.resolution);
+                    h.draw_at(wanted.resolution, wanted.full_size);
                 }
                 h.games(wanted.games);
                 #[cfg(windows)]
@@ -421,7 +430,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                     Ok(h) => {
                         #[cfg(windows)]
                         {
-                            h.draw_at(wanted.resolution);
+                            h.draw_at(wanted.resolution, wanted.full_size.clone());
                             if let Some(pid) = slot.front {
                                 h.front(pid);
                             }
@@ -725,7 +734,7 @@ mod tests {
     fn turn_on_game(app: &App, pid: u32) {
         let port = free_ports();
         let file = std::env::temp_dir().join(format!("headstart-headset-{}-{port}.ini", std::process::id()));
-        app.relays.lock().insert(pid, Relay { port, file, smoothing: Some(app.backend_smoothing().unwrap()) });
+        app.relays.lock().insert(pid, Relay { port, file, smoothing: Some(app.backend_smoothing().unwrap()), vr_full_size: false });
         app.reconcile();
     }
 
@@ -1278,6 +1287,7 @@ mod tests {
         let (app, headset) = (playing_inside(process.id()), Runtime::default());
         headset.script(|s| (s.size, s.looks) = ((1000, 1000), false));
         set(&app, Setting::VrResolution(80));
+        set(&app, Setting::VrAutomaticResolution(false));
         let mut game = Game::new(process.id(), software_card(), (6, 4), (8, 3));
         game.show(0, None);
         headset.run_free();
