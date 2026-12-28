@@ -9,6 +9,8 @@ local_players = "one: the Steam store page lists no Shared/Split Screen (app 146
 exe = "SnowRunner.exe"
 engine = "saber"
 steam = 1465360
+# Both eyes' pictures captured in play on 2026-12-28, in 3D and in VR.
+seen_in = ["3d", "vr"]
 # A truck game played from the driver's seat, so it runs in co-op and PvP alike.
 # The Steam build ships no EasyAntiCheat or BattlEye folder beside the exe, and
 # the exe names no EOS_AntiCheat call (read 2026-11-08, buildid 26218478).

@@ -146,9 +146,6 @@ void* __fastcall SetLookAtDetour(void* camera, const float* eye, const float* at
     static std::vector<std::uintptr_t> callers;
     if (const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress()); NewCaller(callers, caller))
         log::Line("dev: the main camera's view is set from RVA 0x%llx", static_cast<unsigned long long>(caller - g.base));
-    static ULONGLONG saidAway = 0;
-    if (const ULONGLONG now = GetTickCount64(); now - saidAway > 10000 && (saidAway = now))
-        log::Line("dev: the drive camera looks at a point %.2f m away", std::hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]));
 #endif
     g_lastDriveView.store(GetTickCount64());
     basis::Basis clean{};
