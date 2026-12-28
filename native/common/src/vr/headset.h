@@ -15,6 +15,7 @@
 #include <string>
 
 #include "stereo/stereo_d3d12.h"
+#include "stereo/stereo_frames.h"
 #include "stereo/stereo_split_d3d11.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_publisher_d3d12.h"
@@ -85,6 +86,8 @@ public:
     // picture is all of `screen`.
     void Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::optional<stereo::SplitD3D11::Pictures>& drawn, int slot,
               ID3D11Texture2D* magnified = nullptr);
+    // Before the first Show on Direct3D 11: how the game's HUD was drawn, where that is not as most have it.
+    void HudWrites(stereo::HudLayer hud) { hudLayer_ = hud; }
     // The same on Direct3D 12, with `screen` the back buffer, in the PRESENT state. With no `slot` the picture is all
     // of `screen`. The eyes are known for taken after.
     void Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot,
@@ -140,6 +143,7 @@ private:
 
     // The presenting thread only.
     bool shows_ = false;
+    stereo::HudLayer hudLayer_;
     vr::ViewReader watch_;
     bool watched_ = false;  // the last KeepsTime found it up
     std::unique_ptr<vr::PublisherD3D11> publisher_;

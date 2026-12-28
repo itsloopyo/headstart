@@ -152,6 +152,8 @@ void Headset::Show(ID3D11Device* device, ID3D11Texture2D* screen, const std::opt
             picture.eyes[0] = drawn->eyes;
             picture.magnified = magnified;
             picture.screen = drawn->hud;
+            picture.linearBlend = hudLayer_.linear;
+            picture.alphaSquared = hudLayer_.alphaSquared;
         }
         if (device != device_.Get()) publisher_.reset();
         if (!publisher_) {
