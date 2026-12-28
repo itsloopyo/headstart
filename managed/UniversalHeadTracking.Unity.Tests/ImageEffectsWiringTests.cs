@@ -129,9 +129,10 @@ namespace UniversalHeadTracking.Unity.Tests
             string made = Method("Seams/TemporalEffects.cs", "public TemporalEffects(");
             Assert.Contains("if (vr) _edges = BeautifyEdges.Of(types.Find);", made);
             Assert.Contains("Patch(harmony, reader, nameof(EdgesOff), before: true);", made);
-            Assert.Contains("Patch(harmony, reader, nameof(EdgesBack));", made);
-            Assert.Contains("void EdgesOff(ref float[] __state) => __state = EyeDrawing.Inside ? _edges.TakeOff() : null;", Source("Seams/TemporalEffects.cs"));
-            Assert.Contains("void EdgesBack(float[] __state) => _edges.PutBack(__state);", Source("Seams/TemporalEffects.cs"));
+            Assert.Contains("Patch(harmony, reader, nameof(EdgesBack), always: true);", made);
+            Assert.Contains("finalizer: always ? ours : null);", Source("Seams/TemporalEffects.cs"));
+            Assert.Contains("void EdgesOff(ref BeautifyEdges.Taken __state) => __state = EyeDrawing.Inside ? _edges.TakeOff() : null;", Source("Seams/TemporalEffects.cs"));
+            Assert.Contains("void EdgesBack(BeautifyEdges.Taken __state) => _edges.PutBack(__state);", Source("Seams/TemporalEffects.cs"));
         }
 
         // Below Zero's craft stood up to 42 degrees to the left of the view (2026-12-27).

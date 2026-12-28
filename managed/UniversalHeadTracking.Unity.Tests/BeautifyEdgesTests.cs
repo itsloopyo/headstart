@@ -53,11 +53,27 @@ namespace UniversalHeadTracking.Unity.Tests
             BeautifyEdges edges = In(typeof(Effect), typeof(Pass));
             var e = new Effect();
             Pass.Blend(e);
-            float[] own = edges.TakeOff();
+            BeautifyEdges.Taken own = edges.TakeOff();
             Assert.Equal(new[] { 0f, 0f, 0.01f, 0.5f, 3f }, Values(e));
             edges.PutBack(own);
             Assert.Equal(new[] { 0.325f, 0.925f, 0.01f, 0.5f, 3f }, Values(e));
             Assert.Equal(new[] { "UpdateMaterialProperties", "DoVignette" }, edges.Readers.Select(m => m.Name));
+        }
+
+        [Fact]
+        public void The_values_go_back_on_the_effect_they_came_from()
+        {
+            BeautifyEdges edges = In(typeof(Effect), typeof(Pass));
+            Effect first = new Effect(), next = new Effect();
+            next.vignettingOuterRing.value = -0.92f;
+            Pass.Blend(first);
+            BeautifyEdges.Taken own = edges.TakeOff();
+            Pass.Blend(next);
+            edges.PutBack(own);
+            Assert.Equal(0.325f, first.vignettingOuterRing.value);
+            Assert.Equal(-0.92f, next.vignettingOuterRing.value);
+            Pass.Blend(null);
+            edges.PutBack(own);
         }
 
         [Fact]

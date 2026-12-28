@@ -161,7 +161,7 @@ namespace UniversalHeadTracking.Unity
             foreach (MethodInfo reader in vr && _edges != null ? _edges.Readers : new List<MethodInfo>())
             {
                 Patch(harmony, reader, nameof(EdgesOff), before: true);
-                Patch(harmony, reader, nameof(EdgesBack));
+                Patch(harmony, reader, nameof(EdgesBack), always: true);
             }
             _lookedAt = Environment.TickCount - LookEveryMs;
         }
@@ -185,16 +185,16 @@ namespace UniversalHeadTracking.Unity
 
         private static void Patch(Harmony harmony, Type type, string method, string postfix) => Patch(harmony, type?.GetMethod(method), postfix);
 
-        private static void Patch(Harmony harmony, MethodInfo m, string with, bool before = false)
+        private static void Patch(Harmony harmony, MethodInfo m, string with, bool before = false, bool always = false)
         {
             if (m == null) return;
             Patches on = Harmony.GetPatchInfo(m);
-            foreach (Patch p in (before ? on?.Prefixes : on?.Postfixes) ?? new System.Collections.ObjectModel.ReadOnlyCollection<Patch>(new Patch[0]))
+            foreach (Patch p in (before ? on?.Prefixes : always ? on?.Finalizers : on?.Postfixes) ?? new System.Collections.ObjectModel.ReadOnlyCollection<Patch>(new Patch[0]))
             {
                 if (p.owner == HarmonyId) return;
             }
             var ours = new HarmonyMethod(typeof(TemporalEffects).GetMethod(with, BindingFlags.NonPublic | BindingFlags.Static));
-            harmony.Patch(m, prefix: before ? ours : null, postfix: before ? null : ours);
+            harmony.Patch(m, prefix: before ? ours : null, postfix: before || always ? null : ours, finalizer: always ? ours : null);
         }
 
         private static bool NoBlur(RenderTexture __0, RenderTexture __1) => !EyeDrawing.Any || GoesOnAsItCame(__0, __1);
@@ -236,9 +236,10 @@ namespace UniversalHeadTracking.Unity
 
         private static LensDirt _dirt;
 
-        private static void EdgesOff(ref float[] __state) => __state = EyeDrawing.Inside ? _edges.TakeOff() : null;
+        private static void EdgesOff(ref BeautifyEdges.Taken __state) => __state = EyeDrawing.Inside ? _edges.TakeOff() : null;
 
-        private static void EdgesBack(float[] __state) => _edges.PutBack(__state);
+        // Also when the reader throws: a camera whose volumes the game blends itself would keep the 0.
+        private static void EdgesBack(BeautifyEdges.Taken __state) => _edges.PutBack(__state);
 
         private static BeautifyEdges _edges;
 

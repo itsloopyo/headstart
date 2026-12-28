@@ -9,8 +9,9 @@ namespace UniversalHeadTracking.Unity.Runtime
 {
     /// <summary>
     /// The dark edges of Beautify for URP, which YAPYAP has. They are two numbers of an effect that also does the
-    /// sharpening, the colours and the outline, so only those two are 0, and only while the effect reads them. Its
-    /// fade and its blink are left alone: a game closes the player's eyes with them.
+    /// sharpening, the colours and the outline, so only those two are 0, and only while the effect reads them. A
+    /// colour the game gives its edges (YAPYAP's Scout Eye) goes with them. The strengths of its fade and its blink
+    /// stay: a game closes the player's eyes with them, and at 0 the blink's lids have a harder edge.
     /// </summary>
     internal sealed class BeautifyEdges
     {
@@ -58,8 +59,15 @@ namespace UniversalHeadTracking.Unity.Runtime
             return new BeautifyEdges(blended, rings, readers);
         }
 
-        /// <summary>Before a reader runs: the game's own numbers, which PutBack takes. Null where nothing was taken.</summary>
-        public float[] TakeOff()
+        /// <summary>What the game had, and on which object.</summary>
+        internal sealed class Taken
+        {
+            public object Effect;
+            public float[] Own;
+        }
+
+        /// <summary>Before a reader runs. PutBack takes the answer, which is null where nothing was taken.</summary>
+        public Taken TakeOff()
         {
             object effect = _blended.GetValue(null);
             if (effect == null) return null;
@@ -69,14 +77,13 @@ namespace UniversalHeadTracking.Unity.Runtime
                 own[i] = _rings[i].Get(effect);
                 _rings[i].Set(effect, 0f);
             }
-            return own;
+            return new Taken { Effect = effect, Own = own };
         }
 
-        public void PutBack(float[] own)
+        public void PutBack(Taken taken)
         {
-            if (own == null) return;
-            object effect = _blended.GetValue(null);
-            for (int i = 0; i < own.Length; i++) _rings[i].Set(effect, own[i]);
+            if (taken == null) return;
+            for (int i = 0; i < taken.Own.Length; i++) _rings[i].Set(taken.Effect, taken.Own[i]);
         }
     }
 }
