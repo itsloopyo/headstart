@@ -591,7 +591,8 @@ clean aim meets, and shows it as many times larger as the game's own field of vi
 its middle, however the head is turned. Iron sights have no glass and magnify nothing: leave them out. While the glass
 is up, a flat scope that lies black over all four corners of the HUD's panel has its black left off. The magnification
 is measured from `[zoom] base` where the profile has one, and otherwise from the field of view the hip was seen at for
-longest.
+longest. If VR comes on while a scope is already up and the profile has no `[zoom] base`, the hip has not been seen yet,
+so there is no glass until the player lowers the scope once.
 
 A backend draws the picture in the glass and `native/common` does the rest (`vr/vr_glass.h` explains the parts). Once a
 frame `vr::Zoom` turns the game's field of view into a magnification, or 1 for no glass. While there is one, the backend
