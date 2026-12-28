@@ -52,6 +52,7 @@ using DrawViewFn = void(__fastcall*)(void* scene, std::uint64_t options, int ind
 using ToScreenFn = void(__fastcall*)(std::uint8_t* picture, void* view, bool);
 using StepLightFn = void(__fastcall*)(void* light, void* context, void* view, float seconds);
 using SimulatesFn = bool(__fastcall*)();
+using SmoothingFn = int(__fastcall*)(const void* settings);
 
 // Goes with a frame from the thread that builds it to the one that draws it, in the place of the last view that a list has
 // room for.
@@ -89,6 +90,7 @@ public:
     bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
     void Refuse(const std::string& why);
     std::optional<basis::Basis> HeadFrom(const basis::Basis& clean);
+    int Smoothing(const void* from, const void* settings) const;
     // Whether this thread draws the right eye.
     bool DrawingRight() const { return drawing_ == kRight && GetCurrentThreadId() == drawingOn_; }
 
@@ -98,13 +100,14 @@ public:
     ToScreenFn toScreen = nullptr;
     StepLightFn stepLight = nullptr;
     SimulatesFn simulates = nullptr;
+    SmoothingFn smoothing = nullptr;
 
 private:
     template <class T>
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
-    std::array<unsigned, 7> Hooked() const {
-        return {code_.buildFrame, code_.makeView, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.smallPictures};
+    std::array<unsigned, 8> Hooked() const {
+        return {code_.buildFrame, code_.makeView, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.smoothing, code_.smallPictures};
     }
 
     void PutIn();
@@ -141,6 +144,7 @@ private:
     // The thread that draws them.
     std::atomic<int> drawing_{-1};
     std::atomic<DWORD> drawingOn_{0};
+    std::atomic<bool> both_{false};  // the last frame drawn was of both eyes
     Tag tag_;
     EyePictures pictures_;
     std::mutex wholeLock_;
@@ -162,6 +166,7 @@ void __fastcall StepLightDetour(void* light, void* context, void* view, float se
     if (!g->DrawingRight()) g->stepLight(light, context, view, seconds);
 }
 bool __fastcall SimulatesDetour() { return !g->DrawingRight() && g->simulates(); }
+int __fastcall SmoothingDetour(const void* settings) { return g->Smoothing(_ReturnAddress(), settings); }
 bool PresentFrame(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) { return g->Present(device, queue, screen, mark); }
 
 DWORD WINAPI Watching(LPVOID) {
@@ -192,6 +197,7 @@ void Eyes::Make() {
     hooks::CreateHookOrThrow(At<void>(code_.toScreen), reinterpret_cast<void*>(&ToScreenDetour), &toScreen, "what puts a view on the screen");
     hooks::CreateHookOrThrow(At<void>(code_.stepLight), reinterpret_cast<void*>(&StepLightDetour), &stepLight, "the step of the bounced light");
     hooks::CreateHookOrThrow(At<void>(code_.simulates), reinterpret_cast<void*>(&SimulatesDetour), &simulates, "the simulation on the graphics card");
+    hooks::CreateHookOrThrow(At<void>(code_.smoothing), reinterpret_cast<void*>(&SmoothingDetour), &smoothing, "how edges are smoothed");
     LeaveSmallPicturesOut();
     view::ComposeD3D12Frames(&PresentFrame);
     made_ = true;
@@ -229,7 +235,7 @@ void Eyes::PutIn() {
 }
 
 void Eyes::TakeOut() {
-    in_ = false;
+    in_ = false, both_ = false;
     // Frames that are on their way are drawn first.
     Sleep(kLookMs);
     for (const unsigned at : Hooked())
@@ -354,6 +360,7 @@ int Eyes::Row(std::uint8_t* pictures, int eye, const Tag& tag) {
 void Eyes::DrawView(void* scene, std::uint64_t options, int index) {
     std::uint8_t* const frame = Global(code_.frame);
     const Tag tag = Read<Tag>(TagIn(frame, code_.views));
+    if (index == kLeft) both_ = tag.mark == Tag::kMark && !refused_;
     if (tag.mark != Tag::kMark || index > kRight || refused_) return drawView(scene, options, index);
     std::uint8_t* const pictures = Global(code_.pictures);
     const int was = Read<int>(pictures, code_.row);
@@ -397,6 +404,15 @@ void Eyes::ToScreen(std::uint8_t* picture, void* view, bool last) {
     } catch (const std::exception& e) {
         Refuse(e.what());
     }
+}
+
+// An upscaler keeps one history, and so does the making of frames in between, which goes with it: with two eyes the engine's
+// own way takes over, whose history is in each eye's pictures. The settings and their menu, which ask with a copy or not
+// straight from the global, are told what the player chose.
+int Eyes::Smoothing(const void* from, const void* settings) const {
+    const auto* const call = static_cast<const std::uint8_t*>(from) - 12;
+    const bool drawing = call[0] == 0x48 && call[1] == 0x8b && call[2] == 0x0d && call + 7 + Read<int>(call, 3) == At<std::uint8_t>(code_.settings);
+    return both_ && drawing ? 0 : smoothing(settings);
 }
 
 std::optional<basis::Basis> Eyes::HeadFrom(const basis::Basis& clean) {

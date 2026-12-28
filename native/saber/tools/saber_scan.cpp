@@ -142,6 +142,7 @@ int main(int argc, char** argv) {
                 e.commands, e.queues, e.queueDepth, e.barriers, e.barrierContext);
     std::printf("build frame 0x%X, kept +0x%X to +0x%X, camera callbacks 0x%X, small pictures at 0x%X, none at 0x%X\n", e.buildFrame, e.kept,
                 e.hasKept, e.cameraCallbacks, e.smallPictures, e.noSmallPictures);
+    std::printf("smoothing 0x%X of 0x%X\n", e.smoothing, e.settings);
     std::printf("simulates 0x%X, resource +0x%X, device 0x%X, back buffers +0x%X, which +0x%X\n", e.simulates, e.native, e.device, e.backBuffers,
                 e.backBuffer);
     return 0;

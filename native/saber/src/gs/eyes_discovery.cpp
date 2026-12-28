@@ -242,6 +242,22 @@ void FindFrameSteps(const Image& image, EyesCode& out) {
     }
     out.simulates = Only(gates, "the simulation on the graphics card");
 
+    // cmp byte [none], 0 ... mov rcx, [settings]; call; test eax, eax; sete al: whether edges are smoothed the engine's own way
+    std::set<std::pair<unsigned, unsigned>> ways;
+    for (const auto& [at, i] : view) {
+        if (!i.Call() || !image.text.Contains(Target(i), 0x40)) continue;
+        std::vector<Instruction> small;
+        for (unsigned to = Target(i); small.size() < 11; to = small.back().next) small.push_back(image.Decode(to));
+        if (!Group1(small[1], 7) && !(Is(small[1], 0x80) && small[1].h.modrm_reg == 7)) continue;
+        for (std::size_t k = 1; k + 3 < small.size(); ++k) {
+            const Instruction &load = small[k - 1], &call = small[k], &test = small[k + 1], &set = small[k + 2];
+            if (LoadsGlobal(load, kRcx) && call.Call() && Is(test, 0x85) && test.h.modrm_mod == 3 && Is(set, 0x0f) && set.h.opcode2 == 0x94)
+                ways.emplace(Target(call), Global(load));
+        }
+    }
+    if (ways.size() != 1) throw Rejected("how edges are smoothed was not found");
+    std::tie(out.smoothing, out.settings) = *ways.begin();
+
     // shr reg, 14, and then the first call that is given true as its third argument.
     std::set<unsigned> last;
     for (auto at = view.begin(); at != view.end(); ++at) {

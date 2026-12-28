@@ -30,6 +30,7 @@ struct Faults {
     bool noRow = false;          // nothing picks a set of pictures by its size
     bool noStep = false;         // no float is what everything moves on by
     bool noGate = false;         // the simulation is never asked about
+    bool noSmoothing = false;    // it is never asked whether edges are smoothed the engine's own way
     bool noFlush = false;        // the pictures for an upscaler are transitioned, and no more
     bool twoEnds = false;        // two switches lead past the small pictures
     unsigned shift = 0;          // members that much further on
@@ -71,6 +72,10 @@ struct Fixture {
         Begin("gate");
         Emit({0x8b, 0x05}), To("simulation");
         Emit({0x0f, 0xba, 0xe0, f.noGate ? 12 : 13, 0x72, 0x03, 0x32, 0xc0, 0xc3, 0xb0, 0x01, 0xc3});  // bt eax, 13; jb; xor al, al; ret; mov al, 1; ret
+        Begin("own way");
+        Emit({0x48, 0x83, 0xec, 0x28, 0x80, 0x3d}), To("no upscaler", 1), Emit({0x00, 0x74, 0x07, 0x32, 0xc0, 0x48, 0x83, 0xc4, 0x28, 0xc3});  // cmp byte [X], 0; je
+        Emit({0x48, 0x8b, 0x0d}), To("settings"), Call("smoothing");                                                                           // mov rcx, [settings]
+        Emit({0x85, 0xc0, 0x0f, f.noSmoothing ? 0x95 : 0x94, 0xc0, 0x48, 0x83, 0xc4, 0x28, 0xc3});                                              // test eax, eax; sete al
         Begin("state");
         Emit({0x48, 0x83, 0xb9}), Dword(0x1e0 + f.shift), Emit({0x00, 0x75, 0x03, 0x32, 0xc0, 0xc3, 0xc3});  // cmp qword [rcx + X], 0; jne; xor al, al; ret; ret
         Begin("back buffer");
@@ -114,7 +119,7 @@ struct Fixture {
         for (int k = 0; k < (f.noStep ? 2 : 9); ++k) step(0x05);
         Emit({0xf3, 0x0f, 0x10, 0x0d}), To("other float");
         Emit({0x48, 0x8b, 0x0d}), To("light"), step(0x1d), Call("light step");  // mov rcx, [light]; movss xmm3, [step]
-        Call("gate");
+        Call("gate"), Call("own way");
         Emit({0x48, 0x8b, 0x3d}), To("context"), Emit({0x48, 0x63, 0x4f, 0x40});  // mov rdi, [context]; movsxd rcx, dword [rdi + depth]
         Emit({0x48, 0xc1, 0xe9, 0x0e, 0xf6, 0xc1, 0x01});                          // shr rcx, 14; test cl, 1
         Call("name"), Emit({0x41, 0xb0, 0x01}), Call("to screen");                 // mov r8b, 1
@@ -174,9 +179,9 @@ struct Fixture {
         bytes[kUnwind] = 1;
         String("format", "Render View: Cam%d | %s | %dx%d");
         String("full", "PIP camera cannot be created, because camList is full");
-        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch"}) Global(name);
+        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler"}) Global(name);
         Leaves(f);
-        for (const char* name : {"light step", "name", "to screen"}) Nothing(name);
+        for (const char* name : {"light step", "name", "to screen", "smoothing"}) Nothing(name);
         AddRow(f), Commands(f);
         DrawView(f, "draw view");
         if (f.twoDrawers) DrawView(f, "draw view too");
@@ -201,6 +206,7 @@ void Finds(unsigned shift) {
     Check(c.drawView == at("draw view") && c.drawScene == at("draw scene") && c.toScreen == at("to screen"), "what draws a view and puts it on the screen");
     Check(c.frame == at("frame") && c.views == 0x178 && c.viewCount == 0x2ad78 + shift && c.viewSize == 0xab0 + shift, "the frame's views");
     Check(c.timeStep == at("step") && c.stepLight == at("light step") && c.simulates == at("gate"), "what moves on by a frame");
+    Check(c.smoothing == at("smoothing") && c.settings == at("settings"), "how edges are smoothed");
     Check(c.pictures == at("pictures") && c.rows == 0x2a90 + shift && c.rowCount == 0x2a98 + shift && c.row == 0x2aa0 + shift && c.rowSize == 0x9a4 + shift &&
               c.addRow == at("add row"),
           "the sets of pictures, and what adds one");
@@ -228,6 +234,7 @@ int main() {
         Rejects({.noRow = true}, "the function that picks a size of pictures was not found", "and one with no sets of pictures");
         Rejects({.noStep = true}, "the time step was not found", "and one with no time step");
         Rejects({.noGate = true}, "the simulation on the graphics card was not found", "and one that never asks whether to simulate");
+        Rejects({.noSmoothing = true}, "how edges are smoothed was not found", "and one that never asks how to smooth edges");
         Rejects({.noFlush = true}, "the engine's command list was not found", "and one whose commands are not found");
         Rejects({.twoEnds = true}, "where the small pictures begin was not found", "and one where two switches could be the small pictures'");
     });

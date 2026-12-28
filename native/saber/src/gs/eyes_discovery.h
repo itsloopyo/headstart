@@ -38,6 +38,10 @@ struct EyesCode {
     // Whether what is simulated on the graphics card moves on, a bool.
     unsigned simulates = 0;
 
+    // Smoothing(settings): which of its ways of smoothing edges the engine uses, 0 for its own and the others each an
+    // upscaler's. Drawing calls it with the global straight before the call.
+    unsigned smoothing = 0, settings = 0;
+
     // The engine's pictures: one row of them for each size that views are drawn at.
     unsigned pictures = 0;  // global, a pointer
     unsigned rows = 0, rowCount = 0, row = 0, rowSize = 0;
