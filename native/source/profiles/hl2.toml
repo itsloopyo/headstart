@@ -50,3 +50,8 @@ aiming = ["local.m_iFOV"]
 # The player's FOV setting, so the suit zoom is compensated against it.
 [zoom]
 base = "local.m_iDefaultFOV"
+
+# In VR the suit zoom and the crossbow's scope magnify inside a round glass, and
+# the world round it stays as it is.
+[vr]
+glass = ["local.m_iFOV"]
