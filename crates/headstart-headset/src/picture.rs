@@ -69,7 +69,7 @@ pub fn parse(block: &[u8; BYTES], after: u32) -> Result<Block, String> {
 }
 
 #[cfg(windows)]
-pub use mapped::Mapped;
+pub use mapped::{runs, Mapped};
 
 #[cfg(windows)]
 mod mapped {
@@ -112,6 +112,11 @@ mod mapped {
                 _ => Err(io::Error::last_os_error()),
             }
         }
+    }
+
+    /// Whether `pid` is a process that has not ended, as far as Windows says.
+    pub fn runs(pid: u32) -> bool {
+        Game::open(pid).ok().flatten().is_some_and(|game| game.runs().unwrap_or(false))
     }
 
     impl Drop for Game {

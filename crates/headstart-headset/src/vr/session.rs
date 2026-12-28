@@ -25,7 +25,7 @@ use super::panel::{Panel, Way};
 use super::share::{self, Eye, Shared, View, ViewBlock};
 use super::size::{self, Automatic, Goal, Resolution};
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
-use crate::picture::Block;
+use crate::picture::{self, Block};
 use crate::screen::{DISTANCE, WIDTH};
 
 /// How long the runtime is given between two looks for what is not there.
@@ -192,7 +192,8 @@ impl Chain {
 }
 
 /// How large a game is asked to draw each eye.
-struct Asked {
+#[derive(Default)]
+pub(super) struct Asked {
     size: (u32, u32),
     /// When that was last other than before.
     changed: Option<Time>,
@@ -309,7 +310,6 @@ struct Session<'a> {
     tracking: bool,
     /// Its size is what the headset asks for. Each game is told its own.
     view: View,
-    asked: BTreeMap<u32, Asked>,
     goal: Goal,
     /// The headset's rate where the runtime says it, and when it was asked.
     rate: (Option<f32>, Option<Instant>),
@@ -370,6 +370,10 @@ impl<'a> Session<'a> {
         }
         let space = |kind| session.create_reference_space(kind, Posef::IDENTITY).map_err(ended("xrCreateReferenceSpace"));
         let (local, viewer) = (space(ReferenceSpaceType::LOCAL)?, space(ReferenceSpaceType::VIEW)?);
+        // By this session's clock from now on, which may be another runtime's.
+        for asked in keeper.asked.values_mut() {
+            asked.changed = None;
+        }
         let tells_time = instance.exts().khr_win32_convert_performance_counter_time.is_some();
         Ok(Session {
             keeper,
@@ -396,7 +400,6 @@ impl<'a> Session<'a> {
             tracked,
             tracking: false,
             view: View::unknown(size),
-            asked: BTreeMap::new(),
             goal: Goal::default(),
             rate: (None, None),
             luid: needs.adapter_luid,
@@ -670,11 +673,11 @@ impl<'a> Session<'a> {
 
     fn tell(&mut self, now: Time, games: &[u32]) {
         self.views.retain(|pid, _| games.contains(pid));
-        self.asked.retain(|pid, _| games.contains(pid));
+        self.keeper.asked.retain(|pid, _| games.contains(pid) || picture::runs(*pid));
         let resolution = self.keeper.resolution();
         let up = self.looked.is_some_and(|at| at.elapsed() < self.keeper.patience.unseen);
         for &pid in games {
-            let asked = self.asked.entry(pid).or_insert(Asked { size: (0, 0), changed: None, automatic: None });
+            let asked = self.keeper.asked.entry(pid).or_default();
             let percent = match resolution {
                 Resolution::Percent(percent) => {
                     asked.automatic = None;
@@ -710,25 +713,33 @@ impl<'a> Session<'a> {
     /// Has the sizes that are left to HeadStart follow the pace. `inside` is the game that the player was shown in this frame, and
     /// `new` whether its picture is.
     fn fit(&mut self, step: Option<i64>, period: i64, inside: Option<u32>, new: bool) {
-        if self.instance.exts().fb_display_refresh_rate.is_some() && self.rate.1.is_none_or(|at| at.elapsed() >= RATE_EVERY) {
-            self.rate = (self.session.get_display_refresh_rate().ok(), Some(Instant::now()));
+        let automatic = self.keeper.asked.values().any(|a| a.automatic.is_some());
+        if !automatic {
+            (self.rate, self.card) = ((None, None), None);
+        } else if self.instance.exts().fb_display_refresh_rate.is_some() && self.rate.1.is_none_or(|at| at.elapsed() >= RATE_EVERY) {
+            let rate = self.session.get_display_refresh_rate();
+            if let Err(e) = &rate {
+                self.keeper.once(format!("vr: the runtime does not say the headset's rate, which is taken from its frames: {e}"));
+            }
+            self.rate = (rate.ok(), Some(Instant::now()));
         }
         let goal = step.and_then(|_| self.goal.next(period, self.rate.0));
-        for (pid, asked) in &mut self.asked {
+        let Keeper { asked, log, counters, .. } = &mut *self.keeper;
+        for (pid, asked) in asked {
             let Some(automatic) = &mut asked.automatic else { continue };
             let world = self.shown.as_ref().is_some_and(|s| s.pid == *pid && s.world.is_some());
             let (Some(step), Some(goal), true) = (step, goal, world && inside == Some(*pid)) else {
                 automatic.away();
                 continue;
             };
-            let unread = |why: String| self.keeper.log(&format!("vr: how busy the graphics card is cannot be read, so the size of the pictures stays as it is: {why}"));
-            let card = self.card.get_or_insert_with(|| Card::watch(self.luid, self.keeper.counters).map_err(|e| unread(e.to_string())).ok());
+            let unread = |why: String| log(&format!("vr: how busy the graphics card is cannot be read, so the size of the pictures stays as it is until it can: {why}"));
+            let card = self.card.get_or_insert_with(|| Card::watch(self.luid, *counters).map_err(|e| unread(e.to_string())).ok());
             if let Some(why) = card.as_ref().and_then(Card::failed) {
                 unread(why);
             }
-            let card = card.as_ref().map_or((0, None), |c| c.of(*pid));
+            let card = card.as_mut().map_or((0, None), |c| c.of(*pid));
             if let Some(why) = automatic.next(size::Frame { step, goal, new, card }) {
-                self.keeper.log(&format!("vr: process {pid} is asked for pictures of another size: {why}"));
+                log(&format!("vr: process {pid} is asked for pictures of another size: {why}"));
             }
         }
     }
@@ -796,7 +807,7 @@ impl<'a> Session<'a> {
         if !self.gpu.copies_done().map_err(Ended::Lost)? {
             return Ok(());
         }
-        let resizing = self.asked.get(&pid).and_then(|a| a.changed).is_some_and(|at| (now - at).as_nanos() < RESIZING);
+        let resizing = self.keeper.asked.get(&pid).and_then(|a| a.changed).is_some_and(|at| (now - at).as_nanos() < RESIZING);
         if resizing && newest.world.is_none() && self.shown.as_ref().is_some_and(|s| s.pid == pid && s.world.is_some()) {
             return Ok(());
         }
@@ -843,7 +854,8 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let hud = picture.world.and_then(|w| w.hud);
-        if self.wide.as_ref().is_some_and(|c| c.size != both) {
+        let resized = self.wide.as_ref().is_none_or(|c| c.size != both);
+        if resized {
             self.gpu.close();
         }
         let opened = self.gpu.opened(picture.both.handle, both).and_then(|wide| Ok((wide, hud.map(|h| self.gpu.opened(h.handle, (h.width, h.height)).map(|t| (t, (h.width, h.height)))).transpose()?)));
@@ -868,6 +880,10 @@ impl<'a> Session<'a> {
             self.hud.as_mut().expect("made just above").fill(&self.gpu, hud).map_err(&filling)?;
         }
         self.gpu.copies_given();
+        // The eyes of the new size are here, and a flat picture after them is one the game means.
+        if let Some(asked) = self.keeper.asked.get_mut(&pid).filter(|_| world.is_some() && resized) {
+            asked.changed = None;
+        }
         self.shown = Some(Shown { pid, frames: picture.both.frames, follows: picture.follows, world });
         self.unknown = None;
         self.refused = None;

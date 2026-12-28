@@ -254,6 +254,25 @@ fn the_world_stays_round_the_player_while_a_game_makes_pictures_of_another_size(
 }
 
 #[test]
+fn a_flat_picture_is_shown_at_once_after_the_eyes_of_the_new_size_are_there() {
+    let mut rig = Rig::with(|s| s.size = (160, 120));
+    rig.game.resize((12, 9));
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    rig.headset.frame();
+    rig.is(State::Inside(rig.pid()));
+    rig.vr.draw_at(Resolution::Percent(80));
+    rig.headset.frame();
+    let view = rig.look(Posef::IDENTITY);
+    rig.game.resize(EYE);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.draw_flat();
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.end();
+}
+
+#[test]
 fn a_flat_picture_is_shown_at_once_where_the_size_stays() {
     let mut rig = Rig::new();
     let view = rig.look(Posef::IDENTITY);
@@ -304,10 +323,20 @@ fn a_game_the_card_holds_up_is_asked_for_smaller_pictures_by_itself() {
     }
     assert_eq!(rig.view().size, (704, 704));
     assert_eq!(rig.said("50% of the headset's frames had a new picture, and the game kept the graphics card 95% busy at 100%"), 1, "{:?}", rig.lines.lock().unwrap());
-    // The player says how large instead.
+    // A session that is lost does not have it start over.
+    let id = rig.view().id;
+    rig.headset.script(|s| s.fails.insert("xrEndFrame", Xr::ERROR_SESSION_LOST));
+    rig.headset.run_free();
+    rig.headset.called("xrBeginSession", 2);
+    until("the head is found again", || rig.game.view().is_some_and(|v| v.up && v.id > id));
+    assert_eq!(rig.view().size, (704, 704));
+    // The player says how large instead, and after that has it left to HeadStart from the start.
     rig.vr.draw_at(Resolution::Percent(100));
-    rig.headset.frame();
-    assert_eq!(rig.look(Posef::IDENTITY).size, (1000, 1000));
+    until("it is all of the size", || rig.view().size == (1000, 1000));
+    rig.vr.draw_at(Resolution::Automatic);
+    let id = rig.view().id;
+    until("there are more views", || rig.view().id > id + 5);
+    assert_eq!(rig.view().size, (1000, 1000));
     rig.end();
 }
 
@@ -318,7 +347,7 @@ fn a_pc_that_does_not_say_how_busy_the_card_is_has_all_of_the_size_and_the_log_s
     until("it is said", || {
         let view = rig.look(Posef::IDENTITY);
         rig.draw(view.id);
-        rig.said("cannot be read, so the size of the pictures stays as it is: no such counter") == 1
+        rig.said("cannot be read, so the size of the pictures stays as it is until it can: no such counter") == 1
     });
     for _ in 0..20 {
         let view = rig.look(Posef::IDENTITY);

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use openxr::sys::platform::LUID;
 use windows_sys::Win32::System::Performance::{
@@ -17,8 +17,9 @@ use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority,
 
 const EVERY: Duration = Duration::from_secs(1);
 /// Windows has no valid answer now and then, as when a process ends in the middle of a reading. After so many without one in a
-/// row there will be none.
+/// row the counters are opened anew, so long after that.
 const MISSES: u32 = 10;
+const PAUSE: Duration = Duration::from_secs(60);
 /// Windows has these names in the player's language too. This is the English one, and is asked for as such.
 const COUNTER: &str = "\\GPU Engine(*)\\Utilization Percentage";
 
@@ -63,7 +64,11 @@ struct Asked {
 }
 
 /// Reads the counters once a second on a thread of its own, as that can take milliseconds, for as long as this is there.
-pub struct Card(Arc<Mutex<Asked>>);
+pub struct Card {
+    asked: Arc<Mutex<Asked>>,
+    /// What [`Card::of`] answered last.
+    said: (u32, u64, Option<f64>),
+}
 
 impl Card {
     pub fn watch(luid: LUID, open: Open) -> std::io::Result<Card> {
@@ -72,31 +77,50 @@ impl Card {
         std::thread::Builder::new().name("vr-card".into()).spawn(move || {
             // SAFETY: this thread's own handle.
             unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
-            if let Err(why) = watch(&weak, (luid.LowPart, luid.HighPart as u32), open) {
-                if let Some(asked) = weak.upgrade() {
-                    asked.lock().unwrap().failed = Some(why);
-                }
-            }
+            watch(&weak, (luid.LowPart, luid.HighPart as u32), open, PAUSE);
         })?;
-        Ok(Card(asked))
+        Ok(Card { asked, said: (0, 0, None) })
     }
 
     /// How often `pid` has been read since it was asked for, and what the last said.
-    pub fn of(&self, pid: u32) -> (u64, Option<f64>) {
-        let mut asked = self.0.lock().unwrap();
-        if asked.pid != Some(pid) {
-            *asked = Asked { pid: Some(pid), failed: asked.failed.take(), ..Asked::default() };
+    pub fn of(&mut self, pid: u32) -> (u64, Option<f64>) {
+        if self.said.0 != pid {
+            self.said = (pid, 0, None);
         }
-        (asked.read, asked.last)
+        // Never waited for: the thread that has it may be kept off the processor by the game, and this one draws the headset's
+        // frames.
+        if let Ok(mut asked) = self.asked.try_lock() {
+            if asked.pid != Some(pid) {
+                *asked = Asked { pid: Some(pid), failed: asked.failed.take(), ..Asked::default() };
+            }
+            self.said = (pid, asked.read, asked.last);
+        }
+        (self.said.1, self.said.2)
     }
 
     /// Why there are no readings, once.
     pub fn failed(&self) -> Option<String> {
-        self.0.lock().unwrap().failed.take()
+        self.asked.try_lock().ok()?.failed.take()
     }
 }
 
-fn watch(asked: &Weak<Mutex<Asked>>, luid: (u32, u32), open: Open) -> Result<(), String> {
+fn watch(asked: &Weak<Mutex<Asked>>, luid: (u32, u32), open: Open, pause: Duration) {
+    let mut said = false;
+    while let Err(why) = read(asked, luid, open) {
+        let since = Instant::now();
+        while since.elapsed() < pause {
+            let Some(asked) = asked.upgrade() else { return };
+            if !std::mem::replace(&mut said, true) {
+                asked.lock().unwrap().failed = Some(why.clone());
+            }
+            drop(asked);
+            std::thread::sleep(EVERY.min(pause));
+        }
+    }
+}
+
+/// Until nobody asks any more, or there are no readings.
+fn read(asked: &Weak<Mutex<Asked>>, luid: (u32, u32), open: Open) -> Result<(), String> {
     let mut counters = open()?;
     let mut misses = 0;
     loop {
@@ -158,7 +182,9 @@ impl Counters for Pdh {
                 PDH_MORE_DATA => {
                     // SAFETY: of numbers and pointers, for which zeros are fine.
                     let none = || unsafe { std::mem::zeroed() };
-                    self.room.resize_with((bytes as usize).div_ceil(size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>()) + 64, none);
+                    // What is said to be needed holds only where nothing was given.
+                    let room = ((bytes as usize).div_ceil(size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>()) + 64).max(self.room.len() * 2);
+                    self.room.resize_with(room, none);
                 }
                 0 => {
                     let valid = |i: &&PDH_FMT_COUNTERVALUE_ITEM_W| [PDH_CSTATUS_VALID_DATA, PDH_CSTATUS_NEW_DATA].contains(&i.FmtValue.CStatus);
@@ -186,7 +212,7 @@ impl Drop for Pdh {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Instant;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
 
@@ -235,7 +261,7 @@ mod tests {
 
     #[test]
     fn a_pc_without_the_counters_says_so_once_and_has_no_readings() {
-        let card = Card::watch(LUID { LowPart: ONE.0, HighPart: 0 }, || Err("no such counter".into())).unwrap();
+        let mut card = Card::watch(LUID { LowPart: ONE.0, HighPart: 0 }, || Err("no such counter".into())).unwrap();
         let mut why = None;
         until("it is said", || {
             assert_eq!(card.of(42), (0, None));
@@ -254,15 +280,49 @@ mod tests {
                 if self.0 % 3 == 1 { Err("no valid data".into()) } else { Ok(readings(&[(42, ONE, "0_engtype_3D", 61.0)])) }
             }
         }
-        let card = Card::watch(LUID { LowPart: ONE.0, HighPart: 0 }, || Ok(Box::new(Fails(0)))).unwrap();
+        let mut card = Card::watch(LUID { LowPart: ONE.0, HighPart: 0 }, || Ok(Box::new(Fails(0)))).unwrap();
         until("it is read twice after it failed twice", || card.of(42).0 >= 3);
         assert_eq!((card.of(42).1, card.failed()), (Some(0.61), None));
     }
 
     #[test]
+    fn counters_that_stop_are_opened_anew_and_that_is_said_once() {
+        static OPENED: AtomicU32 = AtomicU32::new(0);
+        struct Stops;
+        impl Counters for Stops {
+            fn read(&mut self) -> Result<Vec<Reading>, String> {
+                Err("gone".into())
+            }
+        }
+        let open: Open = || match OPENED.fetch_add(1, Ordering::Relaxed) {
+            0 => Ok(Box::new(Stops)),
+            1 => Err("still gone".into()),
+            _ => Ok(Box::new(Made(readings(&[(42, ONE, "0_engtype_3D", 61.0)])))),
+        };
+        let asked = Arc::new(Mutex::new(Asked { pid: Some(42), ..Asked::default() }));
+        let weak = Arc::downgrade(&asked);
+        let thread = std::thread::spawn(move || watch(&weak, ONE, open, Duration::from_millis(10)));
+        until("it is read again", || asked.lock().unwrap().read > 0);
+        let mut now = asked.lock().unwrap();
+        assert_eq!((now.last, now.failed.take().as_deref()), (Some(0.61), Some("gone")));
+        drop(now);
+        drop(asked);
+        thread.join().unwrap();
+    }
+
+    #[test]
+    fn a_reader_in_the_middle_of_its_answer_is_not_waited_for() {
+        let mut card = Card::watch(LUID { LowPart: ONE.0, HighPart: 0 }, || Ok(Box::new(Made(readings(&[(42, ONE, "0_engtype_3D", 61.0)]))))).unwrap();
+        until("it is read", || card.of(42).0 > 0);
+        let asked = card.asked.clone();
+        let _held = asked.lock().unwrap();
+        assert_eq!((card.of(42).1, card.of(7), card.failed()), (Some(0.61), (0, None), None));
+    }
+
+    #[test]
     fn another_game_is_read_from_the_start() {
         let made = || Ok(Box::new(Made(readings(&[(42, ONE, "0_engtype_3D", 61.0), (7, ONE, "0_engtype_3D", 39.0)]))) as Box<dyn Counters>);
-        let card = Card::watch(LUID { LowPart: ONE.0, HighPart: 0 }, made).unwrap();
+        let mut card = Card::watch(LUID { LowPart: ONE.0, HighPart: 0 }, made).unwrap();
         until("the first is read", || card.of(42).0 > 0);
         assert_eq!(card.of(42).1, Some(0.61));
         assert_eq!(card.of(7), (0, None));

@@ -72,8 +72,10 @@ const STEPS: [u32; 5] = [100, 90, 80, 70, 60];
 /// What is judged at a time, and how many of the card's readings are in it. The first is partly of the time before.
 const JUDGED: i64 = 3 * SECOND;
 const READINGS: usize = 2;
-/// A game that has nothing new for so long loads or saves.
-const LOADS: i64 = SECOND / 4;
+/// A game that has nothing new for so long hitches, which is no part of its pace.
+const HITCHES: i64 = SECOND / 4;
+/// It loads or saves.
+const LOADS: i64 = SECOND;
 /// The engine makes its pictures anew after a change, and its histories fill again.
 const SETTLES: i64 = 2 * SECOND;
 /// How long a runtime that has the game draw every second frame only is given to see that it is fast enough now.
@@ -91,10 +93,13 @@ const ROOM: f64 = 0.85;
 const CALM: i64 = 20 * SECOND;
 const RESTS: i64 = 60 * SECOND;
 const AT_MOST: i64 = 600 * SECOND;
-/// A game that falls behind with the card not busy may still gain by a smaller picture: it may take each one through memory. Only
-/// trying shows it, once the game has been behind for so long, and far more seldom, as mostly the processor or a cap is why.
-const BEHIND: i64 = 15 * SECOND;
-const GUESSES: i64 = 600 * SECOND;
+/// A smaller size that is given up so soon, with the game still behind, had not helped after all: its pace went up by itself.
+const PROVES: i64 = 180 * SECOND;
+/// A size on trial is taken back where the card has not been read for so long.
+const UNREAD: i64 = 10 * SECOND;
+/// So many times in a row a smaller picture has to come to nothing at a picture for every second of the headset's frames, or
+/// third, for that to be the rate the player has set.
+const IN_VAIN: u32 = 3;
 
 /// One of the headset's frames in which the player was inside the game.
 #[derive(Clone, Copy)]
@@ -143,8 +148,14 @@ struct Window {
     nanos: i64,
     goal: i64,
     new: u32,
+    /// How long there has been nothing new, and for how many frames.
     since_new: i64,
+    stale: i64,
     read: Option<u64>,
+    /// There was a hitch in the time the next reading is of.
+    hitched: bool,
+    /// The headset's frames in `nanos`.
+    frames: i64,
     cards: Vec<f64>,
 }
 
@@ -170,18 +181,25 @@ pub struct Automatic {
     /// How long no smaller size is tried, and how long that will be the next time.
     rest: i64,
     rests: i64,
-    /// The same for a size tried though the card was not busy.
-    guesses: i64,
-    /// How long it has not kept up, and how long the card has had room for the next larger size.
-    behind: i64,
+    /// How long the card has had room for the next larger size.
     roomy: i64,
+    /// How long ago it was last made smaller, until that has come to something or nothing.
+    smaller: Option<i64>,
+    /// How often the card has been read, and how long it has not been.
+    reads: u64,
+    unread: i64,
     /// How long the last window was.
     watched: i64,
+    /// How many of the headset's frames at its own rate the runtime made one of in it.
+    each: i64,
+    /// As many are taken for one, once it has kept to that whatever the size.
+    slower: i64,
+    in_vain: u32,
 }
 
 impl Default for Automatic {
     fn default() -> Automatic {
-        Automatic { at: 0, settles: 0, window: Window::default(), held: None, trial: None, calm: 0, calms: CALM, rest: 0, rests: RESTS, guesses: GUESSES, behind: 0, roomy: 0, watched: 0 }
+        Automatic { at: 0, settles: 0, window: Window::default(), held: None, trial: None, calm: 0, calms: CALM, rest: 0, rests: RESTS, roomy: 0, smaller: None, reads: 0, unread: 0, watched: 0, each: 1, slower: 1, in_vain: 0 }
     }
 }
 
@@ -198,46 +216,79 @@ impl Automatic {
     /// Answers why the size is another from here on, where it is.
     pub fn next(&mut self, frame: Frame) -> Option<String> {
         self.rest = (self.rest - frame.step).max(0);
+        self.smaller = self.smaller.map(|ago| ago + frame.step);
+        if self.smaller.is_some_and(|ago| ago >= PROVES) {
+            (self.smaller, self.rests) = (None, RESTS);
+        }
         if self.settles > 0 {
             self.settles -= frame.step;
             return None;
+        }
+        let (reads, card) = frame.card;
+        self.unread = if reads != self.reads && card.is_some() { 0 } else { self.unread + frame.step };
+        self.reads = reads;
+        if self.unread >= UNREAD {
+            let back = match self.trial.take() {
+                Some(Trial::Smaller { from, .. }) => Some(from),
+                Some(Trial::Larger { .. }) => Some(self.at + 1),
+                None => None,
+            };
+            return back.map(|to| self.go(to, "how busy the graphics card is can no longer be read"));
         }
         let seen = self.watch(frame)?;
         self.judge(seen)
     }
 
     fn watch(&mut self, f: Frame) -> Option<Seen> {
+        let goal = f.goal * self.slower;
         let w = &mut self.window;
-        if w.goal != f.goal {
-            *w = Window { goal: f.goal, ..Window::default() };
+        if w.goal != goal {
+            *w = Window { goal, ..Window::default() };
         }
+        w.since_new += f.step;
         w.nanos += f.step;
-        w.since_new = if f.new { 0 } else { w.since_new + f.step };
-        w.new += u32::from(f.new);
+        w.frames += 1;
         if w.since_new > LOADS {
             self.away();
             return None;
+        }
+        if w.since_new > HITCHES {
+            // Of a longer one, what is up to here has been taken out.
+            let (nanos, frames) = if w.since_new - f.step > HITCHES { (f.step, 1) } else { (w.since_new, w.stale + 1) };
+            (w.nanos, w.frames, w.hitched) = (w.nanos - nanos, w.frames - frames, true);
+        }
+        if f.new {
+            w.new += u32::from(w.since_new <= HITCHES);
+            (w.since_new, w.stale) = (0, 0);
+        } else {
+            w.stale += 1;
         }
         // The first reading that comes is of the time before as well.
         match w.read {
             None => w.read = Some(f.card.0 + 1),
             Some(read) if f.card.0 > read => {
                 w.read = Some(f.card.0);
-                w.cards.extend(f.card.1);
+                if !std::mem::take(&mut w.hitched) {
+                    w.cards.extend(f.card.1);
+                }
             }
             _ => {}
         }
-        if w.nanos < JUDGED || w.cards.len() < READINGS {
+        if w.nanos < JUDGED || w.cards.len() < READINGS || w.since_new > HITCHES {
             return None;
         }
         let w = std::mem::take(w);
         let pace = (f64::from(w.new) * w.goal as f64 / w.nanos as f64).min(1.0);
-        self.window.nanos = 0;
-        (self.calm, self.behind) = if pace >= KEEPS { (self.calm + w.nanos, 0) } else { (0, self.behind + w.nanos) };
+        self.calm = if pace >= KEEPS { self.calm + w.nanos } else { 0 };
         if let Some(Trial::Larger { left, .. } | Trial::Smaller { left, .. }) = &mut self.trial {
             *left -= w.nanos;
         }
-        self.watched = w.nanos;
+        (self.watched, self.each) = (w.nanos, ((w.nanos / w.frames.max(1) + f.goal / 2) / f.goal).max(1));
+        if self.each < self.slower {
+            // The runtime has gone back to more of them.
+            (self.slower, self.in_vain) = (1, 0);
+            return None;
+        }
         Some(Seen { pace, card: w.cards.iter().sum::<f64>() / w.cards.len() as f64 })
     }
 
@@ -246,31 +297,27 @@ impl Automatic {
         match self.trial {
             Some(Trial::Smaller { from, before, left }) => {
                 if seen.keeps_up() || seen.pace >= before.pace * HELPS {
-                    (self.trial, self.rests, self.guesses) = (None, RESTS, GUESSES);
-                    if !before.held_by_card() {
-                        // The card's load does not say when a larger one would do.
-                        self.calms = AT_MOST;
-                    }
+                    (self.trial, self.smaller, self.in_vain) = (None, Some(0), 0);
                     return None;
                 }
                 if before.skips() && seen.needs() > KEEPS && self.at + 1 < STEPS.len() {
-                    return Some(self.go(self.at + 1, seen, "it still has a picture for every second frame or third only"));
+                    return Some(self.go_as_seen(self.at + 1, seen, "it still has a picture for every second frame or third only"));
                 }
                 if before.skips() && left > 0 {
                     return None;
                 }
                 self.trial = None;
-                if before.held_by_card() {
-                    (self.rest, self.rests) = (self.rests, (self.rests * 2).min(AT_MOST));
-                } else {
-                    (self.rest, self.guesses) = (self.guesses, self.guesses.saturating_mul(2));
+                self.rests();
+                self.in_vain = if self.each > self.slower { self.in_vain + 1 } else { 0 };
+                if self.in_vain >= IN_VAIN {
+                    (self.slower, self.in_vain) = (self.each, 0);
                 }
-                Some(self.go(from, seen, "smaller ones did not help"))
+                Some(self.go_as_seen(from, seen, "smaller ones did not help"))
             }
             Some(Trial::Larger { before, .. }) if !seen.keeps_up() && (before.keeps_up() || seen.pace * HELPS <= before.pace) => {
                 self.trial = None;
                 self.calms = (self.calms * 2).min(AT_MOST);
-                Some(self.go(self.at + 1, seen, "it does not keep up with larger ones"))
+                Some(self.go_as_seen(self.at + 1, seen, "it does not keep up with larger ones"))
             }
             Some(Trial::Larger { left, .. }) => {
                 if left <= 0 {
@@ -284,7 +331,10 @@ impl Automatic {
                 self.roomy = if larger.is_some() { self.roomy + self.watched } else { 0 };
                 if let Some(larger) = larger.filter(|_| self.roomy >= self.calms) {
                     self.trial = Some(Trial::Larger { left: RESTS, before: seen });
-                    return Some(self.go(larger, seen, "the graphics card has room for larger ones"));
+                    if self.smaller.take().is_some() && !seen.keeps_up() {
+                        self.rests();
+                    }
+                    return Some(self.go_as_seen(larger, seen, "the graphics card has room for larger ones"));
                 }
                 if seen.keeps_up() {
                     if self.calm >= CALM && self.rest <= AT_MOST {
@@ -296,20 +346,19 @@ impl Automatic {
                 let last = before_last.filter(|_| self.rest == 0 && self.at + 1 < STEPS.len())?;
                 let before = Seen { pace: (last.pace + seen.pace) / 2.0, card: (last.card + seen.card) / 2.0 };
                 if !(last.held_by_card() && seen.held_by_card() && before.held_by_card()) {
-                    // A picture for every second frame is a runtime's doing, or a cap's.
-                    if before.held_by_card() || seen.skips() || last.skips() || before.skips() || self.behind < BEHIND {
-                        return None;
-                    }
-                    let to = (self.at + 2).min(STEPS.len() - 1);
-                    self.trial = Some(Trial::Smaller { from: self.at, before, left: NOTICES });
-                    return Some(self.go(to, before, "it falls behind though the graphics card is not busy, which smaller ones may help"));
+                    return None;
                 }
                 // The largest that could be enough, if all of the card's work shrank with the picture.
                 let to = (self.at + 1..STEPS.len()).find(|&to| before.needs() * self.pixels_from(to) <= KEEPS).unwrap_or(STEPS.len() - 1);
                 self.trial = Some(Trial::Smaller { from: self.at, before, left: NOTICES });
-                Some(self.go(to, before, "the graphics card holds the game up"))
+                Some(self.go_as_seen(to, before, "the graphics card holds the game up"))
             }
         }
+    }
+
+    /// No smaller size is tried for a while, and for longer the next time.
+    fn rests(&mut self) {
+        (self.rest, self.rests) = (self.rests, (self.rests * 2).min(AT_MOST));
     }
 
     /// How many times as many pixels a picture has at the step `to`.
@@ -317,12 +366,16 @@ impl Automatic {
         (f64::from(STEPS[to]) / f64::from(STEPS[self.at])).powi(2)
     }
 
-    fn go(&mut self, to: usize, seen: Seen, why: &str) -> String {
-        let line = format!("{why} ({:.0}% of the headset's frames had a new picture, and the game kept the graphics card {:.0}% busy at {}% of the size)", seen.pace * 100.0, seen.card * 100.0, STEPS[self.at]);
+    fn go_as_seen(&mut self, to: usize, seen: Seen, why: &str) -> String {
+        let why = format!("{why} ({:.0}% of the headset's frames had a new picture, and the game kept the graphics card {:.0}% busy at {}% of the size)", seen.pace * 100.0, seen.card * 100.0, STEPS[self.at]);
+        self.go(to, &why)
+    }
+
+    fn go(&mut self, to: usize, why: &str) -> String {
         (self.at, self.settles) = (to, SETTLES);
-        (self.calm, self.behind, self.roomy) = (0, 0, 0);
+        (self.calm, self.roomy, self.unread) = (0, 0, 0);
         self.away();
-        line
+        why.into()
     }
 }
 
@@ -427,44 +480,107 @@ mod tests {
         assert_eq!(Played::new().play(Game { always: 4.0, pixels: 6.8, ..GAME }, 1800.0).percents(), [100]);
     }
 
-    /// It was made smaller for seconds only, and ever more seldom.
-    fn only_tried(p: &Played) {
-        assert!(p.sizes[1].0 > 15.0 && p.sizes.iter().step_by(2).all(|(_, s)| *s == 100), "{:?}", p.sizes);
-        let small: Vec<_> = p.sizes[1..].chunks(2).collect();
-        assert!(small.iter().all(|c| c.len() == 2 && c[1].0 - c[0].0 < 6.0), "{:?}", p.sizes);
-        assert!(small.windows(2).all(|c| c[1][0].0 - c[0][0].0 > 600.0) && small.len() <= 4, "{:?}", p.sizes);
-    }
-
     #[test]
-    fn a_game_the_processor_holds_up_keeps_its_size_but_for_a_try_in_a_long_while() {
-        let mut p = Played::new();
-        only_tried(p.play(Game { processor: 16.0, ..HEAVY }.at_card(9.0), 7200.0));
-        assert_eq!(p.sizes.len(), 9, "{:?}", p.sizes);
-        // None where it waits for the headset with every picture, and so shows every second frame.
-        assert_eq!(Played::new().play(Game { processor: 16.0, waits: true, ..GAME }, 1800.0).percents(), [100]);
+    fn a_game_the_processor_holds_up_keeps_its_size() {
+        for waits in [false, true] {
+            assert_eq!(Played::new().play(Game { processor: 16.0, waits, ..HEAVY }.at_card(9.0), 7200.0).percents(), [100]);
+        }
     }
 
     #[test]
     fn a_cap_of_the_games_own_keeps_the_size() {
-        for cap in [30.0, 45.0] {
+        for cap in [30.0, 45.0, 60.0] {
             assert_eq!(Played::new().play(Game { cap, ..GAME }, 1800.0).percents(), [100], "{cap}");
         }
-        // One that is no part of the headset's rate looks like a slow processor.
-        only_tried(Played::new().play(Game { cap: 60.0, ..GAME }, 7200.0));
-        only_tried(Played::new().play(Game { cap: 60.0, ..GAME }.at_card(12.0), 7200.0));
+        assert_eq!(Played::new().play(Game { cap: 60.0, ..GAME }.at_card(12.0), 1800.0).percents(), [100]);
     }
 
-    /// Left 4 Dead 2 as it was measured at 100, 85 and 70%: 84.5, 85.9 and 89.3 pictures a second, each copied through memory.
-    #[test]
-    fn a_game_that_copies_its_pictures_through_memory_is_made_smaller_with_the_card_not_busy() {
-        let mut p = Played::new();
-        for _ in 0..1800 {
-            let part = f64::from(p.size.percent()) / 100.0;
-            p.play(Game { processor: 1000.0 / (93.9 - 9.4 * part * part), ..GAME }.at_card(5.0), 1.0);
+    /// No two moments of a game are alike: what the card and the processor need is up to `by` more or less in each `every` seconds.
+    fn uneven(game: Game, by: f64, every: f64, seconds: f64, seed: u64) -> Played {
+        let (mut p, mut state) = (Played::new(), seed);
+        while p.at < seconds {
+            let mut times = || {
+                // xorshift, for the same numbers in every run.
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                1.0 + by * (2.0 * (state >> 11) as f64 / (1u64 << 53) as f64 - 1.0)
+            };
+            let (card, processor) = (times(), times());
+            p.play(Game { always: game.always * card, pixels: game.pixels * card, processor: game.processor * processor, ..game }, every);
         }
-        assert_eq!(p.percents()[..2], [100, 80], "{:?}", p.said);
-        let large: f64 = p.sizes[1..].windows(2).filter(|s| s[0].1 > 90).map(|s| s[1].0 - s[0].0).sum();
-        assert!(large < 30.0 && p.sizes.len() <= 10, "{:?} {:?}", p.sizes, p.said);
+        p
+    }
+
+    const UNEVEN: [(f64, f64); 9] = [(0.03, 1.0), (0.03, 5.0), (0.03, 20.0), (0.1, 1.0), (0.1, 5.0), (0.1, 20.0), (0.2, 1.0), (0.2, 5.0), (0.2, 20.0)];
+
+    #[test]
+    fn an_uneven_game_that_the_processor_holds_up_keeps_its_size() {
+        for (by, every) in UNEVEN {
+            for seed in 1..=10 {
+                let p = uneven(Game { processor: 16.0, ..HEAVY }.at_card(8.0), by, every, 3600.0, seed * 7919);
+                assert_eq!(p.percents(), [100], "{by} {every} {seed}: {:?}", p.said);
+            }
+        }
+    }
+
+    #[test]
+    fn an_uneven_game_that_the_card_holds_up_does_not_swing() {
+        for (name, game) in [("heavy", HEAVY), ("just", HEAVY.at_card(13.0)), ("both", Game { processor: 15.0, ..HEAVY }.at_card(15.0))] {
+            for (by, every) in UNEVEN {
+                for seed in 1..=10 {
+                    let p = uneven(game, by, every, 3600.0, seed * 7919);
+                    // Where both hold it up as much, only trying shows which.
+                    let most = if name == "both" { 32 } else { 13 };
+                    assert!(p.sizes.len() <= most, "{name} {by} {every} {seed}: {:?} {:?}", p.sizes, p.said);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_hitch_every_few_seconds_does_not_keep_it_from_judging() {
+        for every in [2.5, 4.0, 5.0, 6.0, 8.0] {
+            let (mut size, mut at, mut due, mut hitch) = (Automatic::default(), 0.0, 0.0, 0.0);
+            while at < 120.0 {
+                let part = f64::from(size.percent()) / 100.0;
+                due += 11.111 / (8.2 + 10.0 * part * part).max(11.111);
+                at += 0.011_111;
+                hitch = if at - hitch > every { at } else { hitch };
+                let still = hitch > 0.0 && at - hitch < 0.4;
+                let new = due >= 1.0 - 1e-9 && !still;
+                due = if due >= 1.0 - 1e-9 { due - 1.0 } else { due };
+                size.next(Frame { step: PERIOD, goal: PERIOD, new, card: (at as u64, Some(if still { 0.5 } else { 0.96 })) });
+            }
+            assert!(size.percent() <= 70, "{every}: {}", size.percent());
+        }
+    }
+
+    #[test]
+    fn a_size_on_trial_is_taken_back_once_the_card_is_not_read_any_more() {
+        let mut p = Played::new();
+        p.play(HEAVY.at_card(26.0), 8.0);
+        assert!(p.size.percent() < 100 && p.size.trial.is_some(), "{:?}", p.said);
+        for i in 0..90 * 20 {
+            p.size.next(Frame { step: PERIOD, goal: PERIOD, new: i % 3 == 0, card: (p.read, Some(0.9)) });
+        }
+        assert_eq!(p.size.percent(), 100);
+        // One that is known to help stays.
+        let mut p = Played::new();
+        p.play(HEAVY, 60.0);
+        assert!((0..90 * 60).all(|_| p.size.next(Frame { step: PERIOD, goal: PERIOD, new: true, card: (p.read, None) }).is_none()));
+        assert_eq!(p.size.percent(), 60);
+    }
+
+    /// 120 to 60 Hz, which looks as a runtime does that halves the rate, with a game that keeps up at that.
+    #[test]
+    fn a_headset_set_to_half_its_rate_is_taken_for_that_after_a_few_tries_until_it_is_faster_again() {
+        let mut p = Played { goal: 8_333_333, ..Played::new() };
+        let game = Game { always: 4.0, pixels: 6.0, ..GAME };
+        p.halved(game, 3600.0, 2);
+        assert!(p.sizes.len() <= 10 && p.sizes.last().unwrap().0 < 600.0 && p.size.percent() == 100, "{:?} {:?}", p.sizes, p.said);
+        p.play(game, 60.0);
+        assert!(p.size.percent() < 100, "{:?}", p.sizes);
     }
 
     #[test]
@@ -533,7 +649,7 @@ mod tests {
         for _ in 0..60 {
             p.play(HEAVY.at_card(13.0), 30.0).play(GAME, 30.0);
         }
-        assert!(p.sizes.len() < 60 / 2, "{:?}", p.sizes);
+        assert!(p.sizes.len() <= 5, "{:?}", p.sizes);
         // At one load there is one size, which is found and kept.
         for card in 100..=200 {
             let mut p = Played::new();

@@ -343,6 +343,9 @@ struct Keeper {
     pictured: Option<Instant>,
     /// The games that have had one, or whose pictures are another version's.
     had: BTreeSet<u32>,
+    /// How large each game is asked to draw, for as long as it runs: a session that is lost, or a game that is left out of the list
+    /// for a moment, does not have that start over.
+    asked: BTreeMap<u32, session::Asked>,
 }
 
 impl Keeper {
@@ -350,7 +353,7 @@ impl Keeper {
         // A game may still draw from a view that an earlier HeadStart gave it, which must not pass
         // for one of these. Fewer than a thousand are given a second, so the clock is ahead of them.
         let since = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970");
-        Keeper { shared, log, patience, counters, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None, had: BTreeSet::new() }
+        Keeper { shared, log, patience, counters, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None, had: BTreeSet::new(), asked: BTreeMap::new() }
     }
 
     fn next_id(&mut self) -> u64 {
