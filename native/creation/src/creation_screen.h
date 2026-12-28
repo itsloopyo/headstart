@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <Windows.h>
+#include <d3d11.h>
+#include <dxgi.h>
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+
+#include "creation_code.h"
+
+namespace uht::creation {
+
+// The size the game draws at while a headset is on. The engine makes its back buffer as large as its window, and every
+// picture it draws into after its back buffer, whenever the window has changed. It is told here that it has, and that its
+// back buffer is to be another size. The window and the desktop stay as they are: Windows fits the picture to the window.
+// The thread that draws only.
+class Screen {
+public:
+    using FrameFn = std::uintptr_t (*)(void* renderer, int window);
+    using ResizeFn = void (*)(void* renderer, int window);
+
+    Screen(const code::ScreenSize& found, std::uintptr_t base)
+        : found_(found), resize_(reinterpret_cast<ResizeFn>(base + found.resize)), size_(reinterpret_cast<std::uint32_t*>(base + found.size)) {}
+
+    // 0 for the window's own size. It is so from the next frame on.
+    void Want(UINT width, UINT height) { want_ = {width, height}; }
+    // What the engine does first in a frame that it draws, with `original` its own.
+    std::uintptr_t FrameStarts(void* renderer, int window, FrameFn original);
+    // Whether `buffer` is what the renderer draws on now, and still of this size. `buffer` is only compared.
+    bool Has(void* renderer, const ID3D11Texture2D* buffer, UINT width, UINT height) const;
+    // Whether the game draws at another size than its window's, or is about to. Any thread.
+    bool Changed() const { return changed_; }
+
+private:
+    using Size = std::array<UINT, 2>;
+    // Around a call of the engine's: its swap chain says that it is as large as the window, and takes our size for the window's.
+    class AsWindow;
+
+    const code::ScreenSize found_;
+    const ResizeFn resize_;
+    std::uint32_t* const size_;
+    Size want_{}, have_{};
+    std::atomic<bool> changed_{false};
+};
+
+}  // namespace uht::creation

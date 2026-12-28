@@ -3,19 +3,55 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "creation_code.h"
 #include "creation_discovery.h"
+#include "node_math.h"
+#include "vr/standing.h"
 
 // 3D and VR: the function that draws the player's view of the world is called twice in a frame, with the camera where each
 // eye is. The game has moved the world on by then and draws its menus afterwards, so both happen once, and the menus go
 // into a layer of their own (stereo::SplitD3D11). Nothing of the game is hooked until the player has 3D or VR on.
 namespace uht::creation::eyes {
 
+// Where a player who stands inside the game has their eyes in a frame, in the game's own space and units.
+struct Standing {
+    struct Eye {
+        Transform at;
+        std::array<float, 4> edges{};  // left, right, top and bottom, one unit ahead
+    };
+    std::array<Eye, 2> eyes;
+    Transform clean;
+    // The same eyes in cm and the shared axes, and the clean eye and the way it is aimed.
+    std::array<headset::Place, 2> places;
+    cameraunlock::unreal::FVector from, way;
+};
+
+// The game thread, from the player camera's update. Whether VR is up, in which case the frame is drawn for the headset.
+bool HeadsetUp();
+// As a frame's camera is placed, once: waits for the headset's next frame. Where the head is in it, or null for a frame
+// that is flat.
+const vr::View* FrameBegins();
+// What the frame is to be drawn from. Without it a frame is flat while VR is up.
+void Stand(const Standing& standing);
+// Whether the player stands inside the game in this frame, or did in the last while this one is not placed yet.
+bool Inside();
+// The shape of the game's picture, across over up.
+double Shape();
+
+// What was found of the engine for the eyes. `history` is left out where it was not, for the reason beside it.
+struct Found {
+    code::EyePasses passes;
+    std::optional<code::History> history;
+    std::string noHistory;
+    code::ScreenSize screen;
+};
+
 // Once per process. `screenUnits` is how far off, in the game's units, what sits on the screen is.
-void Install(const Layout& layout, Orientation orientation, const code::EyePasses& passes, std::uintptr_t base, double screenUnits,
-             const std::wstring& settingsFile);
+void Install(const Layout& layout, Orientation orientation, const Found& found, std::uintptr_t base, double screenUnits, const std::wstring& settingsFile);
 
 }  // namespace uht::creation::eyes

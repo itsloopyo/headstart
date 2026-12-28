@@ -22,6 +22,7 @@
 
 #include "aim_projection.h"
 #include "creation_detour.h"
+#include "creation_eyes.h"
 #include "creation_follow.h"
 #include "creation_head.h"
 #include "creation_lean.h"
@@ -32,6 +33,8 @@
 #include "pose_applier.h"
 #include <cameraunlock/memory/process_memory.h>
 #include "sights.h"
+#include "vr/headset.h"
+#include "vr/standing.h"
 
 namespace uht::creation::view {
 namespace {
@@ -81,6 +84,12 @@ struct Globals {
     cameraunlock::ads::DeferredRigLean rig;
     std::uintptr_t rigRoot = 0;  // the skeleton carried this frame, 0 for none
     cameraunlock::math::Vec3 loggedRig;  // the share last logged
+
+    // The player inside the game with a VR headset on.
+    std::optional<cameraunlock::unreal::FQuat4d> body;  // which way they last stood
+    headset::FlatFor flatFor;
+    cameraunlock::camera::LeanClamp standingLean;
+    double stoodAtMs = 0;
 };
 
 Globals* g = nullptr;
@@ -238,6 +247,66 @@ void CheckOrder(const Transform& ours) {
     Publish(Shot{});
 }
 
+// How far the head may be from the clean eye, out of the walls.
+cameraunlock::unreal::FVector StandingLean(const Vec3& from, const cameraunlock::unreal::FVector& lean, const uht::view::LeanQuery& query) {
+    constexpr double kGapMs = 250, kMostMs = 100;
+    const double now = static_cast<double>(uht::view::SteadyNowUs()) / 1000, gap = now - std::exchange(g->stoodAtMs, now);
+    if (gap > kGapMs) g->standingLean.Reset();
+    if (!query.query || !uht::view::CollisionEnabled()) return lean;
+    g->standingLean.SetSettings({0.0f, uht::view::CollisionReleaseSmoothing()});
+    const cameraunlock::math::Vec3 allowed =
+        g->standingLean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
+                              {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+                              static_cast<float>(std::min(gap, kMostMs) / 1000), query.query, query.context);
+    return {allowed.x, allowed.y, allowed.z};
+}
+
+// The NiCamera while the player stands inside the game and no eye is being drawn: what the game puts on its HUD by it is
+// where the player sees it through the HUD's panel.
+struct ThroughPanel {
+    Transform at;
+    std::array<float, 4> edges{};
+};
+
+// The frame of a player who stands inside the game, whose clean eye is at `eye` and aims along `rot`. Both come back as
+// where the head is and faces.
+ThroughPanel StandIn(const vr::View& lenses, const Transform& clean, const uht::view::LeanQuery& query, Vec3& eye, Rot& rot) {
+    namespace cu = cameraunlock::unreal;
+    constexpr double kCm = 100;
+    const Orientation o = g->d.orientation;
+    const double units = g->d.layout.unitsPerMetre;
+    const cu::FVector from{eye.x, eye.y, eye.z};
+    const cu::FRotator faces{rot.pitch, rot.yaw, rot.roll};
+    const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(lenses), g->body);
+    g->body = base;
+    const headset::Place head = headset::Head(lenses, base, from, StandingLean(eye, headset::Lean(lenses, base, kCm), query));
+    const auto placed = [&](const headset::Place& place) {
+        const cu::FRotator r = cu::QuatToRotator(place.turn);
+        Transform t = clean;
+        FromShared({place.at.X, place.at.Y, place.at.Z}, {r.Pitch, r.Yaw, r.Roll}, o, units, t);
+        return t;
+    };
+    const auto edges = [](const vr::Edges& e) { return std::array<float, 4>{e.left, e.right, e.up, e.down}; };
+    eyes::Standing s;
+    s.clean = clean;
+    s.from = from;
+    s.way = cu::QuatRotateVec(cu::QuatFromEulerDeg(faces.Pitch, faces.Yaw, faces.Roll), {1, 0, 0});
+    for (std::size_t i = 0; i < 2; ++i) {
+        s.places[i] = headset::EyeOf(lenses, i, head, kCm);
+        s.eyes[i] = {placed(s.places[i]), edges(headset::EdgesOf(lenses.eyes[i].fov))};
+    }
+    eyes::Stand(s);
+
+    const auto& panel = lenses.panel;
+    const vr::Vec off = vr::Turned(vr::Quat{-panel[0], -panel[1], -panel[2], panel[3]}, vr::Vec{lenses.head.at[0], lenses.head.at[1], lenses.head.at[2]});
+    const cu::FRotator turned = cu::QuatToRotator(head.turn);
+    g->applier->Stand(headset::HeadOff(turned, faces), headset::kInside);
+    eye = {head.at.X, head.at.Y, head.at.Z};
+    rot = {turned.Pitch, turned.Yaw, turned.Roll};
+    return {placed({head.at, cu::QuatMul(base, headset::Turn(panel))}),
+            edges(vr::EdgesOfHud({off[0], off[1], -off[2]}, static_cast<float>(eyes::Shape())))};
+}
+
 void Apply(std::uintptr_t camera) {
     if (g->orderWrong) return;
     const Layout& L = g->d.layout;
@@ -301,13 +370,29 @@ void Apply(std::uintptr_t camera) {
     // The query is handed the NiCamera, whose near plane it keeps clear of.
     const uht::view::LeanQuery lean =
         g_leanQuery.load(std::memory_order_acquire) ? uht::view::LeanQuery{&lean::Query, reinterpret_cast<void*>(node)} : uht::view::LeanQuery{};
-    g->applier->Compute(node, eye, rot, fov, [camera] { return HeldBy(camera); }, lean, aiming);
-    const Vec3 rigNow = g->rigOn ? g->applier->RigOffset() : Vec3{};
-    eye = {eye.x - hadRig.x + rigNow.x, eye.y - hadRig.y + rigNow.y, eye.z - hadRig.z + rigNow.z};
+    const vr::View* const lenses = eyes::FrameBegins();
+    std::optional<std::string> held;
+    std::optional<ThroughPanel> panel;
+    if (eyes::HeadsetUp()) held = HeldBy(camera);
+    if (held && held->empty() && !uht::view::StoppedForAntiCheat()) {
+        // The headset has the player's head, so a flat frame in it takes no pose.
+        held = g->flatFor.Tell(!lenses, GetTickCount64()) ? headset::kInsideFlat : headset::kInside;
+        if (lenses && L.frustum) {
+            eye = {eye.x - hadRig.x, eye.y - hadRig.y, eye.z - hadRig.z};
+            panel = StandIn(*lenses, eyeClean, lean, eye, rot);
+        }
+    }
+    if (!panel) {
+        g->body.reset();
+        g->applier->Compute(node, eye, rot, fov, [&held, camera] { return held ? *held : HeldBy(camera); }, lean, aiming);
+        const Vec3 rigNow = g->rigOn ? g->applier->RigOffset() : Vec3{};
+        eye = {eye.x - hadRig.x + rigNow.x, eye.y - hadRig.y + rigNow.y, eye.z - hadRig.z + rigNow.z};
+    }
 
     Transform world = clean;
     FromShared(eye, rot, o, L.unitsPerMetre, world);
-    if (g->rigOn) {
+    if (g->rigOn && panel) g->rig.Stop();
+    if (g->rigOn && !panel) {
         pose::HeadPose head;
         if (!g->applier->Last(head)) {
             g->rig.Stop();
@@ -328,14 +413,16 @@ void Apply(std::uintptr_t camera) {
             }
         }
     }
-    const Transform newLocal = LocalFor(parent, world, o);
+    const Transform& placed = panel ? panel->at : world;
+    const Transform newLocal = LocalFor(parent, placed, o);
     Transform writeLocal = g->own;
     std::memcpy(writeLocal.rot, newLocal.rot, sizeof(newLocal.rot));
     std::memcpy(writeLocal.t, newLocal.t, sizeof(newLocal.t));
     // The local is written and kept under one lock, so a submission on the
     // render thread never reads a local whose own is not kept yet.
     AcquireSRWLockExclusive(&g_shotLock);
-    if ((!g->localOnly && !WriteTransform(node + L.world, world, L.storage)) ||
+    if ((!g->localOnly && !WriteTransform(node + L.world, placed, L.storage)) ||
+        (panel && !cameraunlock::memory::SafeWriteBytes(node + L.frustum, panel->edges.data(), sizeof panel->edges)) ||
         !WriteTransform(node + L.local, writeLocal, L.storage) || !g_mem.Read(node + L.local, g->written, n)) {
         ReleaseSRWLockExclusive(&g_shotLock);
         g->haveWritten = false;

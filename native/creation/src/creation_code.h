@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -724,5 +725,32 @@ struct EyePasses {
     std::uint64_t viewsAt = 0, viewBytes = 0;
 };
 bool FindEyePasses(const Image& img, const Analysis& an, std::uint64_t frustumAt, std::uint64_t translateAt, EyePasses& out, Fail& fail);
+
+// The temporal anti-aliasing `view` ends in, int(effect, int from, int to), which mixes the picture with the last one.
+// It keeps pictures in pairs and swaps the two each time it runs: the dword at one of `flips` into the effect turns from 0
+// to 1 and back. `targets` are both of every pair, each a place in the renderer's table at `table`. An entry there is
+// 0x30 bytes: the texture, a copy of it, and the views to draw into, to read, to read the copy and to write, the one to
+// read at `readAt` from the start of the table for the first. The depth buffers' views to read are `depthAt` into it,
+// `depthBytes` apart.
+struct History {
+    std::uint32_t draw = 0;
+    std::set<std::uint32_t> flips, targets;
+    std::uint32_t table = 0;
+    std::uint64_t readAt = 0;
+    std::uint64_t depthAt = 0, depthBytes = 0;
+};
+bool FindHistory(const Image& img, const Analysis& an, std::uint32_t view, History& out, Fail& fail);
+
+// How the engine takes on its window's size. `resize`, void(renderer, int window), has Direct3D let go of everything it has
+// bound (ClearState, Flush) and resizes the back buffers (ResizeBuffers), all three told by their slots; it makes every
+// picture anew, and does so only once the window is no longer of the size the renderer keeps at `windowAt` (two dwords).
+// `frame`, void(renderer, int window), calls it. What calls `draw` calls `frame` first, which puts the window's size into the
+// two dwords at `size`, which is how large the picture is drawn. The renderer's first window has its swap chain at `swapAt`.
+struct ScreenSize {
+    std::uint32_t frame = 0, resize = 0;
+    std::uint32_t size = 0;
+    std::uint64_t swapAt = 0, windowAt = 0;
+};
+bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t draw, ScreenSize& out, Fail& fail);
 
 }  // namespace uht::creation::code

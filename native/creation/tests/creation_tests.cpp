@@ -3700,6 +3700,78 @@ void TestEyePasses() {
     CHECK(!run(5) && why.find("keeps the arms' camera's view") != std::string::npos);
 }
 
+// FindHistory on Skyrim's shape: what swaps two pairs, by the dword at 0x34 or 0x38. 0: so. 1: nothing turns. 2: two
+// functions do. 3: it is out of the view's reach.
+void TestHistory() {
+    std::string why;
+    code::History found;
+    std::uint32_t draw = 0, table = 0;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        table = s.Data();
+        const auto swaps = [&] {
+            Asm a{s.Next()};
+            a.Bytes({0xB8, 0x38, 0, 0, 0, 0xBE, 0x34, 0, 0, 0});  // mov eax, 0x38; mov esi, 0x34
+            a.Bytes({0x0F, 0x44, 0xF0, 0x48, 0x01, 0xCE});        // cmove esi, eax; add rsi, rcx
+            a.Bytes({0xB8, static_cast<std::uint8_t>(shape == 1 ? 9 : 1), 0, 0, 0, 0x2B, 0x06, 0x89, 0x06});  // mov eax, 1; sub eax, [rsi]; mov [rsi], eax
+            a.Bytes({0xB9, 0x52, 0, 0, 0, 0x2B, 0x0E});           // mov ecx, 0x52; sub ecx, [rsi]
+            a.Bytes({0xBA, 0x54, 0, 0, 0, 0x2B, 0x16});           // mov edx, 0x54; sub edx, [rsi]
+            a.Bytes({0x48, 0x8D, 0x3D}).Rel32(table);             // lea rdi, [rip + table]
+            a.Bytes({0x48, 0x8B, 0x84, 0xCF, 0x70, 0x0A, 0, 0});  // mov rax, [rdi + rcx*8 + 0xA70]
+            a.Bytes({0x48, 0x69, 0xC8, 0x98, 0, 0, 0});           // imul rcx, rax, 0x98
+            a.Bytes({0x48, 0x8B, 0x84, 0x39, 0xA0, 0x20, 0, 0});  // mov rax, [rcx + rdi + 0x20A0]
+            return s.Function(a.Ret().out);
+        };
+        draw = swaps();
+        const std::uint32_t second = shape == 2 ? swaps() : draw;
+        std::uint32_t effects = s.Function(Asm{s.Next()}.Call(draw).Call(second).Ret().out);
+        for (int deeper = 0; shape == 3 && deeper < 4; ++deeper) effects = s.Function(Asm{s.Next()}.Call(effects).Ret().out);
+        const std::uint32_t view = s.Function(Asm{s.Next()}.Call(effects).Ret().out);
+        found = {};
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindHistory(img, an, view, found, fail); }, why);
+    };
+    CHECK(run(0));
+    CHECK(found.draw == draw && found.table == table && found.readAt == 0xA70 && found.depthAt == 0x20A0 && found.depthBytes == 0x98);
+    CHECK((found.flips == std::set<std::uint32_t>{0x34, 0x38}));
+    CHECK((found.targets == std::set<std::uint32_t>{0x51, 0x52, 0x53, 0x54}));
+    CHECK(!run(1) && why.find("found 0") != std::string::npos);
+    CHECK(!run(2) && why.find("found 2") != std::string::npos);
+    CHECK(!run(3) && why.find("found 0") != std::string::npos);
+}
+
+// FindScreenSize on Skyrim's shape. 0: so. 1: what resizes the back buffers has Direct3D let go of nothing. 2: the
+// window's size is not two dwords beside each other. 3: the frame puts no size anywhere.
+void TestScreenSize() {
+    std::string why;
+    code::ScreenSize found, want;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        want = {};
+        want.size = s.Data();
+        want.swapAt = 0x70, want.windowAt = 0x68;
+        const std::uint32_t puts = s.Function(Asm{s.Next()}.Ret().out), draw = s.Function(Asm{s.Next()}.Ret().out);
+        Asm resize{s.Next()};
+        resize.Bytes({0x4A, 0x83, 0xBC, 0xF1, 0x70, 0, 0, 0, 0});                                   // cmp qword [rcx + r14*8 + 0x70], 0
+        resize.Bytes({0x42, 0x3B, 0x44, 0xF7, 0x68});                                               // cmp eax, [rdi + r14*8 + 0x68]
+        resize.Bytes({0x42, 0x3B, 0x44, 0xF7, static_cast<std::uint8_t>(shape == 2 ? 0x74 : 0x6C)});  // cmp eax, [rdi + r14*8 + 0x6C]
+        if (shape != 1) resize.Bytes({0xFF, 0x90, 0x70, 0x03, 0, 0, 0xFF, 0x90, 0x78, 0x03, 0, 0});  // call [rax + 0x370]; call [rax + 0x378]
+        want.resize = s.Function(resize.Bytes({0xFF, 0x50, 0x68}).Ret().out);                       // call [rax + 0x68]
+        Asm frame{s.Next()};
+        frame.Call(want.resize);
+        if (shape != 3) frame.LeaRcx(want.size);
+        want.frame = s.Function(frame.Call(puts).Ret().out);
+        s.Function(Asm{s.Next()}.Call(want.frame).Call(draw).Ret().out);
+        found = {};
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindScreenSize(img, an, draw, found, fail); }, why);
+    };
+    CHECK(run(0));
+    CHECK(found.frame == want.frame && found.resize == want.resize && found.size == want.size);
+    CHECK(found.swapAt == want.swapAt && found.windowAt == want.windowAt);
+    CHECK(!run(1) && why.find("found 0") != std::string::npos);
+    CHECK(!run(2) && why.find("keeps its window's size") != std::string::npos);
+    CHECK(!run(3) && why.find("puts the size it draws at") != std::string::npos);
+}
+
 // Starfield's render passes: a SceneSetupRenderPass virtual reads the
 // renderer's registry global and calls the pass builder, which another function
 // calls for the world, weapon and overlay passes (mov byte [rsp + 0x30], pass);
@@ -4301,6 +4373,22 @@ void InstalledGame(std::string entry) {
         same("the view state at", eyes.viewState, 0x33363A0);
         same("its views at", eyes.viewsAt, 0xB8);
         same("bytes a view", eyes.viewBytes, 0x290);
+        code::ScreenSize screen;
+        CHECK(step("how the window's size is taken on", [&] { return code::FindScreenSize(img, an, eyes.draw, screen, fail); }));
+        same("a frame started at", screen.frame, 0x1009D30);
+        same("the back buffers resized at", screen.resize, 0x1009360);
+        same("the size drawn at", screen.size, 0x3335600);
+        same("the first window's swap chain at", screen.swapAt, 0x70);
+        same("the size its pictures are for at", screen.windowAt, 0x68);
+        code::History history;
+        CHECK(step("the pictures kept from frame to frame", [&] { return code::FindHistory(img, an, eyes.view, history, fail); }));
+        same("temporal anti-aliasing drawn at", history.draw, 0x1544DA0);
+        CHECK((history.flips == std::set<std::uint32_t>{0x34, 0x38}));
+        CHECK((history.targets == std::set<std::uint32_t>{0x51, 0x52, 0x53, 0x54, 0x56, 0x57}));
+        same("the renderer's targets at", history.table, 0x3331F40);
+        same("the first target to read at", history.readAt, 0xA70);
+        same("the depth buffers to read at", history.depthAt, 0x20A0);
+        same("bytes a depth buffer", history.depthBytes, 0x98);
     }
     if (prof->fire) {
         std::uint64_t worldToCam = 0;
@@ -4849,6 +4937,8 @@ int main() {
     Run("TestFirstPersonPassMath", [] { TestFirstPersonPassMath(); });
     Run("TestFirstPersonPassFinder", [] { TestFirstPersonPassFinder(); });
     Run("TestEyePasses", [] { TestEyePasses(); });
+    Run("TestHistory", [] { TestHistory(); });
+    Run("TestScreenSize", [] { TestScreenSize(); });
     Run("TestWeaponPassFinder", [] { TestWeaponPassFinder(); });
     Run("TestWeaponPassMath", [] { TestWeaponPassMath(); });
     Run("TestLaserBeamFinder", [] { TestLaserBeamFinder(); });

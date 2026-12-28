@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// What 3D and VR keep of each eye, look up in the depth buffer and ask of the swap chain, on Windows' own software
+// renderer and a renderer's table laid out as Skyrim's.
+
+#include <Windows.h>
+#include <d3d11.h>
+#include <wrl/client.h>
+
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <vector>
+
+#include "check.h"
+#include "creation_aim_depth.h"
+#include "creation_history.h"
+#include "creation_screen.h"
+
+using namespace uht;
+using namespace uht::creation;
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+ComPtr<ID3D11Device> g_device;
+ComPtr<ID3D11DeviceContext> g_context;
+
+bool Made(HRESULT hr) {
+    CHECK(SUCCEEDED(hr));
+    return SUCCEEDED(hr);
+}
+
+constexpr float kNear = 15, kFar = 350000;
+
+// What a depth buffer holds of a thing `z` ahead.
+float Stored(float z) { return kFar * (z - kNear) / (z * (kFar - kNear)); }
+
+ComPtr<ID3D11ShaderResourceView> DepthOf(const std::vector<float>& ahead, UINT width) {
+    std::vector<float> stored;
+    for (const float z : ahead) stored.push_back(Stored(z));
+    const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R32_FLOAT, width, static_cast<UINT>(ahead.size()) / width, 1, 1, D3D11_BIND_SHADER_RESOURCE);
+    const D3D11_SUBRESOURCE_DATA data{stored.data(), width * 4, 0};
+    ComPtr<ID3D11Texture2D> texture;
+    ComPtr<ID3D11ShaderResourceView> view;
+    if (Made(g_device->CreateTexture2D(&desc, &data, &texture))) Made(g_device->CreateShaderResourceView(texture.Get(), nullptr, &view));
+    return view;
+}
+
+float Met(ID3D11ShaderResourceView* depth, const AimDepth::Ask& ask) {
+    AimDepth looks;
+    for (int i = 0; i < 200; ++i) {
+        looks.Look(g_device.Get(), g_context.Get(), depth, ask);
+        g_context->Flush();
+        if (looks.Along()) return *looks.Along();
+        Sleep(5);
+    }
+    return -1;
+}
+
+AimDepth::Ask Ahead() {
+    AimDepth::Ask ask;
+    ask.way = {0, 0, 1};
+    ask.edges = {-1, 1, 0.5f, -0.5f};
+    ask.zNear = kNear, ask.zFar = kFar, ask.nearest = 50, ask.farthest = 7000;
+    return ask;
+}
+
+void TestAimMeetsWhatIsDrawn() {
+    constexpr UINT kWidth = 64, kHeight = 32;
+    std::vector<float> wall(kWidth * kHeight, 700);
+    CHECK(std::abs(Met(DepthOf(wall, kWidth).Get(), Ahead()) - 700) < 7);
+    // Nothing nearer than the sky.
+    CHECK(Met(DepthOf(std::vector<float>(kWidth * kHeight, kFar), kWidth).Get(), Ahead()) == 7000);
+    // A hand over the middle hides the wall, and is not what is aimed at.
+    std::vector<float> hand = wall;
+    for (UINT y = 12; y < 20; ++y)
+        for (UINT x = 28; x < 36; ++x) hand[y * kWidth + x] = 30;
+    CHECK(Met(DepthOf(hand, kWidth).Get(), Ahead()) == 7000);
+    // The aim starts 100 to the left of the eye and passes a post on that side: at 400 ahead it is 0.25 to the left.
+    std::vector<float> post = wall;
+    for (UINT y = 0; y < kHeight; ++y)
+        for (UINT x = 22; x < 26; ++x) post[y * kWidth + x] = 400;
+    AimDepth::Ask aside = Ahead();
+    aside.from = {-100, 0, 0};
+    CHECK(std::abs(Met(DepthOf(post, kWidth).Get(), aside) - 400) < 8);
+    // Up is up: a thing in the top half only.
+    std::vector<float> top = wall;
+    for (UINT y = 0; y < 8; ++y)
+        for (UINT x = 0; x < kWidth; ++x) top[y * kWidth + x] = 200;
+    AimDepth::Ask up = Ahead();
+    const float s = 1 / std::sqrt(1 + 0.4f * 0.4f);
+    up.way = {0, 0.4f * s, s};
+    CHECK(std::abs(Met(DepthOf(top, kWidth).Get(), up) - 200 / s) < 6);
+    up.way = {0, -0.4f * s, s};
+    CHECK(std::abs(Met(DepthOf(top, kWidth).Get(), up) - 700 / s) < 12);
+}
+
+// A renderer's table of two targets, 1 and 2, and an effect that turns between them.
+struct Table {
+    static constexpr std::size_t kEntries = 0x18;  // before the first view to read
+    struct Entry {
+        ComPtr<ID3D11Texture2D> texture;
+        ComPtr<ID3D11RenderTargetView> draw;
+        ComPtr<ID3D11ShaderResourceView> read;
+    };
+    std::array<Entry, 3> made;
+    std::array<void*, 6 * 3> slots{};
+    std::uint32_t effect[4] = {0, 0, 0, 7};
+
+    explicit Table(UINT size = 4) {
+        for (std::size_t i = 0; i < made.size(); ++i) {
+            const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
+            Entry& e = made[i];
+            if (!Made(g_device->CreateTexture2D(&desc, nullptr, &e.texture))) return;
+            Made(g_device->CreateRenderTargetView(e.texture.Get(), nullptr, &e.draw));
+            Made(g_device->CreateShaderResourceView(e.texture.Get(), nullptr, &e.read));
+            slots[i * 6] = e.texture.Get(), slots[i * 6 + 2] = e.draw.Get(), slots[i * 6 + 3] = e.read.Get();
+        }
+    }
+    code::History Found() const {
+        code::History h;
+        h.flips = {4, 8};
+        h.targets = {1, 2};
+        h.readAt = kEntries;
+        return h;
+    }
+    std::uintptr_t Base() const { return reinterpret_cast<std::uintptr_t>(slots.data()); }
+};
+
+void TestEachEyeHasItsOwnLastPicture() {
+    Table t;
+    const auto engines = t.slots;
+    Histories h(t.Found(), t.Base());
+    const auto frame = [&](std::size_t eye) {
+        h.Before(t.effect, eye, g_device.Get(), g_context.Get());
+        const auto during = t.slots;
+        const std::uint32_t was = t.effect[1];
+        t.effect[1] = 1 - t.effect[1];
+        h.After(t.effect, eye);
+        CHECK(t.slots == engines);
+        return std::pair{during, was};
+    };
+    const auto [left, leftFlip] = frame(0);
+    CHECK(left == engines && leftFlip == 0);
+    const auto [right, rightFlip] = frame(1);
+    for (const std::size_t at : {6, 8, 9, 12, 14, 15}) CHECK(right[at] && right[at] != engines[at]);
+    CHECK(right[0] == engines[0] && right[2] == engines[2] && right[10] == nullptr);
+    // Each eye turns between its own two, whatever the other did in between.
+    CHECK(frame(0).second == 1);
+    const auto [again, againFlip] = frame(1);
+    CHECK(again == right && againFlip == 1 - rightFlip);
+    CHECK(frame(0).second == 0);
+    CHECK(t.effect[3] == 7);
+
+    // The engine makes its pictures anew at another size, and the right eye's follow.
+    Table other(8);
+    t.slots = other.slots;
+    h.Before(t.effect, 1, g_device.Get(), g_context.Get());
+    D3D11_TEXTURE2D_DESC follows{};
+    static_cast<ID3D11Texture2D*>(t.slots[6])->GetDesc(&follows);
+    CHECK(t.slots[6] != other.slots[6] && follows.Width == 8);
+    h.After(t.effect, 1);
+    CHECK(t.slots == other.slots);
+}
+
+// A swap chain that notes what it is asked.
+struct FakeSwap {
+    void** methods;
+    std::array<void*, 41> own{};
+    UINT width = 640, height = 480, asked[2] = {9, 9};
+    int resizes = 0;
+};
+HRESULT STDMETHODCALLTYPE FakeGetDesc(IDXGISwapChain* swap, DXGI_SWAP_CHAIN_DESC* desc) {
+    const auto* s = reinterpret_cast<FakeSwap*>(swap);
+    *desc = {};
+    desc->BufferDesc.Width = s->width, desc->BufferDesc.Height = s->height;
+    desc->OutputWindow = GetDesktopWindow();
+    return S_OK;
+}
+HRESULT STDMETHODCALLTYPE FakeResize(IDXGISwapChain* swap, UINT, UINT width, UINT height, DXGI_FORMAT, UINT) {
+    auto* s = reinterpret_cast<FakeSwap*>(swap);
+    s->asked[0] = width, s->asked[1] = height;
+    s->width = width ? width : 640, s->height = height ? height : 480;
+    ++s->resizes;
+    return S_OK;
+}
+
+struct FakeRenderer {
+    std::uint32_t window[2] = {640, 480};
+    FakeSwap* swap = nullptr;
+};
+std::uint32_t g_drawnAt[2] = {};
+UINT g_toldWidth = 0;
+
+// The engine's resize, which does nothing while its window is of the size it knows.
+void EngineResize(void* renderer, int) {
+    auto* const r = static_cast<FakeRenderer*>(renderer);
+    if (r->window[0] == 640 && r->window[1] == 480) return;
+    auto* const swap = reinterpret_cast<IDXGISwapChain*>(r->swap);
+    swap->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0);
+}
+std::uintptr_t EngineFrame(void* renderer, int) {
+    DXGI_SWAP_CHAIN_DESC desc;
+    reinterpret_cast<IDXGISwapChain*>(static_cast<FakeRenderer*>(renderer)->swap)->GetDesc(&desc);
+    g_toldWidth = desc.BufferDesc.Width;
+    g_drawnAt[0] = 640, g_drawnAt[1] = 480;
+    return 5;
+}
+
+void TestTheGameDrawsAtTheHeadsetsSize() {
+    FakeSwap swap;
+    swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
+    swap.methods = swap.own.data();
+    FakeRenderer renderer;
+    renderer.swap = &swap;
+    code::ScreenSize found;
+    const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
+    found.resize = 0x1000;
+    found.swapAt = offsetof(FakeRenderer, swap);
+    // The statics are further from the function than an RVA of this image may say, so the size is reached from there too.
+    found.size = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(g_drawnAt) - base);
+    Screen screen(found, base);
+    const auto frame = [&] { return screen.FrameStarts(&renderer, 0, &EngineFrame); };
+
+    CHECK(frame() == 5 && swap.resizes == 0 && !screen.Changed());
+    screen.Want(2064, 2208);
+    CHECK(frame() == 5 && swap.resizes == 1 && swap.asked[0] == 2064 && swap.asked[1] == 2208);
+    CHECK(g_drawnAt[0] == 2064 && g_drawnAt[1] == 2208 && screen.Changed());
+    // The engine is told that its back buffer is as large as its window, and nothing of it is left on the swap chain.
+    RECT desktop;
+    GetClientRect(GetDesktopWindow(), &desktop);
+    CHECK(g_toldWidth == static_cast<UINT>(desktop.right));
+    CHECK(swap.methods == swap.own.data() && renderer.window[0] == 640 && renderer.window[1] == 480);
+    CHECK(frame() == 5 && swap.resizes == 1 && g_drawnAt[0] == 2064);
+    screen.Want(0, 0);
+    CHECK(frame() == 5 && swap.resizes == 2 && swap.width == 640 && g_drawnAt[0] == 640 && !screen.Changed());
+    CHECK(frame() == 5 && swap.resizes == 2 && g_toldWidth == 640);
+}
+
+}  // namespace
+
+int main() {
+    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &g_device, nullptr, &g_context))) {
+        std::printf("no software renderer\n");
+        return 1;
+    }
+    test::Run("the aim meets what is drawn", TestAimMeetsWhatIsDrawn);
+    test::Run("each eye has its own last picture", TestEachEyeHasItsOwnLastPicture);
+    test::Run("the game draws at the headset's size", TestTheGameDrawsAtTheHeadsetsSize);
+    return test::Tally();
+}

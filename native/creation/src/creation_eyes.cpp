@@ -26,11 +26,16 @@
 #include <cameraunlock/memory/safe_memory.h>
 
 #include "aim_marker_overlay.h"
+#include "creation_aim_depth.h"
+#include "creation_history.h"
+#include "creation_screen.h"
 #include "creation_view.h"
 #include "feature_log.h"
 #include "node_math.h"
+#include "pose_applier.h"
 #include "stereo/stereo_presenter.h"
 #include "stereo/stereo_split_d3d11.h"
+#include "vr/headset.h"
 
 namespace uht::creation::eyes {
 namespace {
@@ -43,6 +48,10 @@ using DrawFn = void (*)(void* self, int marker);
 using FrustumFn = void (*)(void* camera, float fov, float nearPlane, float farPlane, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
                            std::uintptr_t);
 using UpdateFn = void (*)(void* node, float* time);
+using HistoryFn = int (*)(void* effect, int from, int to);
+
+// Nothing nearer than this along the aim is what it lands on: it is the player's own hands.
+constexpr double kNearestAimMetres = 0.75;
 
 void Check(HRESULT hr, const char* what) {
     if (FAILED(hr)) throw std::runtime_error(std::string("3D: ") + what + " failed (" + std::to_string(static_cast<unsigned long>(hr)) + ")");
@@ -56,51 +65,85 @@ struct ViewArray {
 
 class Eyes {
 public:
-    Eyes(const Layout& layout, Orientation orientation, const code::EyePasses& p, std::uintptr_t base, double screenUnits, const std::wstring& settingsFile)
+    Eyes(const Layout& layout, Orientation orientation, const Found& found, std::uintptr_t base, double screenUnits, const std::wstring& settingsFile)
         : L_(layout),
           o_(orientation),
-          passes_(p),
-          draw_(base + p.draw),
-          setFrustum_(base + p.setFrustum),
-          update_(reinterpret_cast<UpdateFn>(base + p.update)),
-          armsEye_(reinterpret_cast<float*>(base + p.armsEye)),
-          armsCamera_(reinterpret_cast<void**>(base + p.armsCamera)),
-          views_(reinterpret_cast<ViewArray*>(base + p.viewState + p.viewsAt)),
+          found_(found),
+          update_(reinterpret_cast<UpdateFn>(base + found.passes.update)),
+          armsEye_(reinterpret_cast<float*>(base + found.passes.armsEye)),
+          armsCamera_(reinterpret_cast<void**>(base + found.passes.armsCamera)),
+          views_(reinterpret_cast<ViewArray*>(base + found.passes.viewState + found.passes.viewsAt)),
+          base_(base),
           screenUnits_(screenUnits),
-          presenter_(settingsFile, {false, false}, &uht::view::PresentOurOwn) {}
+          presenter_(settingsFile, {false, false}, &uht::view::PresentOurOwn),
+          size_(found.screen, base) {
+        if (found.history) histories_.emplace(*found.history, base);
+    }
 
     // A few times a second, on a thread of ours.
     void Look();
     void Draw(void* self, int marker);
     void SetFrustum(void* camera);
+    std::uintptr_t FrameStarts(void* renderer, int window);
+    int DrawHistory(void* effect, int from, int to);
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
+
+    bool HeadsetUp() const { return in_ && headset_.Up(); }
+    const vr::View* FrameBegins();
+    void Stand(const Standing& standing) { standing_ = standing; }
+    bool Inside() const { return standing_ || wasInside_; }
+    double Shape() const { return screenDesc_.Height ? static_cast<double>(screenDesc_.Width) / screenDesc_.Height : 16.0 / 9; }
 
     DrawFn drawOriginal = nullptr;
     FrustumFn frustumOriginal = nullptr;
+    HistoryFn historyOriginal = nullptr;
+    Screen::FrameFn frameOriginal = nullptr;
 
 private:
     void PutIn();
     void TakeOut();
     void Refuse(const std::string& why);
     bool Prepare();
+    // The game's camera as it was before the eyes were drawn.
+    struct Camera {
+        std::uintptr_t node = 0;
+        Transform world, parent;
+        std::uint8_t localRaw[0x40], worldRaw[0x40], frustumRaw[0x18];
+        float zNear = 0, zFar = 0;
+    };
+    // One eye: where its camera is, how far that is from where the arms' would be, and its own edges.
+    struct Eye {
+        const Transform* at = nullptr;
+        std::array<double, 3> arms{};
+        const std::array<float, 4>* edges = nullptr;
+    };
+    std::optional<Camera> ReadCamera() const;
     bool DrawDeep(void* self, int marker);
-    void Stand(std::uintptr_t node, const Transform& parent, const Transform& world);
+    bool DrawInside(void* self, int marker);
+    void DrawEye(void* self, int marker, std::size_t eye, const Camera& camera, const Eye& drawn);
+    void Finish(const Camera& camera);
+    // How far along the clean aim what it meets was drawn, in the game's units, with a look at it in the picture just drawn.
+    double AimedAt(const Camera& camera, const Transform& eye, const std::array<float, 4>& edges, const Transform& clean);
+    void Place(std::uintptr_t node, const Transform& parent, const Transform& world);
+    void ArmsBack();
     void KeepViews(std::size_t eye);
     void PutViews(std::size_t eye);
     void Take(UINT eye);
-    void Say();
+    void Say(const Transform& clean);
 
     const Layout L_;
     const Orientation o_;
-    const code::EyePasses passes_;
-    const std::uintptr_t draw_, setFrustum_;
+    const Found found_;
     const UpdateFn update_;
     float* const armsEye_;
     void** const armsCamera_;
     ViewArray* const views_;
+    const std::uintptr_t base_;
     const double screenUnits_;
+    std::vector<std::uintptr_t> hooked_;
 
     stereo::PresenterD3D11 presenter_;
+    headset::Headset headset_;
     stereo::SplitD3D11 split_;
     std::atomic<bool> refused_{false}, in_{false};
     std::mutex hold_;  // over a frame drawn twice, and over the hooks going out
@@ -114,9 +157,20 @@ private:
     ComPtr<ID3D11Texture2D> eyes_;
     ComPtr<ID3D11RenderTargetView> eyesView_;
     std::array<std::vector<std::uint8_t>, 2> kept_;
-    std::array<float, 3> armsBy_{};            // the eye being drawn is this far from the game's own camera
+    std::optional<Histories> histories_;
+    Screen size_;
+    std::size_t eye_ = 0;
+    std::array<float, 3> armsBy_{};               // the eye being drawn is this far from the game's own camera
     std::optional<std::array<float, 3>> armsAt_;  // what was written there for it
+    std::uintptr_t node_ = 0;
+    const std::array<float, 4>* edges_ = nullptr;  // of the eye being drawn, where they are not the game's
+    AimDepth aimDepth_;
+    bool looks_ = true;
+    vr::AimDepth aimEase_;
+    std::optional<Standing> standing_;
     int slot_ = 0;
+    bool begun_ = false, inside_ = false;  // of this frame
+    bool wasInside_ = false;               // of the last
     bool twice_ = false, said_ = false;
 };
 
@@ -130,6 +184,10 @@ void FrustumDetour(void* camera, float fov, float nearPlane, float farPlane, std
     g->SetFrustum(camera);
 }
 
+int HistoryDetour(void* effect, int from, int to) { return g->DrawHistory(effect, from, to); }
+
+std::uintptr_t FrameDetour(void* renderer, int window) { return g->FrameStarts(renderer, window); }
+
 bool PresentFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
     return g->Present(device, context, screen, mark);
 }
@@ -137,12 +195,15 @@ bool PresentFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Text
 void Eyes::Refuse(const std::string& why) {
     if (refused_.exchange(true)) return;
     feature::Off("stereo", why);
-    presenter_.Fail(why);
+    presenter_.Fail("3D: " + why);
+    headset_.CannotBe(why);
 }
 
 void Eyes::Look() {
     const bool wanted = !refused_ && presenter_.Wanted();
     if (wanted == in_) return;
+    // The game goes back to its window's size in a frame of its own.
+    if (!wanted && size_.Changed()) return;
     const std::lock_guard<std::mutex> hold(hold_);
     if (wanted) PutIn();
     else TakeOut();
@@ -152,11 +213,19 @@ void Eyes::PutIn() {
     try {
         auto& hm = hooks::HookManager::Instance();
         if (!made_) {
-            hooks::CreateHookOrThrow(draw_, reinterpret_cast<void*>(&DrawDetour), &drawOriginal, "what draws the world's view");
-            hooks::CreateHookOrThrow(setFrustum_, reinterpret_cast<void*>(&FrustumDetour), &frustumOriginal, "what sets a camera's frustum");
+            const auto make = [&](std::uint32_t rva, auto detour, auto* original, const char* what) {
+                hooks::CreateHookOrThrow(base_ + rva, reinterpret_cast<void*>(detour), original, what);
+                hooked_.push_back(base_ + rva);
+            };
+            make(found_.passes.draw, &DrawDetour, &drawOriginal, "what draws the world's view");
+            make(found_.passes.setFrustum, &FrustumDetour, &frustumOriginal, "what sets a camera's frustum");
+            if (histories_) make(found_.history->draw, &HistoryDetour, &historyOriginal, "temporal anti-aliasing");
+            else log::Line("3d: what temporal anti-aliasing keeps from frame to frame was not found (%s), so it mixes the two eyes; turn it off in the game",
+                           found_.noHistory.c_str());
+            make(found_.screen.frame, &FrameDetour, &frameOriginal, "what starts a frame");
             made_ = true;
         }
-        for (const std::uintptr_t at : {draw_, setFrustum_})
+        for (const std::uintptr_t at : hooked_)
             if (const auto s = hm.EnableHook(reinterpret_cast<void*>(at)); s != hooks::HookStatus::Ok)
                 throw std::runtime_error(std::string("a hook that 3D needs did not go in: ") + hooks::HookStatusToString(s));
         if (!std::exchange(composes_, true)) uht::view::ComposeD3D11Frames(&PresentFrame);
@@ -170,11 +239,29 @@ void Eyes::PutIn() {
 
 void Eyes::TakeOut() {
     auto& hm = hooks::HookManager::Instance();
-    for (const std::uintptr_t at : {draw_, setFrustum_})
+    for (const std::uintptr_t at : hooked_)
         if (const auto s = hm.DisableHook(reinterpret_cast<void*>(at)); s != hooks::HookStatus::Ok)
             log::Line("3d: a hook did not come out (%s); it passes everything on", hooks::HookStatusToString(s));
     in_ = false;
     log::Line("3d: the world's view is the game's own again");
+}
+
+const vr::View* Eyes::FrameBegins() {
+    if (!std::exchange(begun_, true)) headset_.Begin(in_ && !refused_ && presenter_.VrOn());
+    return headset_.Up() ? headset_.Now() : nullptr;
+}
+
+std::uintptr_t Eyes::FrameStarts(void* renderer, int window) {
+    const std::lock_guard<std::mutex> hold(hold_);
+    if (window == 0) {
+        const vr::View* const view = headset_.Up() && !refused_ ? headset_.Now() : nullptr;
+        if (view) size_.Want(view->width, view->height);
+        else if (!headset_.Up() || refused_) size_.Want(0, 0);
+    }
+    const std::uintptr_t result = size_.FrameStarts(renderer, window, frameOriginal);
+    // A back buffer made anew is known from its own Present on.
+    if (window == 0 && context_ && !size_.Has(renderer, screen_, screenDesc_.Width, screenDesc_.Height)) context_ = nullptr;
+    return result;
 }
 
 void Eyes::Draw(void* self, int marker) {
@@ -182,7 +269,10 @@ void Eyes::Draw(void* self, int marker) {
     twice_ = false;
     bool drawn = false;
     try {
-        drawn = in_ && !refused_ && Prepare() && DrawDeep(self, marker);
+        if (in_ && !refused_) {
+            FrameBegins();
+            if (Prepare()) drawn = headset_.Up() ? DrawInside(self, marker) : DrawDeep(self, marker);
+        }
     } catch (const std::exception& e) {
         Refuse(e.what());
         drawn = twice_;
@@ -206,54 +296,102 @@ bool Eyes::Prepare() {
     return split_.Ready();
 }
 
-bool Eyes::DrawDeep(void* self, int marker) {
-    const std::uintptr_t node = view::Node();
-    const view::Shot shot = view::LastShot();
-    if (!node || !shot.valid || !(shot.right > 0)) return false;
-    const std::optional<stereo::Plan> plan = presenter_.Begin(screenUnits_);
-    if (!plan) return false;
-
+std::optional<Eyes::Camera> Eyes::ReadCamera() const {
     const cameraunlock::memory::ProcessMemory mem;
-    Transform local, world, parent;
-    std::uint8_t localRaw[0x40], worldRaw[0x40];
-    const std::uintptr_t root = mem.Ptr(node + L_.parent);
-    if (!root || !ReadTransform(mem, node + L_.local, L_.storage, local) || !ReadTransform(mem, node + L_.world, L_.storage, world) ||
-        !ReadTransform(mem, root + L_.world, L_.storage, parent) || !mem.Read(node + L_.local, localRaw, L_.transformSize) ||
-        !mem.Read(node + L_.world, worldRaw, L_.transformSize))
-        return false;
+    Camera c;
+    c.node = view::Node();
+    const std::uintptr_t root = c.node ? mem.Ptr(c.node + L_.parent) : 0;
+    if (!root || !ReadTransform(mem, c.node + L_.world, L_.storage, c.world) || !ReadTransform(mem, root + L_.world, L_.storage, c.parent) ||
+        !mem.Read(c.node + L_.local, c.localRaw, L_.transformSize) || !mem.Read(c.node + L_.world, c.worldRaw, L_.transformSize) ||
+        !mem.Read(c.node + L_.frustum, c.frustumRaw, sizeof c.frustumRaw))
+        return std::nullopt;
+    std::memcpy(&c.zNear, c.frustumRaw + 0x10, 4);
+    std::memcpy(&c.zFar, c.frustumRaw + 0x14, 4);
+    return c;
+}
 
-    const double apart = stereo::Separation(plan->depth, 1 / shot.right);
+bool Eyes::DrawDeep(void* self, int marker) {
+    const view::Shot shot = view::LastShot();
+    const std::optional<Camera> camera = shot.valid && shot.right > 0 ? ReadCamera() : std::nullopt;
+    const std::optional<stereo::Plan> plan = camera ? presenter_.Begin(screenUnits_) : std::nullopt;
+    if (!plan) return false;
     double right[3];
-    Axis(world.rot, o_, 2, right);
+    Axis(camera->world.rot, o_, 2, right);
     slot_ = plan->slot;
     twice_ = true;
+    DrawEye(self, marker, 0, *camera, {});
+    if (!std::exchange(said_, true)) Say(shot.clean);
 
-    PutViews(0);
-    drawOriginal(self, marker);
-    KeepViews(0);
-    if (!said_) Say();
-    Take(0);
-
-    Transform there = world;
+    // As wide as the picture is, whatever the game's own numbers were read before.
+    std::array<float, 4> edges;
+    std::memcpy(edges.data(), reinterpret_cast<const void*>(camera->node + L_.frustum), sizeof edges);
+    const double along = AimedAt(*camera, camera->world, edges, shot.clean);
+    stereo::Depth depth = plan->depth;
+    double ahead[3], up[3], way[3];
+    Axis(camera->world.rot, o_, 0, ahead);
+    Axis(camera->world.rot, o_, 1, up);
+    Axis(shot.clean.rot, o_, 0, way);
+    std::array<double, 3> at{};
     for (int k = 0; k < 3; ++k) {
-        there.t[k] += right[k] * apart;
-        armsBy_[k] = static_cast<float>(right[k] * apart);
+        const double off = shot.clean.t[k] + way[k] * along - camera->world.t[k];
+        at[0] += off * right[k], at[1] += off * up[k], at[2] += off * ahead[k];
     }
-    Stand(node, parent, there);
-    PutViews(1);
-    drawOriginal(self, marker);
-    KeepViews(1);
-    Take(1);
+    if (at[2] > 1)
+        depth = presenter_.AimAt(plan->slot, static_cast<float>((at[0] / at[2] - edges[0]) / (edges[1] - edges[0])),
+                                 static_cast<float>((edges[2] - at[1] / at[2]) / (edges[2] - edges[3])), at[2]);
 
-    if (armsAt_ && std::memcmp(armsEye_, armsAt_->data(), 12) == 0)
-        for (int k = 0; k < 3; ++k) armsEye_[k] -= armsBy_[k];
-    armsAt_.reset();
-    armsBy_ = {};
-    if (!cameraunlock::memory::SafeWriteBytes(node + L_.local, localRaw, L_.transformSize) ||
-        !cameraunlock::memory::SafeWriteBytes(node + L_.world, worldRaw, L_.transformSize))
-        throw std::runtime_error("3D: the game's camera could not be put back");
+    const double apart = stereo::Separation(depth, 1 / shot.right);
+    Transform there = camera->world;
+    Eye eye{&there};
+    for (int k = 0; k < 3; ++k) there.t[k] += eye.arms[k] = right[k] * apart;
+    DrawEye(self, marker, 1, *camera, eye);
+    Finish(*camera);
+    return true;
+}
+
+bool Eyes::DrawInside(void* self, int marker) {
+    const std::optional<Camera> camera = standing_ && headset_.Now() ? ReadCamera() : std::nullopt;
+    if (!camera) return false;
+    const Standing& s = *standing_;
+    slot_ = headset_.DrawWithHud();
+    twice_ = inside_ = true;
+    const auto eye = [&](std::size_t i) {
+        Eye e{&s.eyes[i].at, {}, &s.eyes[i].edges};
+        for (int k = 0; k < 3; ++k) e.arms[k] = s.eyes[i].at.t[k] - s.clean.t[k];
+        DrawEye(self, marker, i, *camera, e);
+    };
+    eye(0);
+    if (!std::exchange(said_, true)) Say(s.clean);
+    const double cm = 100 / L_.unitsPerMetre;
+    const double along = AimedAt(*camera, s.eyes[0].at, s.eyes[0].edges, s.clean) * cm;
+    headset_.MarkAt(slot_, headset::AimMarks(s.places, s.from, s.way, 100, along, aimEase_, static_cast<double>(uht::view::SteadyNowUs()) / 1000));
+    headset_.InsideAt(slot_, {0, 0, static_cast<int>(screenDesc_.Width), static_cast<int>(screenDesc_.Height)});
+    eye(1);
+    Finish(*camera);
+    return true;
+}
+
+void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera, const Eye& drawn) {
+    eye_ = eye;
+    node_ = camera.node;
+    edges_ = drawn.edges;
+    for (int k = 0; k < 3; ++k) armsBy_[k] = static_cast<float>(drawn.arms[k]);
+    if (drawn.at) Place(camera.node, camera.parent, *drawn.at);
+    PutViews(eye);
+    drawOriginal(self, marker);
+    KeepViews(eye);
+    ArmsBack();
+    Take(static_cast<UINT>(eye));
+}
+
+void Eyes::Finish(const Camera& camera) {
+    edges_ = nullptr;
+    if (!cameraunlock::memory::SafeWriteBytes(camera.node + L_.local, camera.localRaw, L_.transformSize) ||
+        !cameraunlock::memory::SafeWriteBytes(camera.node + L_.world, camera.worldRaw, L_.transformSize) ||
+        (inside_ && !cameraunlock::memory::SafeWriteBytes(camera.node + L_.frustum, camera.frustumRaw, sizeof camera.frustumRaw)))
+        throw std::runtime_error("the game's camera could not be put back");
     float time[2] = {};
-    update_(reinterpret_cast<void*>(node), time);
+    update_(reinterpret_cast<void*>(camera.node), time);
 
     // Says that the frame has both eyes: what the game draws on its back buffer from here is its menus.
     std::array<ID3D11RenderTargetView*, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> targets{};
@@ -263,29 +401,84 @@ bool Eyes::DrawDeep(void* self, int marker) {
     context_->OMSetRenderTargets(static_cast<UINT>(targets.size()), targets.data(), depth.Get());
     for (ID3D11RenderTargetView* const t : targets)
         if (t) t->Release();
-    return true;
+}
+
+double Eyes::AimedAt(const Camera& camera, const Transform& eye, const std::array<float, 4>& edges, const Transform& clean) {
+    const float farthest = static_cast<float>(vr::kFarAimMetres * L_.unitsPerMetre);
+    ID3D11ShaderResourceView* const depth = histories_ && looks_ ? histories_->Depth(screenDesc_.Width, screenDesc_.Height) : nullptr;
+    if (!depth) return farthest;
+    AimDepth::Ask ask;
+    double way[3];
+    Axis(clean.rot, o_, 0, way);
+    constexpr int kAxes[] = {2, 1, 0};  // right, up, ahead
+    for (int i = 0; i < 3; ++i) {
+        double axis[3];
+        Axis(eye.rot, o_, kAxes[i], axis);
+        for (int k = 0; k < 3; ++k) {
+            ask.from[i] += static_cast<float>((clean.t[k] - eye.t[k]) * axis[k]);
+            ask.way[i] += static_cast<float>(way[k] * axis[k]);
+        }
+    }
+    ask.edges = edges;
+    ask.zNear = camera.zNear, ask.zFar = camera.zFar;
+    ask.nearest = static_cast<float>(kNearestAimMetres * L_.unitsPerMetre), ask.farthest = farthest;
+    try {
+        aimDepth_.Look(device_.Get(), context_, depth, ask);
+    } catch (const std::exception& e) {
+        looks_ = false;
+        log::Line("3d: %s, so the aim's mark is as far off as it can be", e.what());
+    }
+    return aimDepth_.Along().value_or(farthest);
 }
 
 // The engine works the camera's world and its matrices out from the local each time it sets the frustum.
-void Eyes::Stand(std::uintptr_t node, const Transform& parent, const Transform& world) {
+void Eyes::Place(std::uintptr_t node, const Transform& parent, const Transform& world) {
     if (!view::WriteTransform(node + L_.local, LocalFor(parent, world, o_), L_.storage) || !view::WriteTransform(node + L_.world, world, L_.storage))
-        throw std::runtime_error("3D: the camera could not be moved to the right eye");
+        throw std::runtime_error("the camera could not be moved to an eye");
     float time[2] = {};
     update_(reinterpret_cast<void*>(node), time);
 }
 
-void Eyes::KeepViews(std::size_t eye) { kept_[eye].assign(views_->data, views_->data + views_->count * passes_.viewBytes); }
+int Eyes::DrawHistory(void* effect, int from, int to) {
+    if (!twice_ || !device_) return historyOriginal(effect, from, to);
+    bool own = false;
+    try {
+        histories_->Before(effect, eye_, device_.Get(), context_);
+        own = true;
+    } catch (const std::exception& e) {
+        Refuse(e.what());
+    }
+    const int result = historyOriginal(effect, from, to);
+    if (own) histories_->After(effect, eye_);
+    return result;
+}
+
+void Eyes::KeepViews(std::size_t eye) { kept_[eye].assign(views_->data, views_->data + views_->count * found_.passes.viewBytes); }
 
 // Last frame's matrices of the eye that is about to be drawn, for what is told from how a picture has moved.
 void Eyes::PutViews(std::size_t eye) {
-    if (!kept_[eye].empty() && kept_[eye].size() == views_->count * passes_.viewBytes) std::memcpy(views_->data, kept_[eye].data(), kept_[eye].size());
+    if (!kept_[eye].empty() && kept_[eye].size() == views_->count * found_.passes.viewBytes) std::memcpy(views_->data, kept_[eye].data(), kept_[eye].size());
 }
 
 // The arms' camera gets its frustum just before it is put where the first-person skeleton has the eye.
 void Eyes::SetFrustum(void* camera) {
-    if (!twice_ || camera != *armsCamera_ || (armsAt_ && std::memcmp(armsEye_, armsAt_->data(), 12) == 0)) return;
+    if (!twice_) return;
+    const auto node = reinterpret_cast<std::uintptr_t>(camera);
+    const bool arms = camera == *armsCamera_;
+    if (edges_ && (arms || node == node_)) {
+        std::memcpy(reinterpret_cast<void*>(node + L_.frustum), edges_->data(), sizeof *edges_);
+        float time[2] = {};
+        update_(camera, time);
+    }
+    if (!arms || (armsAt_ && std::memcmp(armsEye_, armsAt_->data(), 12) == 0)) return;
     armsAt_.emplace();
     for (int k = 0; k < 3; ++k) (*armsAt_)[k] = armsEye_[k] += armsBy_[k];
+}
+
+void Eyes::ArmsBack() {
+    if (armsAt_ && std::memcmp(armsEye_, armsAt_->data(), 12) == 0)
+        for (int k = 0; k < 3; ++k) armsEye_[k] -= armsBy_[k];
+    armsAt_.reset();
 }
 
 void Eyes::Take(UINT eye) {
@@ -293,8 +486,7 @@ void Eyes::Take(UINT eye) {
     context_->CopySubresourceRegion(eyes_.Get(), 0, eye * screenDesc_.Width, 0, 0, screen_, 0, &all);
 }
 
-void Eyes::Say() {
-    said_ = true;
+void Eyes::Say(const Transform& clean) {
     std::array<ID3D11RenderTargetView*, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> targets{};
     context_->OMGetRenderTargets(static_cast<UINT>(targets.size()), targets.data(), nullptr);
     for (std::size_t i = 0; i < targets.size(); ++i) {
@@ -310,35 +502,61 @@ void Eyes::Say() {
     }
     log::Line("3d: the back buffer is %u x %u, format %d; %u views are kept", screenDesc_.Width, screenDesc_.Height, static_cast<int>(screenDesc_.Format),
               views_->count);
+    log::Line("3d: the arms' eye is at %.2f %.2f %.2f and the clean camera at %.2f %.2f %.2f", armsEye_[0], armsEye_[1], armsEye_[2], clean.t[0], clean.t[1],
+              clean.t[2]);
 }
 
 bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
-    std::optional<stereo::SplitD3D11::Pictures> frame;
-    try {
-        if (!in_ && eyes_) {
-            split_.Unwatch();
-            eyesView_.Reset(), eyes_.Reset();
-        }
-        frame = split_.Presenting(device, context, screen);
-        if (frame) presenter_.TookAll(device, context, frame->eyes, frame->hud, slot_);
-    } catch (const std::exception& e) {
-        Refuse(e.what());
-    }
+    const bool up = headset_.Up(), inside = std::exchange(inside_, false), begun = std::exchange(begun_, false);
+    standing_.reset();
+    wasInside_ = inside;
     device_ = device;
     context_ = context;
     screen_ = screen;
     screen->GetDesc(&screenDesc_);
-    const bool over = !frame && refused_;
-    if (over) presenter_.LetGo();
-    const bool drawn = !over && presenter_.Present(device, context, screen, mark);
+    std::optional<stereo::SplitD3D11::Pictures> frame;
+    bool drawn = up;
+    try {
+        if (!in_ && eyes_) {
+            split_.Unwatch();
+            eyesView_.Reset(), eyes_.Reset();
+            aimDepth_.LetGo();
+            if (histories_) histories_->LetGo();
+        }
+        frame = split_.Presenting(device, context, screen, up);
+        if (up) {
+            // Both hand their pictures to HeadStart by the same name.
+            if (!headset_.Shows()) presenter_.LetGo();
+            // One that was still drawn in 3D as VR came up goes by, and the headset keeps what it has.
+            if (!frame) headset_.Show(device, screen, frame, 0);
+            else if (inside) headset_.Show(device, screen, frame, slot_);
+            headset_.KeepsTime(begun);
+        } else {
+            headset_.Down();
+            if (frame && !inside) presenter_.TookAll(device, context, frame->eyes, frame->hud, slot_);
+        }
+    } catch (const std::exception& e) {
+        Refuse(e.what());
+    }
+    if (!up) {
+        const bool over = !frame && refused_;
+        if (over) presenter_.LetGo();
+        drawn = !over && presenter_.Present(device, context, screen, mark);
+    }
     split_.Presented();
     return drawn;
 }
 
 }  // namespace
 
-void Install(const Layout& layout, Orientation orientation, const code::EyePasses& passes, std::uintptr_t base, double screenUnits, const std::wstring& settingsFile) {
-    g = new Eyes(layout, orientation, passes, base, screenUnits, settingsFile);
+bool HeadsetUp() { return g && g->HeadsetUp(); }
+const vr::View* FrameBegins() { return g ? g->FrameBegins() : nullptr; }
+void Stand(const Standing& standing) { g->Stand(standing); }
+bool Inside() { return g && g->Inside(); }
+double Shape() { return g->Shape(); }
+
+void Install(const Layout& layout, Orientation orientation, const Found& found, std::uintptr_t base, double screenUnits, const std::wstring& settingsFile) {
+    g = new Eyes(layout, orientation, found, base, screenUnits, settingsFile);
     std::thread([] {
         for (;;) {
             g->Look();

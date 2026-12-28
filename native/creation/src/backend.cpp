@@ -587,18 +587,32 @@ constexpr double kScreenMetres = 3;
 void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const code::Analysis& an, std::uintptr_t base) {
     std::string why;
     code::Fail fail(why);
-    code::EyePasses e;
-    if (!d.layout.frustum) why = "the NiCamera's frustum was not found";
-    else if (code::FindEyePasses(img, an, d.layout.frustum, d.layout.world + TranslateAt(d.layout.storage), e, fail)) {
-        eyes::Install(d.layout, d.orientation, e, base, kScreenMetres * d.layout.unitsPerMetre, stereo::SettingsFile(paths::ForModule(self)));
-        log::Line("3d: the world's view is drawn by RVA 0x%X, the arms' eye is at RVA 0x%X, a camera's frustum is set by RVA 0x%X and its world by "
-                  "RVA 0x%X, and the views are kept 0x%llX into RVA 0x%X, 0x%llX bytes each",
-                  e.draw, e.armsEye, e.setFrustum, e.update, static_cast<unsigned long long>(e.viewsAt), e.viewState,
-                  static_cast<unsigned long long>(e.viewBytes));
-        feature::On("stereo");
+    eyes::Found f;
+    if (!d.layout.frustum) {
+        feature::Off("stereo", "the NiCamera's frustum was not found");
         return;
     }
-    feature::Off("stereo", why);
+    if (!code::FindEyePasses(img, an, d.layout.frustum, d.layout.world + TranslateAt(d.layout.storage), f.passes, fail)) {
+        feature::Off("stereo", why);
+        return;
+    }
+    if (!code::FindScreenSize(img, an, f.passes.draw, f.screen, fail)) {
+        feature::Off("stereo", why);
+        return;
+    }
+    const code::EyePasses& e = f.passes;
+    log::Line("3d: the world's view is drawn by RVA 0x%X, the arms' eye is at RVA 0x%X, a camera's frustum is set by RVA 0x%X and its world by "
+              "RVA 0x%X, and the views are kept 0x%llX into RVA 0x%X, 0x%llX bytes each",
+              e.draw, e.armsEye, e.setFrustum, e.update, static_cast<unsigned long long>(e.viewsAt), e.viewState, static_cast<unsigned long long>(e.viewBytes));
+    log::Line("3d: a frame starts in RVA 0x%X, the back buffers are resized by RVA 0x%X, and the size drawn at is at RVA 0x%X", f.screen.frame,
+              f.screen.resize, f.screen.size);
+    code::Fail noHistory(f.noHistory);
+    if (code::History h; code::FindHistory(img, an, e.view, h, noHistory)) {
+        f.history = h;
+        log::Line("3d: temporal anti-aliasing is drawn by RVA 0x%X, and the renderer's targets are at RVA 0x%X", h.draw, h.table);
+    }
+    eyes::Install(d.layout, d.orientation, f, base, kScreenMetres * d.layout.unitsPerMetre, stereo::SettingsFile(paths::ForModule(self)));
+    feature::On("stereo");
 }
 
 void InstallFirstPersonPass(const Discovery& d, const Code& c, std::uintptr_t base) {

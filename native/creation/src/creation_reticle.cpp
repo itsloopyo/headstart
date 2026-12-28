@@ -17,6 +17,7 @@
 
 #include "aim_projection.h"
 #include "creation_detour.h"
+#include "creation_eyes.h"
 #include "creation_view.h"
 #include <cameraunlock/memory/process_memory.h>
 
@@ -141,6 +142,12 @@ std::uint64_t AdvanceDetour(void* menu, std::uint64_t a, std::uint64_t b, std::u
     if (!g->baseline) Baseline(movie);
     if (!g->baseline) return result;
 
+    if (eyes::Inside()) {
+        // The headset has a mark of its own on what is aimed at.
+        g->moved = Set(movie, g->clipXPath, g->clipX - 2 * g->stageW);
+        for (Moved& m : g->beside) MoveBeside(movie, m, 0, 0);
+        return result;
+    }
     const view::Shot s = view::LastShot();
     double nx = 0, ny = 0;
     const bool on = s.valid && AimOnView(s.clean, s.view, s.orientation, s.right, s.top, nx, ny);

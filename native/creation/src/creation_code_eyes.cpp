@@ -3,10 +3,14 @@
 
 #include "creation_code_internal.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace uht::creation::code {
 
@@ -53,7 +57,124 @@ bool StoresFour(const Insns& body, std::int64_t at) {
     return false;
 }
 
+// What `body` says of pictures kept in pairs, where it is the function that swaps them.
+std::optional<History> ReadHistory(const Insns& body) {
+    History h;
+    std::array<std::set<std::uint32_t>, 16> numbers;  // the constants a register may hold
+    std::array<std::uint32_t, 16> statics{};
+    std::optional<std::uint64_t> times;  // the last multiplication by a constant
+    int flips = Insn::kNone;
+    bool turns = false;
+    for (const Insn& in : body) {
+        const bool registers = in.has_modrm && in.mod == 3;
+        const int written = in.reg;
+        if (in.map == 0 && in.opcode == 0x2B && in.HasMemory() && in.base == flips && flips != Insn::kNone && in.index == Insn::kNone && in.disp == 0) {
+            const std::set<std::uint32_t>& from = numbers[written];
+            if (from == std::set<std::uint32_t>{1}) turns = true;
+            else
+                for (const std::uint32_t last : from) h.targets.insert({last - 1, last});
+        }
+        if (in.map == 0 && in.rex_w && registers && (in.opcode == 0x01 || in.opcode == 0x03) && flips == Insn::kNone) {
+            const int sum = in.opcode == 0x01 ? in.rm : in.reg;
+            if (!numbers[sum].empty()) flips = sum, h.flips = numbers[sum];
+        }
+        if (in.map == 0 && in.opcode == 0x8B && in.rex_w && in.HasMemory() && in.index >= 0 && in.disp > 0) {
+            const auto at = static_cast<std::uint64_t>(in.disp);
+            const auto table = [&](int r) { return r >= 0 && r < 16 ? statics[r] : 0; };
+            if (in.scale == 8 && table(in.base)) {
+                h.table = table(in.base);
+                h.readAt = h.readAt ? std::min(h.readAt, at) : at;
+            } else if (in.scale == 1 && times && (table(in.base) || table(in.index))) {
+                h.depthAt = at;
+                h.depthBytes = *times;
+            }
+        }
+        std::set<std::uint32_t> number;
+        int to = Insn::kNone;
+        std::uint32_t lea = 0;
+        if (in.map == 0 && in.opcode >= 0xB8 && in.opcode <= 0xBF && !in.rex_w) {
+            to = (in.opcode & 7) | (in.rex_b ? 8 : 0);
+            number = {static_cast<std::uint32_t>(in.imm)};
+        } else if (in.map == 1 && in.opcode2 >= 0x40 && in.opcode2 <= 0x4F && registers) {
+            to = in.reg;
+            number = numbers[in.reg];
+            number.insert(numbers[in.rm].begin(), numbers[in.rm].end());
+        } else if (in.map == 0 && in.opcode == 0x8D && in.IsRipRelative()) {
+            to = in.reg;
+            lea = in.RipTarget();
+        } else if (in.map == 0 && in.opcode == 0x69 && in.has_imm) {
+            times = static_cast<std::uint64_t>(in.imm);
+        }
+        for (int r = 0; r < 16; ++r)
+            if (r == to || insn::Clobbers(in, r)) numbers[r].clear(), statics[r] = 0;
+        if (to != Insn::kNone) numbers[to] = number, statics[to] = lea;
+    }
+    if (!turns || h.targets.empty() || !h.table || !h.readAt) return std::nullopt;
+    return h;
+}
+
+// A call through slot `slot` of a vtable that a register holds.
+bool CallsSlot(const Insns& body, int slot) {
+    return std::any_of(body.begin(), body.end(), [&](const Insn& in) {
+        return in.map == 0 && in.opcode == 0xFF && (in.reg & 7) == 2 && in.HasMemory() && !in.IsRipRelative() && in.index == Insn::kNone && in.disp == slot * 8;
+    });
+}
+
+// ID3D11DeviceContext's and IDXGISwapChain's.
+constexpr int kClearState = 110, kFlush = 111, kResizeBuffers = 13;
+
 }  // namespace
+
+bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t draw, ScreenSize& out, Fail& fail) {
+    ScreenSize s;
+    std::set<std::uint32_t> firsts;
+    for (const auto& ref : an.RelTo(draw))
+        if (const std::uint32_t fn = an.PrimaryOf(ref.site)) firsts.merge(Callees(img, an.Function(fn)));
+    std::set<std::pair<std::uint32_t, std::uint32_t>> found;
+    for (const std::uint32_t frame : firsts)
+        for (const std::uint32_t fn : Callees(img, an.Body(frame)))
+            if (const Insns& body = an.Body(fn); CallsSlot(body, kFlush) && CallsSlot(body, kClearState) && CallsSlot(body, kResizeBuffers))
+                found.insert({frame, fn});
+    if (found.size() != 1) return fail("two eyes: expected one function that starts a frame and has the back buffers resized, found %zu", found.size());
+    s.frame = found.begin()->first;
+    s.resize = found.begin()->second;
+    std::set<std::int64_t> kept;
+    for (const Insn& in : an.Function(s.resize)) {
+        if (in.map != 0 || !in.HasMemory() || in.index < 0 || in.scale != 8) continue;
+        if (!s.swapAt && in.opcode == 0x83 && (in.reg & 7) == 7 && in.rex_w && in.imm == 0) s.swapAt = static_cast<std::uint64_t>(in.disp);
+        if (in.opcode == 0x3B && !in.rex_w) kept.insert(in.disp);
+    }
+    if (!s.swapAt || kept.size() != 2 || *kept.begin() + 4 != *kept.rbegin())
+        return fail("two eyes: where %s keeps its window's size was not read (%zu members)", Hex(s.resize).c_str(), kept.size());
+    s.windowAt = static_cast<std::uint64_t>(*kept.begin());
+
+    for (const auto& [k, site] : Calls(an.Function(s.frame)))
+        if (IsDirectCall(img, an.Function(s.frame)[k])) s.size = StaticArgs(site).first;
+    if (!s.size) return fail("two eyes: where %s puts the size it draws at was not read", Hex(s.frame).c_str());
+    out = s;
+    return true;
+}
+
+bool FindHistory(const Image& img, const Analysis& an, std::uint32_t view, History& out, Fail& fail) {
+    std::set<std::uint32_t> seen{view}, next{view};
+    std::vector<History> found;
+    constexpr int kDeep = 4;
+    for (int deep = 0; deep < kDeep; ++deep) {
+        std::set<std::uint32_t> now;
+        for (const std::uint32_t fn : next)
+            for (const std::uint32_t callee : Callees(img, an.Function(fn)))
+                if (seen.insert(callee).second) now.insert(callee);
+        for (const std::uint32_t fn : now)
+            if (std::optional<History> h = ReadHistory(an.Function(fn))) {
+                h->draw = fn;
+                found.push_back(*h);
+            }
+        next = std::move(now);
+    }
+    if (found.size() != 1) return fail("two eyes: expected one function that swaps the pictures it keeps, found %zu", found.size());
+    out = found.front();
+    return true;
+}
 
 bool FindEyePasses(const Image& img, const Analysis& an, std::uint64_t frustumAt, std::uint64_t translateAt, EyePasses& out, Fail& fail) {
     EyePasses e;
