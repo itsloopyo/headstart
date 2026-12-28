@@ -1696,6 +1696,10 @@ fn a_game_that_was_never_in_front_is_shown_where_it_is_the_only_one() {
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
     // The one in front has ended, and this one was started meanwhile.
     let process = Process::new();
+    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
+    let slot = other.free();
+    other.paint(slot, RED, BLUE, GREEN);
+    other.show(slot, None);
     rig.vr.games(vec![process.id(), rig.pid()]);
     rig.vr.front(process.id());
     rig.headset.frame();
@@ -1746,6 +1750,80 @@ fn another_game_takes_over_from_one_in_front_that_hangs_until_that_goes_on() {
     }
     rig.is(State::Inside(rig.pid()));
     assert!(!other.view().unwrap().up);
+    rig.end();
+}
+
+#[test]
+fn a_game_in_front_without_a_picture_leaves_the_headset_to_one_that_has() {
+    let mut rig = Rig::new();
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    let process = Process::new();
+    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
+    rig.vr.games(vec![process.id(), rig.pid()]);
+    rig.vr.front(process.id());
+    for _ in 0..3 {
+        let view = rig.look(Posef::IDENTITY);
+        assert!(view.up);
+        rig.draw(view.id);
+        assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    }
+    let slot = other.free();
+    other.paint(slot, RED, BLUE, GREEN);
+    other.show(slot, None);
+    rig.headset.frame();
+    rig.headset.frame();
+    rig.is(State::Flat(process.id()));
+    assert!(!rig.view().up);
+    rig.end();
+}
+
+#[test]
+fn a_game_that_stands_still_does_not_take_the_place_of_one_that_hangs() {
+    let mut rig = Rig::new();
+    let process = Process::new();
+    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
+    let slot = other.free();
+    other.paint(slot, RED, BLUE, GREEN);
+    other.show(slot, None);
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.vr.games(vec![process.id(), rig.pid()]);
+    rig.vr.front(rig.pid());
+    rig.headset.frame();
+    rig.headset.pass(21 * SECOND);
+    for _ in 0..4 {
+        rig.headset.frame();
+        rig.is(State::Inside(rig.pid()));
+    }
+    rig.end();
+}
+
+#[test]
+fn a_player_who_closed_it_in_the_headset_may_go_from_one_game_to_another() {
+    let mut rig = Rig::new();
+    let process = Process::new();
+    let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
+    let slot = other.free();
+    other.paint(slot, RED, BLUE, GREEN);
+    other.show(slot, None);
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    rig.vr.games(vec![process.id(), rig.pid()]);
+    rig.vr.front(rig.pid());
+    rig.headset.frame();
+    rig.hears([S::STOPPING, S::EXITING]);
+    rig.becomes(State::Closed);
+    rig.headset.called("xrDestroyInstance", 1);
+    std::thread::sleep(LOOK_EVERY * 3);
+    rig.vr.front(process.id());
+    std::thread::sleep(LOOK_EVERY * 3);
+    rig.is(State::Closed);
+    rig.vr.games(vec![process.id()]);
+    std::thread::sleep(LOOK_EVERY * 3);
+    rig.is(State::Closed);
     rig.end();
 }
 

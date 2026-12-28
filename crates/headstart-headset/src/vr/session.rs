@@ -56,8 +56,9 @@ const LONGEST_FRAME: i64 = 50_000_000;
 /// A game that has shown nothing new for this many of the headset's frames is not waited for.
 const KEEPS_UP: i64 = 3;
 /// For so long after a game is asked for pictures of another size a flat one of its is left out, and what was round the player
-/// stays there: an engine has no eyes to show while it makes the new ones.
-const RESIZING: i64 = 2_000_000_000;
+/// stays there: an engine has no eyes to show while it makes the new ones. The game itself waits for half a second of this, to
+/// see that the size stays (kSizeMs in vr_view.h).
+const RESIZING: i64 = 2_500_000_000;
 const STEREO: ViewConfigurationType = ViewConfigurationType::PRIMARY_STEREO;
 
 /// Why there is no session, or none any more.
@@ -751,6 +752,7 @@ impl<'a> Session<'a> {
     /// another does not. Takes the picture down of a game that is gone or took it back.
     fn newest(&mut self, now: Time, games: &[u32]) -> Option<(u32, Shared)> {
         self.seen.retain(|pid, _| games.contains(pid));
+        let shown = self.shown.as_ref().map(|s| s.pid);
         let mut unread = None;
         for &pid in games {
             match self.keeper.mapped.read_as(pid, share::parse) {
@@ -759,7 +761,11 @@ impl<'a> Session<'a> {
                     self.seen.remove(&pid);
                 }
                 Ok(Block::Picture(shared)) => {
-                    let seen = self.seen.entry(pid).or_insert(Seen { shared, moved: now });
+                    let seen = self.seen.entry(pid).or_insert_with(|| {
+                        // It is not known to go on yet, and may not take the place of one that is shown.
+                        let still = shown.is_some_and(|s| s != pid);
+                        Seen { shared, moved: if still { Time::from_nanos(now.as_nanos() - STILL) } else { now } }
+                    });
                     if seen.shared.both.frames != shared.both.frames {
                         seen.moved = now;
                     }
@@ -771,12 +777,12 @@ impl<'a> Session<'a> {
                 }
             }
         }
-        let hangs = |pid: &u32| self.seen.get(pid).is_some_and(|seen| (now - seen.moved).as_nanos() >= HANGS);
-        self.keeper.hung = match self.keeper.hung {
-            Some(pid) => Some(pid).filter(hangs),
-            // The one in front is alone here.
-            None => games.first().copied().filter(|pid| games.len() == 1 && hangs(pid)),
-        };
+        // The one in front is alone here.
+        if let [pid] = games {
+            if let Some(seen) = self.seen.get(pid).filter(|seen| (now - seen.moved).as_nanos() >= HANGS) {
+                self.keeper.hung = Some((*pid, seen.shared.both.frames));
+            }
+        }
         if self.shown.as_ref().is_some_and(|s| !self.seen.contains_key(&s.pid)) {
             self.unshow();
         }

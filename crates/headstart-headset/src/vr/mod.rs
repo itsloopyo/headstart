@@ -273,7 +273,7 @@ impl Vr {
     }
 
     /// The process whose window the player is in. Where that is one of the games, it alone is told where the head is and shown,
-    /// until another of them is, or it hangs. With none said of them yet, each is told, and the first with a picture is shown.
+    /// until another of them is, it hangs or it has no picture. With none said of them yet, each is told, and the first with a picture is shown.
     pub fn front(&self, pid: u32) {
         if self.shared.games.lock().unwrap().contains(&pid) {
             *self.shared.front.lock().unwrap() = Some(pid);
@@ -356,8 +356,9 @@ struct Keeper {
     /// How large each game is asked to draw, for as long as it runs: a session that is lost, or a game that is left out of the list
     /// for a moment, does not have that start over.
     asked: BTreeMap<u32, session::Asked>,
-    /// The game in front has shown nothing new for so long that another may be shown until it does.
-    hung: Option<u32>,
+    /// A game in front that has shown nothing new for long, and the frame count it stands at. Another may be shown until that
+    /// goes on.
+    hung: Option<(u32, u64)>,
 }
 
 impl Keeper {
@@ -440,10 +441,11 @@ impl Keeper {
     }
 
     /// The game the player is still to be told of, and what.
-    fn notice(&self) -> Option<(u32, String)> {
+    fn notice(&mut self) -> Option<(u32, String)> {
+        let games = self.asked();
         let (notices, told) = &*self.shared.notices.lock().unwrap();
         let text = |pid| notices.get(&pid).filter(|_| !self.had.contains(&pid) && told.is_due(pid, &self.patience));
-        self.asked().into_iter().find_map(|pid| Some((pid, text(pid)?.clone())))
+        games.into_iter().find_map(|pid| Some((pid, text(pid)?.clone())))
     }
 
     /// The headset has what is to be said of this game.
@@ -452,7 +454,7 @@ impl Keeper {
     }
 
     /// No game has had anything in the headset, and what was said of them has been.
-    fn only_told(&self) -> bool {
+    fn only_told(&mut self) -> bool {
         let games = self.asked();
         if games.iter().any(|pid| self.had.contains(pid)) {
             return false;
@@ -466,18 +468,25 @@ impl Keeper {
         *self.shared.resolution.lock().unwrap()
     }
 
-    fn asked(&self) -> Vec<u32> {
+    /// The game in front alone, while it has a picture and goes on, or else all of them.
+    fn asked(&mut self) -> Vec<u32> {
         let games = self.shared.games.lock().unwrap().clone();
-        let front = self.shared.front.lock().unwrap().filter(|pid| games.contains(pid) && self.hung != Some(*pid));
-        front.map_or(games, |pid| vec![pid])
+        let front = self.shared.front.lock().unwrap().filter(|pid| games.contains(pid));
+        let Some(front) = front else { return games };
+        match self.mapped.read_as(front, share::parse) {
+            Ok(Block::Picture(shared)) if self.hung == Some((front, shared.both.frames)) => games,
+            Ok(Block::Picture(_) | Block::Torn) => vec![front],
+            Ok(Block::Empty) | Err(_) => games,
+        }
     }
 
     /// Waits until a game starts that is not there now, for no longer than `most`.
     fn another_game(&self, most: Option<Duration>) {
         let until = most.map(|m| Instant::now() + m);
-        let mut before = self.asked();
+        let games = || self.shared.games.lock().unwrap().clone();
+        let mut before = games();
         while self.pause(LOOK_EVERY) {
-            let now = self.asked();
+            let now = games();
             if now.iter().any(|pid| !before.contains(pid)) || until.is_some_and(|u| Instant::now() >= u) {
                 return;
             }
@@ -513,7 +522,7 @@ fn run(keeper: &mut Keeper, mut runtime: impl FnMut() -> openxr::Result<Entry>) 
         if seen >= patience.away {
             away = patience.away;
         }
-        keeper.tell(match why {
+        let state = match why {
             Ended::Stopped => return,
             Ended::Deserted => {
                 keeper.log("vr: no game has a picture for the headset any more, so the session is ended");
@@ -543,7 +552,8 @@ fn run(keeper: &mut Keeper, mut runtime: impl FnMut() -> openxr::Result<Entry>) 
             Ended::NoHeadset => State::NoHeadset,
             Ended::Lost(why) => State::Lost(why),
             Ended::Failed(why) => State::Failed(why),
-        });
+        };
+        keeper.tell(state);
         keeper.pause(wait);
         wait = (wait * 2).min(RETRY_FAILED);
     }

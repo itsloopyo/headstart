@@ -196,6 +196,8 @@ pub struct Slot {
     /// The game in the headset, while the list of games leaves it out: one that loads may have no
     /// window for a while. Never one HeadStart is done with.
     windowless: Option<u32>,
+    /// The game whose window the player was last in, also while nothing is started yet.
+    front: Option<u32>,
     /// When the headset last claimed player one ([`claimed_at`]).
     claimed_at: Option<Instant>,
     /// Held while the headset is player one's tracker, and while HeadStart draws its frames for the
@@ -362,6 +364,10 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
         let listed: Vec<u32> = state.relays.lock().keys().copied().collect();
         let mut slot = state.headset.lock();
         slot.windowless = slot.windowless().filter(|pid| !listed.contains(pid));
+        #[cfg(windows)]
+        if let Some(pid) = process::foreground_pid().filter(|pid| listed.contains(pid)) {
+            slot.front = Some(pid);
+        }
     }
     let wanted = wanted(state);
     {
@@ -395,7 +401,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                 }
                 h.games(wanted.games);
                 #[cfg(windows)]
-                if let Some(pid) = process::foreground_pid() {
+                if let Some(pid) = slot.front {
                     h.front(pid);
                 }
                 if h.view(false) == HeadsetView::RuntimeNotAnswering {
@@ -414,7 +420,12 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                 None => match start(&wanted) {
                     Ok(h) => {
                         #[cfg(windows)]
-                        h.draw_at(wanted.resolution);
+                        {
+                            h.draw_at(wanted.resolution);
+                            if let Some(pid) = slot.front {
+                                h.front(pid);
+                            }
+                        }
                         if let Some(from) = h.source() {
                             state.shaping.headset_started(from);
                         }
