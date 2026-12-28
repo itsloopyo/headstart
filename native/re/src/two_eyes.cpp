@@ -20,6 +20,7 @@
 #include "layer_turns.h"
 #include "off_centre.h"
 #include "paths.h"
+#include "stereo/stereo_pointer.h"
 
 namespace uht::re {
 namespace {
@@ -334,6 +335,7 @@ TwoEyes::TwoEyes(rt::Scene& scene, headset::Headset& headset)
     g_eyes = this;
     try {
         Find();
+        stereo::GameDrawsPointer();  // app.MouseCursorGUI, while Windows' counts as shown in play as well
     } catch (const std::exception& e) {
         Refuse(e.what());
     }

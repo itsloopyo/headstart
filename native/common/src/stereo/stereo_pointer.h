@@ -39,6 +39,9 @@ struct PointerNow {
 // program is in front, or it is outside the picture.
 std::optional<PointerNow> PointerOver();
 
+// The game draws a pointer of its own into its picture, so from here on Windows' is never over it.
+void GameDrawsPointer();
+
 // The pointer as the shader draws it into each eye.
 class PointerLayer {
 public:

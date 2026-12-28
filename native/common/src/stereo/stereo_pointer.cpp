@@ -16,6 +16,7 @@ namespace {
 
 using SetCursorFn = HCURSOR(WINAPI*)(HCURSOR);
 SetCursorFn g_setCursor = nullptr;
+std::atomic<bool> g_drawnByGame{false};
 std::atomic<bool> g_off{false};
 // The pointer the game last asked for, whether or not Windows was given it.
 std::atomic<HCURSOR> g_asked{nullptr};
@@ -96,7 +97,10 @@ std::optional<PointerImage> ImageOf(HCURSOR cursor) {
     return image;
 }
 
+void GameDrawsPointer() { g_drawnByGame.store(true); }
+
 std::optional<PointerNow> PointerOver() {
+    if (g_drawnByGame.load()) return std::nullopt;
     const HWND window = OurWindowInFront();
     CURSORINFO info{sizeof(info), 0, nullptr, {}};
     if (!window || !GetCursorInfo(&info) || !(info.flags & CURSOR_SHOWING)) return std::nullopt;
