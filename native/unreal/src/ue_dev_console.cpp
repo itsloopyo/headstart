@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdio>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -614,6 +615,7 @@ void Command(const std::string& line, const view::Roots& r) {
     if (verb == "bones") {
         const cu::ScriptFunction getName(*g_refl, g_d->processEvent, "/Script/Engine.SkinnedMeshComponent:GetBoneName");
         const cu::ScriptFunction getParent(*g_refl, g_d->processEvent, "/Script/Engine.SkinnedMeshComponent:GetParentBone");
+        const cu::ScriptFunction getPlace(*g_refl, g_d->processEvent, "/Script/Engine.SceneComponent:GetSocketLocation");
         std::string names;
         int n = 0;
         for (std::int32_t i = 0; i < 400; ++i) {
@@ -629,9 +631,17 @@ void Command(const std::string& line, const view::Roots& r) {
             p.Call(object);
             std::int32_t parent = 0;
             std::memcpy(&parent, p.Bytes("ReturnValue"), sizeof(parent));
-            names += (names.empty() ? "" : ", ") + std::to_string(i) + " " + NameAt(index) + " < " + NameAt(parent);
-            // A log line holds 2,047 characters, about 80 bones.
-            if (++n % 40 == 0) {
+            cu::ScriptFunction::Frame at(getPlace);
+            at.SetBytes("InSocketName", name, static_cast<std::size_t>(getName.Param("ReturnValue").size));
+            at.Call(object);
+            double place[3] = {};
+            const bool reals = getPlace.Param("ReturnValue").size == sizeof(place);
+            for (std::size_t k = 0; k < 3; ++k)
+                place[k] = reals ? reinterpret_cast<const double*>(at.Bytes("ReturnValue"))[k] : reinterpret_cast<const float*>(at.Bytes("ReturnValue"))[k];
+            names += (names.empty() ? "" : ", ") + std::to_string(i) + " " + NameAt(index) + " < " + NameAt(parent) +
+                     std::format(" {:.0f},{:.0f},{:.0f}", place[0], place[1], place[2]);
+            // A log line holds 2,047 characters, about 35 bones.
+            if (++n % 25 == 0) {
                 log::Line("bones: %s: %s", Brief(object).c_str(), names.c_str());
                 names.clear();
             }

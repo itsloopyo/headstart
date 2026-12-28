@@ -20,7 +20,7 @@
 //   find <Class pattern>                 live objects of the class (40 at most), with their outer
 //   show <path>                          every property of the object at the end of the path
 //   showat <hex address>                 the same for an object find printed
-//   bones <path to a mesh or 0x<address>>  a skinned mesh component's bones and their parents
+//   bones <path to a mesh or 0x<address>>  a skinned mesh component's bones, their parents and where they are
 //   exec <console command>               KismetSystemLibrary::ExecuteConsoleCommand
 //   call <target> <Function> [Param=v]   any reflected function, its parameters logged after
 //   props <target> [substring]           the object's fields and their values
