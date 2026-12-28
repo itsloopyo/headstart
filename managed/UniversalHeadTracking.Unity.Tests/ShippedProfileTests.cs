@@ -48,6 +48,18 @@ namespace UniversalHeadTracking.Unity.Tests
         public void Outer_Wilds_view_turns_with_the_planet_under_the_player() =>
             Assert.Equal("Locator.GetPlayerController().GetGroundBody()", FirstPersonHoldTests.Shipped("OuterWilds.toml").Vr.Ground.ToString());
 
+        // Zooming the signalscope put the player out of the game and onto the flat screen (2026-12-28).
+        [Fact]
+        public void Outer_Wilds_signalscope_zooms_in_a_glass_and_holds_the_head_on_the_flat_screen_alone()
+        {
+            Profile p = FirstPersonHoldTests.Shipped("OuterWilds.toml");
+            string zoomed = Assert.Single(p.Vr.Glass).ToString();
+            Assert.True(Assert.Single(p.Gates.FindAll(g => g.Path.ToString() == zoomed)).FlatOnly);
+            // Without the gate the game's flat edge round the scope would stand before the player as a black rectangle.
+            foreach (string edge in new[] { "SignalZoomVignette", "SignalScopeTrimLeft", "SignalScopeTrimRight" })
+                Assert.Single(p.Vr.Without.FindAll(w => w.ToString().Contains("\"" + edge + "\"")));
+        }
+
         // The rest of m_Logic has the player's brightness setting.
         [Fact]
         public void Painscreek_photo_camera_has_an_eye_adaptation_of_its_own() =>

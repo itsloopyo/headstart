@@ -28,10 +28,12 @@ reason = "pause menu"
 
 # The fleet mod held the view still while the signalscope is zoomed and while flying the
 # model ship from its console (HeadTrackingMod.cs:116-121); the game keeps both as state.
+# In a headset the zoom is in the glass and the head stays free.
 [[gate]]
 kind = "while_true"
 path = "find(Signalscope).InZoomMode()"
 reason = "signalscope zoomed"
+flat_only = true
 unreadable = "pass"
 
 [[gate]]
@@ -94,6 +96,14 @@ carried = [
 # PlayerCharacterController.UpdateTurning turns the player with the body they stand on. Timber Hearth's own turn moved the aim 8
 # degrees a minute to one side of a player who stood still (rig, 2026-12-28). Null in the air, where the game lets the turn die away.
 ground = "Locator.GetPlayerController().GetGroundBody()"
+glass = ["find(Signalscope).InZoomMode()"]
+# The signalscope's black edge with a round hole in it, and the grey at the sides of that, are made for a screen: in a headset
+# they stood in the world as a rectangle (rig, 2026-12-28). The gauge, the grid and the signal's line beside them stay.
+without = [
+    "find(HUDCanvas)._nonHudSignalscopeUI._signalZoomGroup.transform.Find(\"SignalZoomVignette\").GetComponent(typeof(UnityEngine.UI.Image))",
+    "find(HUDCanvas)._nonHudSignalscopeUI._signalZoomGroup.transform.Find(\"SignalScopeTrimLeft\").GetComponent(typeof(UnityEngine.UI.Image))",
+    "find(HUDCanvas)._nonHudSignalscopeUI._signalZoomGroup.transform.Find(\"SignalScopeTrimRight\").GetComponent(typeof(UnityEngine.UI.Image))",
+]
 
 # Map markers and fog-light glare project through Camera.WorldToScreenPoint
 # (MapMarker, FogLight); interaction and the translator ray read the transform,
@@ -136,6 +146,6 @@ on_hud = true
 name = "unity.outer_wilds.helmet"
 
 # No weapon in Assembly-CSharp. The scout leaves the launcher along the view, and the signalscope's
-# zoom (Signalscope, SetTargetFieldOfView) is held still by the gate above.
+# zoom (Signalscope, SetTargetFieldOfView) is held still by the gate above, and is in the glass in a headset.
 [absent]
 ads = "no weapon or sights; the scout launcher fires along the view, and the signalscope zooms to listen for signals, with no shot to land"
