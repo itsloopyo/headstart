@@ -22,7 +22,7 @@ const FINISH_WITHIN: Duration = Duration::from_millis(800);
 
 pub struct Gpu {
     pub device: ID3D11Device,
-    context: ID3D11DeviceContext,
+    pub context: ID3D11DeviceContext,
     /// Passed by the graphics card once it is done with the copies before it.
     copied: ID3D11Query,
     copying: bool,

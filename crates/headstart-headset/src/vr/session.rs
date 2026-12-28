@@ -24,6 +24,7 @@ use super::pace::{wait_for, Steps, Tally, Wait};
 use super::panel::{Panel, Way};
 use super::share::{self, Eye, Shared, View, ViewBlock};
 use super::size::{self, Automatic, Goal, Resolution};
+use super::upscale::Upscaler;
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
 use crate::picture::{self, Block};
 use crate::screen::{DISTANCE, WIDTH};
@@ -293,6 +294,10 @@ struct Session<'a> {
     session: openxr::Session<D3D11>,
     instance: Instance,
     gpu: Gpu,
+    /// None where its shaders cannot be made.
+    upscaler: Option<Upscaler>,
+    /// How large the game's last picture was.
+    taken: (u32, u32),
     events: EventDataBuffer,
     blend: EnvironmentBlendMode,
     state: SessionState,
@@ -361,6 +366,14 @@ impl<'a> Session<'a> {
         }
         let needs = instance.graphics_requirements::<D3D11>(system).map_err(ended("xrGetD3D11GraphicsRequirementsKHR"))?;
         let gpu = Gpu::on(needs.adapter_luid, needs.min_feature_level).map_err(Ended::Failed)?;
+        let upscaler = match Upscaler::new(&gpu.device) {
+            Ok(upscaler) => Some(upscaler),
+            Err(why) => {
+                gpu.there().map_err(Ended::Lost)?;
+                keeper.once(format!("vr: there is no FSR 1, so a game's pictures are shown at their own size: {why}"));
+                None
+            }
+        };
         let views = instance.enumerate_view_configuration_views(system, STEREO).map_err(ended("xrEnumerateViewConfigurationViews"))?;
         let size = views.iter().fold((0, 0), |(w, h), v| (w.max(v.recommended_image_rect_width), h.max(v.recommended_image_rect_height)));
         let blends = instance.enumerate_environment_blend_modes(system, STEREO).map_err(ended("xrEnumerateEnvironmentBlendModes"))?;
@@ -394,6 +407,8 @@ impl<'a> Session<'a> {
             session,
             instance,
             gpu,
+            upscaler,
+            taken: (0, 0),
             events: EventDataBuffer::new(),
             blend,
             state: SessionState::IDLE,
@@ -818,6 +833,9 @@ impl<'a> Session<'a> {
             self.keeper.log("vr: the graphics card is not done with the game's pictures, and they are let go of all the same");
         }
         self.gpu.close();
+        if let Some(upscaler) = &mut self.upscaler {
+            upscaler.rest();
+        }
     }
 
     /// Copies the newest picture of `pid` into the swapchains, where it is not there yet.
@@ -876,7 +894,8 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let hud = picture.world.and_then(|w| w.hud);
-        if self.wide.as_ref().is_some_and(|c| c.size != both) {
+        if self.taken != both {
+            self.taken = both;
             self.gpu.close();
         }
         let opened = self.gpu.opened(picture.both.handle, both).and_then(|wide| Ok((wide, hud.map(|h| self.gpu.opened(h.handle, (h.width, h.height)).map(|t| (t, (h.width, h.height)))).transpose()?)));
@@ -888,7 +907,32 @@ impl<'a> Session<'a> {
                 return Ok(());
             }
         };
-        let made = room_for(&self.session, &mut self.wide, both).and_then(|()| hud.as_ref().map_or(Ok(()), |(_, size)| room_for(&self.session, &mut self.hud, *size)));
+        let full = self.view.size;
+        let eye = (both.0 / 2, both.1);
+        // An engine may round its eyes to a few pixels less than all of the size.
+        let small = world.is_some() && eye.0 + size::PIXELS <= full.0 && eye.1 + size::PIXELS <= full.1;
+        let (mut wide, mut large) = (wide, both);
+        match &mut self.upscaler {
+            Some(upscaler) if small && upscaler.can(eye, full) => {
+                let on = upscaler.on();
+                match upscaler.draw(&self.gpu.device, &self.gpu.context, &wide, eye, full) {
+                    Ok(made) => {
+                        (wide, large) = (made, (full.0 * 2, full.1));
+                        if !on {
+                            self.keeper.log(&format!("vr: FSR 1 makes the game's pictures as large as the headset asks for, from {}x{} to {}x{} for each eye", eye.0, eye.1, full.0, full.1));
+                        }
+                    }
+                    Err(why) => {
+                        self.gpu.there().map_err(Ended::Lost)?;
+                        self.keeper.log(&format!("vr: FSR 1 cannot make the game's pictures {}x{} for each eye, so they are shown at their own {}x{}: {why}", full.0, full.1, eye.0, eye.1));
+                    }
+                }
+            }
+            // A menu is flat, and the world is back after it.
+            Some(upscaler) if world.is_some() => upscaler.rest(),
+            _ => {}
+        }
+        let made = room_for(&self.session, &mut self.wide, large).and_then(|()| hud.as_ref().map_or(Ok(()), |(_, size)| room_for(&self.session, &mut self.hud, *size)));
         if let Err(e) = made {
             let why = ended("xrCreateSwapchain")(e);
             let Ended::Failed(why) = why else { return Err(why) };

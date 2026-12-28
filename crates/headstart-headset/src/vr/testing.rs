@@ -218,7 +218,7 @@ impl Default for Runtime {
             tracking: Tracking::Full,
             knows_its_place: true,
             head: Posef::IDENTITY,
-            size: (16, 12),
+            size: (6, 4),
             period: 10_000_000,
             rate: None,
             should_render: true,

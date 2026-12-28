@@ -29,7 +29,7 @@ serde_json.workspace = true
 # Khronos' OpenXR loader, built from the source in the crate and linked in (.cargo/config.toml says
 # how). Its default features load a DLL in its place.
 openxr = { version = "=0.23.0", default-features = false, features = ["static"] }
-windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
 windows-sys.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]

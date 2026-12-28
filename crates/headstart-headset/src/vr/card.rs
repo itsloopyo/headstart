@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! How busy a game keeps the graphics card, from the counters Windows keeps for every maker's.
+//! How busy a game and what HeadStart does for it keep the graphics card, from the counters Windows keeps for every maker's.
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -38,9 +38,15 @@ pub fn windows() -> Result<Box<dyn Counters>, String> {
     Ok(Box::new(Pdh::open()?))
 }
 
-/// How much of the time `pid` keeps the busiest of the engines that draw at work, of the card `luid` names. None where Windows
-/// says nothing of it there.
-pub fn load(readings: &[Reading], pid: u32, luid: (u32, u32)) -> Option<f64> {
+/// How much of the time `pid` keeps the busiest of the engines that draw at work, of the card `luid` names, with what `ours` has
+/// that engine do for its pictures. None where Windows says nothing of `pid` there.
+pub fn load(readings: &[Reading], pid: u32, ours: u32, luid: (u32, u32)) -> Option<f64> {
+    let game = engines(readings, pid, luid);
+    let ours = engines(readings, ours, luid);
+    game.into_iter().map(|(engine, busy)| busy + ours.get(&engine).unwrap_or(&0.0)).reduce(f64::max).map(|busy| busy.min(1.0))
+}
+
+fn engines(readings: &[Reading], pid: u32, luid: (u32, u32)) -> BTreeMap<String, f64> {
     // As in pid_4242_luid_0x00000000_0x0001D022_phys_0_eng_0_engtype_3D.
     let whose = format!("pid_{pid}_luid_0x{:08x}_0x{:08x}_", luid.1, luid.0);
     let mut engines: BTreeMap<String, f64> = BTreeMap::new();
@@ -51,7 +57,7 @@ pub fn load(readings: &[Reading], pid: u32, luid: (u32, u32)) -> Option<f64> {
             *engines.entry(engine.to_string()).or_default() += percent / 100.0;
         }
     }
-    engines.into_values().reduce(f64::max).map(|busy| busy.min(1.0))
+    engines
 }
 
 #[derive(Default)]
@@ -128,7 +134,7 @@ fn read(asked: &Weak<Mutex<Asked>>, luid: (u32, u32), open: Open) -> Result<(), 
         let Some(asked) = asked.upgrade() else { return Ok(()) };
         let Some(pid) = asked.lock().unwrap().pid else { continue };
         let last = match counters.read() {
-            Ok(readings) => load(&readings, pid, luid),
+            Ok(readings) => load(&readings, pid, std::process::id(), luid),
             Err(why) if misses == MISSES => return Err(why),
             Err(_) => {
                 misses += 1;
@@ -234,13 +240,17 @@ mod tests {
             // Another program's, and one whose number begins the same.
             (7, ONE, "0_engtype_3D", 39.0),
             (421, ONE, "0_engtype_3D", 77.0),
+            // HeadStart's own, which counts where the game is.
+            (8, ONE, "0_engtype_3D", 4.0),
+            (8, ONE, "2_engtype_3D", 70.0),
         ]);
-        assert_eq!(load(&all, 42, ONE), Some(0.61));
-        assert_eq!(load(&all, 42, TWO), Some(0.88));
-        assert_eq!(load(&all, 7, ONE), Some(0.39));
-        assert_eq!(load(&all, 43, ONE), None);
-        assert_eq!(load(&readings(&[(42, ONE, "5_engtype_VideoEncode", 95.0)]), 42, ONE), None);
-        assert_eq!(load(&readings(&[(42, ONE, "0_engtype_High Priority 3D", 130.0)]), 42, ONE), Some(1.0));
+        assert_eq!(load(&all, 42, 9, ONE), Some(0.61));
+        assert_eq!(load(&all, 42, 9, TWO), Some(0.88));
+        assert_eq!(load(&all, 7, 9, ONE), Some(0.39));
+        assert_eq!(load(&all, 42, 8, ONE), Some(0.65));
+        assert_eq!(load(&all, 43, 8, ONE), None);
+        assert_eq!(load(&readings(&[(42, ONE, "5_engtype_VideoEncode", 95.0)]), 42, 9, ONE), None);
+        assert_eq!(load(&readings(&[(42, ONE, "0_engtype_High Priority 3D", 130.0)]), 42, 9, ONE), Some(1.0));
     }
 
     struct Made(Vec<Reading>);

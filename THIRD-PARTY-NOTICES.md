@@ -35,6 +35,7 @@ projects credited below.
 | Rust standard library | the toolchain HeadStart is built with | MIT OR Apache-2.0 | Compiled into `headstart.exe` and `headstart-cli.exe`; its copyright file ships as `RUST-STANDARD-LIBRARY-COPYRIGHT.html`, copied from the toolchain |
 | Microsoft WebView2 loader | 1.0.3800.47, via the `webview2-com-sys` crate | Microsoft's WebView2 SDK licence (BSD-style) | Statically linked into `headstart.exe`; its licence and notice are in `THIRD-PARTY-LICENSES.txt` under `webview2-com-sys` |
 | OpenXR loader (Khronos' OpenXR-SDK), with the jsoncpp it carries | 1.1.58, via the `openxr-sys` crate | Apache-2.0; jsoncpp is MIT or public domain | Statically linked into `headstart.exe`; their licences are in `THIRD-PARTY-LICENSES.txt` under `openxr-sys` |
+| AMD FidelityFX Super Resolution (FSR 1) | v1.0.2 (`a21ffb8f6c13233ba336352bdff293894c706575`) | MIT | `ffx_a.h` and `ffx_fsr1.h`, vendored unchanged at `crates/headstart-headset/src/vr/fsr1/`, are compiled into `headstart.exe` as text, and into a shader when VR starts |
 
 ## What is ported from or follows another project's source
 
@@ -999,6 +1000,32 @@ freely, subject to the following restrictions:
 
    3. This notice may not be removed or altered from any source
    distribution.
+
+---
+
+## AMD FidelityFX Super Resolution (FSR 1)
+
+https://github.com/GPUOpen-Effects/FidelityFX-FSR
+
+Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 ---
 

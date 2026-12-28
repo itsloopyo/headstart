@@ -185,6 +185,11 @@ fn all(size: (u32, u32), rgba: [u8; 4]) -> Pixels {
 /// The frame shows the world drawn with the headset at `head`, the right picture to each eye.
 #[track_caller]
 fn assert_world(frame: &Frame, head: &Posef) {
+    assert_world_of(frame, head, EYE);
+}
+
+#[track_caller]
+fn assert_world_of(frame: &Frame, head: &Posef, size: (u32, u32)) {
     let Some(Layer::World { eyes: shown, flags }) = frame.layers.first() else { panic!("no world in {frame:?}") };
     assert_eq!(*flags, CompositionLayerFlags::EMPTY);
     for (e, colour) in [RED, BLUE].into_iter().enumerate() {
@@ -192,7 +197,7 @@ fn assert_world(frame: &Frame, head: &Posef) {
         let want = pose::within(head, &eyes()[e]);
         assert!(same(pose, &want), "eye {e} is at {pose:?}, not {want:?}");
         assert_eq!(*fov, DRAWN_AT[e]);
-        assert_eq!(*pixels, all(EYE, colour), "eye {e}");
+        assert_eq!(*pixels, all(size, colour), "eye {e}");
     }
 }
 
@@ -228,7 +233,7 @@ fn a_game_is_told_where_the_head_is_from_the_centre_and_what_each_eye_sees() {
     let centre = turned_left(1.0, 1.5, 2.0, 90.0);
     let first = rig.look(centre);
     assert!(first.up && first.id != 0, "{first:?}");
-    assert_eq!(first.size, (16, 12));
+    assert_eq!(first.size, EYE);
     assert!(same(&first.head, &centre), "{first:?}");
     for e in [0, 1] {
         assert!(same(&first.eyes[e].from_head, &eyes()[e]), "{first:?}");
@@ -260,22 +265,73 @@ fn a_game_is_asked_for_a_part_of_the_size_from_the_next_view_on() {
 #[test]
 fn the_world_stays_round_the_player_while_a_game_makes_pictures_of_another_size() {
     let mut rig = Rig::with(|s| s.size = (160, 120));
+    rig.game.resize((160, 120));
     let view = rig.look(Posef::IDENTITY);
     rig.draw(view.id);
-    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    assert_world_of(&rig.headset.frame(), &Posef::IDENTITY, (160, 120));
     rig.vr.draw_at(Resolution::Percent(80), vec![]);
     rig.headset.frame();
     rig.headset.frame();
     rig.draw_flat();
     for _ in 0..5 {
-        assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+        assert_world_of(&rig.headset.frame(), &Posef::IDENTITY, (160, 120));
     }
     rig.is(State::Inside(rig.pid()));
+    rig.game.resize(EYE);
     // One that has none for so long has none, as in its menu.
     rig.headset.pass(3 * SECOND);
     rig.draw_flat();
     rig.headset.frame();
     assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
+    rig.end();
+}
+
+#[test]
+fn eyes_smaller_than_the_headset_asks_for_are_made_as_large_as_that_and_nothing_else_is() {
+    let mut rig = Rig::with(|s| s.size = (160, 120));
+    let draw = |rig: &mut Rig, size| {
+        rig.game.resize(size);
+        let view = rig.look(Posef::IDENTITY);
+        rig.draw_with(Drawn { id: view.id, fov: DRAWN_AT, hud: Some(view.id) });
+        let frame = rig.headset.frame();
+        assert_world_of(&frame, &Posef::IDENTITY, (160, 120));
+        let Some(Layer::Panel { pixels, .. }) = frame.layers.get(1) else { panic!("no HUD in {frame:?}") };
+        assert_eq!(*pixels, all(PANEL, GREEN));
+    };
+    let made = "vr: FSR 1 makes the game's pictures as large";
+    draw(&mut rig, (160, 120));
+    assert_eq!(rig.said(made), 0);
+    draw(&mut rig, (128, 96));
+    draw(&mut rig, (96, 72));
+    assert_eq!(rig.said(made), 1);
+    rig.game.resize(EYE);
+    rig.draw_flat();
+    assert_flat(&rig.headset.frame(), &Posef::IDENTITY);
+    draw(&mut rig, (128, 96));
+    assert_eq!(rig.said(made), 1);
+    // Off at all of the size, and once the game takes its picture back.
+    draw(&mut rig, (160, 120));
+    draw(&mut rig, (128, 96));
+    assert_eq!(rig.said(made), 2);
+    rig.game.show_none();
+    rig.headset.frame();
+    rig.headset.frame();
+    draw(&mut rig, (128, 96));
+    assert_eq!(rig.said(made), 3);
+    rig.end();
+}
+
+#[test]
+fn eyes_that_cannot_be_made_larger_are_shown_as_they_are_and_that_is_said_once() {
+    // Both eyes of it in one picture are wider than Direct3D 11 promises any.
+    let mut rig = Rig::with(|s| s.size = (8200, 24));
+    rig.game.resize((40, 12));
+    for _ in 0..3 {
+        let view = rig.look(Posef::IDENTITY);
+        rig.draw(view.id);
+        assert_world_of(&rig.headset.frame(), &Posef::IDENTITY, (40, 12));
+    }
+    assert_eq!((rig.said("vr: FSR 1 cannot"), rig.said("vr: FSR 1 makes")), (1, 0));
     rig.end();
 }
 
@@ -346,6 +402,8 @@ fn held_up() -> Rig {
     let vr = Vr::with(PATIENT, || Ok(Box::new(Full)), headset.entry(), vec![process.id()], log).unwrap();
     vr.draw_at(Resolution::Automatic, vec![]);
     let mut rig = Rig { vr, headset, game, process, lines };
+    // Smaller ones would be made larger, which the software card takes long over.
+    rig.game.resize((1000, 1000));
     rig.draw_flat();
     assert_eq!(rig.look(Posef::IDENTITY).size, (1000, 1000));
     let from = Instant::now();
@@ -357,7 +415,7 @@ fn held_up() -> Rig {
         std::thread::sleep(Duration::from_millis(15));
     }
     assert_eq!(rig.view().size, (704, 704));
-    assert_eq!(rig.said("50% of the headset's frames had a new picture, and the game kept the graphics card 95% busy at 100%"), 1, "{:?}", rig.lines.lock().unwrap());
+    assert_eq!(rig.said("50% of the headset's frames had a new picture, and the graphics card was 95% busy with it at 100%"), 1, "{:?}", rig.lines.lock().unwrap());
     rig
 }
 
@@ -418,7 +476,7 @@ fn a_pc_that_does_not_say_how_busy_the_card_is_has_all_of_the_size_and_the_log_s
     });
     for _ in 0..20 {
         let view = rig.look(Posef::IDENTITY);
-        assert_eq!(view.size, (16, 12));
+        assert_eq!(view.size, EYE);
         rig.draw(view.id);
     }
     assert_eq!(rig.said("no such counter"), 1);
@@ -1040,7 +1098,7 @@ fn each_state_of_the_session_is_followed_in_its_order() {
 
     rig.headset.say(Said::State(S::READY));
     let view = rig.look(Posef::IDENTITY);
-    assert_eq!((view.up, view.id, view.size), (false, 0, (16, 12)), "no pose while nobody looks");
+    assert_eq!((view.up, view.id, view.size), (false, 0, EYE), "no pose while nobody looks");
     rig.is(State::Resting);
     rig.hears([S::SYNCHRONIZED]);
     assert_eq!(rig.look(Posef::IDENTITY).id, 0);

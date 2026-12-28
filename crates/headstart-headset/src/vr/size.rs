@@ -16,7 +16,7 @@ pub const LEAST: u32 = 50;
 pub const FULL: u32 = 100;
 
 /// An engine's own pictures of a frame are in steps of this many pixels.
-const PIXELS: u32 = 8;
+pub const PIXELS: u32 = 8;
 
 /// `percent` of `full`. All of it is what the headset asks for, to the pixel.
 pub fn part_of(full: (u32, u32), percent: u32) -> (u32, u32) {
@@ -124,7 +124,7 @@ pub struct Frame {
 struct Seen {
     /// New pictures for each of the headset's frames at its own rate.
     pace: f64,
-    /// The share of the time that the game had the card at work.
+    /// The share of the time that the game, and HeadStart for its pictures, had the card at work.
     card: f64,
 }
 
@@ -392,7 +392,7 @@ impl Automatic {
     }
 
     fn go_as_seen(&mut self, to: usize, seen: Seen, why: &str) -> String {
-        let why = format!("{why} ({:.0}% of the headset's frames had a new picture, and the game kept the graphics card {:.0}% busy at {}% of the size)", seen.pace * 100.0, seen.card * 100.0, STEPS[self.at]);
+        let why = format!("{why} ({:.0}% of the headset's frames had a new picture, and the graphics card was {:.0}% busy with it at {}% of the size)", seen.pace * 100.0, seen.card * 100.0, STEPS[self.at]);
         self.go(to, &why)
     }
 
