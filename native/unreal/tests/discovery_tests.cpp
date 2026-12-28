@@ -1821,6 +1821,12 @@ void TestStereoProfile() {
     const profile::Profile mask = profile::Parse("schema = 1\n[stereo]\nwithout = [\"pawn.Mask\"]\n", "without");
     CHECK(none.stereo.without.empty() && mask.stereo.without.size() == 1 && mask.stereo.without[0].text == "pawn.Mask");
     CHECK(Throws([] { profile::Parse("schema = 1\n[stereo]\nwithout = [\"actor.x\"]\n", "t"); }));
+    const auto limits = [](const std::string& list) { return profile::Parse("schema = 1\n[stereo]\nengine_limits = [" + list + "]\n", "limits").stereo.engineLimits; };
+    CHECK(none.stereo.engineLimits.empty() && limits("\"Pool.Threshold 4000\", \"r.Pool 0.5\"") == std::vector<std::string>({"Pool.Threshold 4000", "r.Pool 0.5"}));
+    for (const char* bad : {"\"\"", "\"Pool.Threshold\"", "\"Pool.Threshold 4000 | quit\"", "\"Pool.Threshold=4000\"", "\"Pool.Threshold  4000\"", "4000"})
+        CHECK(Throws([&] { limits(bad); }));
+    // Without it What Remains of Edith Finch made its pictures anew in every frame in VR, and fell to 11 a second.
+    CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"FinchGame.exe").stereo.engineLimits == std::vector<std::string>{"RenderTargetPool.Threshold 4000"});
     CHECK(Throws([] { profile::RefuseUe3Only(profile::Parse("schema = 1\n[stereo]\nwithout = [\"world_info.Mask\"]\n", "t")); }));
     for (const char* bad : {"screen_m = 0", "screen_m = -1", "screen_m = inf", "screen_m = nan", "screen_m = \"1\"", "off = \"\"", "off = \" \"", "off = true", "depth = 1"})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[stereo]\n") + bad + "\n", bad); }));

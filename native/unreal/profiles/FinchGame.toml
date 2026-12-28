@@ -47,6 +47,12 @@ channel = 0
 # pointer is shown there and hidden in play. Seen in the game, 2026-12-25.
 [stereo]
 flat_while = ["controller.bShowMouseCursor"]
+# The game's own limit, in MB, on the pictures it keeps to draw into. Past it, it
+# throws them away and makes them anew in every frame. With VR eyes of 2064 x 2208
+# that was about 27 a frame, and in one run 11 to 18 frames a second with 14.3 GB
+# of the card in use. With this alone it draws 90 a second in 4.1 GB. Measured in
+# the game, 2026-12-28.
+engine_limits = ["RenderTargetPool.Threshold 4000"]
 
 # What becomes of the crosshair (reticle audit 2026-11-05).
 [absent]

@@ -88,7 +88,8 @@ public:
     // `discovery`, `refl`, `code` and `headset` must outlive it. Throws when the build has none of what it needs
     // that can be told before a frame is drawn. One for the process.
     Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
-           const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye);
+           const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye,
+           std::vector<std::string> engineLimits);
     Stereo(const Stereo&) = delete;
     Stereo& operator=(const Stereo&) = delete;
 
@@ -360,6 +361,7 @@ private:
     std::optional<EyeByEye> eyeByEye_;
     std::optional<EyeCopy> copy_;
     HeldSettings grows_, apart_;
+    std::vector<std::string> engineLimits_;  // those that the engine is still to be told
     bool grew_ = false;  // the same, of an engine that does not say what its settings are
     unsigned sincePace_ = 0;
     unsigned sinceMenu_ = 0;

@@ -506,6 +506,9 @@ struct Stereo {
     bool eyeByEye = false;
     // Components that are not drawn while 3D or VR is on, with all that is attached to them.
     std::vector<ue::Path> without;
+    // Console commands, "name number", given to the engine once, as both eyes are first drawn. They stay for the run,
+    // since an older engine does not say what a setting was at, so none may be the player's own.
+    std::vector<std::string> engineLimits;
 };
 
 // [vr] (UE4 and UE5): the player inside the game with a VR headset on.

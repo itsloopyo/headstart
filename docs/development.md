@@ -497,7 +497,12 @@ Unreal Engine 3 each eye is drawn as if it were the whole screen, for which a 64
 drawn twice either way, so leave it out where nothing is missing. And in an Unreal 4 or 5 game `without` lists paths
 to components whose meshes are not drawn while 3D or VR is switched on, with those of all that is attached to them.
 A path to an array is not read. It's for something worn on the face, such as a diving mask's rim, which is so close
-that the eyes can't bring their two pictures of it together. In a Mono game `without` lists paths to the game's own
+that the eyes can't bring their two pictures of it together. In an Unreal 4 or 5 game `engine_limits` lists console
+settings and what to set them to, such as `["RenderTargetPool.Threshold 4000"]`. It's for a limit inside the engine that two
+eyes go past. They are set once, as both eyes are first drawn in 3D or VR, and not put back until the game is closed, so
+never list one that the game's own menu changes. What a higher limit lets the engine keep then stays on the graphics card in
+flat play too: Edith Finch had 1.7 GB of pictures after VR. A name the engine does not have changes nothing and is not
+reported, so measure that it helps. In a Mono game `without` lists paths to the game's own
 components, each a Behaviour the game leaves on, a Renderer or a renderer feature of URP, that are off while 3D is
 drawn and inside a VR headset, such as an image effect on the HUD's camera whose picture hides the scene. A path to
 an array of them, as `GetComponentsInChildren` gives, turns off all of those. In a Mono game `scene_effects` lists

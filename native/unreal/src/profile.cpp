@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <regex>
 #include <stdexcept>
 
 #include "weapon_fov.h"
@@ -706,6 +707,10 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.stereo.flatWhile = detail::Paths(r, kRules, *t, "flat_while");
         p.stereo.eyeByEye = r.Bool(*t, "eye_by_eye").value_or(false);
         p.stereo.without = detail::Paths(r, kRules, *t, "without");
+        p.stereo.engineLimits = r.Strings(*t, "engine_limits", false);
+        for (const std::string& limit : p.stereo.engineLimits)
+            if (!std::regex_match(limit, std::regex(R"([A-Za-z][\w.]* \d+(\.\d+)?)")))
+                r.Fail("[stereo] engine_limits: '" + limit + "' is not the name of an engine setting, a space and a number");
     }
     if (const toml::table* t = r.Section("vr")) {
         p.vr.scale = r.Number(*t, "scale").value_or(p.vr.scale);

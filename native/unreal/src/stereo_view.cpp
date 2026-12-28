@@ -176,11 +176,12 @@ HMODULE Self() {
 }  // namespace
 
 Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code, double screenM,
-               const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye)
+               const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye,
+               std::vector<std::string> engineLimits)
     : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)), seenFrom_(std::move(seen)), headset_(headset),
       // Slate blends the cover it draws into alpha as it does its colours, in the values the screen shows.
       presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace), plain_(*this, kHeldInside), made_(*this, kHeldMade, true),
-      grows_(*this, kHeldEyeByEye), apart_(*this, kHeldApart) {
+      grows_(*this, kHeldEyeByEye), apart_(*this, kHeldApart), engineLimits_(std::move(engineLimits)) {
     if (g_stereo) throw std::logic_error("a second Stereo");
     if (eyeByEye) eyeByEye_.emplace(*d_.objects.mem, code_);
     std::string why;
@@ -857,6 +858,13 @@ void Stereo::HoldSettings() {
     // The engine lays its interface over the scene itself then, in a back buffer of brightnesses and not of colours.
     if (DrawsHdr())
         throw std::runtime_error("the game's HDR output is on, which 3D does not draw; turn HDR off in the game's settings and start the game again");
+    if (console_ && !engineLimits_.empty() && Finish()) {
+        for (const std::string& limit : engineLimits_) {
+            Command(std::wstring(limit.begin(), limit.end()));
+            log::Line("3d: the engine is told %s, for as long as the game runs", limit.c_str());
+        }
+        engineLimits_.clear();
+    }
     if (holds_) held_.Hold();
     if (!eyeByEye_) return;
     if (copy_) {
