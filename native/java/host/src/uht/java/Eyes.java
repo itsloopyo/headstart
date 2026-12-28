@@ -81,10 +81,11 @@ final class Eyes {
     private final Method device, commandEncoder, clearColor;
     private final Class<?> vulkanDevice, vulkanTexture;
     private final Field backend;
-    private final Method encoderBackend, endCommands, newSubmission, sendSubmission, execute, signal, await, vkDevice, queue, family, image, address, card, instance;
+    private final Method encoderBackend, execute, signal, await, vkDevice, queue, family, image, address, card, instance;
     private final Constructor<?> newCommands;
+    private final Batch batch;
     private final Object rgba8;
-    private final Field surface, reconfigure, submission;
+    private final Field surface, reconfigure;
     private final Class<?> surfaceTrouble;
     private final Field gameMode, hitResult, gui, hud;
     private final Method playerMode, spectatorCrosshair;
@@ -262,10 +263,7 @@ final class Eyes {
         vulkanDevice = m.type(vulkan + "VulkanDevice");
         vulkanTexture = m.type(vulkan + "VulkanGpuTexture");
         Class<?> vulkanEncoder = m.type(vulkan + "VulkanCommandEncoder");
-        submission = m.field(vulkanEncoder, "submissionBuilder");
-        endCommands = m.method(vulkanEncoder, "endCommandBuffer()");
-        newSubmission = m.method(m.type(vulkan + "VulkanQueue"), "beginSubmit()");
-        sendSubmission = m.method(typeOf(submission), "close()");
+        batch = new Batch(m, vulkan, "org.lwjgl.vulkan.", "org.lwjgl.system.");
         execute = m.method(vulkanEncoder, "execute(org.lwjgl.vulkan.VkCommandBuffer)");
         signal = m.method(vulkanEncoder, "signalSemaphore(long,long,long)");
         await = m.method(vulkanEncoder, "waitSemaphore(long,long,long)");
@@ -787,7 +785,7 @@ final class Eyes {
             if (blend.getParameterCount() == 2) blend.invoke(layer.target, colorView.get(main), depthView.get(main));
             else blend.invoke(layer.target, colorView.get(main));
         }
-        send(under, queue.invoke(behind));
+        batch.send(under, queue.invoke(behind));
         if (Host.eyesTaken(work)) run(under, vk);
     }
 
@@ -802,17 +800,6 @@ final class Eyes {
         takeIn[at] = imageOf(target);
         takeIn[at + 1] = targetWidth.getInt(target);
         takeIn[at + 2] = targetHeight.getInt(target);
-    }
-
-    /**
-     * Gives the graphics card what the game has asked for so far. The game's own submit would count it as a frame,
-     * and wait at the end of this one for the card to have drawn the world of this same frame.
-     */
-    private void send(Object encoder, Object to) throws ReflectiveOperationException {
-        endCommands.invoke(encoder);
-        Object next = newSubmission.invoke(to), full = submission.get(encoder);
-        submission.set(encoder, next);
-        sendSubmission.invoke(full);
     }
 
     /** Whether the game has a crosshair for this player: a spectator has one only on what they can open or become. */

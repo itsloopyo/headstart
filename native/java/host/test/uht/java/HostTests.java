@@ -49,6 +49,7 @@ public final class HostTests {
         group("module keys", HostTests::moduleKeys);
         group("hand turn", HostTests::handTurn);
         group("eye matrices", HostTests::eyeMatrices);
+        group("batch", HostTests::batch);
         System.out.println(checks + " checks, " + failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
     }
@@ -62,6 +63,27 @@ public final class HostTests {
 
     private static boolean near(double a, double b) {
         return Math.abs(a - b) < 1e-4;
+    }
+
+    private static void batch() throws ReflectiveOperationException {
+        Members m = new Members(HostTests.class.getClassLoader());
+        String fakes = "uht.java.FakeVulkan$";
+        Batch batch = new Batch(m, fakes, fakes, fakes);
+        check(m.missing.isEmpty(), "every name is found: " + m.missing);
+        FakeVulkan.VulkanCommandEncoder encoder = new FakeVulkan.VulkanCommandEncoder();
+        FakeVulkan.VkCommandBuffer first = encoder.transientMemory.commandBuffer;
+        encoder.transientMemory.upload();
+        check(encoder.transientMemory.map() == first, "a block is copied with the commands it is first used with");
+        encoder.draw();
+        batch.send(encoder, encoder.queue);
+        check(encoder.queue.sent.size() == 2 && encoder.queue.sent.get(0) == first, "the uploads and the drawing are sent, in this order");
+        check(first.ended && first.barred, "the uploads are finished, and the drawing waits for them");
+        encoder.transientMemory.upload();
+        FakeVulkan.VkCommandBuffer second = encoder.transientMemory.commandBuffer;
+        check(second != first && second.commands == 1 && !second.ended, "an upload after it is written into new commands");
+        check(encoder.transientMemory.map() == second, "and what is written into a block after it is copied with those");
+        check(encoder.submissionBuilder.buffers.size() == 1 && encoder.submissionBuilder.buffers.get(0) == second, "which stand first in the next batch");
+        check(FakeVulkan.stacks == 0, "the memory stack is given back");
     }
 
     private static void eyeMatrices() {
