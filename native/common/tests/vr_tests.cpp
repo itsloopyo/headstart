@@ -1358,6 +1358,21 @@ void TestHeadsetBars() {
     {
         const auto eyes = gpu.Texture(pair), hud = gpu.Texture(barred);
         check([&](int slot) { headset.Show(gpu.device.Get(), hud.Get(), uht::stereo::SplitD3D11::Pictures{eyes.Get(), hud.Get()}, slot); });
+
+        // Half cover, which reaches the headset as it is where the game blended it in linear light.
+        const auto half = gpu.Texture(Image(kW, kH, {100, 100, 100, 128}));
+        const auto shown = [&] {
+            const Shown block;
+            const std::uint64_t frames = U64(block.at, 32);
+            headset.Show(gpu.device.Get(), half.Get(), uht::stereo::SplitD3D11::Pictures{eyes.Get(), half.Get()}, headset.Draw());
+            CHECK(block.After(frames));
+            return panel(block).At(9, 9);
+        };
+        CHECK(!Same(shown(), {100, 100, 100}, 8));
+        headset.HudWrites({true, false});
+        CHECK(Same(shown(), {100, 100, 100}, 1));
+        headset.HudWrites({});
+        headset.Down();
     }
     {
         Gpu12 game;
