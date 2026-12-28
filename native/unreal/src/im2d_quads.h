@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -12,6 +13,8 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <cameraunlock/unreal/ue_math.h>
@@ -128,11 +131,11 @@ struct QuadMove {
     double dx = 0, dy = 0;
     bool valid = false;
 };
+// Behind the drawn eye, or put away: this many screens off, where nothing reads as the aim.
+constexpr double kOffScreen = 4;
 inline QuadMove MoveOfQuads(const std::optional<std::array<double, 2>>& at, const std::optional<std::array<double, 2>>& rest,
                             double width, double height) {
     if (!rest || !(width > 0 && height > 0)) return {};
-    // Behind the drawn eye: this many screens off, where nothing reads as the aim.
-    constexpr double kOffScreen = 4;
     if (!at) return {kOffScreen * width, kOffScreen * height, true};
     const double x = (*at)[0] < 0 ? 0 : (*at)[0] > width ? width : (*at)[0];
     const double y = (*at)[1] < 0 ? 0 : (*at)[1] > height ? height : (*at)[1];
@@ -172,6 +175,67 @@ inline CleanRay RayThrough(const Clean& clean, const std::array<double, 2>& at, 
     return {{d.X / len, d.Y / len, d.Z / len}, false, true};
 }
 
+// What is known of each crosshair, by its texture's name, and where its next quads go. Holds no lock.
+class QuadMarks {
+public:
+    using Cover = std::array<double, 4>;  // the least x and y, then the greatest
+    // A move older than this is not drawn to: the frame that made it has gone.
+    static constexpr std::uint64_t kStaleMs = 250;
+
+    // A quad of `name` that the game draws over `quad`: the move it is drawn with, or none.
+    QuadMove Draw(const std::string& name, const Cover& quad, std::uint64_t nowMs) {
+        Mark& m = marks_[name];
+        if (m.frame != frame_) {
+            m.cover = quad;
+            m.frame = frame_;
+        } else {
+            m.cover = {std::min(m.cover[0], quad[0]), std::min(m.cover[1], quad[1]), std::max(m.cover[2], quad[2]), std::max(m.cover[3], quad[3])};
+        }
+        if (Fresh(awayMs_, nowMs)) return away_;
+        return Fresh(m.moveMs, nowMs) ? m.move : QuadMove{};
+    }
+    // Ends a frame that places the crosshairs: what each of those drawn in it covered.
+    std::vector<std::pair<std::string, Cover>> Drawn() {
+        std::vector<std::pair<std::string, Cover>> drawn;
+        for (const auto& [name, m] : marks_)
+            if (m.frame == frame_) drawn.push_back({name, m.cover});
+        ++frame_;
+        awayMs_ = 0;
+        return drawn;
+    }
+    void Move(const std::string& name, const QuadMove& move, std::uint64_t nowMs) {
+        Mark& m = marks_[name];
+        m.move = move;
+        m.moveMs = move.valid ? nowMs : 0;
+    }
+    // Every crosshair is drawn off the screen, one not seen before too, until Drawn, Clear or kStaleMs from now.
+    void PutAway(double width, double height, std::uint64_t nowMs) {
+        Clear();
+        away_ = {kOffScreen * width, kOffScreen * height, width > 0 && height > 0};
+        awayMs_ = nowMs;
+    }
+    void Clear() {
+        for (auto& [name, m] : marks_) m.moveMs = 0;
+        ++frame_;
+        awayMs_ = 0;
+    }
+
+private:
+    // One crosshair: every quad drawn with one texture in a frame, as the sniper scope's four quarters are, moved together.
+    struct Mark {
+        Cover cover{};  // what its quads covered in the frame `frame`
+        std::uint64_t frame = 0;
+        QuadMove move;
+        std::uint64_t moveMs = 0;
+    };
+    static bool Fresh(std::uint64_t atMs, std::uint64_t nowMs) { return atMs && nowMs - atMs <= kStaleMs; }
+
+    std::unordered_map<std::string, Mark> marks_;
+    std::uint64_t frame_ = 1;
+    QuadMove away_;
+    std::uint64_t awayMs_ = 0;
+};
+
 class Im2dQuads {
 public:
     // Off the game thread, at install: finds and detours the quad function.
@@ -188,6 +252,9 @@ public:
     // draws go where that point lands in the drawn view. Where the FOV does not
     // read, one off the middle moves as one at the middle would.
     void Update(std::uintptr_t controller, const Clean& game, const Line& line);
+    // Game thread, once a frame that shows a mark of ours instead: none of the crosshairs is on the screen until the next
+    // Update or Clear, or QuadMarks::kStaleMs without a call.
+    void PutAway(std::uintptr_t controller);
     // Game thread: the game draws its crosshairs where it does until the next Update.
     void Clear();
 
@@ -197,6 +264,8 @@ private:
     double distanceCm_;
     cu::Screen screen_;
     bool saidNoFov_ = false;
+    // Logged the first time each is moved only: a crosshair the game sizes afresh each frame would otherwise log every frame.
+    std::set<std::string> saidMoved_;
 };
 
 }  // namespace uht::reticle

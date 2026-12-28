@@ -11,7 +11,6 @@
 #include <cstring>
 #include <memory>
 #include <stdexcept>
-#include <tuple>
 #include <unordered_map>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -27,24 +26,9 @@ namespace cu = ::cameraunlock::unreal;
 
 // x and y lead each vertex; the colour the idiom is found by is at 0x10.
 constexpr std::uint32_t kQuadVertices = 4;
-// A move older than this is not drawn to: the frame that made it has gone.
-constexpr std::uint64_t kStaleMs = 250;
 
 using QuadFn = void(__fastcall*)(std::uint64_t, std::uint8_t*, std::uint64_t, std::uint64_t);
 QuadFn g_original = nullptr;
-
-// One crosshair: every quad drawn with one texture in a frame, as the sniper
-// scope's four quarters are, moved together.
-struct Mark {
-    double minX = 0, minY = 0, maxX = 0, maxY = 0;  // what its quads covered in the frame `frame`
-    std::uint64_t frame = 0;
-    std::array<double, 4> placed{};  // the whole frame's cover the move was worked out from
-    double dx = 0, dy = 0;
-    std::uint64_t moveMs = 0;
-    // Logged the first time it is moved only: a crosshair the game sizes
-    // afresh each frame would otherwise log every frame.
-    bool said = false;
-};
 
 // What a texture was last seen as, by address: its FName, read raw, tells a
 // texture unloaded with its map from another that takes its address.
@@ -59,9 +43,7 @@ struct State {
     Im2dShape shape;
     std::vector<std::string> names;
     std::unordered_map<std::uintptr_t, Seen> seen;
-    std::unordered_map<std::string, Mark> marks;
-    std::uint64_t frame = 1;  // counted by Update
-    double width = 0, height = 0;
+    QuadMarks marks;
 };
 State* g = nullptr;
 SRWLOCK g_lock = SRWLOCK_INIT;
@@ -104,24 +86,10 @@ void __fastcall QuadDetour(std::uint64_t a, std::uint8_t* vertices, std::uint64_
                     minX = std::min<double>(minX, was[i][0]), maxX = std::max<double>(maxX, was[i][0]);
                     minY = std::min<double>(minY, was[i][1]), maxY = std::max<double>(maxY, was[i][1]);
                 }
-                Mark& m = g->marks[*name];
-                if (m.frame != g->frame) {
-                    m.minX = minX, m.minY = minY, m.maxX = maxX, m.maxY = maxY;
-                    m.frame = g->frame;
-                } else {
-                    m.minX = std::min(m.minX, minX), m.minY = std::min(m.minY, minY);
-                    m.maxX = std::max(m.maxX, maxX), m.maxY = std::max(m.maxY, maxY);
-                }
-                const std::uint64_t now = GetTickCount64();
-                if (m.moveMs && now - m.moveMs <= kStaleMs) {
-                    if (!m.said) {
-                        log::Line("crosshair: %s drawn over %.1f %.1f to %.1f %.1f (%.0f x %.0f viewport) moved %+.1f %+.1f px",
-                                  name->c_str(), m.placed[0], m.placed[1], m.placed[2], m.placed[3], g->width, g->height, m.dx,
-                                  m.dy);
-                        m.said = true;
-                    }
+                const QuadMove move = g->marks.Draw(*name, {minX, minY, maxX, maxY}, GetTickCount64());
+                if (move.valid) {
                     for (std::uint32_t i = 0; i < n; ++i) {
-                        const float to[2] = {static_cast<float>(was[i][0] + m.dx), static_cast<float>(was[i][1] + m.dy)};
+                        const float to[2] = {static_cast<float>(was[i][0] + move.dx), static_cast<float>(was[i][1] + move.dy)};
                         std::memcpy(vertices + i * g->shape.stride, to, sizeof to);
                     }
                     moved = true;
@@ -214,15 +182,11 @@ void Im2dQuads::Update(std::uintptr_t controller, const Clean& game, const Line&
     const std::array<double, 2> size = screen_.Size(controller);
     const double width = size[0], height = size[1];
     // What each crosshair drawn since the last Update covered, read under the lock and placed outside it.
-    std::vector<std::pair<std::string, std::array<double, 4>>> seen;
     AcquireSRWLockExclusive(&g_lock);
-    for (const auto& [name, m] : g->marks)
-        if (m.frame == g->frame) seen.push_back({name, {m.minX, m.minY, m.maxX, m.maxY}});
-    ++g->frame;
-    g->width = width, g->height = height;
+    const std::vector<std::pair<std::string, QuadMarks::Cover>> seen = g->marks.Drawn();
     ReleaseSRWLockExclusive(&g_lock);
 
-    std::vector<std::tuple<std::string, std::array<double, 4>, QuadMove>> moves;
+    std::vector<std::pair<std::string, QuadMove>> moves;
     for (const auto& [name, cover] : seen) {
         std::array<double, 2> rest{(cover[0] + cover[2]) / 2, (cover[1] + cover[3]) / 2};
         CleanRay ray = RayThrough(game, rest, width, height);
@@ -236,23 +200,28 @@ void Im2dQuads::Update(std::uintptr_t controller, const Clean& game, const Line&
         const cu::FVector end{game.location.X + ray.dir.X * distanceCm_, game.location.Y + ray.dir.Y * distanceCm_,
                               game.location.Z + ray.dir.Z * distanceCm_};
         const std::optional<cu::FVector> hit = line(game.location, end);
-        moves.push_back({name, cover, MoveOfQuads(screen_.Project(controller, hit ? *hit : end), rest, width, height)});
+        const QuadMove move = MoveOfQuads(screen_.Project(controller, hit ? *hit : end), rest, width, height);
+        if (move.valid && saidMoved_.insert(name).second)
+            log::Line("crosshair: %s drawn over %.1f %.1f to %.1f %.1f (%.0f x %.0f viewport) moved %+.1f %+.1f px", name.c_str(), cover[0],
+                      cover[1], cover[2], cover[3], width, height, move.dx, move.dy);
+        moves.push_back({name, move});
     }
     AcquireSRWLockExclusive(&g_lock);
     const std::uint64_t now = GetTickCount64();
-    for (const auto& [name, cover, move] : moves) {
-        Mark& m = g->marks[name];
-        m.placed = cover;
-        m.dx = move.dx, m.dy = move.dy;
-        m.moveMs = move.valid ? now : 0;
-    }
+    for (const auto& [name, move] : moves) g->marks.Move(name, move, now);
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
+void Im2dQuads::PutAway(std::uintptr_t controller) {
+    const std::array<double, 2> size = screen_.Size(controller);
+    AcquireSRWLockExclusive(&g_lock);
+    g->marks.PutAway(size[0], size[1], GetTickCount64());
     ReleaseSRWLockExclusive(&g_lock);
 }
 
 void Im2dQuads::Clear() {
     AcquireSRWLockExclusive(&g_lock);
-    for (auto& [name, m] : g->marks) m.moveMs = 0;
-    ++g->frame;
+    g->marks.Clear();
     ReleaseSRWLockExclusive(&g_lock);
 }
 

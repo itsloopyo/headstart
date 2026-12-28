@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -89,6 +90,29 @@ private:
     std::size_t next_ = 0, count_ = 0;
 };
 
+// One movie's place: the home the game gave it, and what was set here since.
+struct MoviePlace {
+    bool homed = false;
+    MovieRect home;
+    double perPixel = 0;
+    MovieRect set;  // the viewport last set here
+    MovieSetHistory sets;
+
+    enum class Read { Kept, NewHome, NotCentred };
+    // The viewport as it reads now, on a screen of `width` x `height` pixels. One that is neither the home nor set here is
+    // the game's own: a new home, or not a crosshair's.
+    Read See(const MovieRect& now, double width, double height) {
+        if (homed && now == home) set = now;  // the game may have put it back
+        if (homed && (now == home || sets.Holds(now))) return Read::Kept;
+        const double per = MovieUnitsPerPixel(now, width, height);
+        if (!(per > 0)) return Read::NotCentred;
+        *this = {true, now, per, now, {}};
+        return Read::NewHome;
+    }
+    // Whole, off the right of a screen `width` pixels across.
+    MovieRect Away(double width) const { return MovieMoved(home, perPixel, 1.5 * width, 0); }
+};
+
 class MovieMover {
 public:
     // Throws when UMG's projection functions are not loaded.
@@ -100,6 +124,10 @@ public:
 
     double DistanceCm() const { return reticle_.distanceCm; }
 
+    // Game thread, once a frame that shows a mark of ours instead: every crosshair movie with a home is off the screen until the next
+    // Update or Clear.
+    void PutAway(std::uintptr_t controller);
+
     // Puts every moved movie back on its home, for a frame that takes no pose.
     void Clear();
 
@@ -108,15 +136,13 @@ private:
     struct Movie {
         std::uintptr_t object = 0;
         std::int32_t index = -1;
-        bool homed = false;
-        Rect home;  // the viewport the game gave it
-        double perPixel = 0;
-        Rect set;   // the viewport last set here
-        MovieSetHistory sets;
+        MoviePlace place;
         Rect refusedAt;  // the last uncentred viewport named in the log
     };
 
     void Sweep();
+    // Finds the movies and their homes, and sets each to what `to` makes of its place on a screen of that size.
+    void PlaceAll(std::uintptr_t controller, const std::function<Rect(const MoviePlace&, double width, double height)>& to);
     bool ClassMatches(std::uintptr_t cls);
     // GetViewport and SetViewport, found off the first movie's own class.
     bool Bind(std::uintptr_t movie);

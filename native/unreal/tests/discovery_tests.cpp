@@ -3928,6 +3928,28 @@ void TestMovieReticle() {
     CHECK(!sets.Holds(MovieRect{312, 275, 166, 166}));
     sets.Reset();
     CHECK(!sets.Holds(MovieRect{556 - 19 * 10, 276, 166, 166}));
+
+    // In VR our mark in the world stands in for it: put away, the whole movie is off the screen, and neither that place
+    // read back nor an earlier one is taken for a home, so it comes back to where the game had it.
+    using Read = reticle::MoviePlace::Read;
+    for (const auto& [game, width, height] : {std::tuple{MovieRect{556, 276, 166, 166}, 1280.0, 720.0}, std::tuple{MovieRect{2310, 470, 500, 500}, 5120.0, 1440.0},
+                                              std::tuple{MovieRect{1670, 830, 500, 500}, 1280.0, 720.0}}) {
+        reticle::MoviePlace place;
+        CHECK(place.See(game, width, height) == Read::NewHome && place.home == game);
+        const MovieRect away = place.Away(width);
+        CHECK(away.x > width * place.perPixel && away.y == game.y && away.w == game.w && away.h == game.h);
+        place.set = away;
+        place.sets.Add(away);
+        CHECK(place.See(MovieRect{away.x - 1, away.y - 1, away.w, away.h}, width, height) == Read::Kept && place.home == game);
+        CHECK(place.Away(width) == away && place.set == away);
+        // Put back by the game while it is away: known for that, so it is set again.
+        CHECK(place.See(game, width, height) == Read::Kept && place.home == game && place.set != away);
+        CHECK(reticle::MovieMoved(place.home, place.perPixel, 0, 0) == game);
+        // The window resized meanwhile: the game's own place for it is the new home.
+        const MovieRect larger{game.x * 2, game.y * 2, game.w * 2, game.h * 2};
+        CHECK(place.See(larger, width * 2, height * 2) == Read::NewHome && place.home == larger);
+        CHECK(place.See(MovieRect{20, 20, 16, 16}, width, height) == Read::NotCentred);
+    }
 }
 
 // [reticle] hud: the HUD class whose canvas draws the crosshair texture.
@@ -5023,6 +5045,36 @@ void TestIm2dQuadIdiom() {
     CHECK(behind.valid && behind.dx > 1264 && behind.dy > 681);
     CHECK(!reticle::MoveOfQuads(at, std::nullopt, 1264, 681).valid);
     CHECK(!reticle::MoveOfQuads(at, rest, 0, 681).valid);
+
+    // In VR our mark in the world stands in for the crosshairs: put away, each is off the screen from its first quad on,
+    // and back as soon as they are placed again, are the game's, or nobody has put them away for a while.
+    reticle::QuadMarks marks;
+    const reticle::QuadMarks::Cover quarter{600, 320, 632, 340}, other{632, 340, 664, 360};
+    CHECK(!marks.Draw("scope", quarter, 1000).valid);
+    marks.PutAway(1264, 681, 1000);
+    for (const char* name : {"scope", "never seen before"}) {
+        const auto away = marks.Draw(name, quarter, 1100);
+        CHECK(away.valid && quarter[0] + away.dx > 1264 && quarter[1] + away.dy > 681);
+    }
+    CHECK(!marks.Draw("scope", quarter, 1000 + reticle::QuadMarks::kStaleMs + 1).valid);
+    marks.PutAway(1264, 681, 1100);
+    marks.Clear();
+    CHECK(!marks.Draw("scope", quarter, 1101).valid);
+    // Placed again: what the frame's quads cover together, the move, and then a frame of the game's own.
+    marks.PutAway(1264, 681, 1200);
+    marks.Draw("scope", quarter, 1201);
+    marks.Draw("scope", other, 1201);
+    const auto drawn = marks.Drawn();
+    CHECK(drawn.size() == 1 && drawn[0].first == "scope" && (drawn[0].second == reticle::QuadMarks::Cover{600, 320, 664, 360}));
+    CHECK(!marks.Draw("scope", quarter, 1202).valid);
+    marks.Move("scope", {-5, 3, true}, 1202);
+    const auto placed = marks.Draw("scope", quarter, 1203);
+    CHECK(placed.valid && placed.dx == -5 && placed.dy == 3);
+    CHECK(!marks.Draw("scope", quarter, 1203 + reticle::QuadMarks::kStaleMs).valid);
+    CHECK(marks.Drawn().size() == 1 && marks.Drawn().empty());
+    // A window with no size puts nothing away.
+    marks.PutAway(0, 0, 1300);
+    CHECK(!marks.Draw("scope", quarter, 1301).valid);
 
     // The clean ray through where a crosshair is drawn: the axis at the middle,
     // and off it as the clean view's FOV spreads it (tan 1 across, 1000 x 500).

@@ -1366,11 +1366,15 @@ void MakeReticleAway() {
 
 // The mark in the world stands in for the crosshair, which the panel with the HUD would show in its middle. The
 // mover takes it as far as the aim lies from the view's own axis, and with that axis given as far off to the right
-// the crosshair, and all the profile moves with it, goes off the left of the screen by three of its widths or more.
+// the crosshair, and all the profile moves with it, goes off the left of the screen by three of its widths or more. A
+// crosshair that is no widget is put off the screen by what moves it.
 void PutCrosshairAway(std::uintptr_t controller, const cu::FVector& location, const cu::FRotator& rotation) {
     constexpr double kFarDeg = 87;
     const PlacingCrosshair placing;
-    ClearDrawnCrosshairs();
+    if (g_screen) g_screen->Clear();
+    if (g_hudTexture) g_hudTexture->Clear();
+    if (g_im2d) g_im2d->PutAway(controller);
+    if (g_movie) g_movie->PutAway(controller);
     if (g_marker) g_marker->Hide();
     if (g_reticle) g_reticle->Release(0);
     if (!g_reticleAway) return;

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdio>
 #include <stdexcept>
+#include <utility>
 
 #include <cameraunlock/logging/file_log.h>
 
@@ -132,24 +133,43 @@ MovieMover::Rect MovieMover::Viewport(std::uintptr_t movie) const {
 }
 
 void MovieMover::Place(Movie& m, const Rect& r) {
-    if (r == m.set) return;
+    if (r == m.place.set) return;
     cu::ScriptFunction::Frame f(setViewport_);
     f.Set("X", r.x);
     f.Set("Y", r.y);
     f.Set("Width", r.w);
     f.Set("Height", r.h);
     f.Call(m.object);
-    m.set = r;
-    m.sets.Add(r);
+    m.place.set = r;
+    m.place.sets.Add(r);
 }
 
 void MovieMover::Clear() {
     if (!bound_) return;
     for (Movie& m : movies_)
-        if (m.homed && cu::Live(d_.objects, m.object, m.index)) Place(m, m.home);
+        if (m.place.homed && cu::Live(d_.objects, m.object, m.index)) Place(m, m.place.home);
 }
 
 void MovieMover::Update(std::uintptr_t controller, const cu::FVector& aim) {
+    bool projected = false;
+    PlaceAll(controller, [&](const MoviePlace& p, double width, double height) {
+        // An aim the head has turned out of view holds the mark at the frame's edge.
+        if (const auto at = std::exchange(projected, true) ? std::nullopt : screen_.Project(controller, aim)) {
+            const double halfW = width / 2, halfH = height / 2;
+            const double x = (*at)[0] - halfW;
+            const double y = (*at)[1] - halfH;
+            lastX_ = x < -halfW ? -halfW : x > halfW ? halfW : x;
+            lastY_ = y < -halfH ? -halfH : y > halfH ? halfH : y;
+        }
+        return MovieMoved(p.home, p.perPixel, lastX_, lastY_);
+    });
+}
+
+void MovieMover::PutAway(std::uintptr_t controller) {
+    PlaceAll(controller, [](const MoviePlace& p, double width, double) { return p.Away(width); });
+}
+
+void MovieMover::PlaceAll(std::uintptr_t controller, const std::function<Rect(const MoviePlace&, double, double)>& to) {
     if (bindFailed_) return;
     Sweep();
     for (const Movie& m : movies_)
@@ -161,44 +181,30 @@ void MovieMover::Update(std::uintptr_t controller, const cu::FVector& aim) {
     const double width = size[0], height = size[1];
     if (!(width > 0 && height > 0)) return;
 
-    // An aim the head has turned out of view holds the mark at the frame's edge.
-    if (const auto at = screen_.Project(controller, aim)) {
-        const double halfW = width / 2, halfH = height / 2;
-        const double x = (*at)[0] - halfW;
-        const double y = (*at)[1] - halfH;
-        lastX_ = x < -halfW ? -halfW : x > halfW ? halfW : x;
-        lastY_ = y < -halfH ? -halfH : y > halfH ? halfH : y;
-    }
-
     for (Movie& m : movies_) {
         if (!cu::Live(d_.objects, m.object, m.index)) continue;
         const Rect now = Viewport(m.object);
         if (!(now.w > 0 && now.h > 0)) continue;
-        if (!m.homed || (now != m.home && !m.sets.Holds(now))) {
-            // The game placed it: a new home.
-            const double per = MovieUnitsPerPixel(now, width, height);
-            if (!(per > 0)) {
-                if (now != m.refusedAt)
-                    log::Line("reticle: %s's viewport is %d,%d %dx%d on a %.0fx%.0f screen, not centred, so it is not moved",
-                              d_.objects.Name(m.object).c_str(), now.x, now.y, now.w, now.h, width, height);
-                // One this moved, read back past what the history holds, goes
-                // home rather than stay where the head last put it.
-                if (m.homed) Place(m, m.home);
-                m.refusedAt = now;
-                m.homed = false;
-                m.sets.Reset();
-                continue;
-            }
-            if (!m.homed || now != m.home)
-                log::Line("reticle: %s's viewport is %d,%d %dx%d on a %.0fx%.0f screen, %.4f of its units a pixel",
-                          d_.objects.Name(m.object).c_str(), now.x, now.y, now.w, now.h, width, height, per);
-            m.home = now;
-            m.perPixel = per;
-            m.homed = true;
-            m.set = now;
-            m.sets.Reset();
+        const Rect before = m.place.home;
+        const bool homed = m.place.homed;
+        switch (m.place.See(now, width, height)) {
+        case MoviePlace::Read::Kept: break;
+        case MoviePlace::Read::NotCentred:
+            if (now != m.refusedAt)
+                log::Line("reticle: %s's viewport is %d,%d %dx%d on a %.0fx%.0f screen, not centred, so it is not moved",
+                          d_.objects.Name(m.object).c_str(), now.x, now.y, now.w, now.h, width, height);
+            // One this moved, read back past what the history holds, goes
+            // home rather than stay where the head last put it.
+            if (homed) Place(m, before);
+            m.refusedAt = now;
+            m.place = {};
+            continue;
+        case MoviePlace::Read::NewHome:
+            log::Line("reticle: %s's viewport is %d,%d %dx%d on a %.0fx%.0f screen, %.4f of its units a pixel",
+                      d_.objects.Name(m.object).c_str(), now.x, now.y, now.w, now.h, width, height, m.place.perPixel);
+            break;
         }
-        Place(m, MovieMoved(m.home, m.perPixel, lastX_, lastY_));
+        Place(m, to(m.place, width, height));
     }
 }
 
