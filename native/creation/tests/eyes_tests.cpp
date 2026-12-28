@@ -313,16 +313,27 @@ void TestTheGameDrawsAtTheHeadsetsSize() {
     CHECK(g_toldWidth == static_cast<UINT>(desktop.right));
     CHECK(swap.methods == swap.own.data() && renderer.window[0] == 640 && renderer.window[1] == 480);
     CHECK(frame() == 5 && swap.resizes == 1 && g_drawnAt[0] == 2064);
+    // Two sizes that take turns are not followed, and one that lasts is.
+    for (int i = 0; i < 300; ++i) {
+        screen.Want(i % 2 ? 2064 : 2112, i % 2 ? 2208 : 2304);
+        frame();
+    }
+    CHECK(swap.resizes == 1 && g_drawnAt[0] == 2064);
+    for (int i = 0; i < 90; ++i) {
+        screen.Want(2112, 2304);
+        frame();
+    }
+    CHECK(swap.resizes == 2 && g_drawnAt[0] == 2112);
     screen.Want(0, 0);
-    CHECK(frame() == 5 && swap.resizes == 2 && swap.width == 640 && g_drawnAt[0] == 640 && !screen.Changed());
-    CHECK(frame() == 5 && swap.resizes == 2 && g_toldWidth == 640);
+    CHECK(frame() == 5 && swap.resizes == 3 && swap.width == 640 && g_drawnAt[0] == 640 && !screen.Changed());
+    CHECK(frame() == 5 && swap.resizes == 3 && g_toldWidth == 640);
 
     // Refused, it is not asked again and the game keeps drawing at the size it has.
     swap.refuses = true;
     screen.Want(4000, 4000);
-    CHECK(frame() == 5 && swap.resizes == 3 && swap.width == 640 && g_drawnAt[0] == 640 && !screen.Changed());
+    CHECK(frame() == 5 && swap.resizes == 4 && swap.width == 640 && g_drawnAt[0] == 640 && !screen.Changed());
     screen.Want(4000, 4000);
-    CHECK(frame() == 5 && swap.resizes == 3 && g_drawnAt[0] == 640);
+    CHECK(frame() == 5 && swap.resizes == 4 && g_drawnAt[0] == 640);
 }
 
 }  // namespace

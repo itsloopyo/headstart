@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <utility>
 
 #include <cameraunlock/logging/file_log.h>
 
@@ -80,6 +81,13 @@ bool Screen::Has(void* renderer, const ID3D11Texture2D* buffer, UINT width, UINT
     if (!swap || FAILED(swap->GetBuffer(0, IID_PPV_ARGS(&now)))) return false;
     now->GetDesc(&desc);
     return now.Get() == buffer && desc.Width == width && desc.Height == height;
+}
+
+void Screen::Want(UINT width, UINT height) {
+    constexpr int kSteadyFrames = 60;
+    const Size size = Size{width, height} == refused_ ? Size{} : Size{width, height};
+    if (size == want_ || size != std::exchange(next_, size)) asked_ = 0;
+    if (size != want_ && (want_ == Size{} || size == Size{} || ++asked_ >= kSteadyFrames)) want_ = size;
 }
 
 std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original) {

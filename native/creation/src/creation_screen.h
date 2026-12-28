@@ -27,8 +27,9 @@ public:
     Screen(const code::ScreenSize& found, std::uintptr_t base)
         : found_(found), resize_(reinterpret_cast<ResizeFn>(base + found.resize)), size_(reinterpret_cast<std::uint32_t*>(base + found.size)) {}
 
-    // 0 for the window's own size. It is so from the next frame on.
-    void Want(UINT width, UINT height) { want_ = Size{width, height} == refused_ ? Size{} : Size{width, height}; }
+    // Once a frame: the size asked for, 0 for the window's own. A headset's first size and the way back are so from the next
+    // frame on. Another in between has to be asked for a while, as the engine makes every picture it draws into anew.
+    void Want(UINT width, UINT height);
     // What the engine does first in a frame that it draws, with `original` its own.
     std::uintptr_t FrameStarts(void* renderer, int window, FrameFn original);
     // Whether `buffer` is what the renderer draws on now, and still of this size. `buffer` is only compared.
@@ -44,7 +45,8 @@ private:
     const code::ScreenSize found_;
     const ResizeFn resize_;
     std::uint32_t* const size_;
-    Size want_{}, have_{};
+    Size want_{}, have_{}, next_{};
+    int asked_ = 0;  // for next_, in frames in a row
     Size refused_{};  // Direct3D would not have a back buffer of this one
     std::atomic<bool> changed_{false};
 };
