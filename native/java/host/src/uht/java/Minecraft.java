@@ -417,7 +417,7 @@ final class Minecraft implements Host.Module {
         if (mcPlayer == null) return false;
         if (stands) {
             // The headset has a mark of its own on what is aimed at (aimMark).
-            crosshairShown = !lastDetached;
+            crosshairShown = !lastDetached && drawn.hasCrosshair();
             return true;
         }
         double[] aim = aim(mcPlayer);

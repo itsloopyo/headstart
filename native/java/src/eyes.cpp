@@ -42,10 +42,7 @@ std::array<int, 4> PartFor(const vr::Edges& lens, const stereo::VkPicture& eye, 
 }  // namespace
 
 Eyes::Eyes(std::wstring settingsFile)
-    : presenter_(std::move(settingsFile), {false, false}, [](IDXGISwapChain* swap) { return swap->Present(0, 0); }) {
-    // The game's window shows nothing of Direct3D's, so there is no Present to hook.
-    view::StartAimMarker(view::Renderer::Other, "Vulkan");
-}
+    : presenter_(std::move(settingsFile), {false, false}, [](IDXGISwapChain* swap) { return swap->Present(0, 0); }) {}
 
 Eyes::~Eyes() = default;
 
@@ -145,6 +142,8 @@ std::optional<stereo::BridgeVk::Work> Eyes::Take(const stereo::VkGame& game, con
         // MinHook is what the mouse pointer is kept off a 3D screen with.
         cameraunlock::hooks::InitializeHooksOrThrow();
         bridge_ = std::make_unique<stereo::BridgeVk>(game);
+        // The game's window shows nothing of Direct3D's, so there is no Present to hook.
+        view::StartAimMarker(view::Renderer::Other, "Vulkan");
         holds_ = true;
         log::Line("3d: the game draws with Vulkan, %d x %d; its pictures go through Direct3D 11", pictures.window.width, pictures.window.height);
     }
