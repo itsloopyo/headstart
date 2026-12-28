@@ -82,3 +82,9 @@ toggle = "End, Shift+Alt+J"
 cycle_tracking_mode = "PageUp, Shift+Alt+K"
 yaw_mode = "PageDown, Shift+Alt+H"
 aim_mode = "Insert, Shift+Alt+T"
+
+# In VR the suit zoom (m_bZooming, which the client is sent beside m_bFlashlightEnabled)
+# magnifies inside a round glass, and the world round it stays as it is. The .357's
+# sights are no scope.
+[vr]
+glass = ["local.m_bZooming"]
