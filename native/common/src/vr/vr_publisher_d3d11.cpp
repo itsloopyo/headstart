@@ -193,6 +193,7 @@ bool PublisherD3D11::Show(const Drawn& drawn, const std::optional<stereo::Pointe
         ID3D11ShaderResourceView* const none = nullptr;
         c->PSSetShaderResources(0, 1, &none);
         c->PSSetShaderResources(3, 1, &none);
+        c->PSSetShaderResources(4, 1, &none);
     }
     if (!free) return false;
     Slot& slot = slots_[*free];
