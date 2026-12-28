@@ -27,6 +27,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use openxr::Entry;
+use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
 
 use crate::picture::{Block, Mapped, Unread};
 use crate::screen::Log;
@@ -246,7 +247,15 @@ impl Vr {
         let shared = Arc::new(Shared { games: Mutex::new(games), notices: Mutex::default(), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
-            std::thread::Builder::new().name("vr".into()).spawn(move || run(&mut Keeper::new(shared, log, patience), runtime))?
+            std::thread::Builder::new().name("vr".into()).spawn(move || {
+                // It is asleep for nearly all of the headset's frame, and has to be on time after that beside a game that
+                // keeps every core busy.
+                // SAFETY: this thread's own handle.
+                if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) } == 0 {
+                    log(&format!("vr: its thread has no priority over the game's: {}", std::io::Error::last_os_error()));
+                }
+                run(&mut Keeper::new(shared, log, patience), runtime);
+            })?
         };
         Ok(Vr { shared, answers: patience.answers, thread: Some(thread) })
     }

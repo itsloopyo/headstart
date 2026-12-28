@@ -44,6 +44,18 @@ const STILL: i64 = 2_000_000_000;
 const AGAIN: i64 = 1_000_000_000;
 /// How often a picture is looked at again for being the newest before it is left for the next frame.
 const HOLD_TRIES: usize = 8;
+/// How much of the headset's frame a picture that is not there yet is waited for: one part in this many. A game at the
+/// headset's rate whose pictures take about a whole frame, or two, has them done close to the moment they are looked for.
+/// Without the wait, one that comes just too late has the last shown twice, and is thrown away for the one after it. With it, one
+/// that comes in this time is shown at once, and one that comes later is shown in the next frame, as are all after it until one is
+/// early. So what a game wavers by, short of this, does not take it to and fro between the two.
+const AWAITED: u32 = 3;
+/// No headset's frame is longer, whatever its runtime says.
+const LONGEST_FRAME: i64 = 50_000_000;
+/// How often it is looked for meanwhile.
+const AWAIT_EVERY: Duration = Duration::from_micros(250);
+/// A game that has shown nothing new for this many of the headset's frames is not waited for.
+const KEEPS_UP: i64 = 3;
 const STEREO: ViewConfigurationType = ViewConfigurationType::PRIMARY_STEREO;
 
 /// Why there is no session, or none any more.
@@ -175,6 +187,18 @@ impl Chain {
     fn metres(&self, width: f32, across: u32) -> Extent2Df {
         Extent2Df { width, height: width * self.size.1 as f32 / across as f32 }
     }
+}
+
+/// A frame of the headset's.
+struct Begun {
+    /// When the runtime let HeadStart go on with it, by the PC's clock.
+    at: Instant,
+    /// When it will be seen.
+    now: Time,
+    /// From one to the next, in nanoseconds.
+    period: i64,
+    /// The runtime wants a picture in it.
+    wanted: bool,
 }
 
 /// A View a game was given.
@@ -392,7 +416,7 @@ impl<'a> Session<'a> {
             while self.running && Instant::now() < until {
                 self.hear()?;
                 if self.running {
-                    let (now, _) = self.begin()?;
+                    let Begun { now, .. } = self.begin()?;
                     self.stream.end(now, self.blend, &[]).map_err(ended("xrEndFrame"))?;
                 }
             }
@@ -446,12 +470,12 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// Waits for the headset's next frame and begins it. Answers when it will be seen, and whether
-    /// the runtime wants a picture in it.
-    fn begin(&mut self) -> Result<(Time, bool), Ended> {
+    /// Waits for the headset's next frame and begins it.
+    fn begin(&mut self) -> Result<Begun, Ended> {
         let frame = self.waiter.wait().map_err(ended("xrWaitFrame"))?;
+        let at = Instant::now();
         self.stream.begin().map_err(ended("xrBeginFrame"))?;
-        Ok((frame.predicted_display_time, frame.should_render))
+        Ok(Begun { at, now: frame.predicted_display_time, period: frame.predicted_display_period.as_nanos().clamp(0, LONGEST_FRAME), wanted: frame.should_render })
     }
 
     fn visible(&self) -> bool {
@@ -481,14 +505,21 @@ impl<'a> Session<'a> {
     }
 
     fn frame(&mut self) -> Result<(), Ended> {
-        let (now, wanted) = self.begin()?;
+        let Begun { at, now, period, wanted } = self.begin()?;
         // Asked for only now, so that what was asked while the runtime waited is in this frame.
         let games = self.keeper.asked();
         self.follow_moves(now);
         self.look(now)?;
         self.watch(wanted);
         self.tell(&games);
-        let newest = self.newest(now, &games);
+        let mut newest = self.newest(now, &games);
+        if wanted && self.located {
+            let until = at + Duration::from_nanos(period as u64) / AWAITED;
+            while self.is_to_come(now, period, newest)? && Instant::now() < until {
+                std::thread::sleep(AWAIT_EVERY);
+                newest = self.newest(now, &games);
+            }
+        }
         if let Some((pid, newest)) = newest.filter(|_| wanted && self.located) {
             self.take(now, pid, newest)?;
         }
@@ -624,6 +655,15 @@ impl<'a> Session<'a> {
             self.refused = unread.map(State::unread);
         }
         newest
+    }
+
+    /// The game shown keeps up with the headset, and has no picture yet that can be taken for this frame.
+    fn is_to_come(&mut self, now: Time, period: i64, newest: Option<(u32, Shared)>) -> Result<bool, Ended> {
+        let (Some(shown), Some((pid, newest))) = (&self.shown, newest) else { return Ok(false) };
+        if shown.pid != pid || now.as_nanos() - self.seen[&pid].moved.as_nanos() > KEEPS_UP * period {
+            return Ok(false);
+        }
+        Ok(shown.frames == newest.both.frames || !self.gpu.copies_done().map_err(Ended::Lost)?)
     }
 
     fn unshow(&mut self) {

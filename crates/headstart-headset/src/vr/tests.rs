@@ -657,6 +657,69 @@ fn a_centre_moved_no_one_knows_where_and_told_of_late_leaves_no_older_picture_up
     rig.end();
 }
 
+/// How many of `frames` of the headset's have a new picture of a game that makes one for each, done `takes` frames of the
+/// headset after it was told where the head is, give or take half of `wavers`.
+fn new_ones_shown(frames: usize, takes: f64, wavers: f64) -> usize {
+    // Slower than any headset's, so that a busy PC's own lateness is small beside it.
+    const FRAME: Duration = Duration::from_millis(40);
+    let mut rig = Rig::with(|s| (s.period, s.looks) = (FRAME.as_nanos() as i64, false));
+    let mut last = rig.look(Posef::IDENTITY).id;
+    rig.draw(last);
+    rig.headset.frame();
+    let start = Instant::now() + FRAME;
+    let mut on_the_way = std::collections::VecDeque::<(Instant, u64)>::new();
+    let (mut held, mut new) = (rig.game.held(), 0);
+    for i in 0..frames + 5 {
+        let next = start + FRAME * i as u32;
+        while let Some((at, id)) = on_the_way.front().copied().filter(|(at, _)| *at < next) {
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            rig.draw(id);
+            on_the_way.pop_front();
+        }
+        std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        let now = rig.game.held();
+        // The first few are from before the game keeps time.
+        new += usize::from(now != held && i >= 5);
+        held = now;
+        rig.headset.go();
+        until("the game is told of the frame", || rig.game.view().is_some_and(|v| v.id != last));
+        last = rig.view().id;
+        // Spread evenly, and never twice alike.
+        let wavers = wavers * ((i as f64 * 0.618_034).fract() - 0.5);
+        on_the_way.push_back((next + FRAME.mul_f64(takes + wavers), last));
+    }
+    rig.end();
+    new
+}
+
+/// At 90 Hz: 11.1 ms, 14 ms, 14.8 ms and 22.2 ms, which waver by 3 ms. The first and the last are done about when they are looked
+/// for. A look that always came a third of a frame later would only move the trouble to the third.
+#[test]
+fn a_game_whose_pictures_are_done_about_when_they_are_looked_for_has_each_shown_once() {
+    for takes in [1.0, 1.26, 1.33, 2.0] {
+        // A PC that stands still for a moment is no fault of this.
+        let shown: Vec<usize> = std::iter::repeat_with(|| new_ones_shown(100, takes, 0.27)).take(3).take_while(|n| *n < 98).collect();
+        assert!(shown.len() < 3, "of 100 frames, with pictures that take {takes}: {shown:?}");
+    }
+}
+
+#[test]
+fn a_game_that_stands_still_does_not_hold_the_headsets_frames_up() {
+    let mut rig = Rig::with(|s| s.period = 45_000_000);
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+    let took = || {
+        let from = Instant::now();
+        rig.headset.frame();
+        from.elapsed()
+    };
+    assert!(took() >= Duration::from_millis(15), "its next picture may be about to come");
+    let later: Vec<Duration> = (0..8).map(|_| took()).collect();
+    assert!(later[3..].iter().min().unwrap() < &Duration::from_millis(15), "{later:?}");
+    rig.end();
+}
+
 #[test]
 fn each_state_of_the_session_is_followed_in_its_order() {
     let mut rig = Rig::with(|s| s.by_itself = false);
