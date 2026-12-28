@@ -17,6 +17,7 @@
 
 #include <cameraunlock/re_engine/scene.h>
 
+#include "eye_pair12.h"
 #include "eyes_math.h"
 #include "rt/rt.h"
 #include "stereo/stereo_presenter.h"
@@ -28,8 +29,8 @@
 // The engine draws a camera's picture through the via.render.RenderOutput beside it, which keeps one scene layer with
 // all of its passes, targets and history. For the right eye there is a second RenderOutput, on an object of ours, that is
 // taken for one beside the game's own camera while the stage that draws runs: so it has the same lens, post effects and
-// scene, and a layer of its own. Both draw into one picture, the left eye into its left half and the right eye into its
-// right half. A third RenderOutput draws no scene and only the HUD, into the back buffer, where SplitD3D12 takes it.
+// scene, and a layer of its own. Each eye has a render texture, as the engine draws over all of
+// one whatever part of it an output is given, and EyePair12 puts the two side by side. A third RenderOutput draws no scene and only the HUD, into the back buffer, where SplitD3D12 takes it.
 //
 // What tells the eyes apart is the layer: the two functions a layer has its camera's view and projection from are
 // hooked, and answer for the eye whose layer asks.
@@ -112,7 +113,7 @@ private:
     void CheckPlaces(void* ctx, void* output);
     void* MakeTexture();
     void Load(void* texture, int width, int height);
-    ID3D12Resource* TargetPicture(int width, int height) const;
+    ID3D12Resource* PictureOf(int eye) const;
     void* LayerOf(void* output) const;
     void* OutputOf(void* ctx, void* object);
     std::vector<void*> Children(void* layer) const;
@@ -146,12 +147,14 @@ private:
 
     Extra right_{L"HeadStart right eye"}, hud_{L"HeadStart HUD"};
     bool placesChecked_ = false;
-    // The render texture both eyes are drawn into. Kept for as long as the process runs.
-    void* target_ = nullptr;
+    // The render textures the eyes are drawn into. Kept for as long as the process runs.
+    std::array<void*, 2> targets_{};
     // The game's own scene layer, while its table is ours.
     void* left_ = nullptr;
     int width_ = 0, height_ = 0;
-    ID3D12Resource* watched_ = nullptr;
+    // Their Direct3D 12 textures, which the presenting thread reads.
+    std::array<std::atomic<ID3D12Resource*>, 2> pictures_{};
+    EyePair12 pair_;
     bool composes_ = false;
     bool drawing_ = false;
     int slot_ = 0;

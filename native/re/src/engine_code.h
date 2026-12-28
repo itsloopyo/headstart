@@ -24,4 +24,8 @@ struct RenderTextures {
 };
 RenderTextures FindRenderTextures();
 
+// The engine's function that answers the nearest layer of `type` above a render layer, null where there is none. `type`
+// is what the layer's own table of functions answers. Throws where not exactly one is found.
+std::uintptr_t FindLayerAbove(const void* type);
+
 }  // namespace uht::re::code

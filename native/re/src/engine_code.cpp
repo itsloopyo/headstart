@@ -161,4 +161,24 @@ RenderTextures FindRenderTextures() {
     return *found;
 }
 
+std::uintptr_t FindLayerAbove(const void* type) {
+    std::optional<std::uintptr_t> found;
+    // It starts at the layer's own parent (mov rbx, [rcx + 40h]) and stops at none.
+    for (const std::uintptr_t at : rt::ScanAll("48 89 5C 24 08 57 48 83 EC 20 48 8B 59 40 48 85 DB 74")) {
+        std::uint8_t code[64] = {};
+        if (!rt::SafeRead(at, code, sizeof code)) continue;
+        for (std::size_t i = 19; i + 10 <= sizeof code; ++i) {
+            // mov rdi, [rip + type]; call [rax + 18h], which answers the parent's type.
+            if (code[i] != 0x48 || code[i + 1] != 0x8B || code[i + 2] != 0x3D || code[i + 7] != 0xFF || code[i + 8] != 0x50 || code[i + 9] != 0x18) continue;
+            const std::optional<const void*> looksFor = rt::Read<const void*>(rt::RipTarget(at + i + 3));
+            if (!looksFor || *looksFor != type) break;
+            if (found) throw std::runtime_error("more than one function answers the scene layer above a render layer");
+            found = at;
+            break;
+        }
+    }
+    if (!found) throw std::runtime_error("the function that answers the scene layer above a render layer was not found");
+    return *found;
+}
+
 }  // namespace uht::re::code

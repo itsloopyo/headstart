@@ -17,6 +17,7 @@
 #include "aim_marker_overlay.h"
 #include "engine_code.h"
 #include "feature_log.h"
+#include "layer_turns.h"
 #include "paths.h"
 
 namespace uht::re {
@@ -26,10 +27,10 @@ namespace log = cameraunlock::logging;
 using Microsoft::WRL::ComPtr;
 
 // A layer is a managed object, whose first word is its class's table: the type, then its functions.
-constexpr int kDestroySlot = 6, kResizeSlot = 8, kEnabledSlot = 9, kSetupSlot = 14, kUpdateSlot = 15;
+constexpr int kTypeSlot = 3, kDestroySlot = 6, kResizeSlot = 8, kEnabledSlot = 9, kSetupSlot = 14, kUpdateSlot = 15;
 constexpr int kSlots = 16;
 // A layer's list of its children, and how many.
-constexpr std::size_t kChildren = 0x48, kChildCount = 0x50;
+constexpr std::size_t kParent = 0x40, kChildren = 0x48, kChildCount = 0x50;
 // Where a RenderOutput of type database 70 keeps what the stage reads (Resident Evil 7, whose code that fills in a scene
 // layer from it was read). What the setters write is checked against these before they are used.
 constexpr std::size_t kObject = 0x10, kRegion = 0x48, kTarget = 0xb0, kLayers = 0xb8, kLayerCount = 0xc0;
@@ -40,6 +41,10 @@ struct Span {
 };
 constexpr Span kSettings[] = {{0x30, 0x18}, {0x58, 7}, {0x60, 2}, {0x64, 8}, {0x90, 0x10}, {0xa4, 4}, {0xac, 4}};
 constexpr std::size_t kOutputBytes = 0xd0;
+// A camera's turn on the screen, of which the engine takes the highest for its main camera (exe+242f8e0 in Resident Evil
+// 7). The stage writes it: twice the count of frames for a camera that is drawn on the screen, and -1 for another.
+constexpr std::size_t kTurn = 0x48;
+constexpr std::int32_t kTurnOfAFrame = 2;
 // Where a resource counts who holds it, and says that it is loaded.
 constexpr std::size_t kResourceHolders = 0x28, kResourceLoaded = 0x39;
 // The engine cannot make the targets of a scene whose picture is so small that its smallest copies have no pixels.
@@ -79,8 +84,9 @@ Table* TableOf(void* layer) {
     return nullptr;
 }
 
-// The eye whose layer this thread is working on: 1 and 2.
+// The eye whose layer this thread is working on: 1 and 2, and 0 for the HUD's.
 thread_local int t_eye = 0;
+LayerTurns g_turns;
 std::atomic<int> g_seen[3];
 
 struct Frame {
@@ -89,6 +95,27 @@ struct Frame {
     std::optional<vr::Edges> edges[2];
 };
 Frame g_frame;
+
+// The layer that draws only the HUD has no scene above it, and the engine asks for one to choose how to steady what it
+// draws. The left eye's is answered.
+std::atomic<void*> g_hudOutput{nullptr}, g_hudScene{nullptr};
+void* (*g_sceneAbove)(void* layer) = nullptr;
+
+void* OnSceneAbove(void* layer) {
+    if (void* const scene = g_sceneAbove(layer)) return scene;
+    const auto output = static_cast<std::uint8_t*>(g_hudOutput.load(std::memory_order_acquire));
+    if (!output) return nullptr;
+    // Asked of the output each time: the engine makes its layer and draws with it within one frame.
+    std::uint32_t count = 0;
+    void* const* list = nullptr;
+    std::memcpy(&count, output + kLayerCount, sizeof count);
+    std::memcpy(&list, output + kLayers, sizeof list);
+    if (!count || !list) return nullptr;
+    void* const hud = *list;
+    for (void* at = layer; at; at = *reinterpret_cast<void**>(static_cast<std::uint8_t*>(at) + kParent))
+        if (at == hud) return g_hudScene.load(std::memory_order_acquire);
+    return nullptr;
+}
 
 ReadFn g_view = nullptr, g_projection = nullptr;
 
@@ -108,6 +135,7 @@ template <int Slot>
 void* OnLayer(void* self, void* a, void* b, void* c) {
     Table* const t = reinterpret_cast<Table*>(*static_cast<std::uint8_t**>(self) - Table::kBefore - offsetof(Table, bytes));
     if (Slot == kUpdateSlot && t->scene) g_seen[t->eye].fetch_add(1, std::memory_order_relaxed);
+    const LayerTurns::Turn turn(g_turns, t->eye);
     const int before = std::exchange(t_eye, t->eye);
     void* const answer = t->original[Slot](self, a, b, c);
     t_eye = before;
@@ -305,7 +333,7 @@ void* TwoEyes::LayerOf(void* output) const {
 
 void TwoEyes::Wrap(void* layer, int eye) {
     void* const now = *static_cast<void**>(layer);
-    const bool off = rt::Scene::IsA(layer, overlayLayer_);
+    const bool off = eye && rt::Scene::IsA(layer, overlayLayer_);
     const Table* const has = TableOf(layer);
     if (!has || has->eye != eye) {
         void* const was = has ? has->was : now;
@@ -357,8 +385,8 @@ void TwoEyes::Load(void* texture, int width, int height) {
     static_cast<std::uint8_t*>(texture)[kResourceLoaded] = 1;
 }
 
-ID3D12Resource* TwoEyes::TargetPicture(int width, int height) const {
-    return PictureIn(reinterpret_cast<std::uintptr_t>(target_), static_cast<UINT64>(width) * 2, static_cast<UINT>(height), 0);
+ID3D12Resource* TwoEyes::PictureOf(int eye) const {
+    return PictureIn(reinterpret_cast<std::uintptr_t>(targets_[eye]), static_cast<UINT64>(width_), static_cast<UINT>(height_), 0);
 }
 
 bool TwoEyes::Make(void* ctx, Extra& extra, bool hudOnly) {
@@ -403,12 +431,15 @@ void TwoEyes::HookCamera(void* layer) {
     const auto update = reinterpret_cast<std::uintptr_t>((*static_cast<void***>(layer))[kUpdateSlot]);
     void* const view = Source("get_ViewMatrix", "get_ProjectionMatrix", update);
     void* const projection = Source("get_ProjectionMatrix", "get_ViewMatrix", update);
+    const auto typeOf = reinterpret_cast<const void* (*)(void*)>((*static_cast<void***>(layer))[kTypeSlot]);
+    void* const above = reinterpret_cast<void*>(code::FindLayerAbove(typeOf(layer)));
     if (MH_CreateHook(view, reinterpret_cast<void*>(&OnView), reinterpret_cast<void**>(&g_view)) != MH_OK ||
         MH_CreateHook(projection, reinterpret_cast<void*>(&OnProjection), reinterpret_cast<void**>(&g_projection)) != MH_OK ||
+        MH_CreateHook(above, reinterpret_cast<void*>(&OnSceneAbove), reinterpret_cast<void**>(&g_sceneAbove)) != MH_OK || MH_QueueEnableHook(above) != MH_OK ||
         MH_QueueEnableHook(view) != MH_OK || MH_QueueEnableHook(projection) != MH_OK || MH_ApplyQueued() != MH_OK)
-        throw std::runtime_error("the functions a scene layer has its camera's view and projection from could not be hooked");
+        throw std::runtime_error("the functions a scene layer has its camera's view and projection from, or the one that answers the scene above a layer, could not be hooked");
     const auto from = [](void* f) { return static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(f) - rt::Game().base); };
-    log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx", from(view), from(projection));
+    log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx, and the scene above a layer is answered at exe+%llx", from(view), from(projection), from(above));
 }
 
 bool TwoEyes::Prepare(const Shot& shot, void* layer, int width, int height) {
@@ -418,20 +449,26 @@ bool TwoEyes::Prepare(const Shot& shot, void* layer, int width, int height) {
     if (!renderer) return false;
     if (*renderer != view::Renderer::D3D12) throw std::runtime_error("the game draws with something other than Direct3D 12");
     HookCamera(layer);
-    if (!target_) target_ = MakeTexture();
+    for (void*& t : targets_)
+        if (!t) t = MakeTexture();
     if (width != width_ || height != height_) {
         split_.Unwatch();
-        watched_ = nullptr;
+        split_.WatchAlso(nullptr);
+        pictures_[0] = pictures_[1] = nullptr;
         width_ = height_ = 0;
-        Load(target_, width * 2, height);
+        for (void* t : targets_) Load(t, width, height);
         width_ = width;
         height_ = height;
         log::Line("3d: a picture of %d x %d for each eye", width, height);
     }
-    if (!watched_) {
-        watched_ = TargetPicture(width, height);
-        if (!watched_) throw std::runtime_error("the Direct3D 12 texture of the render texture for both eyes was not found");
-        split_.Watch(watched_);
+    if (!pictures_[0]) {
+        ID3D12Resource* const left = PictureOf(0);
+        ID3D12Resource* const right = PictureOf(1);
+        if (!left || !right || left == right) throw std::runtime_error("the Direct3D 12 textures of the render textures for the two eyes were not found");
+        pictures_[1] = right;
+        pictures_[0] = left;
+        split_.Watch(left);
+        split_.WatchAlso(right);
     }
     return Make(shot.ctx, right_, false) && Make(shot.ctx, hud_, true) && split_.Ready();
 }
@@ -454,12 +491,14 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
     Write(right + kObject, &shot.object, sizeof(void*));
     Write(hud + kObject, &shot.object, sizeof(void*));
     for (const Span& s : kSettings) std::memcpy(right + s.at, main + s.at, s.size);
-    const float leftHalf[4] = {0, 0, 0.5f, 1}, rightHalf[4] = {0.5f, 0, 1, 1}, all[4] = {0, 0, 1, 1};
-    Write(right + kRegion, rightHalf, sizeof rightHalf);
-    Write(right + kTarget, &target_, sizeof target_);
+    const float all[4] = {0, 0, 1, 1};
+    Write(right + kRegion, all, sizeof all);
+    Write(right + kTarget, &targets_[1], sizeof(void*));
     Write(hud + kRegion, all, sizeof all);
     // Until the game's own layer leaves its HUD out, this one is kept off the screen.
-    Write(hud + kTarget, &target_, sizeof target_);
+    Write(hud + kTarget, &targets_[0], sizeof(void*));
+    g_hudScene.store(left, std::memory_order_release);
+    g_hudOutput.store(hud_.output, std::memory_order_release);
     void* const other = LayerOf(right_.output);
     // It has none until the stage has run once with it.
     if (!ready || !other || !LayerOf(hud_.output)) return false;
@@ -472,10 +511,21 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
     left_ = left;
     Wrap(left, 1);
     Wrap(other, 2);
+    Wrap(LayerOf(hud_.output), 0);
     void* const screen = nullptr;
-    Write(main + kRegion, leftHalf, sizeof leftHalf);
-    Write(main + kTarget, &target_, sizeof target_);
+    Write(main + kRegion, all, sizeof all);
+    Write(main + kTarget, &targets_[0], sizeof(void*));
     Write(hud + kTarget, &screen, sizeof screen);
+    // The stage gives a camera whose output has a target of its own no turn on the screen, and the engine then has no
+    // main camera in the next frame. It is left with what a frame on the screen gives it.
+    auto* const turn = static_cast<std::uint8_t*>(shot.camera) + kTurn;
+    std::int32_t is;
+    std::memcpy(&is, turn, sizeof is);
+    if (is > 0) {
+        is += kTurnOfAFrame;
+        std::memcpy(turn, &is, sizeof is);
+        Write(turn, &is, sizeof is);
+    }
     for (std::atomic<int>& s : g_seen) s.store(0, std::memory_order_relaxed);
     slot_ = slot;
     drawing_ = true;
@@ -528,6 +578,7 @@ bool TwoEyes::Inside(const Shot& shot) {
 void TwoEyes::Flat(void* ctx) {
     if (left_ && rt::Scene::Live(left_)) Unwrap(left_);
     left_ = nullptr;
+    g_hudOutput.store(nullptr, std::memory_order_release);
     Destroy(ctx, right_);
     Destroy(ctx, hud_);
 }
@@ -570,6 +621,14 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
     }
     try {
         frame = split_.Presenting(device, queue, screen);
+        const std::optional<D3D12_RESOURCE_STATES> rightState = split_.StateOfAlso();
+        ID3D12Resource* const right = pictures_[1];
+        if (frame && rightState && right) {
+            frame->eyes = pair_.Join(device, frame->drawnOn ? frame->drawnOn : queue, {frame->eyes, frame->eyesState}, {right, *rightState});
+            frame->eyesState = EyePair12::kState;
+        } else {
+            frame.reset();
+        }
         view::FollowD3D12(split_.Watches() ? &kFollow : nullptr);
     } catch (const std::exception& e) {
         Refuse(e.what());
@@ -598,7 +657,7 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
 #ifdef UHT_DEV_INPUT
 void TwoEyes::Say() {
     log::Line("dev: eyes: drawing slot %d, seen %d and %d, target %p of %d x %d, right %p with layer %p, hud %p with layer %p, ready %d, lost %s", slot_,
-              g_seen[1].load(), g_seen[2].load(), static_cast<void*>(watched_), width_, height_, right_.output, right_.output ? LayerOf(right_.output) : nullptr,
+              g_seen[1].load(), g_seen[2].load(), static_cast<void*>(pictures_[0].load()), width_, height_, right_.output, right_.output ? LayerOf(right_.output) : nullptr,
               hud_.output, hud_.output ? LayerOf(hud_.output) : nullptr, split_.Ready(), split_.Lost() ? split_.Lost() : "no");
 }
 #endif

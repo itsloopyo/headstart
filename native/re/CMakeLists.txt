@@ -52,13 +52,13 @@ target_link_libraries(uht_re_layouts PUBLIC cameraunlock_re_engine)
 
 add_library(UniversalHeadTracking.RE SHARED src/rt_main.cpp src/camera.cpp src/gate.cpp src/light.cpp src/arm.cpp src/head.cpp src/first_person.cpp src/player.cpp
     src/lean_trace.cpp src/sights.cpp src/ray_cast.cpp src/aim_trace.cpp src/hud.cpp src/field_chain.cpp src/pinned.cpp src/fps_controls.cpp src/fire_line.cpp
-    src/two_eyes.cpp src/engine_code.cpp)
+    src/two_eyes.cpp src/eye_pair12.cpp src/engine_code.cpp)
 target_link_libraries(UniversalHeadTracking.RE PRIVATE uht_re_layouts cameraunlock_re_engine_game uht_re_profile uht_common uht_common_stereo uht_common_marker cameraunlock cameraunlock_hooks minhook ws2_32)
 uht_backend_entry(UniversalHeadTracking.RE uht::re)
 # pinned.cpp and engine_code.cpp read the game's instructions with MinHook's hde64.
 target_include_directories(UniversalHeadTracking.RE PRIVATE ${CORE_DIR}/../vendor/minhook/src)
 if(UHT_RE_DEV_INPUT)
-    target_link_libraries(UniversalHeadTracking.RE PRIVATE uht_common_dev_input)
+    target_link_libraries(UniversalHeadTracking.RE PRIVATE uht_common_dev_input dbghelp)
     target_sources(UniversalHeadTracking.RE PRIVATE src/dev_console.cpp)
 endif()
 # The backend reads profiles/<exe>.toml from beside itself. The build folder is
@@ -69,9 +69,9 @@ add_custom_command(TARGET UniversalHeadTracking.RE POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.RE>/manifest.toml)
 
 add_executable(uht_re_tests tests/profile_tests.cpp tests/frame_tests.cpp tests/layout_tests.cpp tests/hidden_mesh_tests.cpp
-    tests/look_tests.cpp tests/eyes_tests.cpp tests/main.cpp)
+    tests/look_tests.cpp tests/eyes_tests.cpp tests/eye_pair_tests.cpp tests/layer_turns_tests.cpp src/eye_pair12.cpp tests/main.cpp)
 target_include_directories(uht_re_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
-target_link_libraries(uht_re_tests PRIVATE uht_re_profile uht_re_layouts)
+target_link_libraries(uht_re_tests PRIVATE uht_re_profile uht_re_layouts uht_common_stereo d3d12)
 target_compile_definitions(uht_re_tests PRIVATE UHT_RE_PROFILES=L"${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 uht_prerelease_profiles(uht_re_tests)
 add_test(NAME re COMMAND uht_re_tests)

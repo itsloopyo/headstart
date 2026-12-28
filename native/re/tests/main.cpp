@@ -9,6 +9,8 @@ void RunLayoutTests();
 void RunHiddenMeshTests();
 void RunLookTests();
 void RunEyesTests();
+void RunEyePairTests();
+void RunLayerTurnsTests();
 
 int main() {
     uht::test::Run("RunProfileTests", [] { RunProfileTests(); });
@@ -17,5 +19,7 @@ int main() {
     uht::test::Run("RunHiddenMeshTests", [] { RunHiddenMeshTests(); });
     uht::test::Run("RunLookTests", [] { RunLookTests(); });
     uht::test::Run("RunEyesTests", [] { RunEyesTests(); });
+    uht::test::Run("RunEyePairTests", [] { RunEyePairTests(); });
+    uht::test::Run("RunLayerTurnsTests", [] { RunLayerTurnsTests(); });
     return uht::test::Tally();
 }
