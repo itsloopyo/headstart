@@ -16,7 +16,7 @@
 
 #include "profile_shared.h"
 #include "ue_path.h"
-#include "vr/vr_glass.h"
+#include "vr/glass_profile.h"
 
 // A game's profile for the Unreal backend: the shared sections (native/common
 // profile.h) with paths read through reflection, plus what only Unreal has.
@@ -514,7 +514,7 @@ struct Stereo {
 };
 
 // [vr] (UE4 and UE5): the player inside the game with a VR headset on.
-struct Vr {
+struct Vr : BasicGlass<ue::Path> {
     // How many of the game's metres, 100 of the engine's units each, the player's own metre makes.
     double scale = 1;
     // Entries of [reticle] widget and name: those that are the crosshair alone, which a mark in the world takes the
@@ -536,13 +536,6 @@ struct Vr {
     // How wide a ring goes round the mark that takes the crosshair's place, in degrees; 0 for none.
     double aimRingDeg = 0;
     float AimRing() const { return static_cast<float>(std::tan(aimRingDeg / 2 * std::numbers::pi / 180)); }
-    // All of these read truthy while the player looks through glass: a scope, binoculars, a visor's zoom. Its picture is then
-    // in a round glass before the aim. Iron sights are none.
-    std::vector<ue::Path> glass;
-    // It has a cross in its middle, where the shot goes. False for a camera.
-    bool glassCross = true;
-    // It goes when the game magnifies less than this many times: a camera held up narrows some views before it is zoomed.
-    double glassLeast = vr::Zoom::kGoes;
     // While all of these read truthy the game is played on the headset's flat screen, as something in it can only be right
     // for one view.
     std::vector<ue::Path> flatWhile;

@@ -734,13 +734,7 @@ Profile Parse(const std::string& text, const std::string& source) {
             moved = moved || std::ranges::count(p.follows, hand.text, [](const Follow& f) { return f.component.text; });
             if (moved) r.Fail("[vr] hands: " + hand.text + " is moved by [[follow]], [[eye_anchor]] or [weapon] already");
         }
-        p.vr.glass = detail::Paths(r, kRules, *t, "glass");
-        p.vr.glassCross = r.Bool(*t, "glass_cross").value_or(true);
-        if (t->contains("glass_cross") && p.vr.glass.empty()) r.Fail("[vr] glass_cross goes with glass");
-        p.vr.glassLeast = r.Number(*t, "glass_least").value_or(p.vr.glassLeast);
-        if (t->contains("glass_least") && p.vr.glass.empty()) r.Fail("[vr] glass_least goes with glass");
-        // Nearer to where the glass comes, a zoom that rests there would have it flicker.
-        if (!(p.vr.glassLeast >= vr::Zoom::kGoes && p.vr.glassLeast <= 1.15)) r.Fail("[vr] glass_least must be from 1.1 to 1.15");
+        ReadGlass(r, kRules, *t, p.vr);
         p.vr.flatWhile = detail::Paths(r, kRules, *t, "flat_while");
         if (t->contains("flat_while") && p.vr.flatWhile.empty()) r.Fail("[vr] flat_while must list a path");
         if (!p.vr.flatWhile.empty() && !(p.vr.off.empty() && p.stereo.off.empty())) r.Fail("[vr] flat_while cannot go with off, in [vr] or [stereo], which keeps the player out of the game all the time");

@@ -36,6 +36,7 @@
 #include "profile_shared.h"
 #include "swoop.h"
 #include "trackers.h"
+#include "vr/glass_profile.h"
 #include "wine.h"
 
 #include <cameraunlock/camera/viewmodel_matrix.h>
@@ -493,6 +494,25 @@ profile::Shared<std::string> ParseFile(const std::string& text, const std::strin
     profile::ReadShared(r, "test", kRules, p);
     r.Finish();
     return p;
+}
+
+profile::BasicGlass<std::string> GlassOf(const std::string& vr) {
+    profile::Reader r("schema = 1\n[vr]\n" + vr, "t");
+    profile::BasicGlass<std::string> glass;
+    profile::ReadGlass(r, kRules, *r.Section("vr"), glass);
+    r.Finish();
+    return glass;
+}
+
+void TestGlassProfile() {
+    std::printf("-- the glass of a profile's [vr]\n");
+    CHECK(GlassOf("").glass.empty());
+    const std::string scoped = "glass = [\"player.scoped\", \"player.aims\"]\n";
+    const auto plain = GlassOf(scoped), camera = GlassOf(scoped + "glass_cross = false\nglass_least = 1.14\n");
+    CHECK(plain.glass == std::vector<std::string>({"player.scoped", "player.aims"}) && plain.glassCross && plain.glassLeast == uht::vr::Zoom::kGoes);
+    CHECK(!camera.glassCross && camera.glassLeast == 1.14);
+    for (const char* bad : {"glass_cross = false\n", "glass_least = 1.14\n", "glass = 3\n", "glass = [\"player.a\"]\nglass_least = 1.16\n", "glass = [\"player.a\"]\nglass_least = 1.0\n"})
+        CHECK(Throws([&] { GlassOf(bad); }));
 }
 
 void TestSharedProfile() {
@@ -3276,6 +3296,7 @@ int main() {
     Group("a still camera follows the head, and a quiet tracker eases back to the middle", TestStillCameraFollowsHead);
     Group("zoom reference", TestZoomReference);
     Group("swoop", TestSwoop);
+    Group("the glass of a profile", TestGlassProfile);
     Group("shared profile", TestSharedProfile);
     Group("pvp gates", TestPvpGates);
     Group("refused anti-cheat", TestRefusedAntiCheat);
