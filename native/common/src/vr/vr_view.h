@@ -91,6 +91,9 @@ public:
     static constexpr double kSilentMs = 1000;
     // How often the block is looked for while there is none.
     static constexpr double kLookMs = 250;
+    // How long the app has to ask for another size without a break before a game with VR up is told of it. An engine makes all
+    // it draws into again for each, and may be slow to give back what it had: Skyrim ran the PC out of memory on 150 of them.
+    static constexpr double kSizeMs = 500;
 
     explicit ViewReader(DWORD process = GetCurrentProcessId()) : process_(process) {}
     ~ViewReader();
@@ -124,6 +127,7 @@ public:
 
 private:
     std::optional<View> Newest(double nowMs);
+    void Settle(View& view, double nowMs);
     bool Open(double nowMs);
     bool Copy(ViewBlock& to) const;
     void Found(std::uint32_t version);
@@ -141,6 +145,13 @@ private:
     bool read_ = false;
     std::optional<double> changed_;
     mutable std::atomic<std::uint64_t> finishedOf_{0}, finished_{0};
+    struct Size {
+        std::uint32_t width = 0, height = 0;
+        bool operator==(const Size&) const = default;
+    };
+    // What the game was told last, and what the app has asked for since when.
+    Size size_, asked_;
+    double askedMs_ = 0;
     std::uint64_t ups_ = 0;
     bool up_ = false;
 };

@@ -487,6 +487,32 @@ void TestView() {
     CHECK(!reader.Read(9000));
 }
 
+// Two apps that ask one game for a size of their own, turn about, had an engine make all it draws into again 150 times.
+void TestSizeSettles() {
+    std::printf("-- another size\n");
+    const DWORD process = NoProcess(6);
+    ViewReader reader(process);
+    App app(process);
+    double now = 1000;
+    std::uint64_t id = 0;
+    const auto asks = [&](std::uint32_t width) {
+        app.Write(1, ++id);
+        app.Put<std::uint32_t>(156, width);
+        const std::optional<View> v = reader.Read(now += 10);
+        return v ? v->width : 0;
+    };
+    asks(2064);
+    // The first one is taken at once.
+    CHECK(asks(2064) == 2064);
+    for (int i = 0; i < 300; ++i) CHECK(asks(i % 2 ? 2064 : 2112) == 2064);
+    for (int i = 0; i < 50; ++i) CHECK(asks(1648) == 2064);
+    CHECK(asks(1648) == 1648);
+    // So is one that VR comes up with again.
+    app.Write(0, ++id);
+    CHECK(!reader.Read(now += 10));
+    CHECK(asks(1240) == 1240);
+}
+
 void TestAwait() {
     std::printf("-- the headset's next frame\n");
     const DWORD process = NoProcess(3);
@@ -2199,6 +2225,7 @@ int main(int argc, char** argv) {
     Run("TestUnity", TestUnity);
     Run("TestRing", TestRing);
     Run("TestView", TestView);
+    Run("TestSizeSettles", TestSizeSettles);
     Run("TestAwait", TestAwait);
     Run("TestBlock", TestBlock);
     Run("TestOtherView", TestOtherView);

@@ -60,10 +60,18 @@ void ViewReader::Found(std::uint32_t version) {
 }
 
 std::optional<View> ViewReader::Read(double nowMs) {
-    const std::optional<View> view = Newest(nowMs);
+    std::optional<View> view = Newest(nowMs);
+    if (view) Settle(*view, nowMs);
     if (view && !up_) ++ups_;
     up_ = view.has_value();
     return view;
+}
+
+void ViewReader::Settle(View& view, double nowMs) {
+    const Size now{view.width, view.height};
+    if (now != asked_) asked_ = now, askedMs_ = nowMs;
+    if (!up_ || nowMs - askedMs_ >= kSizeMs) size_ = now;
+    view.width = size_.width, view.height = size_.height;
 }
 
 std::optional<View> ViewReader::Newest(double nowMs) {
