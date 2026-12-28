@@ -204,8 +204,14 @@ export function Slider({
     writer.current = new LiveWriter<number>((v) => onSetNow.current(v));
     writer.current.holds(value);
   }
-  // The last step of a drag let go just before the control goes away still reaches the game.
-  useEffect(() => () => writer.current?.finish(), []);
+  // The last step of a drag still reaches the game where the control goes away just after it, or in the middle of it.
+  useEffect(
+    () => () => {
+      if (kept.current !== null) writer.current?.push(kept.current);
+      writer.current?.finish();
+    },
+    [],
+  );
   const valueNow = useRef(value);
   valueNow.current = value;
   useEffect(() => {

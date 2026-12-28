@@ -221,6 +221,20 @@ describe("Slider", () => {
     expect(onSet.mock.calls).toEqual([[25], [42]]);
   });
 
+  it("writes where a drag had come to that is sent on release, as the slider goes away in the middle of it", async () => {
+    const onSet = vi.fn(() => Promise.resolve());
+    act(() => root.render(<Slider label="Amount" min={0} max={100} step={1} value={20} onRelease onSet={onSet} />));
+    const input = range();
+    press(input);
+    move(input, [25, 42]);
+    expect(onSet).not.toHaveBeenCalled();
+    act(() => root.render(<></>));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(onSet.mock.calls).toEqual([[42]]);
+  });
+
   it("writes a value again after a write that left the file as it was", async () => {
     // The owner of the slider shows its own failure and passes the old value back unchanged.
     const onSet = vi.fn(() => Promise.resolve());
