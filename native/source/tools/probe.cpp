@@ -18,6 +18,7 @@
 #include "discovery.h"
 #include "eyes_discovery.h"
 #include "image.h"
+#include "missing_texture.h"
 
 namespace {
 
@@ -241,6 +242,10 @@ int wmain(int argc, wchar_t** argv) {
                 uht::source::FindGetRenderContext(materials, materials.Methods(onlyVtable(materials, ".?AVCMaterialSystem@@"), 256), why);
             if (getter.slot >= 0) std::printf("IMaterialSystem::GetRenderContext at slot %d%s\n", getter.slot, getter.counted ? ", counted" : "");
             else std::printf("no render context: %s\n", why.c_str());
+            const uht::source::Image engine(Map(argv[2]), false);
+            const auto parts = uht::source::FindModelMaterials(engine, materials, why);
+            if (parts) std::printf("a weapon's materials: handed out with the vtable at 0x%x, a value's kind at +0x%x\n", static_cast<unsigned>(parts->material - materials.Base()), parts->typeAt);
+            else std::printf("a weapon's materials are not asked: %s\n", why.c_str());
             const uht::source::CallQueue q = uht::source::FindCallQueue(materials, why);
             if (q.slot >= 0)
                 std::printf("IMatRenderContext::GetCallQueue at slot %d, a functor goes in through %s 0x%x\n", q.slot, q.queueVtable ? "the vtable at" : "the function at",

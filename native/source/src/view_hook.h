@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 
 #include "config.h"
@@ -62,6 +63,8 @@ void InstallWeaponView(const RendererPush& push, const Image& engine, bool decla
 // last frame's head pose, so the pass needs no view of its own. A view with
 // none carried still has its pass turned where InstallWeaponView is in. Throws when the detour does not go in.
 void InstallViewModelCarry(const ViewModelCarry& carry, const Image& client);
+// Handed each view model CalcViewModelView poses from then on, and whether the player is in the headset. Once, and it stays.
+void ForEachViewModel(std::function<void(const void* viewModel, bool inside)> does);
 
 // Detours RenderView. `vgui` is null when the profile's game UI gate is off,
 // `entities` when the client's entities could not be read, `split` when the

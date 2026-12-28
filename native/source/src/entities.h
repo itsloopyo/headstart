@@ -50,8 +50,11 @@ public:
     // entity: an entity handle, or else a 4-byte int. Throws when the client
     // has no DT_BaseEntity, or it has no such property of that kind.
     std::uint32_t BaseEntityField(const char* name, bool handle);
+    // The same for one kept in 2 bytes, received by a proxy that may ask the game something first (StoreWidthPastCalls).
+    std::uint32_t BaseEntityShort(const char* name);
 
 private:
+    const FoundProp& BaseEntityInt(const char* name);
     struct Entity {
         std::uint8_t* base = nullptr;
         const RecvTable* table = nullptr;

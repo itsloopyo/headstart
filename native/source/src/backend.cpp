@@ -28,6 +28,7 @@
 #include "hotkeys.h"
 #include "image.h"
 #include "interfaces.h"
+#include "missing_texture.h"
 #include "profile.h"
 #include "reticle.h"
 #include "view_hook.h"
@@ -385,6 +386,22 @@ std::optional<source::ListCalls> FindListCalls(const source::RendererPush& push,
     }
 }
 
+// Where the view model is not carried it is not known here either, and all of it is drawn.
+void LeaveOutMissingTextures() {
+    try {
+        if (!g_entities) throw std::runtime_error("the client's entities could not be read");
+        const source::Image materials(reinterpret_cast<std::uintptr_t>(WaitForModule(L"materialsystem.dll")));
+        std::string why;
+        std::optional<source::ModelMaterials> found = source::FindModelMaterials(*g_engine, materials, why);
+        if (!found) throw std::runtime_error(why);
+        void* const models = source::Interface(L"engine.dll", "VModelInfoClient006");
+        const auto parts = std::make_shared<source::NoMissingTextures>(models, g_entities->BaseEntityShort("m_nModelIndex"), std::move(*found));
+        source::ForEachViewModel([parts](const void* viewModel, bool inside) { parts->Placed(viewModel, inside); });
+    } catch (const std::exception& e) {
+        log::Line("vr: what of a held weapon has no picture is drawn in the headset as the game draws it: %s", e.what());
+    }
+}
+
 // The surface keeps letters until it is told to draw them. Portal's crosshair is one, and its arcs are pictures.
 void TakeReticleInside(source::Eyes& eyes) {
     std::function<void()> drawLetters = [] {};
@@ -459,6 +476,7 @@ void InstallEyes(const std::string& notDeep, const std::string& notInside, std::
                 else log::Line("vr: nothing that a zoom lays over the screen is left out in the headset: %s", hudPaint.vtable ? noPicture.c_str() : "no HUD panel's Paint is known");
                 source::Eyes& eyes = source::InstallEyes(*f, notInside);
                 if (reticleInside) TakeReticleInside(eyes);
+                LeaveOutMissingTextures();
                 if (notDeep.empty()) feature::On("stereo");
                 else feature::Off("stereo", notDeep);
                 return;

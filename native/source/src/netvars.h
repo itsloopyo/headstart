@@ -101,4 +101,8 @@ void EachProp(const RecvTable& table, const Visit& visit) {
 // Parable) is read where the thunk leads.
 int StoreWidth(const Image& image, Va proxy);
 
+// The same of a proxy that asks the game something on its way (Portal's m_nModelIndex: which protocol a demo was recorded
+// with), as long as pOut is not handed on and each store is through it. 0 where it is not such a one, and in the x64 build.
+int StoreWidthPastCalls(const Image& image, Va proxy);
+
 }  // namespace uht::source

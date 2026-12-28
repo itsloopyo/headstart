@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -178,6 +179,8 @@ using CalcViewModelView = void(__fastcall*)(UHT_THIS_TYPES, void*, const float*,
 using SetVector = void(__fastcall*)(UHT_THIS_TYPES, const float*);
 CalcViewModelView g_calcOriginal = nullptr;
 bool g_loggedCarry = false;
+std::function<void(const void*, bool)> g_forViewModel;
+std::atomic<bool> g_forViewModels{false};  // g_forViewModel is there
 
 void __fastcall CalcDetour(UHT_THIS, void* owner, const float* eyePosition, const float* eyeAngles) {
     g_calcOriginal(UHT_PASS, owner, eyePosition, eyeAngles);
@@ -185,6 +188,7 @@ void __fastcall CalcDetour(UHT_THIS, void* owner, const float* eyePosition, cons
     if (!InRange(slot)) return;
     Player& p = At(slot);
     p.view.carried = false;
+    if (g_forViewModels.load(std::memory_order_acquire)) g_forViewModel(self, p.view.last && p.view.last->inside);
     if (!g_weaponSeen || !p.view.last) return;
     const FrameViews& f = *p.view.last;
     if (!HasOwnWeaponFov(f)) return;
@@ -618,6 +622,11 @@ void Install(const RenderBoundary& boundary, const Image& client, const EngineVG
     cameraunlock::hooks::InstallHookOrThrow(boundary.renderView, detour, original, "CViewRender::RenderView");
     log::Line("view: detoured CViewRender::RenderView at RVA 0x%x (%d arguments)", static_cast<unsigned>(boundary.renderView - client.Base()),
               boundary.arguments);
+}
+
+void ForEachViewModel(std::function<void(const void* viewModel, bool inside)> does) {
+    g_forViewModel = std::move(does);
+    g_forViewModels.store(true, std::memory_order_release);
 }
 
 void InstallViewModelCarry(const ViewModelCarry& carry, const Image& client) {

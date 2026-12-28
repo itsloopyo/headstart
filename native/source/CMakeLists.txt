@@ -62,6 +62,7 @@ add_library(UniversalHeadTracking.Source SHARED
     src/lens_hooks.cpp
     src/engine_trace.cpp
     src/reticle.cpp
+    src/missing_texture.cpp
     src/flashlight.cpp
     src/entities.cpp
 )
@@ -93,11 +94,11 @@ add_custom_command(TARGET UniversalHeadTracking.Source POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_CURRENT_SOURCE_DIR} "-DPRIVATE=${UHT_PRERELEASE_NATIVE}" -DTO=$<TARGET_FILE_DIR:UniversalHeadTracking.Source> -P ${UHT_COPY_PROFILES}
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.Source>/manifest.toml)
 
-add_executable(uht_source_probe tools/probe.cpp)
-target_link_libraries(uht_source_probe PRIVATE uht_source_discovery)
+add_executable(uht_source_probe tools/probe.cpp src/missing_texture.cpp)
+target_link_libraries(uht_source_probe PRIVATE uht_source_discovery cameraunlock)
 
-add_executable(uht_source_tests tests/source_tests.cpp tests/eyes_tests.cpp tests/two_eyes_tests.cpp tests/late_hooks_tests.cpp
-    src/eyes.cpp src/late_hooks.cpp src/lens_hooks.cpp)
+add_executable(uht_source_tests tests/source_tests.cpp tests/eyes_tests.cpp tests/two_eyes_tests.cpp tests/late_hooks_tests.cpp tests/missing_texture_tests.cpp
+    src/eyes.cpp src/late_hooks.cpp src/lens_hooks.cpp src/missing_texture.cpp)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     target_sources(uht_source_tests PRIVATE tests/discovery_x64_tests.cpp)
 endif()

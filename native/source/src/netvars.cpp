@@ -6,6 +6,7 @@
 #include <cstring>
 #include <set>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN64
@@ -279,5 +280,68 @@ int StoreWidth(const Image& image, Va proxy) {
     if (const int forwarded = ForwardedWidth(image, proxy)) return forwarded;
     return PlainStoreWidth(image, proxy);
 }
+
+#ifdef _WIN64
+int StoreWidthPastCalls(const Image&, Va) { return 0; }
+#else
+int StoreWidthPastCalls(const Image& image, Va entry) {
+    constexpr std::uint32_t kLimit = 0x80;
+    const std::uint32_t proxy = image.Through(entry);
+    // push ebp; mov ebp, esp
+    if (!image.InCode(proxy) || std::memcmp(image.Ptr(proxy), "\x55\x8B\xEC", 3) != 0) return 0;
+    struct Run {
+        std::uint32_t at;
+        unsigned out;  // the registers that hold pOut, a bit each
+    };
+    std::set<int> widths;
+    std::set<std::pair<std::uint32_t, unsigned>> seen;
+    std::vector<Run> todo{{proxy + 3, 0}};
+    while (!todo.empty()) {
+        Run run = todo.back();
+        todo.pop_back();
+        while (seen.insert({run.at, run.out}).second) {
+            if (run.at < proxy || run.at >= proxy + kLimit || !image.InCode(run.at)) return 0;
+            hde32s h{};
+            const unsigned len = hde32_disasm(image.Ptr(run.at), &h);
+            if (h.flags & F_ERROR) return 0;
+            const std::uint32_t next = run.at + len;
+            const std::uint8_t op = h.opcode;
+            if (op == 0xC3) break;
+            const bool memory = (h.flags & F_MODRM) && h.modrm_mod != 3;
+            const bool isOut = memory && h.modrm_mod == 1 && h.modrm_rm == 5 && h.disp.disp8 == 0x10;
+            const unsigned reg = 1u << h.modrm_reg;
+            if (op == 0xE9 || op == 0xEB) {
+                run.at = op == 0xE9 ? next + h.imm.imm32 : next + static_cast<std::int8_t>(h.imm.imm8);
+                continue;
+            }
+            if (op >= 0x70 && op <= 0x7F) {
+                todo.push_back({next + static_cast<std::int8_t>(h.imm.imm8), run.out});
+            } else if (op >= 0x50 && op <= 0x57) {
+                if (run.out & (1u << (op - 0x50))) return 0;
+            } else if (op >= 0x58 && op <= 0x5F) {
+                run.out &= ~(1u << (op - 0x58));
+            } else if (op == 0xE8 || (op == 0xFF && h.modrm_reg == 2)) {
+                run.out &= ~7u;  // eax, ecx and edx come back changed
+            } else if (op == 0x88 || op == 0x89 || op == 0xC6 || op == 0xC7) {
+                if (!memory || h.modrm_mod != 0 || h.modrm_rm == 4 || h.modrm_rm == 5 || !(run.out & (1u << h.modrm_rm))) return 0;
+                if (op == 0x89 && (run.out & reg)) return 0;
+                widths.insert(op == 0x88 || op == 0xC6 ? 1 : (h.flags & F_PREFIX_66) ? 2 : 4);
+            } else if (op == 0x8B) {
+                if (isOut) run.out |= reg;
+                else if (!memory && (run.out & (1u << h.modrm_rm))) return 0;
+                else run.out &= ~reg;
+            } else if (op == 0x8D) {
+                run.out &= ~reg;
+            } else if (op != 0x83 && op != 0x81 && op != 0x3B && op != 0x39 && op != 0x85) {
+                return 0;
+            } else if (op == 0x83 || op == 0x81) {
+                if (h.modrm_reg != 7) return 0;  // anything but cmp
+            }
+            run.at = next;
+        }
+    }
+    return widths.size() == 1 ? *widths.begin() : 0;
+}
+#endif
 
 }  // namespace uht::source

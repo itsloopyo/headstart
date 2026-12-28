@@ -515,6 +515,10 @@ void TestNoSettings() {
         "entities.cpp static_cast<std::uint8_t*>(entity",         // an entity, read
         "flashlight.cpp reinterpret_cast<float*>(state",          // the light's own state
         "view_hook.cpp reinterpret_cast<std::uint8_t*>(all[K]",   // a view RenderView made
+        // A material asked for its picture: IMaterial::FindVar, which knows none of the game's settings.
+        "missing_texture.cpp FindVar",
+        "missing_texture.cpp FindVar",
+        "missing_texture.cpp FindVar",
     };
     const std::regex comment(R"(//[^\n]*)");
     const std::regex way(R"((?:reinterpret_cast|static_cast|const_cast|bit_cast)<\s*(?!const\b|void\b)[\w:]+(?:<[^<>;]*>)?\s*\*\s*>\([^,;)]*)"

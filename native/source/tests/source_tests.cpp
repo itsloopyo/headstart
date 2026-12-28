@@ -30,6 +30,9 @@ void TestX64Discovery();
 void EyesTests();
 void TwoEyesTests();
 void LateHooksTests();
+namespace uht::source {
+void TestMissingTextures();
+}
 
 using namespace uht;
 using namespace uht::source;
@@ -2573,9 +2576,85 @@ void TestFunctionsNaming() {
     CHECK(FunctionsNaming(self, marker.c_str(), 2).empty());
 }
 
+// Portal's proxy for m_nModelIndex, which asks the engine for a demo's protocol when the number is below -1.
+int g_protocol = 0;
+__declspec(naked) void AskingProxy() {
+    __asm {
+        push ebp
+        mov ebp, esp
+        mov eax, [ebp + 8]
+        push esi
+        mov esi, [eax + 4]
+        cmp esi, -1
+        jge asItIs
+        mov ecx, g_protocol
+        mov eax, [ecx]
+        call dword ptr [eax + 0x210]
+        cmp eax, 0x14
+        mov eax, [ebp + 0x10]
+        ja store
+        lea ecx, [esi * 2 + 2]
+        mov word ptr [eax], cx
+        pop esi
+        pop ebp
+        ret
+    asItIs:
+        mov eax, [ebp + 0x10]
+    store:
+        mov word ptr [eax], si
+        pop esi
+        pop ebp
+        ret
+    }
+}
+// Hands pOut on, stores two widths, and stores somewhere else.
+__declspec(naked) void HandsOutOn() {
+    __asm {
+        push ebp
+        mov ebp, esp
+        mov eax, [ebp + 0x10]
+        push eax
+        call dword ptr [eax + 4]
+        mov eax, [ebp + 0x10]
+        mov word ptr [eax], cx
+        pop ebp
+        ret
+    }
+}
+__declspec(naked) void StoresTwoWidths() {
+    __asm {
+        push ebp
+        mov ebp, esp
+        mov eax, [ebp + 0x10]
+        jge other
+        mov word ptr [eax], cx
+        pop ebp
+        ret
+    other:
+        mov dword ptr [eax], ecx
+        pop ebp
+        ret
+    }
+}
+__declspec(naked) void StoresElsewhere() {
+    __asm {
+        push ebp
+        mov ebp, esp
+        mov eax, [ebp + 0x10]
+        mov edx, [ebp + 0xC]
+        mov word ptr [edx], cx
+        mov word ptr [eax], cx
+        pop ebp
+        ret
+    }
+}
+
 void TestStoreWidth() {
     std::printf("-- receive proxy widths\n");
     const Image self(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)));
+    const auto past = [&](void (*proxy)()) { return StoreWidthPastCalls(self, At(reinterpret_cast<const std::uint8_t*>(proxy))); };
+    CHECK(StoreWidth(self, At(reinterpret_cast<const std::uint8_t*>(&AskingProxy))) == 0 && past(&AskingProxy) == 2);
+    CHECK(past(&HandsOutOn) == 0 && past(&StoresTwoWidths) == 0 && past(&StoresElsewhere) == 0);
     CHECK(StoreWidth(self, At(kInt8Proxy)) == 1);
     CHECK(StoreWidth(self, At(kInt16Proxy)) == 2);
     const auto* thunks = reinterpret_cast<const std::uint8_t*>(&ThunksToInt16Proxy);
@@ -2708,6 +2787,7 @@ int main() {
 #ifndef _WIN64
     uht::test::Run("TestStoreWidth", [] { TestStoreWidth(); });
     uht::test::Run("TestFunctionsNaming", [] { TestFunctionsNaming(); });
+    uht::test::Run("TestMissingTextures", [] { TestMissingTextures(); });
     uht::test::Run("TestSurfaceDraws", [] { TestSurfaceDraws(); });
     uht::test::Run("TestConVarNamed", [] { TestConVarNamed(); });
 #endif

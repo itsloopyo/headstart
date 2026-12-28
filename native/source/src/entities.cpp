@@ -117,7 +117,7 @@ const std::optional<FoundProp>& Entities::Find(const RecvTable& table, std::stri
     return inTable.emplace(std::move(key), prop).first->second;
 }
 
-std::uint32_t Entities::BaseEntityField(const char* name, bool handle) {
+const FoundProp& Entities::BaseEntityInt(const char* name) {
     const RecvTable* base = nullptr;
     for (const ClientClass* c : classes_)
         if (std::strcmp(c->table->name, "DT_BaseEntity") == 0) base = c->table;
@@ -125,15 +125,28 @@ std::uint32_t Entities::BaseEntityField(const char* name, bool handle) {
     const std::optional<FoundProp>& f = Find(*base, name);
     if (!f) throw std::runtime_error(std::string("DT_BaseEntity has no ") + name);
     if (f->prop->type != kInt) throw std::runtime_error(std::string("DT_BaseEntity's ") + name + " is not an int");
+    return *f;
+}
+
+std::uint32_t Entities::BaseEntityShort(const char* name) {
+    const FoundProp& f = BaseEntityInt(name);
+    const Va proxy = Address(f.prop->proxy);
+    if (StoreWidth(*client_, proxy) != 2 && StoreWidthPastCalls(*client_, proxy) != 2)
+        throw std::runtime_error(std::string("DT_BaseEntity's ") + name + " is not received 2 bytes wide");
+    return f.offset;
+}
+
+std::uint32_t Entities::BaseEntityField(const char* name, bool handle) {
+    const FoundProp& f = BaseEntityInt(name);
     if (handle) {
-        if (Address(f->prop->proxy) != handleProxy_)
+        if (Address(f.prop->proxy) != handleProxy_)
             throw std::runtime_error(std::string("DT_BaseEntity's ") + name + " is not received through the entity handle proxy");
-        return f->offset;
+        return f.offset;
     }
-    const int width = Width(*f->prop);
+    const int width = Width(*f.prop);
     if (width != 4)
         throw std::runtime_error(std::string("DT_BaseEntity's ") + name + " is received " + std::to_string(width) + " bytes wide, not 4");
-    return f->offset;
+    return f.offset;
 }
 
 int Entities::Width(const RecvProp& prop) {
