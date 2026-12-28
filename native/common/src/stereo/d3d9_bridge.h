@@ -75,6 +75,7 @@ private:
     std::array<bool, kPictures> came_{};
     std::size_t next_ = 0;  // of sent_
     std::unique_ptr<SharedD3D9> shared_;
+    bool said_ = false;
 };
 
 }  // namespace uht::stereo

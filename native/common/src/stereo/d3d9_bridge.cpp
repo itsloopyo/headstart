@@ -34,7 +34,6 @@ BridgeD3D9::BridgeD3D9(IDirect3DDevice9* device, D3D_DRIVER_TYPE on, Order order
     if (order != Order::Theirs) throw std::logic_error("a shared picture comes out in the order of its own colours");
     try {
         shared_ = std::make_unique<SharedD3D9>(device, device11_.Get(), kPictures);
-        cameraunlock::logging::Line("vr: the pictures go to Direct3D 11 without leaving the graphics card, as the game's device is a Direct3D 9Ex one");
     } catch (const std::exception& e) {
         if (d3d9::Lost(device)) throw;
         ByMemory(e.what());
@@ -49,6 +48,8 @@ void BridgeD3D9::ByMemory(const std::string& why) {
 void BridgeD3D9::Carry(const std::array<IDirect3DSurface9*, kPictures>& pictures) {
     if (shared_) try {
         shared_->Carry(pictures.data());
+        if (!std::exchange(said_, true))
+            cameraunlock::logging::Line("vr: the pictures go to Direct3D 11 without leaving the graphics card, as the game's device is a Direct3D 9Ex one");
         return;
     } catch (const std::exception& e) {
         // Memory is no way round a Direct3D 11 device that is gone.
