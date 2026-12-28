@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "check.h"
+#include "encoded.h"
 #include "eye_pair12.h"
 #include "gpu12.h"
 #include "stereo/stereo_shader.h"
@@ -40,7 +41,7 @@ void TestSideBySide() {
         CHECK(both.w == 80 && both.h == 6);
         int wrong = 0;
         for (int y = 0; y < 6; ++y)
-            for (int x = 0; x < 80; ++x) wrong += both.px[static_cast<std::size_t>(y * 80 + x)] != Image::Bytes({x % 40, y, 100 + x / 40, 255});
+            for (int x = 0; x < 80; ++x) wrong += !Same(both.At(x, y), {Encoded(x % 40), Encoded(y), Encoded(100 + x / 40)}, 1) || both.At(x, y).a != 255;
         CHECK(wrong == 0);
         // Found empty by the next frame that draws nothing into them, in the states they came in.
         CHECK(HoldsNoScene(gpu.Read(left.Get(), kDrawn)) && HoldsNoScene(gpu.Read(right.Get(), kRead)));
@@ -55,7 +56,7 @@ void TestNewSize() {
     for (const int w : {16, 64, 24}) {
         const auto left = gpu.Texture(Marked(w, 4, 0), kDrawn), right = gpu.Texture(Marked(w, 4, 1), kDrawn);
         const Image both = gpu.Read(pair.Join(gpu.device.Get(), gpu.queue.Get(), {left.Get(), kDrawn}, {right.Get(), kDrawn}), EyePair12::kState);
-        CHECK(both.w == 2 * w && both.px[0] == Image::Bytes({0, 0, 100, 255}) && both.px[static_cast<std::size_t>(w)] == Image::Bytes({0, 0, 101, 255}));
+        CHECK(both.w == 2 * w && Same(both.At(0, 0), {0, 0, Encoded(100)}, 1) && Same(both.At(w, 0), {0, 0, Encoded(101)}, 1));
     }
     const auto narrow = gpu.Texture(Marked(16, 4, 0), kDrawn), wide = gpu.Texture(Marked(32, 4, 1), kDrawn);
     bool refused = false;
@@ -68,9 +69,25 @@ void TestNewSize() {
     CHECK(gpu.Complaints() == 0);
 }
 
+// The eyes were darker than the game's own picture, which has the player's brightness on its way to the screen (runs x14 to
+// x18 in Resident Evil 7). It is not given to an eye that nothing was drawn into.
+void TestLevels() {
+    constexpr uht::re::ScreenLevels kLevels = {0.9f, 0.01f, 0.97f};
+    Gpu12 gpu;
+    EyePair12 pair;
+    const auto left = gpu.Texture(Marked(40, 6, 0), kDrawn), right = gpu.Texture(Marked(40, 6, 1), kDrawn);
+    const auto join = [&] { return gpu.Read(pair.Join(gpu.device.Get(), gpu.queue.Get(), {left.Get(), kDrawn}, {right.Get(), kDrawn}, kLevels), EyePair12::kState); };
+    const Image both = join();
+    for (const int x : {0, 1, 5, 39, 45})
+        CHECK(Same(both.At(x, 3), {Encoded(x % 40, kLevels), Encoded(3, kLevels), Encoded(100 + x / 40, kLevels)}, 1));
+    CHECK(HoldsNoScene(join()));
+    CHECK(gpu.Complaints() == 0);
+}
+
 }  // namespace
 
 void RunEyePairTests() {
     TestSideBySide();
     TestNewSize();
+    TestLevels();
 }

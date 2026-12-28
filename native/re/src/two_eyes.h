@@ -137,6 +137,8 @@ private:
     stereo::SplitD3D12 split_{presenter12_};
 
     Static mainView_ = nullptr;
+    using Level = float (*)(void* ctx);
+    Level gamma_ = nullptr, low_ = nullptr, high_ = nullptr;
     void* (*viewSize_)(void* out, void* ctx, void* self) = nullptr;
     Maker create_ = nullptr;
     Maker destroy_ = nullptr;

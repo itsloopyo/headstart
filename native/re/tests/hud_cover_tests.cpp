@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "check.h"
+#include "encoded.h"
 #include "gpu12.h"
 #include "hud_cover12.h"
 
@@ -23,11 +24,6 @@ struct Drawn {
 Px Over(const Drawn& d, int behind) {
     const auto mix = [&](int c) { return (c * d.cover + behind * (255 - d.cover) + 127) / 255; };
     return {mix(d.colour.r), mix(d.colour.g), mix(d.colour.b), 255};
-}
-
-int Encoded(int linear) {
-    const double c = linear / 255.0;
-    return static_cast<int>(std::lround(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1 / 2.4) - 0.055)));
 }
 
 // Resident Evil 7 draws its HUD into R11G11B10, so its picture came opaque and black over both eyes (runs x9 and x11).
@@ -51,6 +47,22 @@ void TestCover() {
     CHECK(gpu.Complaints() == 0);
 }
 
+// The player's brightness reaches the HUD's own colour, and leaves how much it covers alone.
+void TestLevels() {
+    constexpr Drawn kHud[] = {{{200, 40, 10}, 255}, {{200, 40, 10}, 128}, {{0, 0, 0}, 0}};
+    constexpr uht::re::ScreenLevels kLevels = {0.9f, 0.02f, 0.95f};
+    Image black(3, 1), white(3, 1);
+    for (int x = 0; x < 3; ++x) black.Set(x, 0, Over(kHud[x], 0)), white.Set(x, 0, Over(kHud[x], 255));
+    Gpu12 gpu;
+    HudCover12 cover;
+    const auto b = gpu.Texture(black, kCopied), w = gpu.Texture(white, kCopied);
+    const Image hud = gpu.Read(cover.Take(gpu.device.Get(), gpu.queue.Get(), {b.Get(), kCopied}, {w.Get(), kCopied}, kLevels), HudCover12::kState);
+    CHECK(Same(hud.At(0, 0), {Encoded(200, kLevels), Encoded(40, kLevels), Encoded(10, kLevels)}, 2));
+    CHECK(Same(hud.At(1, 0), {Encoded(200, kLevels, 0.5), Encoded(40, kLevels, 0.5), Encoded(10, kLevels, 0.5)}, 3) && std::abs(hud.At(1, 0).a - 128) <= 2);
+    CHECK(hud.px[2] == Image::Bytes({0, 0, 0, 0}));
+    CHECK(gpu.Complaints() == 0);
+}
+
 void TestNothing() {
     Gpu12 gpu;
     HudCover12 cover;
@@ -67,5 +79,6 @@ void TestNothing() {
 
 void RunHudCoverTests() {
     TestCover();
+    TestLevels();
     TestNothing();
 }

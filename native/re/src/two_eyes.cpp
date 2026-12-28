@@ -282,6 +282,7 @@ struct HudPictures {
     UINT64 width = 0;
     UINT height = 0;
     PathTo path;
+    ScreenLevels levels;  // the eyes' as well
 };
 HudPictures g_huds;
 constexpr DXGI_FORMAT kHudFormat = DXGI_FORMAT_R11G11B10_FLOAT;
@@ -344,6 +345,10 @@ void TwoEyes::Find() {
     layerType_ = &TypeNamed("via.render.RenderLayer");
     compositeKind_ = static_cast<std::int32_t>(rt::Tdb::Get().EnumConstant(TypeNamed("via.render.RenderOutput.OutputType"), "Composite"));
     mainView_ = reinterpret_cast<Static>(rt::StaticMethodCode("via.SceneManager", "get_MainView", 0));
+    const auto level = [](const char* name) { return reinterpret_cast<Level>(rt::StaticMethodCode("via.render.Renderer", name, 0, "System.Single")); };
+    gamma_ = level("get_Gamma");
+    low_ = level("get_OutputLowerLimit");
+    high_ = level("get_OutputUpperLimit");
     viewSize_ = reinterpret_cast<decltype(viewSize_)>(rt::MethodCode("via.SceneView", "get_Size", 0, "via.Size"));
     rt::Tdb::Get().RequireFloats(TypeNamed("via.Size"), {"w", "h"}, 8);
     create_ = reinterpret_cast<Maker>(rt::StaticMethodCode("via.GameObject", "create", 1, "via.GameObject"));
@@ -467,7 +472,7 @@ void* TwoEyes::MakeTexture() {
 }
 
 void TwoEyes::Load(void* texture, int width, int height) {
-    const auto file = eyes::RenderTexture(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);  // the engine writes linear light, as into its back buffer
+    const auto file = eyes::RenderTexture(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), DXGI_FORMAT_R16G16B16A16_FLOAT);  // the engine writes linear light
     Bytes bytes(file.data(), sizeof file);
     Bytes* stream = &bytes;
     using LoadFn = bool (*)(void* self, Bytes** stream);
@@ -571,6 +576,11 @@ bool TwoEyes::Prepare(const Shot& shot, void* layer, int width, int height) {
 }
 
 bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye, 2>& eyes, int slot) {
+    {
+        const ScreenLevels levels{gamma_(shot.ctx), low_(shot.ctx), high_(shot.ctx)};
+        const std::lock_guard<std::mutex> hold(g_huds.lock);
+        g_huds.levels = levels;
+    }
     void* const own = OutputOf(shot.ctx, shot.object);
     void* const left = own ? LayerOf(own) : nullptr;
     std::uintptr_t itsTarget = 0;
@@ -722,7 +732,12 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
         const std::optional<D3D12_RESOURCE_STATES> rightState = split_.StateOfAlso();
         ID3D12Resource* const right = pictures_[1];
         if (frame && rightState && right) {
-            frame->eyes = pair_.Join(device, frame->drawnOn ? frame->drawnOn : queue, {frame->eyes, frame->eyesState}, {right, *rightState});
+            ScreenLevels levels;
+            {
+                const std::lock_guard<std::mutex> hold(g_huds.lock);
+                levels = g_huds.levels;
+            }
+            frame->eyes = pair_.Join(device, frame->drawnOn ? frame->drawnOn : queue, {frame->eyes, frame->eyesState}, {right, *rightState}, levels);
             frame->eyesState = EyePair12::kState;
             frame->hud = HudNow(device, frame->drawnOn ? frame->drawnOn : queue, screen->GetDesc());
             frame->hudState = HudCover12::kState;
@@ -758,9 +773,11 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
 ID3D12Resource* TwoEyes::HudNow(ID3D12Device* device, ID3D12CommandQueue* queue, const D3D12_RESOURCE_DESC& screen) {
     constexpr int kFirst = 1;  // the right eye's is 0
     std::array<HudCover12::Picture, 2> pictures;
+    ScreenLevels levels;
     bool known = true;
     {
         const std::lock_guard<std::mutex> hold(g_huds.lock);
+        levels = g_huds.levels;
         g_huds.width = screen.Width;
         g_huds.height = screen.Height;
         for (int i = 0; i < 2; ++i) {
@@ -778,7 +795,7 @@ ID3D12Resource* TwoEyes::HudNow(ID3D12Device* device, ID3D12CommandQueue* queue,
         return d.Width == screen.Width && d.Height == screen.Height;
     };
     if (!known || !fits(pictures[0]) || !fits(pictures[1])) return cover_.Nothing(device, queue, static_cast<UINT>(screen.Width), screen.Height);
-    return cover_.Take(device, queue, pictures[0], pictures[1]);
+    return cover_.Take(device, queue, pictures[0], pictures[1], levels);
 }
 
 #ifdef UHT_DEV_INPUT
