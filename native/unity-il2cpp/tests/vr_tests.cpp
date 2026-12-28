@@ -168,6 +168,7 @@ void SeenInGlass() {
     CHECK(!DrawsInGlass(false, false, false, -5, 0));
     CHECK(!DrawsInGlass(false, true, false, 3, 0));  // what is laid over the picture
     CHECK(!DrawsInGlass(true, true, false, -5, 0));  // the gun in the player's hands
+    CHECK(DrawsInGlass(false, true, false, 5, 10) && !DrawsInGlass(false, true, false, 10, 10));
 }
 
 }  // namespace

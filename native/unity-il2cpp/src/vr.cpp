@@ -370,11 +370,16 @@ bool Vr::DrawEyes(const std::vector<il::Object*>& follow, const Stand& stand, co
             }
             if (!drew || !glass || noGlass_) return;
             // Both eyes are drawn by now, and are worth more than what is seen in the glass.
+            const auto none = [this](const std::string& why) {
+                noGlass_ = true;
+                log::Line("vr: a scope magnifies nothing in the headset until the game is started again: %s", why.c_str());
+            };
             try {
                 DrawGlass(*glass, stand.from, follow, [&] { eachEye(head); });
             } catch (const std::exception& e) {
-                noGlass_ = true;
-                log::Line("vr: a scope magnifies nothing in the headset until the game is started again: %s", e.what());
+                none(e.what());
+            } catch (const Il2CppExceptionWrapper& w) {
+                none(il::Describe(static_cast<il::Object*>(w.ex)));
             }
             after();
             drew = !failed_;
@@ -457,7 +462,10 @@ void Vr::DrawGlass(const Glass& glass, const Vector3& from, const std::vector<il
             quiet_.push_back(c);
         }
     }
-    if (std::none_of(seen.begin(), seen.end(), [&](il::Object* c) { return toScreen_[static_cast<std::size_t>(std::find(views_.begin(), views_.end(), c) - views_.begin())]; }))
+    // One stacked over a camera that is left out is drawn by nothing.
+    if (std::none_of(seen.begin(), seen.end(), [&](il::Object* c) {
+            return toScreen_[static_cast<std::size_t>(std::find(views_.begin(), views_.end(), c) - views_.begin())] && !(stacks_ && stacks_->DrawnWithAnother(c));
+        }))
         throw std::runtime_error("no camera that draws the world draws it to the screen");
     eyes_->LookFrom({{from, glass.turn}, [up](float n, float f) { return FromColumns(vr::Projection({-up, up, up, -up}, n, f)); }, glass.field, 1, into});
     // The HUD is on its panel for the eyes alone.

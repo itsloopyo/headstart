@@ -572,7 +572,8 @@ namespace UniversalHeadTracking.Unity
                 seen.Add(_views[i]);
                 if (_toScreen[i]) _views[i].targetTexture = into;
             }
-            if (!seen.Exists(c => c.targetTexture == into)) throw new InvalidOperationException("no camera that draws the world draws it to the screen");
+            // One stacked over a camera that is left out is drawn by nothing.
+            if (!seen.Exists(c => c.targetTexture == into && (_stacks == null || !_stacks.DrawnWithAnother(c)))) throw new InvalidOperationException("no camera that draws the world draws it to the screen");
             PerEye.TakeGlass(seen);
             rig.LookFrom(new CameraRig.Sight { At = glass.From, Turn = glass.Turn, Lens = (near, far) => Matrix4x4.Perspective(glass.Field, 1f, near, far), Field = glass.Field }, head, turn);
             foreach (Camera c in seen)
