@@ -287,22 +287,22 @@ PaintedCrosshair FindPaintedCrosshair(const Image& client, std::string& why) {
     const Slot paint = paints[0];
 
     PaintedCrosshair out;
+    out.panel = {paint.method, "CHudCrosshair::Paint", paint.table};
     out.getScreenSize = SharedSizeCall(client, paint.method);
     if (!out.getScreenSize) {
         why = "CHudCrosshair::Paint at " + Hex(paint.method) + " has no one function two of its small callees both call";
-        return {};
+        return out;
     }
-    out.panel = {paint.method, "CHudCrosshair::Paint", paint.table};
     out.paints.push_back(out.panel);
 
     std::uint32_t quickTable = 0;
     const std::optional<std::uint32_t> quick = QuickInfoPaint(client, paint, quickTable, why);
     if (quick) {
-        if (!*quick) return {};
+        if (!*quick) return {.panel = out.panel};
         if (Calling(SizeGetters(client, *quick), out.getScreenSize) != 2) {
             why = "CHUDQuickInfo's slot " + std::to_string(paint.index) + " at " + Hex(*quick) +
                   " does not call the screen width and height getters CHudCrosshair::Paint calls";
-            return {};
+            return {.panel = out.panel};
         }
         out.paints.push_back({*quick, "CHUDQuickInfo::Paint", quickTable});
     }

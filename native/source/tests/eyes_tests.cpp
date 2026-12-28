@@ -11,14 +11,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <stdexcept>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "check.h"
 #include "connection.h"
+#include "discovery.h"
 #include "eyes_discovery.h"
 #include "eyes_math.h"
 #include "image.h"
@@ -544,6 +545,31 @@ void TestEdgeBlur() {
 #endif
 }
 
+// The slot of a panel's Paint is known by the crosshair's also where the crosshair itself cannot be moved.
+void TestPanelKept() {
+    std::printf("-- the crosshair's own Paint, where the quick info's is of no use\n");
+    for (const bool own : {true, false}) {
+        Fake f;
+        const Va nothing = f.Code({0x33, 0xC0, 0xC3}), draw = f.Code({0xC3});
+        // mov eax, MASK_SHOT; call draw; ret
+        const Va paint = f.Code(Join({{0xB8, 0x03, 0x40, 0x00, 0x46, 0xE8}, As(static_cast<std::uint32_t>(draw - (f.Next() + 10))), {0xC3}}));
+        const Va quick = own ? f.Code({0x33, 0xC9, 0xC3}) : nothing;
+        const Va panel = f.Vtable(".?AVCHudCrosshair@@", {nothing, paint, nothing}, 0x38);
+        f.Vtable(".?AVCHUDQuickInfo@@", {nothing, quick, nothing}, 0x38);
+        f.ListFunctions();
+        std::string why;
+        const PaintedCrosshair info = FindQuickInfo(f.Map(), draw, why);
+        CHECK(info.paints.empty() && !info.getScreenSize && !why.empty());
+        CHECK(info.panel.method == paint && info.panel.vtable == panel);
+#ifndef _WIN64  // which looks for no such crosshair
+        why.clear();
+        const PaintedCrosshair painted = FindPaintedCrosshair(f.Map(), why);
+        CHECK(painted.paints.empty() && !painted.getScreenSize && !why.empty());
+        CHECK(painted.panel.method == paint && painted.panel.vtable == panel);
+#endif
+    }
+}
+
 // The panel of Left 4 Dead 2's scope and of the suit's zoom, by the slot of a Paint that is known.
 void TestZoomPicture() {
     std::printf("-- what a zoom lays over the screen\n");
@@ -740,6 +766,7 @@ void EyesTests() {
     TestMotionBlur();
     TestDrawnThisFrame();
     TestEdgeBlur();
+    TestPanelKept();
     TestZoomPicture();
     TestConnection();
     TestEyeParts();
