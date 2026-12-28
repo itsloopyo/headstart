@@ -1930,6 +1930,26 @@ void TestViewRect() {
     CHECK(!ue3reticle::LooksLikeViewRect(tiny, 16.0 / 9, 1));
     CHECK(!ue3reticle::LooksLikeViewRect(fill, 0, 0));
     CHECK(!ue3reticle::FindViewRect(view.data(), 0x70, tanH, tanV));
+    // The game's crosshair goes by the view alone, so one in a back buffer that stayed larger, 1783x1003 round a 1024x768
+    // screen, is where the same aim is with a back buffer of that size.
+    const Rot clean{0, 0, 0}, turned{-6, 10, 0};
+    const auto pixel = [&](float across, float down) {
+        const float r[4] = {0, 0, across, down};
+        const double tanX = tanV * across / down;
+        CHECK(ue3reticle::LooksLikeViewRect(r, tanX, tanV));
+        const auto aim = ue3reticle::ProjectAim({0, 0, 0}, clean, {0, 0, 0}, turned, std::nullopt, tanX, tanV);
+        std::array<double, 2> p{};
+        CHECK(aim.has_value());
+        if (aim) ue3reticle::HudOfNdc(*aim, ue3reticle::PictureOf(r), {across, down, 0, 0, false, ::cameraunlock::rendering::HudScaleMode::Stretch}, p[0], p[1]);
+        return p;
+    };
+    // By the turn: tan 10 / cos 6 to the left and tan 6 up, in shares of half the height's tangent.
+    constexpr double kDeg = 3.14159265358979323846 / 180;
+    for (const auto& [across, down] : {std::pair{1024.0f, 768.0f}, std::pair{1783.0f, 1003.0f}}) {
+        const auto p = pixel(across, down);
+        CHECK(std::fabs(p[0] - (across / 2 - std::tan(10 * kDeg) / std::cos(6 * kDeg) / tanV * down / 2)) < 0.05);
+        CHECK(std::fabs(p[1] - (down / 2 - std::tan(6 * kDeg) / tanV * down / 2)) < 0.05);
+    }
 }
 
 void TestFoundWeaponAtEveryShape() {
