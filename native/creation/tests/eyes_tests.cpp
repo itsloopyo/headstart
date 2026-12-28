@@ -395,6 +395,22 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
     renderer.targets[0]->Release(), renderer.targets[5]->Release(), renderer.targets[11]->Release();
 }
 
+void TestTheSkysRootMovesWithTheEye() {
+    for (const Storage s : {Storage::Packed, Storage::Padded}) {
+        std::array<float, 16> t;
+        for (std::size_t i = 0; i < t.size(); ++i) t[i] = static_cast<float>(i) + 0.5f;
+        const std::array<float, 16> before = t;
+        const std::size_t place = TranslateAt(s) / 4;
+        const std::array<float, 3> own = {t[place], t[place + 1], t[place + 2]};
+        const auto at = reinterpret_cast<std::uintptr_t>(t.data());
+        CHECK(ShiftedFrom(at, s, own, {2, 0, -1}) && ShiftedFrom(at, s, own, {2, 0, -1}));
+        std::array<float, 16> moved = before;
+        moved[place] += 2, moved[place + 2] -= 1;
+        CHECK(t == moved);
+        CHECK(ShiftedFrom(at, s, own, {}) && t == before);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -409,6 +425,7 @@ int main() {
     test::Run("the depth buffer is the one of the screen's size", TestTheDepthBufferIsTheOneOfTheScreensSize);
     test::Run("a mark goes through the panel", TestAMarkGoesThroughThePanel);
     test::Run("the pictures the engine forgets are let go of", TestThePicturesTheEngineForgetsAreLetGoOf);
+    test::Run("the sky's root moves with the eye", TestTheSkysRootMovesWithTheEye);
     test::Run("the game draws at the headset's size", TestTheGameDrawsAtTheHeadsetsSize);
     return test::Tally();
 }

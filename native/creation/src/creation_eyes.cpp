@@ -113,6 +113,8 @@ private:
     struct Camera {
         std::uintptr_t node = 0;
         Transform world, parent;
+        std::uintptr_t root = 0;
+        std::array<float, 3> rootAt{};  // in the root's local
         std::uint8_t localRaw[0x40], worldRaw[0x40], frustumRaw[0x18];
         float zNear = 0, zFar = 0;
     };
@@ -337,8 +339,9 @@ std::optional<Eyes::Camera> Eyes::ReadCamera() const {
     const cameraunlock::memory::ProcessMemory mem;
     Camera c;
     c.node = view::Node();
-    const std::uintptr_t root = c.node ? mem.Ptr(c.node + L_.parent) : 0;
-    if (!root || !ReadTransform(mem, c.node + L_.world, L_.storage, c.world) || !ReadTransform(mem, root + L_.world, L_.storage, c.parent) ||
+    c.root = c.node ? mem.Ptr(c.node + L_.parent) : 0;
+    if (!c.root || !ReadTransform(mem, c.node + L_.world, L_.storage, c.world) || !ReadTransform(mem, c.root + L_.world, L_.storage, c.parent) ||
+        !mem.Read(c.root + L_.local + TranslateAt(L_.storage), c.rootAt.data(), sizeof c.rootAt) ||
         !mem.Read(c.node + L_.local, c.localRaw, L_.transformSize) || !mem.Read(c.node + L_.world, c.worldRaw, L_.transformSize) ||
         !mem.Read(c.node + L_.frustum, c.frustumRaw, sizeof c.frustumRaw))
         return std::nullopt;
@@ -418,6 +421,8 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     if (edges_ && !cameraunlock::memory::SafeWriteBytes(camera.node + L_.frustum, edges_->data(), sizeof *edges_))
         throw std::runtime_error("the camera could not be given an eye's own edges");
     if (drawn.at) Place(camera.node, camera.parent, *drawn.at);
+    // The sky is a small dome that the engine puts round where the root's local says, for each world it draws.
+    if (!ShiftedFrom(camera.root + L_.local, L_.storage, camera.rootAt, drawn.arms)) throw std::runtime_error("the sky could not be put round an eye");
     PutViews(eye);
     if (begin_ && drawn.at) BeginAgain();
     const bool own = histories_ && histories_->OverView();
@@ -434,7 +439,8 @@ void Eyes::PutBack(const Camera& camera) {
     ArmsBack();
     // A flat frame after this one starts from the left eye's, whose pictures are the engine's own.
     PutViews(0);
-    if (!cameraunlock::memory::SafeWriteBytes(camera.node + L_.local, camera.localRaw, L_.transformSize) ||
+    if (!ShiftedFrom(camera.root + L_.local, L_.storage, camera.rootAt, {}) ||
+        !cameraunlock::memory::SafeWriteBytes(camera.node + L_.local, camera.localRaw, L_.transformSize) ||
         !cameraunlock::memory::SafeWriteBytes(camera.node + L_.world, camera.worldRaw, L_.transformSize) ||
         (inside_ && !cameraunlock::memory::SafeWriteBytes(camera.node + L_.frustum, camera.frustumRaw, sizeof camera.frustumRaw)))
         return Refuse("the game's camera could not be put back");

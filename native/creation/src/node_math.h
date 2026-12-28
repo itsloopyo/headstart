@@ -3,11 +3,13 @@
 
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <string>
 
+#include <cameraunlock/memory/safe_memory.h>
 #include <cameraunlock/unreal/ue_math.h>
 
 #include "creation_discovery.h"
@@ -56,6 +58,13 @@ inline bool ReadTransform(const cameraunlock::memory::Memory& mem, std::uintptr_
         for (int c = 0; c < 3; ++c)
             if (!std::isfinite(out.rot[r][c])) return false;
     return std::isfinite(out.t[0]) && std::isfinite(out.t[1]) && std::isfinite(out.t[2]) && std::isfinite(out.scale);
+}
+
+// Writes a transform's place alone, `by` from `own`.
+inline bool ShiftedFrom(std::uintptr_t at, Storage s, const std::array<float, 3>& own, const std::array<double, 3>& by) {
+    std::array<float, 3> to;
+    for (int k = 0; k < 3; ++k) to[k] = static_cast<float>(own[k] + by[k]);
+    return cameraunlock::memory::SafeWriteBytes(at + TranslateAt(s), to.data(), sizeof to);
 }
 
 // The rotation applied to a vector, in the stored order.
