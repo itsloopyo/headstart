@@ -406,13 +406,13 @@ void TestWorldLists() {
         const Va shorter = r.Method(4 + context, 0, push), push2d = r.Method(4 + context, Renderer::kSize), pop = r.Method(1 + context, Renderer::kSize);
         const Image image = r.f.Map();
         const std::vector<Va> all{build, origin, top, push, shorter, push2d, pop, r.Method(1 + context, 0)};
-        const WorldLists w = FindWorldLists(image, all, 3, why);
+        const WorldLists w = FindWorldLists(image, all, 3, 5 + context, why);
         CHECK(w.build == build && w.current == top && w.pop == pop && w.viewSize == Renderer::kSize);
         CHECK(w.pushArguments == 5 + context && w.popArguments == 1 + context);
         const auto without = [&](Va one) {
             std::vector<Va> some = all;
             std::ranges::replace(some, one, shorter);
-            return FindWorldLists(image, some, 3, why).build == 0;
+            return FindWorldLists(image, some, 3, 5 + context, why).build == 0;
         };
         CHECK(without(top) && why.starts_with("0 methods"));
         CHECK(without(build) && why.find("list the world") != std::string::npos);
@@ -420,7 +420,7 @@ void TestWorldLists() {
         CHECK(without(pop) && why.find("off its stack") != std::string::npos);
         std::vector<Va> twice = all;
         twice.push_back(r.Method(6, 0, sort));
-        CHECK(!FindWorldLists(r.f.Map(), twice, 3, why).build && why.starts_with("2 methods"));
+        CHECK(!FindWorldLists(r.f.Map(), twice, 3, 5 + context, why).build && why.starts_with("2 methods"));
     }
 }
 

@@ -28,6 +28,7 @@ void Disable(void* target, const char* what) {
 bool LateHooks::Settle(bool canTakeOut) {
     const auto allowed = [this] { return wanted_() && Allows(server_()); };
     const bool wanted = wanted_();
+    if (!wanted && !In() && !held_) return false;
     const Server on = server_();
     const bool should = wanted && Allows(on);
     const bool held = on == Server::Others ? wanted || held_ : held_ && !Allows(on);

@@ -362,11 +362,21 @@ void HookViewModelCarry(const source::ViewModelCarry& carry, bool weaponViewIn, 
     if (!noCarry.empty()) log::Line("weapon: the view model is not carried: %s", noCarry.c_str());
 }
 
-// Nothing, with why nobody can stand inside the game, where a lens could not be given all that it sees.
-std::optional<source::ListCalls> FindListCalls(const source::RendererPush& push, std::string& notInside) {
+std::optional<source::PushShape> ShapeOfPush(const source::RendererPush& push) {
     try {
-        if (!push.holder) throw std::runtime_error("the renderer's Push3DView was not found");
-        return source::FindListCalls(push, *g_engine);
+        if (push.holder) return source::ShapeOfPush(push, *g_engine);
+    } catch (const std::exception& e) {
+        log::Line("3d: %s", e.what());
+    }
+    return std::nullopt;
+}
+
+// Nothing, with why nobody can stand inside the game, where a lens could not be given all that it sees.
+std::optional<source::ListCalls> FindListCalls(const source::RendererPush& push, const std::optional<source::PushShape>& shape, std::string& notInside) {
+    if (!notInside.empty()) return std::nullopt;
+    try {
+        if (!shape) throw std::runtime_error("the renderer's Push3DView was not found or not read");
+        return source::FindListCalls(push, *shape, *g_engine);
     } catch (const std::exception& e) {
         notInside = source::kPartsMissing + std::string(e.what());
         return std::nullopt;
@@ -384,9 +394,9 @@ void InstallEyes(const std::string& notDeep, const std::string& notInside, std::
         f.fields = *fields;
         f.connection = source::FindConnection(*g_engine, g_engine->Methods(g_engineClient->Vtable(), source::kEngineClientSlots), g_engineClient->IsInGameAt(), why);
         if (!f.connection.channelVtable) return std::nullopt;
-        const source::Image materials(reinterpret_cast<std::uintptr_t>(WaitForModule(L"materialsystem.dll")));
         const char* name = nullptr;
         f.materials = source::Interface(L"materialsystem.dll", {"VMaterialSystem081", "VMaterialSystem080"}, name);
+        const source::Image materials(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(L"materialsystem.dll")));
         f.context = source::FindGetRenderContext(materials, materials.Methods(*static_cast<const source::Va*>(f.materials), 256), why);
         if (f.context.slot < 0) return std::nullopt;
         f.queue = source::FindCallQueue(materials, why);
@@ -521,16 +531,17 @@ void RunBackend(HMODULE self) {
     InstallCrosshairs(crosshairs, crosshairWanted, marker, reticleCm);
     InstallLights(lights, config.light.multiplier);
     // Before the weapon's hook, as the renderer's Push3DView is read for it.
-    std::optional<source::ListCalls> lists;
-    if (notInside.empty()) lists = FindListCalls(push, notInside);
+    const std::optional<source::PushShape> pushShape = ShapeOfPush(push);
     const bool weaponViewIn = HookWeaponView(push, noWeaponView, weaponDeclared);
     HookViewModelCarry(carry, weaponViewIn, noCarry);
-    InstallEyes(notDeep, notInside, std::move(lists));
 #ifdef UHT_DEV_INPUT
     dev::StartIsolatedInputIfAsked(dir);
 #endif
     hotkeys::Register(config, *g_trackers, aiming);
     log::Line("backend: running, tracking %s", config.enable_on_startup ? "on" : "off until the toggle key");
+    // After everything a player with 3D and VR off has, as it takes up to a second.
+    std::optional<source::ListCalls> lists = FindListCalls(push, pushShape, notInside);
+    InstallEyes(notDeep, notInside, std::move(lists));
 }
 
 }  // namespace uht

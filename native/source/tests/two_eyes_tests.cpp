@@ -115,6 +115,77 @@ void TestInside() {
     CHECK(r.Next().size() == 1 && !r.drawn[0].cut && r.screen.said.empty());
 }
 
+// The detour of RenderView as it was before 3D, which a player who has neither on has to go on getting.
+void AsBefore(Playing& game, std::uint8_t* setup, int what, const TwoEyes::Draw& draw) {
+    SavedView saved;
+    const bool applied = game.Pose(setup, saved);
+    draw(setup, what);
+    if (applied) std::memcpy(setup + kView.fov, saved.data(), saved.size());
+    if (PlayerView* const view = game.ViewOf(game.Slot())) view->carried = false;
+}
+
+void TestOffAsBefore() {
+    std::printf("-- with 3D and VR off, everything is as it was before there was either\n");
+    struct Seen {
+        std::vector<Setup> views;
+        std::vector<int> whats;
+        std::vector<std::array<double, 5>> left;  // of each player, after each step
+        bool operator==(const Seen&) const = default;
+    };
+    // A tree of frames: some have cameras drawn in them, for another player, before the fields are known, or with the view
+    // model carried.
+    const auto play = [](unsigned seed, int mode) {
+        Rig r;
+        r.game.widens = 7;
+        if (mode == 1) r.eyes.Show(nullptr);
+        Seen seen;
+        const auto next = [&seed](unsigned n) { return (seed = seed * 1664525 + 1013904223) / 65536 % n; };
+        const auto keep = [&] {
+            for (const PlayerView& p : r.game.players)
+                seen.left.push_back({p.carried ? 1.0 : 0.0, p.last ? p.last->serial : -1.0, p.last ? p.last->fov : -1.0, p.last ? p.last->posedAngles.yaw : -1.0, p.last ? p.last->cleanOrigin.x : -1.0});
+        };
+        const std::function<void(int)> frame = [&](int depth) {
+            r.game.slot = static_cast<int>(next(3)), r.game.alone = next(2) == 0;
+            if (r.game.slot < 2) r.game.found = next(5) != 0;
+            else r.game.found = false;  // a slot nobody has
+            Setup view = View(next(3) ? 1600 : 512, 900, 40.0f + static_cast<float>(next(60)));
+            WriteView(view.data(), kView, {static_cast<double>(next(500)), 200, 64}, {10, static_cast<double>(next(90)), 0});
+            const TwoEyes::Draw draw = [&](std::uint8_t* setup, int what) {
+                seen.views.emplace_back(setup, setup + view.size()), seen.whats.push_back(what);
+                for (unsigned k = next(3); k && depth < 3; --k) {
+                    const int slot = r.game.slot;
+                    const bool found = r.game.found;
+                    if (PlayerView* const p = r.game.ViewOf(slot)) p->carried = next(2) == 0;
+                    frame(depth + 1);
+                    r.game.slot = slot, r.game.found = found;
+                    keep();
+                }
+            };
+            const int what = static_cast<int>(next(8));
+            if (mode == 0) AsBefore(r.game, view.data(), what, draw);
+            else r.eyes.DrawFrame(view.data(), what, draw);
+            seen.views.push_back(view);
+            keep();
+        };
+        for (int i = 0; i < 6; ++i) frame(0);
+        CHECK(!r.eyes.Eye() && !r.eyes.Twice() && r.screen.said.empty());
+        return seen;
+    };
+    std::size_t nested = 0;
+    for (unsigned seed = 1; seed <= 300; ++seed) {
+        const Seen before = play(seed, 0);
+        CHECK(before == play(seed, 1) && before == play(seed, 2));
+        nested += before.whats.size() - 6;
+    }
+    CHECK(nested > 1000);
+    // Whatever the registers hold, an argument that is not changed is handed on.
+    for (const bool three : {false, true}) {
+        const DrawArguments given{static_cast<std::uintptr_t>(0x1122334455667788ull), static_cast<std::uintptr_t>(0x99AABBCC00000003ull), static_cast<std::uintptr_t>(0xDDEEFF0000000007ull), three};
+        const DrawArguments a = given.With(given.What());
+        CHECK(a.second == given.second && static_cast<int>(a.third) == static_cast<int>(given.third) && static_cast<int>(a.fourth) == static_cast<int>(given.fourth));
+    }
+}
+
 // f22f395d: a camera the game draws in the middle of the right eye's view took that eye for its own, and left its own frame
 // behind for the player's.
 void TestNested() {
@@ -400,6 +471,7 @@ void TestNoSettings() {
 
 void TwoEyesTests() {
     TestFlat();
+    TestOffAsBefore();
     TestDeep();
     TestInside();
     TestNested();

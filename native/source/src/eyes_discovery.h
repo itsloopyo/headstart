@@ -55,7 +55,8 @@ int FindVguiPaint(const Image& engine, const std::vector<Va>& methods, Va vgui, 
 
 // The renderer's method that lists what the world draws in the view on top of its stack of views, and what gives it another
 // view to do that by. `push` is the slot of its Push3DView in `renderer`, its methods. What is pushed with kNoDraw in the
-// clear flags changes the stack alone. build 0 with the reason in `why`.
+// clear flags changes the stack alone. It takes `pushArguments`, which are counted before it is detoured, as it is not read here.
+// build 0 with the reason in `why`.
 struct WorldLists {
     Va build = 0;    // takes kListArguments
     Va current = 0;  // answers the view on top
@@ -65,7 +66,7 @@ struct WorldLists {
 };
 inline constexpr int kListArguments = 6;
 inline constexpr std::uintptr_t kNoDraw = 8;
-WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, std::size_t push, std::string& why);
+WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, std::size_t push, int pushArguments, std::string& why);
 
 // The client's function that blurs a view by how far it has moved since the last one: the one that draws with
 // dev/motion_blur, which takes the view first and answers nothing. 0 with the reason in `why`.

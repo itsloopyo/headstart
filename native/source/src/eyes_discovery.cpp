@@ -430,21 +430,21 @@ Va EndsIn(const Image& image, std::string_view text) {
 
 }  // namespace
 
-WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, std::size_t push, std::string& why) {
+WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, std::size_t push, int pushArguments, std::string& why) {
     WorldLists found;
     std::vector<Va> tops;
+    if (push >= renderer.size()) {
+        why = "Push3DView is not in the renderer's vtable";
+        return {};
+    }
     for (const Va method : renderer)
-        if (const std::uint32_t size = AnswersTop(engine, method)) tops.push_back(method), found.viewSize = size;
+        if (const std::uint32_t size = method == renderer[push] ? 0 : AnswersTop(engine, method)) tops.push_back(method), found.viewSize = size;
     if (tops.size() != 1) {
         why = std::to_string(tops.size()) + " methods of the renderer answer the top of its stack of views, not one";
         return {};
     }
     found.current = tops[0];
-    if (push >= renderer.size()) {
-        why = "Push3DView is not in the renderer's vtable";
-        return {};
-    }
-    found.pushArguments = MethodArguments(engine, renderer[push], 0x4000);
+    found.pushArguments = pushArguments;
     // PopView takes the frustum, after the context where Push3DView has that first.
     found.popArguments = found.pushArguments - 4;
     for (std::size_t i = push + 1; i < renderer.size() && !found.pop; ++i)
@@ -464,7 +464,7 @@ WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, 
     std::map<Va, std::optional<Walk>> known;
     std::vector<Va> lists;
     for (const Va method : renderer)
-        if (Reaches(engine, method, said, 3, known)) lists.push_back(method);
+        if (method != renderer[push] && Reaches(engine, method, said, 3, known)) lists.push_back(method);
     if (lists.size() != 1) {
         why = std::to_string(lists.size()) + " methods of the renderer list the world by the area the viewer is in, not one";
         return {};

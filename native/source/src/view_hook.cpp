@@ -517,7 +517,9 @@ struct Push<K, std::index_sequence<I...>> {
         SavedPlace saved;
         const bool turned = TurnWeaponPass(view, saved);
         reinterpret_cast<void(__fastcall*)(UHT_THIS_TYPES, Arg<I>...)>(g_push)(UHT_PASS, args...);
-        if (turned) std::memcpy(view + g.fields->Origin(), saved.data(), saved.size());
+        if (!turned) return;
+        const std::size_t kept = g.frames->Eye() ? 0 : g.fields->Angles() - g.fields->Origin();
+        std::memcpy(view + g.fields->Origin() + kept, saved.data() + kept, saved.size() - kept);
     }
 };
 
@@ -624,16 +626,21 @@ Renderer RendererOf(const RendererPush& push, const Image& engine) {
 
 }  // namespace
 
-ListCalls FindListCalls(const RendererPush& push, const Image& engine) {
+PushShape ShapeOfPush(const RendererPush& push, const Image& engine) {
+    const Va target = RendererOf(push, engine).vtable[push.offset / sizeof(Va)];
+    return {MethodArguments(engine, target, 0x4000), FindPushedView(engine, target)};
+}
+
+ListCalls FindListCalls(const RendererPush& push, const PushShape& shape, const Image& engine) {
     const Renderer renderer = RendererOf(push, engine);
     const std::size_t slot = push.offset / sizeof(Va);
     std::string why;
     ListCalls c;
-    c.lists = FindWorldLists(engine, engine.Methods(reinterpret_cast<Va>(renderer.vtable), 64), slot, why);
+    c.lists = FindWorldLists(engine, engine.Methods(reinterpret_cast<Va>(renderer.vtable), 64), slot, shape.arguments, why);
     if (!c.lists.build) throw std::runtime_error(why);
     if (c.lists.viewSize > TwoEyes::kMostView) throw std::runtime_error("the renderer's views are " + Hex(c.lists.viewSize) + " bytes long");
     c.push3d = renderer.vtable[slot];
-    c.pushedView = FindPushedView(engine, c.push3d);
+    c.pushedView = shape.view;
     if (c.lists.pushArguments != 5 + c.pushedView || c.pushedView > 1)
         throw std::runtime_error("the renderer's Push3DView takes " + std::to_string(c.lists.pushArguments) + " arguments with the view argument " + std::to_string(c.pushedView + 1));
     log::Line("3d: what the world draws for a lens is listed by the whole view: the renderer's method at engine RVA 0x%x, with its views of 0x%x bytes",

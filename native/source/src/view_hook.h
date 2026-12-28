@@ -71,11 +71,17 @@ void Install(const RenderBoundary& boundary, const Image& client, const EngineVG
              const SplitScreen* split, Entities* entities, GameRules rules, EngineTrace& trace, view::Trackers& trackers,
              const Config& config, Profile profile);
 
-// Before the renderer's Push3DView is detoured. The engine lists what the world draws by the doorways it sees, and takes the
+// The renderer's Push3DView as it is before it is detoured. Throws where the renderer is not as looked for.
+struct PushShape {
+    int arguments = 0, view = 0;  // how many it takes, and which of them the view is
+};
+PushShape ShapeOfPush(const RendererPush& push, const Image& engine);
+
+// The engine lists what the world draws by the doorways it sees, and takes the
 // middle of the picture for the middle of the view, which a lens's is not: for a lens it is given the whole view to do that
 // by. No setting of the game's is written, as those that would do it are its cheats. Throws where the renderer is not as
 // looked for, and then nobody can stand inside the game.
-ListCalls FindListCalls(const RendererPush& push, const Image& engine);
+ListCalls FindListCalls(const RendererPush& push, const PushShape& shape, const Image& engine);
 
 // After Install: the frame is drawn once for each eye while 3D or VR is on and the game is not on somebody else's server. The
 // hooks that takes go in the first time it is. Nobody can stand inside the game for the reason

@@ -60,6 +60,7 @@ struct Playing final : TwoEyes::Game {
     int slot = 0;
     std::array<PlayerView, 2> players;
     bool alone = true, found = true, plays = true;
+    float widens = 0;      // what GameFov adds to the view's own
     double headTurn = 25;  // degrees the pose turns a view to the right
     double aimed = 400;
     unsigned views = 0;
@@ -76,6 +77,7 @@ struct Playing final : TwoEyes::Game {
         Rot turned = clean.angles;
         turned.yaw -= headTurn;
         WriteView(setup, kView, clean.origin, turned);
+        Put(setup, kView.fov, clean.fov + widens);
         FrameViews f = NewFrame();
         f.cleanOrigin = f.posedOrigin = clean.origin, f.cleanAngles = clean.angles, f.posedAngles = turned;
         f.fov = clean.fov, f.width = At<int>(setup, kView.width), f.height = At<int>(setup, kView.height), f.fovViewmodel = 54;

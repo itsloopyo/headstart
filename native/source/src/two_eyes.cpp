@@ -71,6 +71,7 @@ TwoEyes::Drawing::~Drawing() {
         return;
     }
     eyes_.eye_ = eye_;
+    if (!eyes_.twice_) return;
     PlayerView* const view = eyes_.game_.ViewOf(slot_);
     if (view && eyes_.game_.Fields()) *view = view_;
 }
@@ -86,7 +87,7 @@ void TwoEyes::TakeBack() {
 void TwoEyes::Abandon() {
     TakeBack();
     if (!outermost_) return;
-    if (!std::exchange(saidAbandoned_, true)) log::Line("view: the engine left a frame before it was drawn; the next one starts afresh");
+    if (twice_ && !std::exchange(saidAbandoned_, true)) log::Line("view: the engine left a frame before it was drawn; the next one starts afresh");
     thread_.store(0);
     outermost_ = nullptr;
     eye_.reset();
@@ -110,8 +111,8 @@ void TwoEyes::DrawFrame(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
 
 // One player's view fills the screen, and it is theirs that is being drawn, not a picture in it.
 bool TwoEyes::OnePlayerFrame(const std::uint8_t* setup, int whatToDraw) {
-    if (!(whatToDraw & kDrawHud) || game_.Slot() != 0 || !game_.Alone()) return false;
-    if (!Shown()->FrameBegins() || !game_.Fields()) return false;
+    if (!(whatToDraw & kDrawHud) || game_.Slot() != 0) return false;
+    if (!Shown()->FrameBegins() || !game_.Alone() || !game_.Fields()) return false;
     const std::array<int, 2> size = SizeOf(setup, *game_.Fields());
     return Shown()->Ready(size[0], size[1]) && Fits(setup, size[0], size[1]);
 }

@@ -162,7 +162,7 @@ private:
     void TakeBack();
 
     // One RenderView. The game can draw another view in the middle of a player's (a camera's picture, a script's), which has
-    // no eye, and what it leaves behind is not to be taken for the player's.
+    // no eye. In a frame drawn twice, what it leaves behind is not to be taken for the player's.
     class Drawing {
     public:
         explicit Drawing(TwoEyes& eyes);

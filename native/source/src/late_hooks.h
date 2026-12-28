@@ -37,11 +37,11 @@ public:
     // Before the first Look or Check.
     void Add(LateHook hook) { hooks_.push_back(std::move(hook)); }
 
-    // Any thread: puts them in where they are to be.
+    // Not on the game's thread, as it looks at the player's settings: puts them in where they are to be.
     void Look() { Settle(false); }
-    // The game's thread, where none of the hooked functions is at work for a frame drawn twice: puts them in or takes them out.
-    // Whether they are in.
-    bool Check() { return Settle(true); }
+    // The game's thread, where none of the hooked functions is at work for a frame drawn twice: takes them out where they are not to be.
+    // Whether they are in. With none in there is nothing for it to look at.
+    bool Check() { return In() && Settle(true); }
     bool In() const { return in_.load(std::memory_order_acquire); }
 
     // Any thread, once they are out: takes out hooks that went in by other hands, until the others are put in again. What

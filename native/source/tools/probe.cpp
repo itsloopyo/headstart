@@ -199,7 +199,7 @@ int wmain(int argc, wchar_t** argv) {
                 std::printf("CRender::Push3DView at RVA 0x%x takes %d arguments, the view argument %d\n",
                             static_cast<unsigned>(target - engine.Base()), uht::source::MethodArguments(engine, target, 0x4000),
                             uht::source::FindPushedView(engine, target) + 1);
-                const uht::source::WorldLists w = uht::source::FindWorldLists(engine, renderer, push.offset / sizeof(uht::source::Va), why);
+                const uht::source::WorldLists w = uht::source::FindWorldLists(engine, renderer, push.offset / sizeof(uht::source::Va), uht::source::MethodArguments(engine, target, 0x4000), why);
                 if (w.build)
                     std::printf("world lists: built at RVA 0x%x, the view on top answered at 0x%x (0x%x bytes each), PopView at 0x%x (%d arguments)\n", rva(w.build),
                                 rva(w.current), w.viewSize, rva(w.pop), w.popArguments);

@@ -203,9 +203,10 @@ void TestLate() {
     cameraunlock::hooks::InitializeHooksOrThrow();
     bool wanted = false;
     Server on = Server::None;
+    int asked = 0, looked = 0;
     std::vector<bool> held;
     std::vector<std::string> without;
-    LateHooks hooks([&] { return wanted; }, [&] { return on; }, [&](bool h) { held.push_back(h); });
+    LateHooks hooks([&] { return ++looked, wanted; }, [&] { return ++asked, on; }, [&](bool h) { held.push_back(h); });
     hooks.Add({Of(&First), reinterpret_cast<void*>(&FirstDetour), reinterpret_cast<void**>(&g_firstOriginal), "the first", [&](const std::string& why) { without.push_back(why); }});
     // One that cannot go in leaves the others.
     void* never = nullptr;
@@ -217,13 +218,20 @@ void TestLate() {
 
     hooks.Look();
     CHECK(!hooks.Check() && off() && !g_firstOriginal);
+    on = Server::Others;
+    hooks.Look();
+    CHECK(!hooks.Check() && held.empty() && asked == 0);
+    // The game's thread looks at no setting while none is in.
+    looked = 0;
+    CHECK(!hooks.Check() && looked == 0);
+    on = Server::None;
     // On in a menu, and off again: the thread that is not the game's puts them in and leaves them.
     wanted = true, hooks.Look();
     CHECK(in() && without.size() == 1 && without[0].find("no function") != std::string::npos);
     wanted = false, hooks.Look();
     CHECK(in());
     CHECK(!hooks.Check() && off());
-    wanted = true;
+    wanted = true, hooks.Look();
     CHECK(hooks.Check() && in() && without.size() == 1);
 
     // On the way to a server they are out before it is known whose it is, and nobody is told until it is another's.
@@ -234,11 +242,11 @@ void TestLate() {
     on = Server::Own, hooks.Look();
     CHECK(in() && held.empty());
     on = Server::Unsettled, hooks.Check();
-    on = Server::Others;
+    on = Server::Others, hooks.Look();
     CHECK(!hooks.Check() && off() && held == std::vector<bool>{true});
     hooks.Look();
     CHECK(!hooks.Check() && off() && held.size() == 1);
-    on = Server::None;
+    on = Server::None, hooks.Look();
     CHECK(hooks.Check() && in() && (held == std::vector<bool>{true, false}));
 
     // Hooks of other hands go out behind them, and in again with them.
@@ -251,7 +259,7 @@ void TestLate() {
     hooks.AlsoOut({reinterpret_cast<void*>(&Device), reinterpret_cast<void*>(&GameTop), nullptr});
     device(2);
     CHECK(g_followed == std::vector<int>{1});
-    wanted = true, hooks.Check();
+    wanted = true, hooks.Look();
     device(3);
     CHECK((g_followed == std::vector<int>{1, 3}));
     wanted = false;
@@ -338,6 +346,7 @@ void TestEyes() {
 
     // In VR, onto another's server and home again. The frame there is flat, and drawn once.
     settings.Set(false, true);
+    eyes.Look();
     CHECK(eyes.FrameBegins() && patched() == 3);
     c.On(1, 3), c.channel = nullptr;
     std::uintptr_t(__fastcall* volatile paint)(UHT_THIS_TYPES, int) = &GamePaint;
@@ -354,6 +363,7 @@ void TestEyes() {
 
     // What fails of the picture in 3D turns 3D off, and the player with a headset on goes on.
     settings.Set(true, false);
+    eyes.Look();
     CHECK(eyes.FrameBegins());
     EyesTests::Presenter(eyes).Fail("a step of 3D threw");
     CHECK(!EyesTests::Wanted(eyes) && !eyes.FrameBegins() && patched() == 0);
@@ -361,6 +371,7 @@ void TestEyes() {
     App app;
     for (int i = 0; i < 4 && !EyesTests::HeadsetUp(eyes); ++i) {
         app.Write();
+        eyes.Look();
         eyes.FrameBegins();
         Sleep(260);
     }
