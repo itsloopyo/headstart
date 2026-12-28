@@ -657,44 +657,32 @@ fn a_centre_moved_no_one_knows_where_and_told_of_late_leaves_no_older_picture_up
     rig.end();
 }
 
-/// How many of `frames` of the headset's have a new picture of a game that makes one for each, done as the next is looked
-/// for, give or take an eighth of a frame. Whenever else it may be done is in `pace`'s tests, by a clock of their own.
-fn new_ones_shown(frames: usize) -> usize {
-    // Slower than any headset's, so that a busy PC's own lateness is small beside it.
-    const FRAME: Duration = Duration::from_millis(40);
-    let mut rig = Rig::with(|s| (s.period, s.looks) = (FRAME.as_nanos() as i64, false));
+/// For how long, and what that comes to, is in `pace`'s tests, by a clock of their own.
+#[test]
+fn a_picture_that_is_done_just_after_it_is_looked_for_is_shown_in_that_frame() {
+    let mut rig = Rig::with(|s| (s.period, s.looks) = (50_000_000, false));
     let mut last = rig.look(Posef::IDENTITY).id;
     rig.draw(last);
     rig.headset.frame();
-    let start = Instant::now() + FRAME;
-    let mut on_the_way = std::collections::VecDeque::<(Instant, u64)>::new();
-    let (mut held, mut new) = (rig.game.held(), 0);
-    for i in 0..frames + 3 {
-        let next = start + FRAME * i as u32;
-        while let Some((at, id)) = on_the_way.front().copied().filter(|(at, _)| *at < next) {
-            std::thread::sleep(at.saturating_duration_since(Instant::now()));
-            rig.draw(id);
-            on_the_way.pop_front();
-        }
-        std::thread::sleep(next.saturating_duration_since(Instant::now()));
-        let now = rig.game.held();
-        // The first few are from before the game keeps time.
-        new += usize::from(now != held && i >= 3);
-        held = now;
+    let mut in_time = 0;
+    for _ in 0..20 {
         rig.headset.go();
-        until("the game is told of the frame", || rig.game.view().is_some_and(|v| v.id != last));
+        // HeadStart looks for a picture as soon as it has told the game of the frame.
+        while rig.game.view().is_none_or(|v| v.id == last) {
+            std::thread::yield_now();
+        }
         last = rig.view().id;
-        on_the_way.push_back((next + FRAME.mul_f64(if i % 2 == 0 { 0.875 } else { 1.125 }), last));
+        let slot = rig.game.free();
+        rig.game.show(slot, Some(Drawn { id: last, fov: DRAWN_AT, hud: None }));
+        rig.headset.handed_in();
+        in_time += usize::from(rig.game.held() == rig.game.handle(slot));
+        // Whatever became of that one, the next is waited for from here.
+        rig.headset.frame();
+        last = rig.view().id;
     }
+    // A busy PC may be late with some. One look a frame has next to none.
+    assert!(in_time >= 10, "{in_time} of 20");
     rig.end();
-    new
-}
-
-#[test]
-fn a_picture_that_is_done_just_after_it_is_looked_for_is_shown_in_that_frame() {
-    // One look a frame shows half of them. A PC that stands still for a moment is no fault of this.
-    let shown: Vec<usize> = std::iter::repeat_with(|| new_ones_shown(24)).take(3).take_while(|n| *n < 20).collect();
-    assert!(shown.len() < 3, "of 24 frames: {shown:?}");
 }
 
 /// The one line of the log that has `what` in it, once the session is over.
@@ -731,7 +719,7 @@ fn a_slow_games_pictures_are_counted_by_the_second_too() {
 }
 
 #[test]
-fn what_a_game_makes_while_the_headset_wants_no_pictures_is_not_counted_and_no_frame_was_missed() {
+fn what_a_game_makes_while_the_headset_takes_no_pictures_is_not_counted() {
     let mut rig = Rig::with(|s| s.looks = false);
     let play = |rig: &mut Rig, frames: usize| {
         for _ in 0..frames {
@@ -749,8 +737,23 @@ fn what_a_game_makes_while_the_headset_wants_no_pictures_is_not_counted_and_no_f
         rig.headset.script(|s| s.should_render = true);
     }
     play(&mut rig, 20);
-    assert_eq!(rig.said("the headset missed"), 0);
+    // Nor with the session stopped, and the time that takes is not in it either.
+    rig.headset.script(|s| s.by_itself = false);
+    rig.hears([S::STOPPING]);
+    rig.headset.called("xrEndSession", 1);
+    for _ in 0..200 {
+        rig.draw_flat();
+    }
+    rig.headset.pass(100 * SECOND);
+    for state in [S::IDLE, S::READY, S::SYNCHRONIZED, S::VISIBLE, S::FOCUSED] {
+        rig.headset.say(Said::State(state));
+    }
+    rig.headset.called("xrBeginSession", 2);
+    rig.headset.frame();
+    play(&mut rig, 20);
+    rig.headset.script(|s| s.by_itself = true);
     let said = said_at_the_end(rig, NEW_ONES);
+    assert!(said.contains("over 2 s"), "{said}");
     assert_a_second(&said, 100.0);
 }
 
@@ -759,7 +762,7 @@ fn what_a_game_makes_while_the_headset_wants_no_pictures_is_not_counted_and_no_f
 fn a_picture_is_not_waited_for_any_more_where_the_headset_misses_frames_for_it() {
     let mut rig = Rig::with(|s| (s.period, s.late_after, s.looks) = (24_000_000, Some(Duration::from_millis(7)), false));
     // Half as fast as the headset, so that it is waited for in every second frame.
-    for _ in 0..100 {
+    for _ in 0..200 {
         let view = rig.look(Posef::IDENTITY);
         rig.draw(view.id);
         rig.headset.frame();

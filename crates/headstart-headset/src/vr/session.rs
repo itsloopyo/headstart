@@ -19,7 +19,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 
 use super::gpu::Gpu;
 use super::notice;
-use super::pace::{wait_for, Tally, Wait};
+use super::pace::{wait_for, Steps, Tally, Wait};
 use super::panel::{Panel, Way};
 use super::share::{self, Eye, Shared, View, ViewBlock};
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
@@ -187,6 +187,8 @@ impl Chain {
 struct Begun {
     /// When the runtime let HeadStart go on with it, by the PC's clock.
     at: Instant,
+    /// How long before it will be seen that was, in nanoseconds, where the runtime can tell.
+    ahead: Option<i64>,
     /// When it will be seen.
     now: Time,
     /// From one to the next, in nanoseconds.
@@ -298,8 +300,7 @@ struct Session<'a> {
     shown: Option<Shown>,
     /// The runtime can say what the time is.
     tells_time: bool,
-    /// When the last frame was seen, if the runtime wanted a picture in it.
-    last: Option<Time>,
+    steps: Steps,
     wait: Wait,
     /// Of each game that was shown.
     tallies: BTreeMap<u32, Tally>,
@@ -376,7 +377,7 @@ impl<'a> Session<'a> {
             seen: BTreeMap::new(),
             shown: None,
             tells_time,
-            last: None,
+            steps: Steps::default(),
             wait: Wait::new(),
             tallies: BTreeMap::new(),
             unknown: None,
@@ -454,7 +455,8 @@ impl<'a> Session<'a> {
                             self.running = true;
                         }
                         SessionState::STOPPING if self.running => {
-                            (self.running, self.last) = (false, None);
+                            self.running = false;
+                            self.steps.stop();
                             (self.wanted, self.unseen, self.looked) = ((false, Instant::now()), None, None);
                             self.views.clear();
                             self.unshow();
@@ -483,8 +485,9 @@ impl<'a> Session<'a> {
     fn begin(&mut self) -> Result<Begun, Ended> {
         let frame = self.waiter.wait().map_err(ended("xrWaitFrame"))?;
         let at = Instant::now();
+        let ahead = if self.tells_time { self.instance.now().ok().map(|woke| frame.predicted_display_time.as_nanos() - woke.as_nanos()) } else { None };
         self.stream.begin().map_err(ended("xrBeginFrame"))?;
-        Ok(Begun { at, now: frame.predicted_display_time, period: frame.predicted_display_period.as_nanos().clamp(0, LONGEST_FRAME), wanted: frame.should_render })
+        Ok(Begun { at, ahead, now: frame.predicted_display_time, period: frame.predicted_display_period.as_nanos().clamp(0, LONGEST_FRAME), wanted: frame.should_render })
     }
 
     fn visible(&self) -> bool {
@@ -514,16 +517,17 @@ impl<'a> Session<'a> {
     }
 
     fn frame(&mut self) -> Result<(), Ended> {
-        let Begun { at, now, period, wanted } = self.begin()?;
-        if self.tells_time {
-            if let Ok(woke) = self.instance.now() {
-                self.wait.ahead(now.as_nanos() - woke.as_nanos());
+        let Begun { at, ahead, now, period, wanted } = self.begin()?;
+        let step = self.steps.next(now.as_nanos(), wanted);
+        if let Some(step) = step {
+            if let Some(ahead) = ahead {
+                self.wait.ahead(ahead);
             }
-        }
-        // None after a break in the pictures.
-        let step = std::mem::replace(&mut self.last, wanted.then_some(now)).filter(|_| wanted).map(|last| now.as_nanos() - last.as_nanos());
-        if let Some(line) = step.and_then(|step| self.wait.next(step, period)) {
-            self.keeper.log(&line);
+            if let Some(line) = self.wait.next(step, period) {
+                self.keeper.log(&line);
+            }
+        } else {
+            self.tallies.values_mut().for_each(Tally::away);
         }
         // Asked for only now, so that what was asked while the runtime waited is in this frame.
         let games = self.keeper.asked();
@@ -532,16 +536,16 @@ impl<'a> Session<'a> {
         self.watch(wanted);
         self.tell(&games);
         let mut newest = self.newest(now, &games);
-        let mut waited = false;
+        let mut to_come = false;
         if wanted && self.located {
             let until = at + self.wait.most(Duration::from_nanos(period as u64));
             let there = || {
                 newest = self.newest(now, &games);
                 Ok(!self.is_to_come(now, period, newest)?)
             };
-            waited = wait_for(until, Instant::now, there, std::thread::sleep)?;
+            to_come = wait_for(until, Instant::now, there, std::thread::sleep)?;
         }
-        self.wait.waited(waited);
+        self.wait.looked(to_come);
         let mut counted = None;
         if let Some((pid, newest)) = newest.filter(|_| wanted && self.located) {
             let before = self.shown.as_ref().map(|s| (s.pid, s.frames));
