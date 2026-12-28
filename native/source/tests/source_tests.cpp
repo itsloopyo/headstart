@@ -1105,13 +1105,14 @@ void TestPortalCrosshair() {
     if (found.paints.size() != 2) return;
     CHECK(found.paints[0].what == "CHUDQuickInfo::Paint" && found.paints[0].method == paintOf(".?AVCHUDQuickInfo@@"));
     CHECK(found.paints[1].what == "CHudPortalCrosshair::Paint" && found.paints[1].method == paintOf(".?AVCHudPortalCrosshair@@"));
-    CHECK(found.missed.empty());
+    CHECK(found.missed.empty() && found.panel.method == paintOf(".?AVCHudCrosshair@@"));
 
     const PaintedCrosshair painted = FindPaintedCrosshair(self, why);
     CHECK(why.empty() && painted.missed.empty());
     CHECK(painted.getScreenSize == found.getScreenSize);
     CHECK(painted.paints.size() == 3);
     if (painted.paints.size() != 3) return;
+    CHECK(painted.panel.method == painted.paints[0].method && painted.panel.vtable == painted.paints[0].vtable);
     CHECK(painted.paints[0].what == "CHudCrosshair::Paint" && painted.paints[0].method == paintOf(".?AVCHudCrosshair@@"));
     CHECK(painted.paints[1].method == found.paints[0].method && painted.paints[2].method == found.paints[1].method);
 }

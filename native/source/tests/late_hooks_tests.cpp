@@ -80,6 +80,13 @@ __declspec(noinline) void __cdecl GameBlur(std::uintptr_t a, std::uintptr_t, std
     g_ran = g_ran + static_cast<int>(a + h);
 }
 
+__declspec(noinline) void __fastcall GameZoomPicture(UHT_THIS) {
+#ifndef _WIN64
+    (void)edx;
+#endif
+    g_ran = g_ran + (self ? 1000 : 0);
+}
+
 // A renderer whose methods take as many arguments as one branch's or the other's. It keeps what they were handed.
 struct Stack {
     Setup lens = View(), pushed;
@@ -402,7 +409,7 @@ void TestInTheFrame() {
         calls.lists.build = Of(&GameList), calls.lists.current = Of(&StackTop), calls.lists.viewSize = 0x100;
         calls.lists.pushArguments = at.push, calls.lists.popArguments = at.pop, calls.pushedView = at.view;
         calls.push3d = at.push == 5 ? Of(&Push5) : Of(&Push6), calls.lists.pop = at.pop == 1 ? Of(&Pop1) : Of(&Pop2);
-        found.lists = calls;
+        found.lists = calls, found.zoomPicture = Of(&GameZoomPicture);
         Eyes eyes(found, 100, "", "", r.eyes, settings.file.wstring());
         EyesTests::Started(eyes);
         eyes.Look();
@@ -411,6 +418,7 @@ void TestInTheFrame() {
         std::uintptr_t(__fastcall* volatile list)(UHT_THIS_TYPES, U, U, U, U, U, U) = &GameList;
         void(__cdecl* volatile blur)(U, U, U, U, U, U, U, U) = &GameBlur;
         std::uintptr_t(__fastcall* volatile paint)(UHT_THIS_TYPES, int) = &GamePaint;
+        void(__fastcall* volatile zoom)(UHT_THIS_TYPES) = &GameZoomPicture;
         const auto ran = [&](const std::function<void()>& does) {
             const int had = g_ran;
             does();
@@ -423,6 +431,7 @@ void TestInTheFrame() {
         int drawn = 0;
         r.meanwhile = [&](int) {
             ++drawn;
+            CHECK(ran([&] { zoom(UHT_ON(&r)); }) == 0);
             CHECK(ran([&] { blur(3, 0, 0, 0, 0, 0, 0, 4); }) == 0);
             stack.push.clear(), stack.pop.clear();
             CHECK(ran([&] { CHECK(list(UHT_ON(&r), 1, 2, 3, 4, 5, 6) == 654321); }) == 100);
@@ -432,7 +441,7 @@ void TestInTheFrame() {
             CHECK(stack.pop.size() == static_cast<std::size_t>(at.pop) && stack.pop.back() > 0x10000 && (at.pop == 1 || !stack.pop.front()));
         };
         r.Frame();
-        CHECK(drawn == 2);
+        CHECK(drawn == 2 && ran([&] { zoom(UHT_ON(&r)); }) == 1000);
         CHECK(ran([&] { blur(3, 0, 0, 0, 0, 0, 0, 4); }) == 7);
 
         // A frame the engine jumped out of is let go of as it draws its menus, and not as it draws the HUD in one.
@@ -441,6 +450,8 @@ void TestInTheFrame() {
             if (n % 2) return;
             paint(UHT_ON(&r), 2);
             CHECK(r.eyes.Twice() && r.eyes.Eye());
+            // In 3D the whole screen is magnified, and has its picture.
+            CHECK(ran([&] { zoom(UHT_ON(&r)); }) == 1000);
             paint(UHT_ON(&r), 1);
             CHECK(!r.eyes.Twice() && !r.eyes.Eye());
         };
@@ -449,7 +460,7 @@ void TestInTheFrame() {
         CHECK(r.drawn.size() == 2);
         settings.Set(false, false);
         CHECK(!eyes.FrameBegins() && !EyesTests::In(eyes));
-        Unhook({Of(&GamePaint), Of(&GameList), Of(&GameBlur)});
+        Unhook({Of(&GamePaint), Of(&GameList), Of(&GameBlur), Of(&GameZoomPicture)});
         g_stack = nullptr;
     }
 }

@@ -86,6 +86,13 @@ bool __fastcall DrawnDetour(UHT_THIS) {
     return !g_again() && g_drawn[N](UHT_PASS);
 }
 
+using ZoomPaint = void(__fastcall*)(UHT_THIS_TYPES);
+ZoomPaint g_zoomPaint = nullptr;
+
+void __fastcall ZoomPaintDetour(UHT_THIS) {
+    if (const auto& eye = g_eyes->Eye(); !eye || !eye->inside) g_zoomPaint(UHT_PASS);
+}
+
 }  // namespace
 
 LateHook WorldListsHook(TwoEyes& eyes, const ListCalls& calls, std::function<void(const std::string&)> without) {
@@ -111,6 +118,11 @@ std::array<LateHook, 2> GlowMarkHooks(const std::array<Va, 2>& drawnThisFrame, s
         return LateHook{drawnThisFrame[i], reinterpret_cast<void*>(detour), reinterpret_cast<void**>(&g_drawn[i]), "the client's glow", without};
     };
     return {hook(0, &DrawnDetour<0>), hook(1, &DrawnDetour<1>)};
+}
+
+LateHook NoZoomPictureHook(TwoEyes& eyes, Va paint, std::function<void(const std::string&)> without) {
+    g_eyes = &eyes;
+    return {paint, reinterpret_cast<void*>(&ZoomPaintDetour), reinterpret_cast<void**>(&g_zoomPaint), "the client's zoom picture", std::move(without)};
 }
 
 }  // namespace uht::source

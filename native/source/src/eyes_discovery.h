@@ -90,5 +90,9 @@ EdgeBlur FindEdgeBlur(const Image& client, std::string& why);
 // drawn this frame. These are the two functions that answer. Empty in a client without that glow, and with the reason in
 // `why` where it has it and they are not found.
 std::vector<Va> FindDrawnThisFrame(const Image& client, std::string& why);
+// The Paint of the panel that lays a zoom's picture over the whole screen: Left 4 Dead 2's black scope, which bends the scene
+// behind it, or the suit's dark edges and rings. It is in the slot that `paint` has in `table`, a HUD panel's of the client's.
+// 0 with the reason in `why`.
+Va FindZoomPicture(const Image& client, Va paint, Va table, std::string& why);
 
 }  // namespace uht::source

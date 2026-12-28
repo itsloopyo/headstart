@@ -70,6 +70,8 @@ struct PaintedCrosshair {
     std::vector<Paint> paints;
     // A piece of the reticle left centred while the others are moved, and why; empty when none is.
     std::string missed;
+    // CHudCrosshair's, also where `paints` is empty: the slot in which every HUD panel has its own.
+    Paint panel;
 };
 
 // Empty paints with what was missing in `why` when there is no such crosshair.

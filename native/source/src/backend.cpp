@@ -384,7 +384,8 @@ std::optional<source::ListCalls> FindListCalls(const source::RendererPush& push,
 }
 
 // 3D and VR are extras on top of tracking, as collision is: a game without what they take goes on flat.
-void InstallEyes(const std::string& notDeep, const std::string& notInside, std::optional<source::ListCalls> lists) {
+void InstallEyes(const std::string& notDeep, const std::string& notInside, std::optional<source::ListCalls> lists,
+                 const source::PaintedCrosshair::Paint& hudPaint) {
     // A game that is not drawn in 3D can still have the player inside it, unless it says otherwise.
     std::string why = notInside.empty() ? std::string{} : notDeep;
     const auto found = [&]() -> std::optional<source::EyesFound> {
@@ -428,6 +429,10 @@ void InstallEyes(const std::string& notDeep, const std::string& notInside, std::
                     log::Line("3d: the glow asks at client RVA 0x%x and 0x%x who was drawn this frame, which is asked again for each view after the first",
                               Rva(*g_client, f->drawnThisFrame[0]), Rva(*g_client, f->drawnThisFrame[1]));
                 else if (!noMarks.empty()) log::Line("3d: %s%s", source::kGlowFilled, noMarks.c_str());
+                std::string noPicture;
+                f->zoomPicture = hudPaint.vtable ? source::FindZoomPicture(*g_client, hudPaint.method, hudPaint.vtable, noPicture) : 0;
+                if (f->zoomPicture) log::Line("vr: what a zoom lays over the screen, at client RVA 0x%x, is to be left out in the headset", Rva(*g_client, f->zoomPicture));
+                else log::Line("vr: nothing that a zoom lays over the screen is left out in the headset: %s", hudPaint.vtable ? noPicture.c_str() : "no HUD panel's Paint is known");
                 source::InstallEyes(*f, notInside);
                 if (notDeep.empty()) feature::On("stereo");
                 else feature::Off("stereo", notDeep);
@@ -551,7 +556,7 @@ void RunBackend(HMODULE self) {
     log::Line("backend: running, tracking %s", config.enable_on_startup ? "on" : "off until the toggle key");
     // After everything a player with 3D and VR off has, as it takes up to a second.
     std::optional<source::ListCalls> lists = FindListCalls(push, pushShape, notInside);
-    InstallEyes(notDeep, notInside, std::move(lists));
+    InstallEyes(notDeep, notInside, std::move(lists), crosshairs.painted.panel);
 }
 
 }  // namespace uht

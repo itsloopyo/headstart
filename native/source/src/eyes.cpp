@@ -103,6 +103,8 @@ Eyes::Eyes(const EyesFound& found, double screenUnits, const std::string& notDee
         for (LateHook& hook : GlowMarkHooks({found.drawnThisFrame[0], found.drawnThisFrame[1]}, [this] { return worldSeen_; },
                                             [](const std::string& why) { log::Line("3d: %s%s", kGlowFilled, why.c_str()); }))
             hooks_.Add(std::move(hook));
+    if (found.zoomPicture)
+        hooks_.Add(NoZoomPictureHook(frames, found.zoomPicture, [](const std::string& why) { log::Line("vr: the game's own zoom picture is on the HUD in the headset: %s", why.c_str()); }));
 }
 
 Eyes::~Eyes() { g_eyes = nullptr; }

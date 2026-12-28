@@ -168,6 +168,7 @@ struct Slot {
     std::uint32_t offset;
     std::size_t index;
     Va method;
+    Va table;
 };
 
 // The width and height getters are a handful of instructions around one
@@ -205,13 +206,15 @@ PaintedCrosshair FindQuickInfo(const Image& client, Va getDrawPosition, std::str
         const std::vector<Va> methods = client.Methods(v.table, 600);
         for (std::size_t i = 0; i < methods.size(); ++i) {
             const std::optional<Walk> w = TryWalk(client, methods[i], 0x10000);
-            if (w && w->calls.count(getDrawPosition)) paints.push_back({v.offset, i, methods[i]});
+            if (w && w->calls.count(getDrawPosition)) paints.push_back({v.offset, i, methods[i], v.table});
         }
     }
     if (paints.size() != 1) {
         why = std::to_string(paints.size()) + " CHudCrosshair methods call GetDrawPosition, not one Paint";
         return {};
     }
+    PaintedCrosshair out;
+    out.panel = {paints[0].method, "CHudCrosshair::Paint", paints[0].table};
     std::optional<Va> quick;
     Va quickTable = 0;
     for (const Image::Vtable& v : client.AllVtables(".?AVCHUDQuickInfo@@")) {
@@ -219,21 +222,20 @@ PaintedCrosshair FindQuickInfo(const Image& client, Va getDrawPosition, std::str
         const std::vector<Va> methods = client.Methods(v.table, 600);
         if (paints[0].index >= methods.size() || methods[paints[0].index] == paints[0].method) {
             why = "CHUDQuickInfo has no Paint of its own in slot " + std::to_string(paints[0].index);
-            return {};
+            return out;
         }
         quick = methods[paints[0].index];
         quickTable = v.table;
     }
     if (!quick) {
         why = "client.dll has no CHUDQuickInfo";
-        return {};
+        return out;
     }
     const Va size = SharedSizeCall(client, *quick);
     if (!size) {
         why = "CHUDQuickInfo::Paint at RVA " + Hex(*quick - client.Base()) + " has no one function two of its small callees both call";
-        return {};
+        return out;
     }
-    PaintedCrosshair out;
     out.getScreenSize = size;
     out.paints.push_back({*quick, "CHUDQuickInfo::Paint", quickTable});
     return out;

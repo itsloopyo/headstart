@@ -516,7 +516,7 @@ void TestRenderAndCrosshair() {
                            ({0x48, 0x83, 0xC4, 0x28})       // add rsp, 0x28
                            ({0xC3}));                       // ret
     f.Vtable(".?AVCHudCrosshair@@", 0, {nothing, nothing});
-    f.Vtable(".?AVCHudCrosshair@@", 64, {nothing, paint, nothing});
+    const Va panel = f.Vtable(".?AVCHudCrosshair@@", 64, {nothing, paint, nothing});
     const Image image = f.Map();
 
     const RenderBoundary b = FindRenderBoundary(image);
@@ -525,7 +525,10 @@ void TestRenderAndCrosshair() {
     std::string why;
     CHECK(FindCrosshair(image, why) == getDrawPosition);
     // With no CHUDQuickInfo, the quick info stays centred.
-    CHECK(FindQuickInfo(image, getDrawPosition, why).paints.empty() && why.find("CHUDQuickInfo") != std::string::npos);
+    const PaintedCrosshair centred = FindQuickInfo(image, getDrawPosition, why);
+    CHECK(centred.paints.empty() && why.find("CHUDQuickInfo") != std::string::npos);
+    // The crosshair's own Paint is known all the same, for the slot it is in.
+    CHECK(centred.panel.method == paint && centred.panel.vtable == panel);
 }
 
 void TestFlashlight() {

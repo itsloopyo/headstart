@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -543,6 +544,38 @@ void TestEdgeBlur() {
 #endif
 }
 
+// The panel of Left 4 Dead 2's scope and of the suit's zoom, by the slot of a Paint that is known.
+void TestZoomPicture() {
+    std::printf("-- what a zoom lays over the screen\n");
+    const auto build = [](const char* name, bool own, bool swapped) {
+        auto f = std::make_unique<Fake>();
+        const auto method = [&] { return f->Code({0x33, 0xC0, 0xC3}); };
+        std::vector<Va> panel;
+        for (int i = 0; i < 9; ++i) panel.push_back(method());
+        std::vector<Va> known = panel, zoom = panel;
+        known[5] = method(), known[2] = method();
+        if (own) zoom[5] = method();
+        const Va table = f->Vtable(".?AVCHudCrosshair@@", known, 0x38);
+        f->Vtable(".?AVPanel@vgui@@", panel);
+        // The HUD element's own table comes first or last, and is as long as you like.
+        const std::vector<Va> element(9, method());
+        if (swapped) f->Vtable(name, element, 0x14C);
+        f->Vtable(name, zoom);
+        if (!swapped) f->Vtable(name, element, 0x14C);
+        std::string why;
+        const Va found = FindZoomPicture(f->Map(), known[5], table, why);
+        CHECK(!FindZoomPicture(f->Map(), known[5] + 1, table, why) && why == "no HUD panel's Paint is known");
+        return std::pair(found, zoom[5]);
+    };
+    for (const char* name : {".?AVCHudScope@@", ".?AVCHudZoom@@"})
+        for (const bool swapped : {false, true}) {
+            const auto [found, paint] = build(name, true, swapped);
+            CHECK(found == paint);
+            CHECK(!build(name, false, swapped).first);
+        }
+    CHECK(!build(".?AVCHudHealth@@", true, false).first);
+}
+
 // The engine's client, whose state is where the globals are or behind one of them.
 void TestConnection() {
     std::printf("-- where the engine has its connection to a server\n");
@@ -707,6 +740,7 @@ void EyesTests() {
     TestMotionBlur();
     TestDrawnThisFrame();
     TestEdgeBlur();
+    TestZoomPicture();
     TestConnection();
     TestEyeParts();
     TestPutPart();

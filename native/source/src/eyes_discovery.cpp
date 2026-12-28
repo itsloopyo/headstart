@@ -479,6 +479,29 @@ WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, 
     return found;
 }
 
+Va FindZoomPicture(const Image& client, Va paint, Va table, std::string& why) {
+    const std::vector<Va> known = client.Methods(table, 600);
+    const auto slot = static_cast<std::size_t>(std::ranges::find(known, paint) - known.begin());
+    if (slot == known.size()) {
+        why = "no HUD panel's Paint is known";
+        return 0;
+    }
+    // Of a class's tables, the panel's has most of its methods from vgui::Panel, as the known one's has.
+    const auto isPanel = [&](const std::vector<Va>& methods) {
+        std::size_t same = 0;
+        for (std::size_t i = 0; i < std::min(methods.size(), known.size()); ++i) same += methods[i] == known[i];
+        return slot < methods.size() && same > known.size() / 2;
+    };
+    std::set<Va> plain{paint};
+    for (const Image::Vtable& v : client.AllVtables(".?AVPanel@vgui@@"))
+        if (const std::vector<Va> methods = client.Methods(v.table, 600); isPanel(methods)) plain.insert(methods[slot]);
+    for (const char* name : {".?AVCHudScope@@", ".?AVCHudZoom@@"})
+        for (const Image::Vtable& v : client.AllVtables(name))
+            if (const std::vector<Va> methods = client.Methods(v.table, 600); isPanel(methods) && !plain.contains(methods[slot])) return methods[slot];
+    why = "the client has no CHudScope or CHudZoom with a Paint of its own";
+    return 0;
+}
+
 Va FindMotionBlur(const Image& client, std::string& why) {
     const Va name = EndsIn(client, "dev/motion_blur");
     if (!name) {

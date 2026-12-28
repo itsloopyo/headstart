@@ -230,16 +230,17 @@ PaintedCrosshair FindQuickInfo(const Image& client, std::uint32_t getDrawPositio
         why = std::to_string(paints.size()) + " CHudCrosshair methods call GetDrawPosition, not one Paint";
         return {};
     }
+    PaintedCrosshair out;
+    out.panel = {paints[0].method, "CHudCrosshair::Paint", paints[0].table};
     std::uint32_t quickTable = 0;
     const std::optional<std::uint32_t> quick = QuickInfoPaint(client, paints[0], quickTable, why);
     if (!quick) why = "client.dll has no CHUDQuickInfo";
-    if (!quick || !*quick) return {};
+    if (!quick || !*quick) return out;
     const std::uint32_t size = SharedSizeCall(client, *quick);
     if (!size) {
         why = "CHUDQuickInfo::Paint at " + Hex(*quick) + " has no one function two of its small callees both call";
-        return {};
+        return out;
     }
-    PaintedCrosshair out;
     out.getScreenSize = size;
     out.paints.push_back({*quick, "CHUDQuickInfo::Paint", quickTable});
     AddPortalCrosshair(client, paints[0], getDrawPosition, out);
@@ -291,7 +292,8 @@ PaintedCrosshair FindPaintedCrosshair(const Image& client, std::string& why) {
         why = "CHudCrosshair::Paint at " + Hex(paint.method) + " has no one function two of its small callees both call";
         return {};
     }
-    out.paints.push_back({paint.method, "CHudCrosshair::Paint", paint.table});
+    out.panel = {paint.method, "CHudCrosshair::Paint", paint.table};
+    out.paints.push_back(out.panel);
 
     std::uint32_t quickTable = 0;
     const std::optional<std::uint32_t> quick = QuickInfoPaint(client, paint, quickTable, why);

@@ -38,6 +38,7 @@ struct EyesFound {
     Va blur = 0;                     // or 0
     EdgeBlur edges;                  // or none
     std::vector<Va> drawnThisFrame;  // two, or none
+    Va zoomPicture = 0;              // or 0
 };
 
 class Eyes final : public TwoEyes::Screen {

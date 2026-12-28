@@ -41,5 +41,7 @@ inline constexpr const char* kGlowFilled = "whoever glows behind a wall is a fil
 // A mark is written once a frame, and each view of the world starts without any. While `again` says that a view was drawn in
 // this frame before, the two functions of FindDrawnThisFrame answer no, and the game writes every mark anew.
 std::array<LateHook, 2> GlowMarkHooks(const std::array<Va, 2>& drawnThisFrame, std::function<bool()> again, const std::function<void(const std::string&)>& without);
+// What a zoom lays over the screen is for a screen that is magnified. In the headset only the glass is.
+LateHook NoZoomPictureHook(TwoEyes& eyes, Va paint, std::function<void(const std::string&)> without);
 
 }  // namespace uht::source
