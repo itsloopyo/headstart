@@ -1967,6 +1967,42 @@ void TestBridgeWaits() {
     Slow::left11 = 50;
     bridge.Carry({picture.Get()});
     CHECK(Slow::left11 == 0 && Slow::copiesWhileRead == 0 && bridge.Picture(0));
+    CHECK(bridge.Shares());
+
+    // One that never finishes does not hold the game, and the pictures go on by way of memory.
+    for (int* const left : {&Slow::left9, &Slow::left11}) {
+        BridgeD3D9 stuck(device, D3D_DRIVER_TYPE_HARDWARE, BridgeD3D9::Order::Theirs, BridgeD3D9::Way::Shared);
+        for (int i = 0; i < 4; ++i) stuck.Carry({picture.Get()});
+        CHECK(stuck.Shares());
+        const ULONGLONG began = GetTickCount64();
+        *left = INT_MAX;
+        stuck.Carry({picture.Get()});
+        *left = 0;
+        CHECK(GetTickCount64() - began < 10000 && !stuck.Shares());
+        stuck.Carry({picture.Get()});
+        CHECK(stuck.Picture(0) && Same(Brought(stuck, 0).At(5, 20), kRed));
+    }
+    for (void* const a : at) MH_RemoveHook(a);
+}
+
+HRESULT __stdcall Gone(ID3D11Device*) { return DXGI_ERROR_DEVICE_REMOVED; }
+HRESULT __stdcall NoAnswer(ID3D11DeviceContext*, ID3D11Asynchronous*, void*, UINT, UINT) { return DXGI_ERROR_DEVICE_REMOVED; }
+
+void TestBridgeDeviceGone() {
+    std::printf("-- the Direct3D 11 device goes while pictures are shared with it\n");
+    GameEx game;
+    if (!game.Made()) return NoCard();
+    IDirect3DDevice9* const device = game.device.Get();
+    BridgeD3D9 bridge(device, D3D_DRIVER_TYPE_HARDWARE, BridgeD3D9::Order::Theirs, BridgeD3D9::Way::Shared);
+    const auto picture = Plain(device, 64, 32, kRed);
+    for (int i = 0; i < 4; ++i) bridge.Carry({picture.Get()});
+    ComPtr<ID3D11Device> device11;
+    bridge.Context11()->GetDevice(&device11);
+    void* const at[] = {(*reinterpret_cast<void***>(bridge.Context11()))[29], (*reinterpret_cast<void***>(device11.Get()))[39]};
+    CHECK(MH_CreateHook(at[0], reinterpret_cast<void*>(&NoAnswer), nullptr) == MH_OK && MH_CreateHook(at[1], reinterpret_cast<void*>(&Gone), nullptr) == MH_OK);
+    for (void* const a : at) CHECK(MH_EnableHook(a) == MH_OK);
+    CHECK(device11->GetDeviceRemovedReason() == DXGI_ERROR_DEVICE_REMOVED);
+    CHECK(Throws([&] { bridge.Carry({picture.Get()}); }));
     for (void* const a : at) MH_RemoveHook(a);
     CHECK(bridge.Shares());
 }
@@ -2065,6 +2101,7 @@ int main() {
     Run("TestBridge", TestBridge);
     Run("TestBridgeStopsSharing", TestBridgeStopsSharing);
     Run("TestBridgeWaits", TestBridgeWaits);
+    Run("TestBridgeDeviceGone", TestBridgeDeviceGone);
     Run("TestLostEx", TestLostEx);
     return uht::test::Tally();
 }

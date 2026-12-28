@@ -51,7 +51,8 @@ void BridgeD3D9::Carry(const std::array<IDirect3DSurface9*, kPictures>& pictures
         shared_->Carry(pictures.data());
         return;
     } catch (const std::exception& e) {
-        if (d3d9::Lost(device_.Get())) throw;
+        // Memory is no way round a Direct3D 11 device that is gone.
+        if (d3d9::Lost(device_.Get()) || FAILED(device11_->GetDeviceRemovedReason())) throw;
         ByMemory(e.what());
     }
     for (std::size_t i = 0; i < kPictures; ++i)

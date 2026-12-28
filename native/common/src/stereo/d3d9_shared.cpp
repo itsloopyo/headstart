@@ -41,6 +41,20 @@ LUID AdapterOf(ID3D11Device* device) {
     return desc.AdapterLuid;
 }
 
+// Windows gives a card that hangs two seconds before it resets it, and the query then says so. This is for one that never does.
+constexpr ULONGLONG kLongestWaitMs = 3000;
+
+template <typename Ask>
+HRESULT Await(Ask ask) {
+    const ULONGLONG began = GetTickCount64();
+    HRESULT is;
+    while ((is = ask()) == S_FALSE) {
+        if (GetTickCount64() - began > kLongestWaitMs) throw std::runtime_error("the graphics card did not finish with a shared picture");
+        SwitchToThread();
+    }
+    return is;
+}
+
 }  // namespace
 
 SharedD3D9::SharedD3D9(IDirect3DDevice9* device, ID3D11Device* device11, std::size_t pictures)
@@ -84,11 +98,8 @@ void SharedD3D9::Carry(IDirect3DSurface9* const* pictures) {
 
     // It came out with the last call, and has been read by now for all that is asked of the card.
     if (before.reading) context11_->End(before.read.Get());
-    if (std::exchange(to.reading, false)) {
-        HRESULT is;
-        while ((is = context11_->GetData(to.read.Get(), nullptr, 0, 0)) == S_FALSE) SwitchToThread();
-        d3d11::Check(is, "GetData (a shared picture)");
-    }
+    if (std::exchange(to.reading, false))
+        d3d11::Check(Await([&] { return context11_->GetData(to.read.Get(), nullptr, 0, 0); }), "GetData (a shared picture)");
     for (std::size_t i = 0; i < came_.size(); ++i) {
         Both& both = to.pictures[i];
         both.filled = false;
@@ -106,9 +117,7 @@ void SharedD3D9::Carry(IDirect3DSurface9* const* pictures) {
 
     const bool came = std::exchange(from.drawing, false);
     if (came) {
-        HRESULT is;
-        while ((is = from.drawn->GetData(nullptr, 0, D3DGETDATA_FLUSH)) == S_FALSE) SwitchToThread();
-        d3d9::Check(is, "GetData (a shared picture)");
+        d3d9::Check(Await([&] { return from.drawn->GetData(nullptr, 0, D3DGETDATA_FLUSH); }), "GetData (a shared picture)");
         from.reading = true;
     }
     for (std::size_t i = 0; i < came_.size(); ++i) came_[i] = came && from.pictures[i].filled ? from.pictures[i].from.Get() : nullptr;

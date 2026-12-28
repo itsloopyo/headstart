@@ -88,10 +88,7 @@ Eyes::Eyes(const EyesFound& found, double screenUnits, const std::string& notDee
                  else feature::Off("stereo", notDeep_);
              }) {
     if (g_eyes) throw std::logic_error("a second Eyes");
-#ifdef _WIN64
-    // Seen in 64-bit Garry's Mod alone. The 32-bit games keep to memory until one of them has been.
     headset_.Share9();
-#endif
     if (!notInside.empty()) headset_.CannotBe(notInside);
     g_eyes = this;
     hooks_.Add({found.vguiPaint, reinterpret_cast<void*>(&OnPaint), reinterpret_cast<void**>(&g_paint), "the engine's vgui Paint",
