@@ -71,6 +71,7 @@ void Histories::Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11De
     }
     twin.own = {twin.texture.Get(), twin.copy.Get(), twin.draw.Get(), twin.read.Get(), twin.readCopy.Get(), twin.write.Get()};
     twin.of = of;
+    twin.held = of.texture;
 }
 
 void Histories::Before(void* effect, std::size_t eye, ID3D11Device* device, ID3D11DeviceContext* context) {
@@ -89,6 +90,9 @@ void Histories::Before(void* effect, std::size_t eye, ID3D11Device* device, ID3D
 void Histories::After(void* effect, std::size_t eye) {
     flips_[eye].emplace();
     for (const std::uint32_t at : found_.flips) (*flips_[eye])[at] = Flip(effect, at);
+    // What the engine counts goes on as the left eye's, which its own pictures are.
+    if (eye == 1 && flips_[0])
+        for (const auto& [at, value] : *flips_[0]) Flip(effect, at) = value;
     if (std::exchange(swapped_, false))
         for (auto& [target, twin] : twins_) At(target) = twin.of;
 }

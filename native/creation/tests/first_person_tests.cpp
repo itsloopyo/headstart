@@ -13,6 +13,7 @@
 
 #include "aim_hold.h"
 #include "check.h"
+#include "creation_eyes.h"
 #include "creation_first_person.h"
 #include "creation_view.h"
 #include "node_math.h"
@@ -52,6 +53,7 @@ std::uint8_t g_same = 0;
 
 ship::FramePairs<32> g_pairs;
 int g_writes = 0;
+bool g_throughLens = false;
 Transform g_written{};
 
 Transform Facing(double pitch, double yaw, double roll) {
@@ -184,9 +186,19 @@ void ReportsWhatTheSetupsShow() {
     Scene(1, g_view);
     Frames(120);
     CHECK(hold::NotInPlace().empty());
+
+    // A headset's lens is off centre, and the arms and the world are both drawn by it.
+    g_throughLens = true;
+    Scene(1.3, g_view);
+    g_world.Frustum(-1, 1.2, kTop, -kTop), g_pass.Frustum(-1, 1.2, kTop, -kTop);
+    Frames(300);
+    CHECK(g_writes == 0 && hold::NotInPlace().empty());
+    g_throughLens = false;
 }
 
 }  // namespace
+
+bool uht::creation::eyes::ThroughLens() { return g_throughLens; }
 
 namespace uht::creation::view {
 

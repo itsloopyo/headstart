@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <array>
+#include <optional>
+
 #include "config.h"
 #include "creation_discovery.h"
 #include "creation_profile.h"
@@ -21,6 +24,12 @@ namespace uht::creation::view {
 
 // The player camera as the last frame left it, for what must keep to the
 // clean aim (the crosshair pick) or show it on the tracked view (the HUD).
+// The camera a player who stands inside the game sees the HUD's panel by.
+struct ThroughPanel {
+    Transform at;
+    std::array<float, 4> edges{};  // left, right, up and down
+};
+
 struct Shot {
     bool valid = false;  // false until a frame was seen, and when the NiCamera went away
     Transform clean{};   // the game's own camera
@@ -28,6 +37,7 @@ struct Shot {
     Orientation orientation = Orientation::AxesInColumns;
     double right = 0;    // frustum half-angle tangents
     double top = 0;
+    std::optional<ThroughPanel> panel;  // what the game puts on its HUD goes by, in VR
 };
 
 Shot LastShot();

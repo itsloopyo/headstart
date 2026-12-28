@@ -87,6 +87,8 @@ struct Globals {
 
     // The player inside the game with a VR headset on.
     std::optional<cameraunlock::unreal::FQuat4d> body;  // which way they last stood
+    // The game's own edges of its frustum while the panel's are on the NiCamera, and those.
+    std::optional<std::pair<std::array<float, 4>, std::array<float, 4>>> ownEdges;
     headset::FlatFor flatFor;
     cameraunlock::camera::LeanClamp standingLean;
     double stoodAtMs = 0;
@@ -261,13 +263,6 @@ cameraunlock::unreal::FVector StandingLean(const Vec3& from, const cameraunlock:
     return {allowed.x, allowed.y, allowed.z};
 }
 
-// The NiCamera while the player stands inside the game and no eye is being drawn: what the game puts on its HUD by it is
-// where the player sees it through the HUD's panel.
-struct ThroughPanel {
-    Transform at;
-    std::array<float, 4> edges{};
-};
-
 // The frame of a player who stands inside the game, whose clean eye is at `eye` and aims along `rot`. Both come back as
 // where the head is and faces.
 ThroughPanel StandIn(const vr::View& lenses, const Transform& clean, const uht::view::LeanQuery& query, Vec3& eye, Rot& rot) {
@@ -339,6 +334,11 @@ void Apply(std::uintptr_t camera) {
     // A local still holding what was written last frame is ours; anything
     // else is the game's own, placed since.
     if (!g->haveWritten || std::memcmp(raw, g->written, n) != 0) g->own = local;
+
+    if (std::array<float, 4> edges; g->ownEdges && g_mem.Read(node + L.frustum, edges.data(), sizeof edges)) {
+        if (edges == g->ownEdges->second) cameraunlock::memory::SafeWriteBytes(node + L.frustum, g->ownEdges->first.data(), sizeof edges);
+        g->ownEdges.reset();
+    }
 
     const Transform clean = Compose(parent, g->own, o);
     const float right = L.frustum ? g_mem.Or0<float>(node + L.frustumRight) : 0.0f;
@@ -418,6 +418,8 @@ void Apply(std::uintptr_t camera) {
     Transform writeLocal = g->own;
     std::memcpy(writeLocal.rot, newLocal.rot, sizeof(newLocal.rot));
     std::memcpy(writeLocal.t, newLocal.t, sizeof(newLocal.t));
+    // The game looks its HUD's marks up by the NiCamera while no eye is being drawn, and the player sees them through the panel.
+    if (std::array<float, 4> edges; panel && g_mem.Read(node + L.frustum, edges.data(), sizeof edges)) g->ownEdges.emplace(edges, panel->edges);
     // The local is written and kept under one lock, so a submission on the
     // render thread never reads a local whose own is not kept yet.
     AcquireSRWLockExclusive(&g_shotLock);
@@ -436,7 +438,7 @@ void Apply(std::uintptr_t camera) {
     w.own = g->own;
     ReleaseSRWLockExclusive(&g_shotLock);
     g->haveWritten = true;
-    Publish(Shot{true, clean, world, o, right, top});
+    Publish(Shot{true, clean, world, o, right, top, panel});
     g_frame.fetch_add(1);
     follow::Carry(clean, world);
     head::Turn(clean, world);
@@ -576,7 +578,11 @@ ship::Match MatchOf(const double rot[3][3]) {
     return m;
 }
 
-std::uintptr_t Node() { return g_node.load(); }
+std::uintptr_t Node() {
+    const std::uintptr_t node = g_node.load();
+    // The game may have let it go since the last frame.
+    return node && g_mem.Ptr(node) == g->d.niCameraVtable ? node : 0;
+}
 
 bool OwnLocalOf(std::uintptr_t node, Transform& own, Transform& written) {
     const Layout& L = g->d.layout;

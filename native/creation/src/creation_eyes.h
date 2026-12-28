@@ -40,6 +40,8 @@ const vr::View* FrameBegins();
 void Stand(const Standing& standing);
 // Whether the player stands inside the game in this frame, or did in the last while this one is not placed yet.
 bool Inside();
+// Whether the view being drawn now, the arms' included, has a lens' edges. The thread that draws only.
+bool ThroughLens();
 // The shape of the game's picture, across over up.
 double Shape();
 

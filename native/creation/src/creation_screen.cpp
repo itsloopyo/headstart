@@ -3,6 +3,7 @@
 
 #include "creation_screen.h"
 
+#include <dxgi1_5.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -16,8 +17,21 @@ namespace {
 namespace log = cameraunlock::logging;
 
 constexpr int kGetDesc = 12, kResizeBuffers = 13;
-// As many as the newest IDXGISwapChain has.
-constexpr std::size_t kMethods = 41;
+constexpr std::size_t kMostMethods = 41;
+
+template <class As>
+bool Is(IUnknown* swap) {
+    Microsoft::WRL::ComPtr<As> as;
+    return SUCCEEDED(swap->QueryInterface(IID_PPV_ARGS(&as)));
+}
+
+// How many methods the swap chain has, by the newest of its interfaces.
+std::size_t MethodsOf(IUnknown* swap) {
+    if (Is<IDXGISwapChain4>(swap)) return kMostMethods;
+    if (Is<IDXGISwapChain3>(swap)) return 40;
+    if (Is<IDXGISwapChain2>(swap)) return 36;
+    return Is<IDXGISwapChain1>(swap) ? 29 : 18;
+}
 
 using GetDescFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, DXGI_SWAP_CHAIN_DESC*);
 using ResizeBuffersFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);
@@ -43,7 +57,7 @@ HRESULT STDMETHODCALLTYPE ResizeBuffers(IDXGISwapChain* swap, UINT count, UINT w
 class Screen::AsWindow {
 public:
     AsWindow(void* swap, const Size& size) : swap_(static_cast<void***>(swap)), own_(*swap_) {
-        std::copy_n(own_, kMethods, methods_.begin());
+        std::copy_n(own_, MethodsOf(static_cast<IUnknown*>(swap)), methods_.begin());
         methods_[kGetDesc] = reinterpret_cast<void*>(&GetDesc);
         methods_[kResizeBuffers] = reinterpret_cast<void*>(&ResizeBuffers);
         g_own = own_, g_size = size;
@@ -56,7 +70,7 @@ public:
 private:
     void*** const swap_;
     void** const own_;
-    std::array<void*, kMethods> methods_{};
+    std::array<void*, kMostMethods> methods_{};
 };
 
 bool Screen::Has(void* renderer, const ID3D11Texture2D* buffer, UINT width, UINT height) const {
@@ -87,7 +101,14 @@ std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original)
         have_ = want_;
         DXGI_SWAP_CHAIN_DESC now{};
         static_cast<IDXGISwapChain*>(swap)->GetDesc(&now);
-        log::Line("vr: the game draws at %u x %u from here", now.BufferDesc.Width, now.BufferDesc.Height);
+        if (want_ != Size{} && want_ != Size{now.BufferDesc.Width, now.BufferDesc.Height}) {
+            refused_ = want_;
+            want_ = have_ = {};
+            log::Line("vr: the game could not be made to draw at %u x %u and goes on at %u x %u", refused_[0], refused_[1], now.BufferDesc.Width,
+                      now.BufferDesc.Height);
+        } else {
+            log::Line("vr: the game draws at %u x %u from here", now.BufferDesc.Width, now.BufferDesc.Height);
+        }
     }
     if (have_ == Size{}) {
         changed_ = false;

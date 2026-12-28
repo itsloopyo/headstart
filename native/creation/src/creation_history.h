@@ -48,6 +48,7 @@ private:
     struct Twin {
         Entry of{};  // for the addresses alone
         Entry own{};
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> held;  // the engine's, so that no new one of its has the same address
         Microsoft::WRL::ComPtr<ID3D11Texture2D> texture, copy;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> draw;
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> read, readCopy;

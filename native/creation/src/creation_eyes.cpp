@@ -90,7 +90,9 @@ public:
     std::uintptr_t DrawHistory(void* effect, std::uintptr_t from, std::uintptr_t to);
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
 
-    bool HeadsetUp() const { return in_ && headset_.Up(); }
+    bool HeadsetUp() const { return in_ && Up(); }
+    // Whether the view being drawn has a lens' edges, the arms' as well as the world's.
+    bool ThroughLens() const { return twice_ && edges_; }
     const vr::View* FrameBegins();
     void Stand(const Standing& standing) { standing_ = standing; }
     bool Inside() const { return standing_ || wasInside_; }
@@ -102,6 +104,7 @@ public:
     Screen::FrameFn frameOriginal = nullptr;
 
 private:
+    bool Up() const { return headset_.Up() && !gone_; }
     void PutIn();
     void TakeOut();
     void Refuse(const std::string& why);
@@ -119,11 +122,24 @@ private:
         std::array<double, 3> arms{};
         const std::array<float, 4>* edges = nullptr;
     };
+    // Around the drawing of both eyes, whether or not something is refused half way.
+    class Borrowed {
+    public:
+        Borrowed(Eyes& eyes, const Camera& camera) : eyes_(eyes), camera_(camera) {}
+        ~Borrowed() { eyes_.PutBack(camera_); }
+        Borrowed(const Borrowed&) = delete;
+        Borrowed& operator=(const Borrowed&) = delete;
+
+    private:
+        Eyes& eyes_;
+        const Camera& camera_;
+    };
     std::optional<Camera> ReadCamera() const;
     bool DrawDeep(void* self, int marker);
     bool DrawInside(void* self, int marker);
     void DrawEye(void* self, int marker, std::size_t eye, const Camera& camera, const Eye& drawn);
-    void Finish(const Camera& camera);
+    void PutBack(const Camera& camera);
+    void HudFromHere();
     // How far along the clean aim what it meets was drawn, in the game's units, with a look at it in the picture just drawn.
     double AimedAt(const Camera& camera, const Transform& eye, const std::array<float, 4>& edges, const Transform& clean);
     void Place(std::uintptr_t node, const Transform& parent, const Transform& world);
@@ -152,6 +168,7 @@ private:
     headset::Headset headset_;
     stereo::SplitD3D11 split_;
     std::atomic<bool> refused_{false}, in_{false};
+    std::atomic<bool> gone_{false};  // the headset, in frames that draw no world, where nothing else finds it out
     std::mutex hold_;  // over a frame drawn twice, and over the hooks going out
     bool made_ = false, composes_ = false;
 
@@ -179,6 +196,7 @@ private:
     bool begun_ = false, inside_ = false;  // of this frame
     bool wasInside_ = false;               // of the last
     bool twice_ = false, said_ = false;
+    bool paired_ = false, saidMore_ = false;  // both eyes were drawn since the last Present
 };
 
 Eyes* g = nullptr;
@@ -210,8 +228,8 @@ void Eyes::Look() {
     const bool wanted = !refused_ && presenter_.Wanted();
     if (wanted == in_) return;
     // The game goes back to its window's size in a frame of its own.
-    if (!wanted && size_.Changed()) return;
     const std::lock_guard<std::mutex> hold(hold_);
+    if (!wanted && size_.Changed()) return;
     if (wanted) PutIn();
     else TakeOut();
 }
@@ -239,6 +257,7 @@ void Eyes::PutIn() {
         if (!std::exchange(composes_, true)) uht::view::ComposeD3D11Frames(&PresentFrame);
     } catch (const std::exception& e) {
         Refuse(e.what());
+        for (const std::uintptr_t at : hooked_) hooks::HookManager::Instance().DisableHook(reinterpret_cast<void*>(at));
         return;
     }
     in_ = true;
@@ -255,17 +274,17 @@ void Eyes::TakeOut() {
 }
 
 const vr::View* Eyes::FrameBegins() {
-    if (!std::exchange(begun_, true)) headset_.Begin(in_ && !refused_ && presenter_.VrOn());
-    return headset_.Up() ? headset_.Now() : nullptr;
+    if (!std::exchange(begun_, true)) headset_.Begin(in_ && !refused_ && presenter_.VrOn()), gone_ = false;
+    return Up() ? headset_.Now() : nullptr;
 }
 
 std::uintptr_t Eyes::FrameStarts(void* renderer, int window) {
     const std::lock_guard<std::mutex> hold(hold_);
     if (window == 0) {
-        const vr::View* const view = headset_.Up() && !refused_ ? headset_.Now() : nullptr;
+        const vr::View* const view = Up() && !refused_ ? headset_.Now() : nullptr;
         if (view) size_.Want(view->width, view->height);
-        else if (!headset_.Up() || refused_) size_.Want(0, 0);
-        KeepLock(!view && (!headset_.Up() || refused_));
+        else if (!Up() || refused_) size_.Want(0, 0);
+        KeepLock(!view && (!Up() || refused_));
     }
     const std::uintptr_t result = size_.FrameStarts(renderer, window, frameOriginal);
     // A back buffer made anew is known from its own Present on.
@@ -288,7 +307,8 @@ void Eyes::Draw(void* self, int marker) {
     try {
         if (in_ && !refused_) {
             FrameBegins();
-            if (Prepare()) drawn = headset_.Up() ? DrawInside(self, marker) : DrawDeep(self, marker);
+            if (Prepare()) drawn = Up() ? DrawInside(self, marker) : DrawDeep(self, marker);
+            if (drawn && std::exchange(paired_, true) && !std::exchange(saidMore_, true)) log::Line("3d: the game draws its world more than once for a picture");
         }
     } catch (const std::exception& e) {
         Refuse(e.what());
@@ -335,6 +355,7 @@ bool Eyes::DrawDeep(void* self, int marker) {
     double right[3];
     Axis(camera->world.rot, o_, 2, right);
     slot_ = plan->slot;
+    const Borrowed borrowed(*this, *camera);
     twice_ = true;
     DrawEye(self, marker, 0, *camera, {});
     if (!std::exchange(said_, true)) Say(shot.clean);
@@ -362,7 +383,7 @@ bool Eyes::DrawDeep(void* self, int marker) {
     Eye eye{&there};
     for (int k = 0; k < 3; ++k) there.t[k] += eye.arms[k] = right[k] * apart;
     DrawEye(self, marker, 1, *camera, eye);
-    Finish(*camera);
+    HudFromHere();
     return true;
 }
 
@@ -371,6 +392,7 @@ bool Eyes::DrawInside(void* self, int marker) {
     if (!camera) return false;
     const Standing& s = *standing_;
     slot_ = headset_.DrawWithHud();
+    const Borrowed borrowed(*this, *camera);
     twice_ = inside_ = true;
     const auto eye = [&](std::size_t i) {
         Eye e{&s.eyes[i].at, {}, &s.eyes[i].edges};
@@ -384,7 +406,7 @@ bool Eyes::DrawInside(void* self, int marker) {
     headset_.MarkAt(slot_, headset::AimMarks(s.places, s.from, s.way, 100, along, aimEase_, static_cast<double>(uht::view::SteadyNowUs()) / 1000));
     headset_.InsideAt(slot_, {0, 0, static_cast<int>(screenDesc_.Width), static_cast<int>(screenDesc_.Height)});
     eye(1);
-    Finish(*camera);
+    HudFromHere();
     return true;
 }
 
@@ -407,16 +429,21 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     Take(static_cast<UINT>(eye));
 }
 
-void Eyes::Finish(const Camera& camera) {
+void Eyes::PutBack(const Camera& camera) {
     edges_ = nullptr;
+    ArmsBack();
+    // A flat frame after this one starts from the left eye's, whose pictures are the engine's own.
+    PutViews(0);
     if (!cameraunlock::memory::SafeWriteBytes(camera.node + L_.local, camera.localRaw, L_.transformSize) ||
         !cameraunlock::memory::SafeWriteBytes(camera.node + L_.world, camera.worldRaw, L_.transformSize) ||
         (inside_ && !cameraunlock::memory::SafeWriteBytes(camera.node + L_.frustum, camera.frustumRaw, sizeof camera.frustumRaw)))
-        throw std::runtime_error("the game's camera could not be put back");
+        return Refuse("the game's camera could not be put back");
     float time[2] = {};
     update_(reinterpret_cast<void*>(camera.node), time);
+}
 
-    // Says that the frame has both eyes: what the game draws on its back buffer from here is its menus.
+// Says that the frame has both eyes: what the game draws on its back buffer from here is its menus.
+void Eyes::HudFromHere() {
     std::array<ID3D11RenderTargetView*, D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT> targets{};
     ComPtr<ID3D11DepthStencilView> depth;
     context_->OMGetRenderTargets(static_cast<UINT>(targets.size()), targets.data(), &depth);
@@ -543,7 +570,10 @@ void Eyes::Say(const Transform& clean) {
 }
 
 bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
-    const bool up = headset_.Up(), inside = std::exchange(inside_, false), begun = std::exchange(begun_, false);
+    const bool inside = std::exchange(inside_, false), begun = std::exchange(begun_, false);
+    const bool up = headset_.Up() && headset_.KeepsTime(begun);
+    gone_ = !up;
+    paired_ = false;
     standing_.reset();
     wasInside_ = inside;
     device_ = device;
@@ -558,6 +588,7 @@ bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
             eyesView_.Reset(), eyes_.Reset();
             aimDepth_.LetGo();
             if (histories_) histories_->LetGo();
+            kept_ = {};
         }
         frame = split_.Presenting(device, context, screen, up);
         if (up) {
@@ -566,7 +597,6 @@ bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
             // One that was still drawn in 3D as VR came up goes by, and the headset keeps what it has.
             if (!frame) headset_.Show(device, screen, frame, 0);
             else if (inside) headset_.Show(device, screen, frame, slot_);
-            headset_.KeepsTime(begun);
         } else {
             headset_.Down();
             if (frame && !inside) presenter_.TookAll(device, context, frame->eyes, frame->hud, slot_);
@@ -589,6 +619,7 @@ bool HeadsetUp() { return g && g->HeadsetUp(); }
 const vr::View* FrameBegins() { return g ? g->FrameBegins() : nullptr; }
 void Stand(const Standing& standing) { g->Stand(standing); }
 bool Inside() { return g && g->Inside(); }
+bool ThroughLens() { return g && g->ThroughLens(); }
 double Shape() { return g->Shape(); }
 
 void Install(const Layout& layout, Orientation orientation, const Found& found, std::uintptr_t base, double screenUnits, const std::wstring& settingsFile) {

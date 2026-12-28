@@ -34,6 +34,15 @@ inline bool ProjectDirection(const Transform& camera, Orientation o, double righ
     return true;
 }
 
+// The same through a camera whose frustum ends at these tangents (left, right, up, down), and need not be centred.
+inline bool ProjectBetween(const Transform& camera, Orientation o, const float edges[4], const double dir[3], double& ndcX, double& ndcY) {
+    double x = 0, y = 0;
+    if (!ProjectDirection(camera, o, 1, 1, dir, x, y)) return false;
+    ndcX = 2 * (x - edges[0]) / (edges[1] - edges[0]) - 1;
+    ndcY = 2 * (y - edges[3]) / (edges[2] - edges[3]) - 1;
+    return true;
+}
+
 // Where the clean aim, the clean camera's forward, sits on the tracked view.
 inline bool AimOnView(const Transform& clean, const Transform& tracked, Orientation o, double right, double top,
                       double& ndcX, double& ndcY) {

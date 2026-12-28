@@ -14,6 +14,7 @@
 
 #include "aim_hold.h"
 #include "creation_detour.h"
+#include "creation_eyes.h"
 #include "creation_view.h"
 #include "first_person_pass.h"
 #include "node_math.h"
@@ -132,6 +133,8 @@ bool ReadFrustum(std::uintptr_t camera, float f[4]) {
 bool Centred(const float f[4]) { return f[1] > 0 && f[2] > 0 && std::abs(f[0] + f[1]) <= 1e-4f * f[1] && std::abs(f[2] + f[3]) <= 1e-4f * f[2]; }
 
 void Turn() {
+    // The arms are drawn as wide as the world there.
+    if (eyes::ThroughLens()) return;
     std::uintptr_t world = 0, pass = 0;
     std::uint8_t same = 0;
     if (!g_mem.Read(g_code.world, &world, sizeof(world)) || !g_mem.Read(g_code.pass, &pass, sizeof(pass)) || !world || !pass ||

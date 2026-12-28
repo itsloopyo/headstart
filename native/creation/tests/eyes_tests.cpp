@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "check.h"
+#include "aim_projection.h"
 #include "creation_aim_depth.h"
 #include "creation_history.h"
 #include "creation_screen.h"
@@ -154,6 +155,11 @@ void TestEachEyeHasItsOwnLastPicture() {
     CHECK(frame(0).second == 0);
     CHECK(t.effect[3] == 7);
 
+    // A flat frame after the right eye goes on as the left eye's.
+    const std::uint32_t lefts = t.effect[1];
+    frame(1);
+    CHECK(t.effect[1] == lefts);
+
     // The engine makes its pictures anew at another size, and the right eye's follow.
     Table other(8);
     t.slots = other.slots;
@@ -165,13 +171,84 @@ void TestEachEyeHasItsOwnLastPicture() {
     CHECK(t.slots == other.slots);
 }
 
+// Fallout 4 has one pair and no counts of the effect's own.
+void TestAViewWithoutCountsHasItsOwnPictures() {
+    Table t;
+    code::History found = t.Found();
+    found.flips.clear();
+    Histories h(found, t.Base());
+    CHECK(h.OverView());
+    const auto engines = t.slots;
+    h.Before(nullptr, 0, g_device.Get(), g_context.Get());
+    CHECK(t.slots == engines);
+    h.After(nullptr, 0);
+    h.Before(nullptr, 1, g_device.Get(), g_context.Get());
+    CHECK(t.slots[6] != engines[6] && t.slots[12] != engines[12]);
+    h.After(nullptr, 1);
+    CHECK(t.slots == engines);
+}
+
+void TestPicturesThatAreRefusedLeaveTheEngines() {
+    Table t;
+    // The second's view is not of its own texture.
+    t.slots[2 * 6 + 2] = t.made[0].draw.Get();
+    const auto engines = t.slots;
+    Histories h(t.Found(), t.Base());
+    bool threw = false;
+    try {
+        h.Before(t.effect, 1, g_device.Get(), g_context.Get());
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    CHECK(threw && t.slots == engines);
+}
+
+void TestTheDepthBufferIsTheOneOfTheScreensSize() {
+    const auto little = DepthOf(std::vector<float>(64, 100), 8), right = DepthOf(std::vector<float>(64, 100), 16);
+    std::array<void*, 12> buffers{};
+    buffers[1] = little.Get(), buffers[3] = right.Get();
+    code::History found;
+    Histories none(found, reinterpret_cast<std::uintptr_t>(buffers.data()));
+    CHECK(!none.Depth(16, 4));
+    found.depthBytes = sizeof(void*);
+    Histories h(found, reinterpret_cast<std::uintptr_t>(buffers.data()));
+    CHECK(h.Depth(16, 4) == right.Get() && h.Depth(8, 8) == little.Get() && !h.Depth(16, 8));
+}
+
+// A direction through a frustum that is not centred, as the HUD's panel is seen from a head that has moved.
+void TestAMarkGoesThroughThePanel() {
+    Transform camera{};
+    for (int k = 0; k < 3; ++k) camera.rot[k][k] = 1;
+    constexpr auto o = Orientation::AxesInColumns;
+    double ahead[3], up[3], right[3];
+    Axis(camera.rot, o, 0, ahead), Axis(camera.rot, o, 1, up), Axis(camera.rot, o, 2, right);
+    const float edges[4] = {-0.5f, 1.5f, 0.25f, -0.75f};
+    const auto at = [&](double x, double y) {
+        double dir[3], nx = 9, ny = 9;
+        for (int k = 0; k < 3; ++k) dir[k] = 10 * (ahead[k] + right[k] * x + up[k] * y);
+        CHECK(ProjectBetween(camera, o, edges, dir, nx, ny));
+        return std::pair{nx, ny};
+    };
+    const auto falls = [](std::pair<double, double> a, double x, double y) { return std::abs(a.first - x) < 1e-5 && std::abs(a.second - y) < 1e-5; };
+    CHECK(falls(at(0.5, -0.25), 0, 0));
+    CHECK(falls(at(1.5, 0.25), 1, 1));
+    CHECK(falls(at(-0.5, -0.75), -1, -1));
+    CHECK(falls(at(0, 0), -0.5, 0.5));
+}
+
 // A swap chain that notes what it is asked.
 struct FakeSwap {
     void** methods;
     std::array<void*, 41> own{};
     UINT width = 640, height = 480, asked[2] = {9, 9};
     int resizes = 0;
+    bool refuses = false;
 };
+HRESULT STDMETHODCALLTYPE FakeQuery(IUnknown* swap, REFIID, void** out) {
+    *out = swap;
+    return S_OK;
+}
+ULONG STDMETHODCALLTYPE FakeRelease(IUnknown*) { return 1; }
 HRESULT STDMETHODCALLTYPE FakeGetDesc(IDXGISwapChain* swap, DXGI_SWAP_CHAIN_DESC* desc) {
     const auto* s = reinterpret_cast<FakeSwap*>(swap);
     *desc = {};
@@ -182,8 +259,9 @@ HRESULT STDMETHODCALLTYPE FakeGetDesc(IDXGISwapChain* swap, DXGI_SWAP_CHAIN_DESC
 HRESULT STDMETHODCALLTYPE FakeResize(IDXGISwapChain* swap, UINT, UINT width, UINT height, DXGI_FORMAT, UINT) {
     auto* s = reinterpret_cast<FakeSwap*>(swap);
     s->asked[0] = width, s->asked[1] = height;
-    s->width = width ? width : 640, s->height = height ? height : 480;
     ++s->resizes;
+    if (s->refuses && width) return E_OUTOFMEMORY;
+    s->width = width ? width : 640, s->height = height ? height : 480;
     return S_OK;
 }
 
@@ -212,6 +290,7 @@ std::uintptr_t EngineFrame(void* renderer, int) {
 void TestTheGameDrawsAtTheHeadsetsSize() {
     FakeSwap swap;
     swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
+    swap.own[0] = reinterpret_cast<void*>(&FakeQuery), swap.own[2] = reinterpret_cast<void*>(&FakeRelease);
     swap.methods = swap.own.data();
     FakeRenderer renderer;
     renderer.swap = &swap;
@@ -237,6 +316,13 @@ void TestTheGameDrawsAtTheHeadsetsSize() {
     screen.Want(0, 0);
     CHECK(frame() == 5 && swap.resizes == 2 && swap.width == 640 && g_drawnAt[0] == 640 && !screen.Changed());
     CHECK(frame() == 5 && swap.resizes == 2 && g_toldWidth == 640);
+
+    // Refused, it is not asked again and the game keeps drawing at the size it has.
+    swap.refuses = true;
+    screen.Want(4000, 4000);
+    CHECK(frame() == 5 && swap.resizes == 3 && swap.width == 640 && g_drawnAt[0] == 640 && !screen.Changed());
+    screen.Want(4000, 4000);
+    CHECK(frame() == 5 && swap.resizes == 3 && g_drawnAt[0] == 640);
 }
 
 }  // namespace
@@ -248,6 +334,10 @@ int main() {
     }
     test::Run("the aim meets what is drawn", TestAimMeetsWhatIsDrawn);
     test::Run("each eye has its own last picture", TestEachEyeHasItsOwnLastPicture);
+    test::Run("a view without counts has its own pictures", TestAViewWithoutCountsHasItsOwnPictures);
+    test::Run("pictures that are refused leave the engine's", TestPicturesThatAreRefusedLeaveTheEngines);
+    test::Run("the depth buffer is the one of the screen's size", TestTheDepthBufferIsTheOneOfTheScreensSize);
+    test::Run("a mark goes through the panel", TestAMarkGoesThroughThePanel);
     test::Run("the game draws at the headset's size", TestTheGameDrawsAtTheHeadsetsSize);
     return test::Tally();
 }

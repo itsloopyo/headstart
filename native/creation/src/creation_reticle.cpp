@@ -193,11 +193,13 @@ Display* d = nullptr;
 // The HUD movie's half-width in stage units: stretched across the window it
 // stays the authored half; scaled uniformly by height it widens past it above
 // the authored aspect (fallout-4-headtracking src/hooks/crosshair_layout.cpp).
-double HalfWidth(const view::Shot& s) {
+double HalfWidth(double shape) {
     const double authored = d->cfg.stageWidth / 2;
-    if (d->stretched || s.top <= 0) return authored;
-    return std::fmax(authored, d->cfg.stageHeight / 2 * s.right / s.top);
+    if (d->stretched || shape <= 0) return authored;
+    return std::fmax(authored, d->cfg.stageHeight / 2 * shape);
 }
+
+double ShapeOf(const view::Shot& s) { return s.top > 0 ? s.right / s.top : 0; }
 
 void DisplayDetour(void* self) {
     d->original(self);
@@ -205,8 +207,10 @@ void DisplayDetour(void* self) {
     if (g_mem.Ptr(at) != d->vtable) return;
     const view::Shot s = view::LastShot();
     double nx = 0, ny = 0;
-    const bool on = s.valid && AimOnView(s.clean, s.view, s.orientation, s.right, s.top, nx, ny);
-    const double dx = on ? nx * HalfWidth(s) : 0;
+    // The headset has a mark of its own on what is aimed at, and the game's goes off its screen.
+    const bool inside = eyes::Inside();
+    const bool on = !inside && s.valid && AimOnView(s.clean, s.view, s.orientation, s.right, s.top, nx, ny);
+    const double dx = inside ? -4 * HalfWidth(eyes::Shape()) : on ? nx * HalfWidth(ShapeOf(s)) : 0;
     const double dy = on ? -ny * d->cfg.stageHeight / 2 : 0;
     const bool want = std::abs(dx) > 0.01 || std::abs(dy) > 0.01;
     if (!want && !d->moved) return;
@@ -233,7 +237,7 @@ void DisplayDetour(void* self) {
     *reinterpret_cast<std::uint16_t*>(scope + d->scope.flagsAt) |= code::kDisplayX | code::kDisplayY;
     d->apply(scope);
     d->moved = want;
-    if (want && !d->loggedFirst && (std::abs(dx) > 1 || std::abs(dy) > 1)) {
+    if (on && !d->loggedFirst && (std::abs(dx) > 1 || std::abs(dy) > 1)) {
         d->loggedFirst = true;
         log::Line("reticle: crosshair moved %.1f, %.1f stage units onto the clean aim", dx, dy);
     }
@@ -305,9 +309,14 @@ void MarkerDetour(void* self) {
         double fromView[3], fromClean[3];
         for (int k = 0; k < 3; ++k) fromView[k] = impact[k] - s.view.t[k], fromClean[k] = impact[k] - s.clean.t[k];
         double vx = 0, vy = 0, cx = 0, cy = 0;
-        if (ProjectDirection(s.view, s.orientation, s.right, s.top, fromView, vx, vy) &&
+        if (s.panel) {
+            if (ProjectBetween(s.panel->at, s.orientation, s.panel->edges.data(), fromView, vx, vy)) {
+                dx = vx * HalfWidth(eyes::Shape());
+                dy = -vy * d->cfg.stageHeight / 2;
+            }
+        } else if (ProjectDirection(s.view, s.orientation, s.right, s.top, fromView, vx, vy) &&
             ProjectDirection(s.clean, s.orientation, s.right, s.top, fromClean, cx, cy)) {
-            dx = (vx - cx) * HalfWidth(s);
+            dx = (vx - cx) * HalfWidth(ShapeOf(s));
             dy = -(vy - cy) * d->cfg.stageHeight / 2;
         }
     }
