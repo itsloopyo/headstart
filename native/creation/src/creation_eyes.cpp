@@ -50,6 +50,8 @@ using DrawFn = void (*)(void* self, int marker);
 using FrustumFn = void (*)(void* camera, float fov, float nearPlane, float farPlane, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
                            std::uintptr_t);
 using UpdateFn = void (*)(void* node, float* time);
+using SignalFn = std::uintptr_t (*)(std::uint32_t event);
+using SafeFn = std::uintptr_t (*)(bool drawing);
 using MovieFn = std::uint64_t (*)(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c);
 using HistoryFn = std::uintptr_t (*)(void* effect, std::uintptr_t from, std::uintptr_t to);
 
@@ -94,6 +96,12 @@ public:
     void SetFrustum(void* camera);
     std::uintptr_t FrameStarts(void* renderer, int window);
     std::uintptr_t DrawHistory(void* effect, std::uintptr_t from, std::uintptr_t to);
+    // Whether what the drawing tells the engine's other threads is kept until both eyes are drawn.
+    bool Holds(bool isSafe, std::uint32_t with) {
+        if (GetCurrentThreadId() != holder_) return false;
+        held_.push_back({isSafe, with});
+        return true;
+    }
     void MovieShown(void* movie) { movies_->Shown(movie); }
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
 
@@ -109,6 +117,8 @@ public:
     FrustumFn frustumOriginal = nullptr;
     HistoryFn historyOriginal = nullptr;
     Screen::FrameFn frameOriginal = nullptr;
+    SignalFn signalOriginal = nullptr;
+    SafeFn safeOriginal = nullptr;
     MovieFn movieOriginal = nullptr;
 
 private:
@@ -132,11 +142,17 @@ private:
         std::array<double, 3> arms{};
         const std::array<float, 4>* edges = nullptr;
     };
-    // Around the drawing of both eyes, whether or not something is refused half way.
+    // Around the drawing of both eyes, whether or not something is refused half way. The engine lets its other threads change
+    // the world as soon as it is done with drawing it, by events that it sets on its way through: after the first eye, things
+    // would be taken from one node and hung under another while the second eye is culled, and one that is met twice ends in a
+    // list of passes that has no end. So they are told when both eyes are drawn and the camera is the game's again.
     class Borrowed {
     public:
-        Borrowed(Eyes& eyes, const Camera& camera) : eyes_(eyes), camera_(camera) {}
-        ~Borrowed() { eyes_.PutBack(camera_); }
+        Borrowed(Eyes& eyes, const Camera& camera) : eyes_(eyes), camera_(camera) { eyes_.holder_ = GetCurrentThreadId(); }
+        ~Borrowed() {
+            eyes_.PutBack(camera_);
+            eyes_.TellHeld();
+        }
         Borrowed(const Borrowed&) = delete;
         Borrowed& operator=(const Borrowed&) = delete;
 
@@ -149,6 +165,7 @@ private:
     bool DrawInside(void* self, int marker);
     void DrawEye(void* self, int marker, std::size_t eye, const Camera& camera, const Eye& drawn);
     void PutBack(const Camera& camera);
+    void TellHeld();
     void HudFromHere();
     // How far along the clean aim what it meets was drawn, in the game's units, with a look at it in the picture just drawn.
     double AimedAt(const Camera& camera, const Transform& eye, const std::array<float, 4>& edges, const Transform& clean);
@@ -178,6 +195,7 @@ private:
     headset::Headset headset_;
     stereo::SplitD3D11 split_;
     std::atomic<bool> refused_{false}, in_{false};
+    std::atomic<DWORD> holder_{0};  // the thread that is drawing both eyes
     std::atomic<bool> gone_{false};  // the headset, in frames that draw no world, where nothing else finds it out
     std::mutex hold_;  // over a frame drawn twice, and over the hooks going out
     bool made_ = false, composes_ = false;
@@ -192,6 +210,11 @@ private:
     std::array<std::vector<std::uint8_t>, 2> kept_;
     std::optional<Histories> histories_;
     std::optional<LightGrids> lightGrids_;
+    struct Told {
+        bool isSafe;
+        std::uint32_t with;
+    };
+    std::vector<Told> held_;
     std::optional<Movies> movies_;
     bool movieStays_ = false;  // its hook is in while 3D and VR are off
     Screen size_;
@@ -225,6 +248,10 @@ void FrustumDetour(void* camera, float fov, float nearPlane, float farPlane, std
 }
 
 std::uintptr_t HistoryDetour(void* effect, std::uintptr_t from, std::uintptr_t to) { return g->DrawHistory(effect, from, to); }
+
+std::uintptr_t SignalDetour(std::uint32_t event) { return g->Holds(false, event) ? 0 : g->signalOriginal(event); }
+
+std::uintptr_t SafeDetour(bool drawing) { return g->Holds(true, drawing) ? 0 : g->safeOriginal(drawing); }
 
 std::uint64_t MovieDetour(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c) {
     g->MovieShown(movie);
@@ -264,6 +291,8 @@ void Eyes::PutIn() {
             };
             make(found_.passes.draw, &DrawDetour, &drawOriginal, "what draws the world's view");
             make(found_.passes.setFrustum, &FrustumDetour, &frustumOriginal, "what sets a camera's frustum");
+            make(found_.signals.signal, &SignalDetour, &signalOriginal, "what tells the engine's threads how far the drawing is");
+            if (found_.signals.safe) make(found_.signals.safe, &SafeDetour, &safeOriginal, "what marks a thread as drawing");
             if (histories_ && !histories_->OverView()) make(found_.history->draw, &HistoryDetour, &historyOriginal, "temporal anti-aliasing");
             if (!histories_)
                 log::Line("3d: what temporal anti-aliasing keeps from frame to frame was not found (%s), so it mixes the two eyes; turn it off in the game",
@@ -490,6 +519,12 @@ void Eyes::PutBack(const Camera& camera) {
         return Refuse("the game's camera could not be put back");
     float time[2] = {};
     update_(reinterpret_cast<void*>(camera.node), time);
+}
+
+void Eyes::TellHeld() {
+    holder_ = 0;
+    for (const Told& t : held_) t.isSafe ? safeOriginal(t.with != 0) : signalOriginal(t.with);
+    held_.clear();
 }
 
 // Says that the frame has both eyes: what the game draws on its back buffer from here is its menus.

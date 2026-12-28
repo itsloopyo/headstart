@@ -3907,6 +3907,43 @@ void TestScreenSize() {
     CHECK(run(3) && found.size == 0 && found.targets == 0 && found.kept == 0);
 }
 
+// FindDrawSignals on Skyrim's shape. 0: so. 1: nothing marks the thread, as in Fallout 4. 2: the drawing sets no event. 3: two
+// functions do. 4: the one that would looks its event up by another number.
+void TestDrawSignals() {
+    std::string why;
+    code::DrawSignals found, want;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        want = {};
+        const std::uint32_t imported = s.Data(), mask = s.Data();
+        const auto sets = [&](std::uint8_t pad) {
+            Asm a{s.Next()};
+            a.Bytes({0x44, 0x8B, 0xC9, 0x8B, 0xD0});                                                       // mov r9d, ecx; mov edx, eax
+            a.Bytes({0x48, 0x8B, 0x0C, static_cast<std::uint8_t>(0xD2), 0x48, 0x8B, 0x49, pad});            // mov rcx, [rdx + rdx * 8]; mov rcx, [rcx + pad]
+            if (shape == 4) a.Bytes({0x48, 0x8B, 0x0C, 0xD1});                                             // mov rcx, [rcx + rdx * 8]
+            else a.Bytes({0x4A, 0x8B, 0x0C, 0xC9});                                                        // mov rcx, [rcx + r9 * 8]
+            return s.Function(a.Bytes({0x48, 0xFF, 0x25}).Rel32(imported).Ret().out);                      // jmp [rip + imported]
+        };
+        want.signal = sets(8);
+        const std::uint32_t second = shape == 3 ? sets(0x10) : want.signal;
+        Asm marks{s.Next()};
+        marks.Bytes({0x84, 0xC9});                                                                         // test cl, cl
+        if (shape != 1) marks.Bytes({0xF0, 0x0F, 0xB1, 0x0D}).Rel32(mask);                                 // lock cmpxchg [rip + mask], ecx
+        const std::uint32_t marker = s.Function(marks.Ret().out);
+        want.safe = shape == 1 ? 0 : marker;
+        Asm world{s.Next()};
+        if (shape != 2) world.Bytes({0xB9, 7, 0, 0, 0}).Call(want.signal).Call(second);
+        const std::uint32_t inner = s.Function(world.Bytes({0x33, 0xC9}).Call(marker).Ret().out);
+        const std::uint32_t draw = s.Function(Asm{s.Next()}.Call(inner).Ret().out);
+        found = {};
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindDrawSignals(img, an, draw, found, fail); }, why);
+    };
+    for (const int shape : {0, 1}) CHECK(run(shape) && found.signal == want.signal && found.safe == want.safe);
+    CHECK(!run(2) && why.find("found 0") != std::string::npos);
+    CHECK(!run(3) && why.find("found 2") != std::string::npos);
+    CHECK(!run(4) && why.find("found 0") != std::string::npos);
+}
+
 // FindMovieViews on Skyrim's shape, and on Fallout 4's menu for shape 1. 2: no virtual copies the viewport out. 3: a menu calls
 // two of the movie's virtuals by themselves. 4: nothing refers to the movie's vtable. 5: two places take the pointer's bounds.
 void TestMovieViews() {
@@ -4571,6 +4608,10 @@ void InstalledGame(std::string entry) {
             read("the first window's swap chain at", screen.swapAt, 0x80);
             read("the size its pictures are for at", screen.windowAt, 0x78);
             read("the targets the resize lets go of", screen.targets, 0);
+            code::DrawSignals signals;
+            CHECK(step("what the drawing tells other threads by", [&] { return code::FindDrawSignals(img, an, eyes.draw, signals, fail); }));
+            read("events set by", signals.signal, 0x1698250);
+            read("a thread marked by", signals.safe, 0);
             code::MovieViews movies;
             CHECK(step("how a movie is told its part of the picture", [&] { return code::FindMovieViews(img, an, movies, fail); }));
             read("a movie shown by", movies.shown, 0x1B09FA0);
@@ -4609,6 +4650,10 @@ void InstalledGame(std::string entry) {
         same("the targets the resize lets go of", screen.targets, 0x74);
         same("its depth buffers and cube maps at", screen.keptAt, 0x2018);
         same("the pictures and views of them", screen.kept, 12 * 0x98 / 8 + 8);
+        code::DrawSignals signals;
+        CHECK(step("what the drawing tells other threads by", [&] { return code::FindDrawSignals(img, an, eyes.draw, signals, fail); }));
+        same("events set by", signals.signal, 0xEC1D30);
+        same("a thread marked by", signals.safe, 0x6E4A90);
         code::MovieViews movies;
         CHECK(step("how a movie is told its part of the picture", [&] { return code::FindMovieViews(img, an, movies, fail); }));
         same("a movie shown by", movies.shown, 0xD45C50);
@@ -5194,6 +5239,7 @@ int main() {
     Run("TestLightGrids", [] { TestLightGrids(); });
     Run("TestScreenSize", [] { TestScreenSize(); });
     Run("TestMovieViews", [] { TestMovieViews(); });
+    Run("TestDrawSignals", [] { TestDrawSignals(); });
     Run("TestWeaponPassFinder", [] { TestWeaponPassFinder(); });
     Run("TestWeaponPassMath", [] { TestWeaponPassMath(); });
     Run("TestLaserBeamFinder", [] { TestLaserBeamFinder(); });

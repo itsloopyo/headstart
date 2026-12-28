@@ -126,6 +126,58 @@ constexpr int kClearState = 110, kFlush = 111, kResizeBuffers = 13;
 
 }  // namespace
 
+namespace {
+
+// A leaf that takes a number, looks an event up by it and leaves for SetEvent: mov r, ecx; ...; mov rcx, [rcx + r * 8]; jmp [rip].
+bool SetsEvent(const Insns& body) {
+    std::set<int> number;
+    bool looksUp = false;
+    for (const Insn& in : body) {
+        if (insn::IsCall(in) || IsIndirectCall(in)) return false;
+        if (in.map == 0 && in.opcode == 0xFF && in.has_modrm && (in.reg & 7) == 4) return looksUp && in.IsRipRelative();
+        if (const int to = insn::RegRegDst(in); to != Insn::kNone && (in.opcode == 0x8B ? in.rm : in.reg) == kRcx) number.insert(to);
+        looksUp = insn::IsMovRegFromMem(in, kRcx) && in.rex_w && in.base == kRcx && in.scale == 8 && number.count(in.index);
+    }
+    return false;
+}
+
+// A leaf that takes a flag and, up to its first return, sets the thread's bit in a dword of the game's by a compare and
+// exchange. It clears the bit after that.
+bool MarksThread(const Insns& body) {
+    bool flag = false, changes = false;
+    for (const Insn& in : body) {
+        if (insn::IsCall(in) || IsIndirectCall(in)) return false;
+        if (in.map == 0 && in.opcode == 0x84 && in.mod == 3 && in.rm == kRcx && in.reg == kRcx) flag = true;
+        if (in.map == 1 && in.opcode2 == 0xB1 && in.IsRipRelative() && !in.rex_w && flag) changes = true;
+    }
+    return changes;
+}
+
+}  // namespace
+
+bool FindDrawSignals(const Image& img, const Analysis& an, std::uint32_t draw, DrawSignals& out, Fail& fail) {
+    std::set<std::uint32_t> all, level{draw};
+    for (int deep = 0; deep < 2; ++deep) {
+        std::set<std::uint32_t> next;
+        for (const std::uint32_t fn : level)
+            for (const std::uint32_t callee : Callees(img, an.Function(fn)))
+                if (all.insert(callee).second) next.insert(callee);
+        level = std::move(next);
+    }
+    std::set<std::uint32_t> signals, marks;
+    for (const std::uint32_t fn : all) {
+        const Insns body = an.Body(fn);
+        if (SetsEvent(body)) signals.insert(fn);
+        if (MarksThread(body)) marks.insert(fn);
+    }
+    if (signals.size() != 1 || marks.size() > 1)
+        return fail("two eyes: expected one function that signals the drawing thread's events and at most one that marks the thread, found %zu (%s) and %zu (%s)",
+                    signals.size(), List(signals).c_str(), marks.size(), List(marks).c_str());
+    out.signal = *signals.begin();
+    out.safe = marks.empty() ? 0 : *marks.begin();
+    return true;
+}
+
 bool FindFrameLock(const Image& img, const Analysis& an, std::uint32_t& out, Fail& fail) {
     std::uint32_t setting = 0;
     if (!SettingObject(img, an, "bLockFramerate:Display", setting, fail)) return false;

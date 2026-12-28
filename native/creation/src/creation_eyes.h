@@ -48,6 +48,7 @@ double Shape();
 // What was found of the engine for the eyes. `history` is left out where it was not, for the reason beside it.
 struct Found {
     code::EyePasses passes;
+    code::DrawSignals signals;
     std::optional<code::History> history;
     std::string noHistory;
     std::optional<std::array<std::uint32_t, 2>> lightGrids;  // none where the game's light keeps nothing

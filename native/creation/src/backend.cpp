@@ -598,7 +598,7 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
     code::Fail armsFail(noArms);
     const bool two = code::FindFirstPersonPass(img, an, d.layout.frustum, d.layout.world, arms, armsFail);
     if (!(two ? code::FindEyePasses(img, an, arms, translateAt, f.passes, fail) : code::FindEyePasses(img, an, d.layout.frustum, translateAt, f.passes, fail)) ||
-        !code::FindScreenSize(img, an, f.passes.frame, f.screen, fail)) {
+        !code::FindScreenSize(img, an, f.passes.frame, f.screen, fail) || !code::FindDrawSignals(img, an, f.passes.draw, f.signals, fail)) {
         feature::Off("stereo", why);
         return;
     }
@@ -608,6 +608,8 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
               e.draw, e.armsEye, e.setFrustum, e.update, static_cast<unsigned long long>(e.viewsAt), e.viewState, static_cast<unsigned long long>(e.viewBytes));
     log::Line("3d: a frame starts in RVA 0x%X, the back buffers are resized by RVA 0x%X, and the size drawn at is at RVA 0x%X", f.screen.frame,
               f.screen.resize, f.screen.size);
+    log::Line("3d: the drawing tells the game's other threads how far it is by RVA 0x%X, and is marked as over by RVA 0x%X (0 where it is not)",
+              f.signals.signal, f.signals.safe);
     std::string noMovies;
     code::Fail moviesFail(noMovies);
     if (code::MovieViews m; code::FindMovieViews(img, an, m, moviesFail)) {

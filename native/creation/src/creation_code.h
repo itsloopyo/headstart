@@ -756,6 +756,15 @@ bool SameTargets(const ScreenSize& screen, const History& history);
 // function that draws the world's view.
 bool FindKeptPictures(const Image& img, const Analysis& an, std::uint32_t draw, History& out, Fail& fail);
 
+// How the drawing of the world's view tells the engine's other threads that they may go on. `signal`, void(int event), sets
+// one of the drawing thread's events: some jobs wait for the culling to be done, and those that move and take away what is in
+// the world for the whole drawing. `safe`, void(bool drawing), marks the thread as one that is reading the world; 0 where the
+// drawing does not call it (Fallout 4). Both are told by their code among what `draw` calls, down to two calls deep.
+struct DrawSignals {
+    std::uint32_t signal = 0, safe = 0;
+};
+bool FindDrawSignals(const Image& img, const Analysis& an, std::uint32_t draw, DrawSignals& out, Fail& fail);
+
 // Where Skyrim's renderer keeps the two grids its volumetric light adds up in from frame to frame: an entry is a 3D texture
 // and its two views. The function that makes them names each for Direct3D, and hands a third one the renderer and a number.
 bool FindLightGrids(const Image& img, const Analysis& an, std::array<std::uint32_t, 2>& out, Fail& fail);

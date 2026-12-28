@@ -70,6 +70,16 @@ ComPtr<ID3D11Texture2D> g_screen;
 ComPtr<ID3D11RenderTargetView> g_target;
 void (*volatile g_after)() = nullptr;
 
+// What the engine's other threads are told, and how many worlds were drawn by then and where the camera was.
+struct Told {
+    std::uint32_t with;
+    std::size_t worlds;
+    float camera;
+    bool operator==(const Told&) const = default;
+};
+std::vector<Told> g_told;
+constexpr std::uint32_t kSafe = 1000;
+
 struct Drawn {
     float camera, arms, sky;  // along the camera's right, which is Z here
     std::uint32_t lastFrames;
@@ -83,13 +93,29 @@ __declspec(noinline) void EngineFrustum(void* camera, float fov, float, float, s
 }
 void (*volatile g_setFrustum)(void*, float, float, float, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t) = &EngineFrustum;
 
+__declspec(noinline) std::uintptr_t EngineSignal(std::uint32_t event) {
+    g_told.push_back({event, g_drawn.size(), g_camera.F(kWorld + kPlace + 8)});
+    return 1;
+}
+std::uintptr_t (*volatile g_signal)(std::uint32_t) = &EngineSignal;
+__declspec(noinline) std::uintptr_t EngineSafe(bool drawing) {
+    g_told.push_back({kSafe + (drawing ? 1 : 0), g_drawn.size(), g_camera.F(kWorld + kPlace + 8)});
+    return 2;
+}
+std::uintptr_t (*volatile g_safe)(bool) = &EngineSafe;
+bool g_drawThrows = false;
+
 __declspec(noinline) void EngineDraw(void*, int marker) {
+    g_signal(5);
     g_setFrustum(g_armsCamera, 1, 1, 100, 0, 0, 0, 0, 0);
     g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_matrices[0], marker});
     g_matrices[0] = static_cast<std::uint32_t>(100 + g_drawn.size());
     const float colour[2][4] = {{1, 0, 0, 1}, {0, 0, 1, 1}};
     g_gpu->context->OMSetRenderTargets(1, g_target.GetAddressOf(), nullptr);
     g_gpu->context->ClearRenderTargetView(g_target.Get(), colour[g_drawn.size() % 2 ? 0 : 1]);
+    g_signal(7);
+    g_safe(false);
+    if (std::exchange(g_drawThrows, false)) throw std::runtime_error("a test's");
 }
 void (*volatile g_draw)(void*, int) = &EngineDraw;
 __declspec(noinline) std::uintptr_t EngineFrame(void*, int window) { return 7 + static_cast<std::uintptr_t>(window); }
@@ -154,6 +180,7 @@ struct Game {
         eyes::Found found;
         code::EyePasses& p = found.passes;
         p.draw = Rva(reinterpret_cast<const void*>(&EngineDraw)), p.setFrustum = Rva(reinterpret_cast<const void*>(&EngineFrustum));
+        found.signals.signal = Rva(reinterpret_cast<const void*>(&EngineSignal)), found.signals.safe = Rva(reinterpret_cast<const void*>(&EngineSafe));
         p.update = Rva(reinterpret_cast<const void*>(&EngineUpdate)), p.frame = Rva(reinterpret_cast<const void*>(&EngineFrame));
         p.armsEye = Rva(g_armsEye), p.armsCamera = Rva(&g_armsCamera), p.viewState = Rva(&g_views), p.viewBytes = 4;
         found.screen.frame = p.frame, found.screen.resize = Rva(reinterpret_cast<const void*>(&EngineResize));
@@ -165,7 +192,8 @@ struct Game {
         Set("Enabled=false\n");
         eyes->Look();
         // There is one of these in a game, whose hooks stay made.
-        for (void* const at : {reinterpret_cast<void*>(&EngineDraw), reinterpret_cast<void*>(&EngineFrustum), reinterpret_cast<void*>(&EngineFrame)})
+        for (void* const at : {reinterpret_cast<void*>(&EngineDraw), reinterpret_cast<void*>(&EngineFrustum), reinterpret_cast<void*>(&EngineFrame),
+                               reinterpret_cast<void*>(&EngineSignal), reinterpret_cast<void*>(&EngineSafe)})
             cameraunlock::hooks::HookManager::Instance().RemoveHook(at);
         eyes::g = nullptr;
         eyes.reset();
@@ -179,7 +207,7 @@ struct Game {
     // A frame of the engine's: its start, the world, a green line of menu across the top, and Present.
     void Frame() {
         CHECK(g_frame(renderer, 0) == 7);
-        g_drawn.clear();
+        g_drawn.clear(), g_told.clear();
         g_draw(nullptr, 3);
         const FLOAT green[4] = {0, 1, 0, 1};
         g_gpu->context->OMSetRenderTargets(1, g_target.GetAddressOf(), nullptr);
@@ -235,6 +263,28 @@ void TestBothEyesAreDrawnAndEverythingIsPutBack() {
     CHECK(test::Same(shown.At(16, 1), kGreen) && test::Same(shown.At(48, 1), kGreen));
 }
 
+void TestTheEnginesThreadsAreToldWhenBothEyesAreDrawn() {
+    Game game("Enabled=false\n");
+    game.eyes->Look();
+    game.Frame();
+    CHECK((g_told == std::vector<Told>{{5, 0, 0}, {7, 1, 0}, {kSafe, 1, 0}}));
+    game.Set(k3D);
+    game.eyes->Look();
+    for (int i = 0; i < 4; ++i) game.Frame();
+    CHECK(g_drawn.size() == 2 && g_drawn[1].camera > 0.1f);
+    // Everything, in its order, once the camera is the game's own again.
+    CHECK((g_told == std::vector<Told>{{5, 2, 0}, {7, 2, 0}, {kSafe, 2, 0}, {5, 2, 0}, {7, 2, 0}, {kSafe, 2, 0}}));
+    // Another thread's are not the drawing's, and the drawing's own are only held while it draws.
+    g_told.clear();
+    CHECK(g_signal(9) == 1 && g_safe(true) == 2 && g_told.size() == 2);
+    // Given up half way, nobody is left waiting.
+    g_drawThrows = true;
+    game.Frame();
+    CHECK(g_drawn.size() == 1 && (g_told == std::vector<Told>{{5, 1, 0}, {7, 1, 0}, {kSafe, 1, 0}}));
+    game.Frame();
+    CHECK(g_drawn.size() == 1 && g_told.size() == 3);
+}
+
 ULONG References(IUnknown* of) {
     of->AddRef();
     return of->Release();
@@ -272,6 +322,7 @@ int main() {
     cameraunlock::hooks::InitializeHooksOrThrow();
     test::Run("nothing of the game is hooked until 3D is wanted", TestNothingIsHookedUntilItIsWanted);
     test::Run("both eyes are drawn and everything is put back", TestBothEyesAreDrawnAndEverythingIsPutBack);
+    test::Run("the engine's threads are told when both eyes are drawn", TestTheEnginesThreadsAreToldWhenBothEyesAreDrawn);
     test::Run("another size lets go of the last one's pictures", TestAnotherSizeLetsGoOfTheLastOnesPictures);
     g_screen.Reset(), g_target.Reset();
     return test::Tally();
