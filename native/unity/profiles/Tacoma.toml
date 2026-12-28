@@ -86,3 +86,7 @@ elements = [
 # Holding Zoom narrows vp_FPCamera's field of view by its ZoomOffset (TacInputManager.IsZoomInputHeld).
 [absent]
 ads = "a walking game with no weapon or sights; holding Zoom narrows the view, which zoom compensation handles"
+
+# InputCamera starts and stops the zoom by this.
+[vr]
+glass = ["TacInputManager.IsZoomInputHeld()"]
