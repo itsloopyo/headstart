@@ -110,13 +110,13 @@ Player& PlayerIn(int slot) {
 }
 
 // `path` for the local player at entity index `local`.
-Reading Read(const Path& path, int local) {
+Reading Read(const Path& path, int local, std::uint8_t** byte = nullptr) {
     if (path.root == "engine") return {static_cast<double>(g.engine->GetMaxClients())};
     // Parse lets through no other rules. path, and the backend found this one before Install.
     if (path.root == "rules") return {g.rules.playerControlledZombies() ? 1.0 : 0.0};
     if (!g.entitiesBroken.empty()) return {std::nullopt, false, g.entitiesBroken};
     try {
-        return g.entities->Read(path, local);
+        return g.entities->Read(path, local, byte);
     } catch (const std::exception& e) {
         // Thrown into the game's render call it would end the game.
         g.entitiesBroken = std::string("entity reads are off: ") + e.what();
@@ -400,7 +400,7 @@ public:
     double Magnifies(const SourceView& clean, int width, int height) override {
         const int local = LocalOf(0);
         const ReadPath read = [local](const Path& path) { return Read(path, local); };
-        const bool through = AllTruthy(g.profile.vr.glass, read);
+        const bool through = LooksThrough(g.profile.vr, read);
         const double times = zoom_.Update(clean.fov, through, g.profile.ads && AnyTruthy(g.profile.ads->aiming, read), source::NowMs(),
                                           g.profile.zoom.base ? ZoomBase(read, width, height) : 0, g.profile.vr.glassLeast, g.profile.vr.glassFrom);
         const bool shown = times > 1;
@@ -410,6 +410,14 @@ public:
             else log::Line("vr: the scope is down, after magnifying %.1f times at most", std::exchange(mostTimes_, 1.0));
         }
         return times;
+    }
+    std::uint8_t* OwnScope() override {
+        if (!g.profile.vr.ownScope) return nullptr;
+        std::uint8_t* flag = nullptr;
+        const Reading r = Read(*g.profile.vr.ownScope, LocalOf(0), &flag);
+        if (r.value && !flag && !std::exchange(saidWide_, true))
+            log::Line("vr: the game's own scope stays in the headset: %s is not kept in one byte", g.profile.vr.ownScope->text.c_str());
+        return flag && *flag ? flag : nullptr;
     }
     cameraunlock::unreal::FVector Lean(const Vec3& from, const cameraunlock::unreal::FVector& lean, float zNear) override {
         return StandingLean(from, lean, zNear, PassOf(LocalOf(0)));
@@ -430,6 +438,7 @@ private:
     vr::Zoom zoom_;
     bool shown_ = false;
     double mostTimes_ = 1;
+    bool saidWide_ = false;
 };
 Played g_played;
 

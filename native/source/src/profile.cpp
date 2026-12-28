@@ -129,6 +129,11 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.vr.scale = r.Number(*t, "scale").value_or(p.vr.scale);
         if (!(p.vr.scale > 0) || !std::isfinite(p.vr.scale)) r.Fail("[vr] scale must be a number above 0");
         profile::ReadGlass(r, kRules, *t, p.vr);
+        if (const auto scope = r.String(*t, "own_scope")) {
+            p.vr.ownScope = profile::detail::ParseWith(r, kRules.path, *scope);
+            if (!OnEntity(*p.vr.ownScope)) r.Fail("[vr] own_scope must start from weapon or local");
+            if (p.vr.glass.empty()) r.Fail("[vr] own_scope goes with glass");
+        }
         p.vr.off = off(*t, "[vr] off must say why nobody can stand inside this game");
     }
     r.Finish();
@@ -146,6 +151,24 @@ bool AllTruthy(const std::vector<Path>& paths, const ReadPath& read) {
         const Reading r = read(p);
         return r.value && *r.value != 0;
     });
+}
+
+bool LooksThrough(const Profile::Vr& vr, const ReadPath& read) {
+    return AllTruthy(vr.glass, read) || (vr.ownScope && AnyTruthy({*vr.ownScope}, read));
+}
+
+std::vector<std::string> DropUnknownGlass(Profile::Vr& vr, const std::function<bool(const std::string& name)>& known) {
+    const auto unknown = [&](const Path& p) { return OnEntity(p) && !std::ranges::all_of(p.props, known); };
+    std::vector<std::string> gone;
+    for (const Path& p : vr.glass)
+        if (unknown(p)) gone.push_back(p.text);
+    // Without one of them the others would bring the glass up for more than a scope.
+    if (!gone.empty()) vr.glass.clear();
+    if (vr.ownScope && unknown(*vr.ownScope)) {
+        gone.push_back(vr.ownScope->text);
+        vr.ownScope.reset();
+    }
+    return gone;
 }
 
 std::string HeldBy(const Profile& profile, bool inGame, const ReadPath& read) {

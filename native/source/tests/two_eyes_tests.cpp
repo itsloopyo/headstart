@@ -157,6 +157,35 @@ void TestScope() {
     CHECK(r.screen.glass && !(*r.screen.glass)[0].cross);
 }
 
+// A game that draws a scope over the whole picture does it in none of the headset's, and has its flag back after each frame.
+void TestOwnScope() {
+    std::printf("-- a scope of the game's own over the picture\n");
+    Rig r;
+    std::vector<int> flags;
+    r.meanwhile = [&](int) { flags.push_back(r.game.ownScope); };
+    r.game.times = 3, r.game.ownScope = 5;
+    r.screen.headset = true;
+    const std::vector<Drawn> up = r.Next(View(1600, 900, 30));
+    CHECK(up.size() == 3 && flags == std::vector<int>({0, 0, 0}) && r.game.ownScope == 5 && r.game.sawOwnScope);
+    if (up.size() == 3) CHECK(up[0].what == kNoMonitors && up[1].what == 0 && up[2].what == (kDrawHud | kNoMonitors));
+    // Without the glass the player keeps the game's scope and weapon: one that is turned off, and a view that still narrows.
+    for (const bool keeps : {false, true}) {
+        flags.clear(), r.screen.keeps = keeps, r.game.times = keeps ? 1 : 3;
+        CHECK(r.Next().size() == 2 && r.drawn[0].what == kDrawWeapon && flags == std::vector<int>({5, 5}) && r.game.ownScope == 5);
+    }
+    // The scope down, or another weapon in hand.
+    r.game.ownScope = 0;
+    CHECK(r.Next().size() == 2 && r.drawn[0].what == kDrawWeapon && r.game.ownScope == 0);
+    // Out of play, in 3D and flat the game draws its scope as ever.
+    r.game.ownScope = 1;
+    flags.clear(), r.game.plays = false;
+    CHECK(r.Next().size() == 1 && r.drawn[0].what == 3 && flags == std::vector<int>({1}));
+    flags.clear(), r.game.plays = true, r.screen.headset = false, r.screen.deep = true;
+    CHECK(r.Next().size() == 2 && (r.drawn[0].what & kDrawWeapon) && flags == std::vector<int>({1, 1}));
+    flags.clear(), r.screen.deep = false;
+    CHECK(r.Next().size() == 1 && r.drawn[0].what == 3 && flags == std::vector<int>({1}) && r.game.ownScope == 1);
+}
+
 // The detour of RenderView as it was before 3D, which a player who has neither on has to go on getting.
 void AsBefore(Playing& game, std::uint8_t* setup, int what, const TwoEyes::Draw& draw) {
     SavedView saved;
@@ -517,6 +546,7 @@ void TwoEyesTests() {
     TestDeep();
     TestInside();
     TestScope();
+    TestOwnScope();
     TestNested();
     TestAbandoned();
     TestLeftOnTheStack();

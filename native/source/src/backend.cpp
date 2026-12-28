@@ -479,6 +479,9 @@ void RunBackend(HMODULE self) {
 
     const ProfilePaths paths = PathsOf(gameProfile);
     if (!paths.onEntities.empty()) OpenEntitiesFor(gameProfile, paths.onEntities);
+    // Not worth the head tracking of a player on the flat screen.
+    for (const std::string& gone : source::DropUnknownGlass(gameProfile.vr, [](const std::string& name) { return g_entities && g_entities->Names(name); }))
+        log::Line("vr: %s: %s names what no table of any client class has, so the glass does not come up for it", gameProfile.source.c_str(), gone.c_str());
     if (gameProfile.ads) feature::On("ads");
     else feature::Off("ads", uht::profile::AdsOff(gameProfile, "no profile says when the sights are up"));
     const source::GameRules rules = paths.rules ? FindGameRules(gameProfile) : source::GameRules{};

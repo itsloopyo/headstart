@@ -84,7 +84,12 @@ yaw_mode = "PageDown, Shift+Alt+H"
 aim_mode = "Insert, Shift+Alt+T"
 
 # In VR the suit zoom (m_bZooming, which the client is sent beside m_bFlashlightEnabled)
-# magnifies inside a round glass, and the world round it stays as it is. The .357's
-# sights are no scope.
+# and the crossbow's scope magnify inside a round glass, and the world round it stays
+# as it is. For the crossbow the game draws a scope over the whole picture and blurs
+# what is round it (client.dll RVA 0x17a7c3 to 0x17ac40), and does not without the
+# weapon's m_bIronSightsScopePostprocess (asked at RVA 0x17a846). The .357 never has it,
+# and its sights are no scope. With cl_ironsight_classic 1 the crossbow has it not
+# either, and nothing magnifies in VR.
 [vr]
 glass = ["local.m_bZooming"]
+own_scope = "weapon.m_bIronSightsScopePostprocess"

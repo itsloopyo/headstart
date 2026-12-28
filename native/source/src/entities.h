@@ -38,8 +38,9 @@ public:
     // `path` (not an engine one) for the local player at entity index
     // `localIndex`. Game thread only. Throws when the game breaks what these
     // reads rest on (an entity whose class is not in the list) or the path
-    // is one no entity can satisfy (a name at two offsets).
-    Reading Read(const Path& path, int localIndex);
+    // is one no entity can satisfy (a name at two offsets). Where the path ends at an int kept in one byte, `byte` is told
+    // where that is.
+    Reading Read(const Path& path, int localIndex, std::uint8_t** byte = nullptr);
 
     // The entity at `index` (IClientEntityList::GetClientEntity), null when
     // there is none. Game thread only.

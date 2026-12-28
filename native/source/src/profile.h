@@ -91,6 +91,9 @@ struct Profile : profile::Shared<Path> {
     // [vr]: the player inside the game with a VR headset on.
     struct Vr : profile::BasicGlass<Path> {
         double scale = 1;  // how many of the game's metres the player's own makes
+        // A bool of the held weapon's, without which the game does not draw a scope of its own over the whole picture and blur
+        // what is round it. In the headset the glass is up while this is true, and stands in for that scope and the weapon.
+        std::optional<Path> ownScope;
         std::string off;
     } vr;
 };
@@ -131,5 +134,9 @@ std::string HeldBy(const Profile& profile, bool inGame, const ReadPath& read);
 bool AnyTruthy(const std::vector<Path>& paths, const ReadPath& read);
 // Whether there are any and all of them do.
 bool AllTruthy(const std::vector<Path>& paths, const ReadPath& read);
+// Whether the player looks through glass: all of `glass`, or a scope of the game's own.
+bool LooksThrough(const Profile::Vr& vr, const ReadPath& read);
+// Takes out of `vr` what reads a property that `known` says this client has not, and returns those paths.
+std::vector<std::string> DropUnknownGlass(Profile::Vr& vr, const std::function<bool(const std::string& name)>& known);
 
 }  // namespace uht::source

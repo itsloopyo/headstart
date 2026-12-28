@@ -48,6 +48,21 @@ struct Kept {
     const std::size_t size;
 };
 
+// The game's own scope is not drawn meanwhile. A null `flag` is none that is up. A frame the engine jumps out of leaves the
+// flag at 0, since its weapon may be gone by the next one: the scope is then the game's again when it is next raised.
+struct ScopeDown {
+    explicit ScopeDown(std::uint8_t* flag) : at(flag), was(flag ? *flag : std::uint8_t{0}) {
+        if (at) *at = 0;
+    }
+    ~ScopeDown() {
+        if (at) *at = was;
+    }
+    ScopeDown(const ScopeDown&) = delete;
+    ScopeDown& operator=(const ScopeDown&) = delete;
+    std::uint8_t* const at;
+    const std::uint8_t was;
+};
+
 }  // namespace
 
 TwoEyes::Drawing::Drawing(TwoEyes& eyes) : eyes_(eyes) {
@@ -186,6 +201,12 @@ bool TwoEyes::DrawInside(std::uint8_t* setup, int whatToDraw, const Draw& draw) 
         if (!(*glass)[0].shown) glass.reset();
         else for (vr::Glass& one : *glass) one.cross = scale_.glassCross;
     }
+    // Asked after Magnifies, which reads the flag too. The held weapon is in front of the eye while its scope is up.
+    // Without the glass nothing would be in their place, so the game's own scope and weapon stay.
+    std::uint8_t* const own = game_.OwnScope();
+    const ScopeDown down(glass ? own : nullptr);
+    if (down.at) whatToDraw &= ~kDrawWeapon;
+    else if (own && times > 1 && !std::exchange(saidOwnScope_, true)) log::Line("vr: the scope's glass is not drawn, so the game's own scope stays in the headset and magnifies nothing");
     const int slot = Shown()->BeginInside(size[0], size[1], marks, glass);
     if (glass) {
         // From the clean eye along the clean aim: nothing of the head goes into it. The engine culls by the shape as well.

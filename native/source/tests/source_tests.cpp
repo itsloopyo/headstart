@@ -1696,6 +1696,19 @@ basis = "view"
     for (const bool zoomed : {false, true})
         CHECK(AllTruthy(scoped.vr.glass, [&](const Path& path) { return Reading{path.root == "local" || zoomed ? 1.0 : 0.0}; }) == zoomed);
     CHECK(!AllTruthy({}, [](const Path&) { return Reading{1.0}; }) && !AllTruthy(scoped.vr.glass, [](const Path&) { return Reading{}; }));
+    const std::string glass = "schema = 1\n[vr]\nglass = [\"local.m_bZooming\"]\n";
+    const Profile own = Parse(glass + "own_scope = \"weapon.m_bScope\"\n", "t");
+    for (const char* up : {"", "m_bZooming", "m_bScope"})
+        CHECK(LooksThrough(own.vr, [&](const Path& path) { return Reading{path.props[0] == up ? 1.0 : 0.0}; }) == (*up != 0));
+    // What a patch of the game renames takes its own part of the glass along, and nothing else.
+    Profile::Vr left = own.vr;
+    CHECK(DropUnknownGlass(left, [](const std::string&) { return true; }).empty() && left.glass.size() == 1 && left.ownScope);
+    CHECK(DropUnknownGlass(left, [](const std::string& name) { return name != "m_bZooming"; }) == std::vector<std::string>{"local.m_bZooming"});
+    CHECK(left.glass.empty() && left.ownScope);
+    CHECK(DropUnknownGlass(left, [](const std::string&) { return false; }) == std::vector<std::string>{"weapon.m_bScope"} && !left.ownScope);
+    CHECK(own.vr.ownScope && own.vr.ownScope->root == "weapon" && !scoped.vr.ownScope);
+    CHECK(Throws([] { Parse("schema = 1\n[vr]\nown_scope = \"weapon.m_bScope\"\n", "t"); }));
+    CHECK(Throws([&] { Parse(glass + "own_scope = \"engine.max_clients\"\n", "t"); }));
     CHECK(Throws([] { Parse("schema = 1\n[stereo]\nscreen_m = 0\n", "t"); }));
     CHECK(Throws([] { Parse("schema = 1\n[vr]\nscale = -1\n", "t"); }));
     CHECK(Throws([] { Parse("schema = 1\n[vr]\nscale = inf\n", "t"); }));
@@ -1756,6 +1769,7 @@ void TestShippedProfiles() {
     CHECK(!bms.marker);
     // Black Mesa's lean stops at doors, NPCs and props, as its mod's did; no other game's mod traced the lean.
     CHECK(bms.leanHitsEntities);
+    CHECK(bms.vr.ownScope && bms.vr.ownScope->text == "weapon.m_bIronSightsScopePostprocess" && !Load(dir, "hl2").vr.ownScope);
     for (const char* mod : {"hl2", "portal", "portal_rtx", "portal2", "left4dead2", "garrysmod"}) CHECK(!Load(dir, mod).leanHitsEntities);
     const Profile unknown = Load(dir, "hl2mp");
     CHECK(unknown.gates.size() == 1 && unknown.gates[0].path.text == "engine.max_clients");

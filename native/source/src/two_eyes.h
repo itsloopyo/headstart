@@ -112,6 +112,8 @@ public:
         // How many times the game magnifies what the player looks at through glass, in its own view `clean` of `width` x `height`,
         // or 1. Once in each frame for the lenses.
         virtual double Magnifies(const SourceView& clean, int width, int height) = 0;
+        // The game's own flag that it draws a scope over the whole picture, while that is up. Null else.
+        virtual std::uint8_t* OwnScope() = 0;
         // As much of `lean` from the clean eye as the walls let the head have. Centimetres.
         virtual cameraunlock::unreal::FVector Lean(const Vec3& from, const cameraunlock::unreal::FVector& lean, float zNear) = 0;
         // The head as it is turned from the clean view in a frame for the lenses.
@@ -211,6 +213,7 @@ private:
     std::optional<EyeDrawn> eye_;
     bool twice_ = false;
     bool saidAbandoned_ = false;
+    bool saidOwnScope_ = false;
 
     std::optional<bool> fits_;
     int misshapen_ = 0;  // views in a row

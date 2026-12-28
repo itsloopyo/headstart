@@ -663,7 +663,10 @@ goes below 1.1, or below `glass_least`, for a game whose camera narrows the view
 `aims_in_glass = true` in a `[[follow]]` keeps that light on the aim while the glass is up. There is no glass with `[stereo] eye_by_eye`,
 in a game that draws in a shape of its own, or in one that ends its scene in the window's back buffer: the log says why.
 In Source the client's `RenderView` runs once more ahead of both eyes, with no held gun and no HUD, and its picture is
-copied out of the back buffer (`TwoEyes::DrawInside`, `TurnsD3D9::MagnifiedDone`).
+copied out of the back buffer (`TwoEyes::DrawInside`, `TurnsD3D9::MagnifiedDone`). Where the game draws a scope of its own
+over the whole picture, `own_scope` names the weapon's networked bool that says so. The glass then stands in for it in VR:
+the bool is held at 0 while the glass and the eyes are drawn and put back after each frame, and the held weapon is left out.
+Where the glass is not drawn, the game's own scope and weapon stay as they are.
 In Unity the game's own cameras draw a third time, after both eyes, without the ones that draw the held gun or lay
 something over the picture, and without the HUD (`DrawGlass` in `Seams/Vr.cs` and in `vr.cpp`). A game on HDRP has
 no glass yet: HDRP keeps its exposure and last picture for each camera, so the eyes would go on from what the glass

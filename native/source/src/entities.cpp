@@ -142,7 +142,7 @@ int Entities::Width(const RecvProp& prop) {
     return widths_[proxy] = StoreWidth(*client_, proxy);
 }
 
-Reading Entities::Read(const Path& path, int localIndex) {
+Reading Entities::Read(const Path& path, int localIndex, std::uint8_t** byte) {
     Entity e = ByIndex(localIndex);
     if (!e.base) return Empty("there is no local player");
     const std::uint8_t* const local = e.base;
@@ -185,7 +185,9 @@ Reading Entities::Read(const Path& path, int localIndex) {
             return {v};
         }
         if (p.type != kInt) return Empty(name + " is not a number (RecvProp type " + std::to_string(p.type) + ")");
-        const std::optional<double> value = IntAt(at, Width(p), (p.flags & kUnsignedFlag) != 0);
+        const int width = Width(p);
+        const std::optional<double> value = IntAt(at, width, (p.flags & kUnsignedFlag) != 0);
+        if (byte && width == 1) *byte = at;
         if (!value)
             return Empty(name + "'s receive proxy at RVA " + Hex(Address(p.proxy) - client_->Base()) +
                          " does not show how wide the field is");

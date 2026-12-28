@@ -65,6 +65,8 @@ struct Playing final : TwoEyes::Game {
     double aimed = 400;
     double times = 1;  // that a scope magnifies
     float hip = 0;     // the view that was asked about
+    std::uint8_t ownScope = 0;  // the game's flag that it draws a scope over the picture
+    bool sawOwnScope = false;   // when it was asked how many times it magnifies
     unsigned views = 0;
     int stood = 0;
 
@@ -88,9 +90,10 @@ struct Playing final : TwoEyes::Game {
     }
     bool Plays() override { return plays; }
     double Magnifies(const SourceView& clean, int, int) override {
-        hip = clean.fov;
+        hip = clean.fov, sawOwnScope = ownScope != 0;
         return times;
     }
+    std::uint8_t* OwnScope() override { return ownScope ? &ownScope : nullptr; }
     cu::FVector Lean(const Vec3&, const cu::FVector& lean, float) override { return lean; }
     void Stands(const pose::HeadPose&) override { ++stood; }
     FrameViews NewFrame() override {
