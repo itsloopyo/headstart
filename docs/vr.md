@@ -8,6 +8,10 @@ Euro Truck Simulator 2 and American Truck Simulator. While VR is on, the Games p
 VR show games on a screen, those are the ones known to work in 3D. A game's page
 in HeadStart says when VR is on and doesn't work in that game.
 
+Minecraft: Java Edition has VR in version 26.4, while the game draws with Vulkan: in its Video Settings, set
+**Graphics API** to **Prefer Vulkan** and restart the game. If it draws with OpenGL, or is version 26.1, 26.2 or
+26.3, it stays on the monitor with its ordinary picture, head tracking goes on, and the game's page says why.
+
 Once you have turned VR on for the first time, **Home** or **Ctrl+Shift+V** jumps between VR and flat while
 you play one of those games. You can pick another key in Settings, under **VR**. If the game uses Home
 itself, that still happens too.
@@ -38,7 +42,7 @@ ahead is. HeadStart's recenter key only affects the webcam.
 - The HUD spans about 70 degrees across when you're centered. You can glance at its corners
   before it follows you as you turn further away.
 - When the game shows a Windows cursor over its window, HeadStart also draws it in the headset.
-- On Direct3D 11 and 12, HeadStart shows the left eye's view in the game window on the monitor.
+- On Direct3D 11 and 12, and in Minecraft, HeadStart shows the left eye's view in the game window on the monitor.
 - Menus are on a screen in front of you. While the game loads or is minimised, you see its last picture.
 - When your headset's software has said for five seconds that the headset is off your head or shows
   something else, the game goes back to the monitor. It's in the headset again as soon as you are.
