@@ -680,11 +680,10 @@ impl<'a> Session<'a> {
     fn tell(&mut self, now: Time, games: &[u32]) {
         self.views.retain(|pid, _| games.contains(pid));
         self.keeper.asked.retain(|pid, _| games.contains(pid) || picture::runs(*pid));
-        let resolution = self.keeper.resolution();
+        let (resolution, full_size) = self.keeper.resolution();
         if resolution != Resolution::Automatic {
             self.keeper.asked.values_mut().for_each(|a| a.automatic = None);
         }
-        let full_size = self.keeper.shared.full_size.lock().unwrap().clone();
         let up = self.looked.is_some_and(|at| at.elapsed() < self.keeper.patience.unseen);
         for &pid in games {
             let asked = self.keeper.asked.entry(pid).or_default();

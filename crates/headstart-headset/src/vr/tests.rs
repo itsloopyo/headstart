@@ -219,12 +219,12 @@ fn a_game_is_told_where_the_head_is_from_the_centre_and_what_each_eye_sees() {
 fn a_game_is_asked_for_a_part_of_the_size_from_the_next_view_on() {
     let mut rig = Rig::with(|s| s.size = (160, 120));
     assert_eq!(rig.look(Posef::IDENTITY).size, (160, 120));
-    rig.vr.draw_at(Resolution::Percent(80));
+    rig.vr.draw_at(Resolution::Percent(80), vec![]);
     rig.headset.frame();
     let view = rig.look(Posef::IDENTITY);
     assert_eq!((view.up, view.size), (true, (128, 96)));
     assert_eq!(rig.said("is asked for 128x96"), 1);
-    rig.vr.draw_at(Resolution::Percent(100));
+    rig.vr.draw_at(Resolution::Percent(100), vec![]);
     rig.headset.frame();
     assert_eq!(rig.look(Posef::IDENTITY).size, (160, 120));
     rig.end();
@@ -237,7 +237,7 @@ fn the_world_stays_round_the_player_while_a_game_makes_pictures_of_another_size(
     let view = rig.look(Posef::IDENTITY);
     rig.draw(view.id);
     assert_world(&rig.headset.frame(), &Posef::IDENTITY);
-    rig.vr.draw_at(Resolution::Percent(80));
+    rig.vr.draw_at(Resolution::Percent(80), vec![]);
     rig.headset.frame();
     rig.headset.frame();
     rig.draw_flat();
@@ -265,7 +265,7 @@ fn a_flat_picture_is_shown_at_once_after_the_eyes_of_the_new_size_are_there() {
         rig.is(State::Inside(rig.pid()));
     };
     draw(&mut rig, (160, 120));
-    rig.vr.draw_at(Resolution::Percent(80));
+    rig.vr.draw_at(Resolution::Percent(80), vec![]);
     rig.headset.frame();
     // One that is still of the old size, and what the game has between the two.
     draw(&mut rig, (160, 120));
@@ -318,7 +318,7 @@ fn held_up() -> Rig {
     let kept = lines.clone();
     let log = Box::new(move |line: &str| kept.lock().unwrap().push(line.to_string()));
     let vr = Vr::with(PATIENT, || Ok(Box::new(Full)), headset.entry(), vec![process.id()], log).unwrap();
-    vr.draw_at(Resolution::Automatic);
+    vr.draw_at(Resolution::Automatic, vec![]);
     let mut rig = Rig { vr, headset, game, process, lines };
     rig.draw_flat();
     assert_eq!(rig.look(Posef::IDENTITY).size, (1000, 1000));
@@ -338,13 +338,13 @@ fn held_up() -> Rig {
 #[test]
 fn a_game_that_automatic_is_not_for_keeps_all_of_the_size_while_it_runs() {
     let mut rig = held_up();
-    rig.vr.full_size(vec![rig.pid()]);
+    rig.vr.draw_at(Resolution::Automatic, vec![rig.pid()]);
     until("it is all of the size", || {
         rig.headset.frame();
         rig.view().size == (1000, 1000)
     });
     // As while the list of games leaves it out for a moment.
-    rig.vr.full_size(vec![]);
+    rig.vr.draw_at(Resolution::Automatic, vec![]);
     let from = Instant::now();
     while from.elapsed() < Duration::from_secs(9) {
         let view = rig.view();
@@ -353,7 +353,7 @@ fn a_game_that_automatic_is_not_for_keeps_all_of_the_size_while_it_runs() {
         rig.headset.frame();
         std::thread::sleep(Duration::from_millis(15));
     }
-    rig.vr.draw_at(Resolution::Percent(80));
+    rig.vr.draw_at(Resolution::Percent(80), vec![]);
     until("the player's own word counts for it", || {
         rig.headset.frame();
         rig.view().size == (800, 800)
@@ -372,9 +372,9 @@ fn a_game_the_card_holds_up_is_asked_for_smaller_pictures_by_itself() {
     until("the head is found again", || rig.game.view().is_some_and(|v| v.up && v.id > id));
     assert_eq!(rig.view().size, (704, 704));
     // The player says how large instead, and after that has it left to HeadStart from the start.
-    rig.vr.draw_at(Resolution::Percent(100));
+    rig.vr.draw_at(Resolution::Percent(100), vec![]);
     until("it is all of the size", || rig.view().size == (1000, 1000));
-    rig.vr.draw_at(Resolution::Automatic);
+    rig.vr.draw_at(Resolution::Automatic, vec![]);
     let id = rig.view().id;
     until("there are more views", || rig.view().id > id + 5);
     assert_eq!(rig.view().size, (1000, 1000));
@@ -384,7 +384,7 @@ fn a_game_the_card_holds_up_is_asked_for_smaller_pictures_by_itself() {
 #[test]
 fn a_pc_that_does_not_say_how_busy_the_card_is_has_all_of_the_size_and_the_log_says_why() {
     let mut rig = Rig::with(|s| s.looks = false);
-    rig.vr.draw_at(Resolution::Automatic);
+    rig.vr.draw_at(Resolution::Automatic, vec![]);
     until("it is said", || {
         let view = rig.look(Posef::IDENTITY);
         rig.draw(view.id);

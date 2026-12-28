@@ -318,13 +318,18 @@ pub(crate) fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [Game
     relays.retain(|pid, _| !stopped.contains(pid));
     let mut unread = Vec::new();
     for (at, r) in rows.iter().enumerate().filter(|(_, r)| r.backend_loaded) {
-        if relays.contains_key(&r.process.pid) || held(r) {
+        let vr_full_size = r.info.as_ref().is_some_and(|i| i.vr_full_size);
+        if let Some(relay) = relays.get_mut(&r.process.pid) {
+            // The packages may not have been read when it was made.
+            relay.vr_full_size |= vr_full_size;
+            continue;
+        }
+        if held(r) {
             continue;
         }
         let Some(exe) = &r.process.exe_path else { continue };
         match relay_of(r.process.pid, Path::new(exe)) {
             Ok(Some(relay)) => {
-                let vr_full_size = r.info.as_ref().is_some_and(|i| i.vr_full_size);
                 relays.insert(r.process.pid, Relay { vr_full_size, ..relay });
             }
             Ok(None) => stopped.push(r.process.pid),
@@ -673,6 +678,18 @@ pub(crate) mod tests {
         }
         follow_relays(&app, &KeptAtListing::of(&app), &mut [row(1, true), row(2, false)]);
         assert_eq!(app.relays.lock().keys().copied().collect::<Vec<u32>>(), [1]);
+    }
+
+    #[test]
+    fn a_game_known_to_keep_the_headsets_size_only_after_its_relay_was_made_does_keep_it() {
+        let app = auto_app();
+        let mut packaged = row(1, true);
+        packaged.info = Some(EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported: true, backend: String::new(), profile: None, plugin: None, stereo: false, packaged: true, vr_full_size: true });
+        app.relays.lock().insert(1, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false });
+        for rows in [&mut [packaged], &mut [row(1, true)]] {
+            follow_relays(&app, &KeptAtListing::of(&app), rows);
+            assert!(app.relays.lock()[&1].vr_full_size);
+        }
     }
 
     #[test]

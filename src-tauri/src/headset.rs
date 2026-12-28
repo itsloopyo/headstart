@@ -82,10 +82,7 @@ impl Holder {
     fn draw_at(&self, resolution: Resolution, full_size: Vec<u32>) {
         match self {
             Holder::Screen(_) => {}
-            Holder::Inside(vr) => {
-                vr.full_size(full_size);
-                vr.draw_at(resolution);
-            }
+            Holder::Inside(vr) => vr.draw_at(resolution, full_size),
         }
     }
 
@@ -1301,6 +1298,16 @@ mod tests {
             game.view().is_some_and(|v| v.size == (600, 600))
         });
         end(&app);
+    }
+
+    #[test]
+    fn automatic_is_not_for_a_game_that_is_to_keep_the_headsets_size() {
+        let app = playing_inside(GAME);
+        turn_on_game(&app, GAME + 1);
+        assert!(wanted(&app).unwrap().full_size.is_empty());
+        app.relays.lock().get_mut(&GAME).unwrap().vr_full_size = true;
+        let wanted = wanted(&app).unwrap();
+        assert_eq!((wanted.resolution, wanted.full_size), (Resolution::Automatic, vec![GAME]));
     }
 
     #[test]

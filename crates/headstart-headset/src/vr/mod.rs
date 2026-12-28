@@ -231,9 +231,8 @@ struct Shared {
     front: Mutex<Option<u32>>,
     /// What the player is told in the headset of each game that has not had a picture.
     notices: Mutex<(BTreeMap<u32, String>, Told)>,
-    resolution: Mutex<Resolution>,
-    /// The games that [`Resolution::Automatic`] is not for.
-    full_size: Mutex<Vec<u32>>,
+    /// And the games that [`Resolution::Automatic`] is not for.
+    resolution: Mutex<(Resolution, Vec<u32>)>,
     state: Mutex<State>,
     /// When the thread last came back from the runtime, None while it has no session.
     back: Mutex<Option<Instant>>,
@@ -257,7 +256,7 @@ impl Vr {
     }
 
     fn with(patience: Patience, counters: card::Open, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        let shared = Arc::new(Shared { games: Mutex::new(games), front: Mutex::new(None), notices: Mutex::default(), resolution: Mutex::new(Resolution::Percent(size::FULL)), full_size: Mutex::default(), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
+        let shared = Arc::new(Shared { games: Mutex::new(games), front: Mutex::new(None), notices: Mutex::default(), resolution: Mutex::new((Resolution::Percent(size::FULL), Vec::new())), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vr".into()).spawn(move || {
@@ -287,16 +286,12 @@ impl Vr {
     }
 
     /// How large the games are to draw each eye. All of what the headset asks for until this is said.
-    pub fn draw_at(&self, resolution: Resolution) {
+    /// Automatic leaves the games in `full_size` at that, from now on and for as long as each runs.
+    pub fn draw_at(&self, resolution: Resolution, full_size: Vec<u32>) {
         if let Resolution::Percent(percent) = resolution {
             assert!((size::LEAST..=size::FULL).contains(&percent), "{percent}%");
         }
-        *self.shared.resolution.lock().unwrap() = resolution;
-    }
-
-    /// Automatic leaves these games at all of the size, from now on and for as long as each runs.
-    pub fn full_size(&self, games: Vec<u32>) {
-        *self.shared.full_size.lock().unwrap() = games;
+        *self.shared.resolution.lock().unwrap() = (resolution, full_size);
     }
 
     /// What to tell the player, in their language, of each game that will have no picture, or none any
@@ -477,8 +472,8 @@ impl Keeper {
         true
     }
 
-    fn resolution(&self) -> Resolution {
-        *self.shared.resolution.lock().unwrap()
+    fn resolution(&self) -> (Resolution, Vec<u32>) {
+        self.shared.resolution.lock().unwrap().clone()
     }
 
     /// The game in front alone, while it has a picture and goes on, or else all of them.

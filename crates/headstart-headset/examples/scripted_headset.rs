@@ -418,7 +418,7 @@ mod on_windows {
                     let seen = || CLOCK.lock().unwrap().as_ref().and_then(|c| c.blocks.as_ref().map(Blocks::seen)).expect("the game shows pictures");
                     worn.runtime.go();
                     worn.runtime.handed_in();
-                    worn.vr.draw_at(if numbers[0] == 0.0 { Resolution::Automatic } else { Resolution::Percent(numbers[0] as u32) });
+                    worn.vr.draw_at(if numbers[0] == 0.0 { Resolution::Automatic } else { Resolution::Percent(numbers[0] as u32) }, Vec::new());
                     let (from, mut taken, mut last) = (Instant::now(), seen().taken, Duration::ZERO);
                     let (mut frames, mut longest, mut flat) = (Vec::new(), Duration::ZERO, 0);
                     while from.elapsed().as_secs_f32() < numbers[1] {
