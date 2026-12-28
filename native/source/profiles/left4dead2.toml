@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Left 4 Dead 2"
 local_players = "split: the engine's split screen (CSplitScreen), which client.dll is built for two players of (NextValidSplitScreenSlot loops to 2, read 2026-11-05); the Steam store page lists none (app 550, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-28, in 3D and in VR.
+seen_in = ["3d", "vr"]
 engine = "source"
 mod = "left4dead2"
 steam = 550
