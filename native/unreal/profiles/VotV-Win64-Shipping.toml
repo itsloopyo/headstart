@@ -3,6 +3,10 @@ schema = 1
 [game]
 name = "Voices of the Void"
 local_players = "one: the game has no multiplayer of its own; its co-op mods (Multivoid on Thunderstore, read 2026-12-03) join each player from a PC of their own"
+# Both eyes' pictures captured in play on 2026-12-28, in 3D and in VR, in a new sandbox save at night: the start of
+# the map, the prompt on an object, the crosshair's mark, the flashlight. Of the tutorial, its first room, flat in both.
+# Not visited: a terminal, the ATV, the rest of the tutorial, daylight, a story save.
+seen_in = ["3d", "vr"]
 exe = "VotV-Win64-Shipping.exe"
 # The game is free on itch.io and in no store Headstart reads, so its box art is found by its id in
 # GOG's games database (https://gamesdb.gog.com/games/55958606455284348, "Voices of the Void").
