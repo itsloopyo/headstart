@@ -57,8 +57,10 @@ culls_before_draw = true
 body = "pawn.SkelMesh"
 bone = "Head"
 # The diver is one mesh, so it keeps its head for its shadow and reflections and the player sees a copy without it.
-# CollisionJoint is the last of its 106 bones and has none under it (read in the game 2026-12-27).
-spare_bone = "CollisionJoint"
+# The game folds the head into the spare bone's parent (0x13c803b), so that has to be one its skin hangs on: Hips, in the
+# body. Under Root the neck was drawn out ahead of the diver as a band across the view, in some frames and not others
+# (KelpCollider and CollisionJoint), and under Hips in none of 44 lit pictures of both suits (the game, 2026-12-28).
+spare_bone = "R_UpperLegNoTwist_ik"
 # It swims flat out with the head first, which goes into what it is pressed against.
 keep_off_walls = true
 # The eye is held off walls by 3 times this, 6 cm, so that it still gets out to the head where the diver lies on the

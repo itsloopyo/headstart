@@ -14,7 +14,11 @@
 // each of its own bones, the index of the leading mesh's bone it follows. The
 // renderer reads a follower's bones, hidden ones included, off the leader by
 // that map, so a bone hidden on the follower alone stays drawn. A bone mapped
-// to one the leader hides is collapsed on the follower alone.
+// to one the leader hides is collapsed on the follower alone, into the place of
+// the hidden bone's parent. The renderer takes that place from the follower's
+// own bones, in their order, so the parent has to come before the head and have
+// skin on it. One without is left out of the pose, and its entry drifts off a
+// little every frame (ABZU, 4.12: 0x13c7e69, and the loop at 0x13c8420).
 namespace uht::first_person {
 
 // The map of a follower with the leader's own mesh, whose bones answer to

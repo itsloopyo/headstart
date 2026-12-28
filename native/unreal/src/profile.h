@@ -336,7 +336,10 @@ struct FirstPerson {
     std::vector<ue::Path> hideComponents;
     // UE4: a leaf bone of the body that moves none of its skin, best the last
     // one: the engine drops a hidden bone from the pose, and A Way Out's
-    // animation goes wrong for the bones after it. With it the
+    // animation goes wrong for the bones after it. In ABZU (4.12) the head goes
+    // to the place of the spare bone's parent, so the parent has to come before
+    // the head and have skin on it, which a root bone may not: the neck was
+    // drawn as a band across the view (body_copy_map.h). With it the
     // head is not hidden on the body, whose place in mirrors and in another
     // split-screen player's view keeps it; the player's own view gets a copy of
     // the body without it, and a shadow with it (body_copy.h). For a character that is one
