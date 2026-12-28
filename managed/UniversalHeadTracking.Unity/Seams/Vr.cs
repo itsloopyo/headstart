@@ -421,10 +421,7 @@ namespace UniversalHeadTracking.Unity
             for (int i = scene; i < _screen.All.Count; i++) hud.Add(_screen.All[i].name);
             foreach (Camera c in _hud) hud.Add(c.name);
             foreach (Camera c in _stackedHud) hud.Add(c.name + " (stacked)");
-            string line = scene == 0
-                ? "vr: no camera draws a scene across the screen, so the picture is flat; the cameras: " + string.Join(", ", hud.ToArray())
-                : !ours ? "vr: the scene is not drawn by the camera the head moves, so the picture is flat; what draws it: " + string.Join(", ", views.ToArray())
-                : "vr: drawn for each eye: " + string.Join(", ", views.ToArray()) + "; the HUD's: " + (hud.Count == 0 ? "none" : string.Join(", ", hud.ToArray()));
+            string line = WhatVrDraws.Line(views, hud, ours);
             if (_said.Add(line)) Log.Line(line);
         }
 

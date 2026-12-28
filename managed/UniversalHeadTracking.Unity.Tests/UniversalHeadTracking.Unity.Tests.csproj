@@ -68,6 +68,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\StereoLayers.cs" Link="UnderTest\StereoLayers.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\FrameSettingsBits.cs" Link="UnderTest\FrameSettingsBits.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\StackedHuds.cs" Link="UnderTest\StackedHuds.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WhatVrDraws.cs" Link="UnderTest\WhatVrDraws.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Seams\ResidentDrawer.cs" Link="UnderTest\ResidentDrawer.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity.Legacy\Seams\Unity4.cs" Link="UnderTest\Unity4.cs" />
   </ItemGroup>
