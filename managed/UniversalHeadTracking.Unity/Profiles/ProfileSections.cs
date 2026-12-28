@@ -33,6 +33,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public List<MemberPath> UnlessAny = new List<MemberPath>();
         /// <summary>[[gate]] pvp: held because another player could be fought; taken out at load when [game] anticheat = [].</summary>
         public bool Pvp;
+        /// <summary>[[gate]] flat_only: holds the head on the flat screen alone, and never puts a VR player out of the game.</summary>
+        public bool FlatOnly;
         /// <summary>[players]: the path starts at $item, so the gate is read on each player's own item and
         /// holds only that player's view (as the IL2CPP backend's).</summary>
         public bool PerPlayer;

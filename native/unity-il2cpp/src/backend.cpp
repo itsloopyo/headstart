@@ -773,6 +773,8 @@ private:
             float scale = 1;
             Quaternion level;
             if (StandsInside(scale, level)) {
+                // The glass shows what lies along the aim, which is the game's own answer.
+                if (gates_.AllTruthy(profile_.vr.glass)) return false;
                 out = Rotate(vr_->SightOf(false, cleanPosition_, level, scale).at.rotation, {0, 0, 1});
                 return true;
             }
@@ -952,6 +954,7 @@ private:
         zoomBase_ = 0;
         if (seats_) AssignPlayers();
         inside_.Say(false);
+        gates_.SayHeadset(vr_->KnowsHead());
         // Read only by the players after the first; player one's HeldBy reads the gates itself.
         if (!players_.empty()) gameHeld_ = gates_.GameHeld(CleanView());
         if (vrising_) {
@@ -1118,7 +1121,9 @@ private:
         // zoom compensation's factor is the same at any GameFov; the camera is drawn at the
         // rescaled one, and every projection here goes through it.
         // A frame a gate holds (a menu, a load, a scripted camera) is kept out of the un-zoomed reference too: its camera is not the play camera.
-        const double drawn = fov_.Draw(fov.deg, flying || !held.empty() || (profile_.ads && Aiming()), ::cameraunlock::camera::FovAxis::Vertical, 1.0);
+        // So is a scope looked through in a headset, which no gate holds.
+        const bool scoped = vr_->Up() && gates_.AllTruthy(profile_.vr.glass);
+        const double drawn = fov_.Draw(fov.deg, flying || !held.empty() || scoped || (profile_.ads && Aiming()), ::cameraunlock::camera::FovAxis::Vertical, 1.0);
         const bool orthographic = engine_.Orthographic(cam);
         if (drawn != fov.deg && !orthographic) {
             drawnFov_ = static_cast<float>(drawn);

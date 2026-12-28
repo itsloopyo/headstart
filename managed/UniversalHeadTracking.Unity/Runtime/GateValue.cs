@@ -12,6 +12,9 @@ namespace UniversalHeadTracking.Unity.Runtime
     /// <summary>How a gate judges the value its path read, with no Unity in it so the test project compiles it.</summary>
     internal static class GateValue
     {
+        /// <summary>Whether a gate is left unread: a flat_only one, while a VR headset has the player's head.</summary>
+        public static bool StandsAside(Gate g, bool inHeadset) => g.FlatOnly && inHeadset;
+
         public static bool Truthy(object value)
         {
             switch (value)

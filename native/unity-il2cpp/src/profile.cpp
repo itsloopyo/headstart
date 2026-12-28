@@ -135,6 +135,8 @@ Gate ReadGate(Reader& r, const toml::table& t) {
     g.pvp = uht::profile::ReadPvp(r, t);
     g.cutscene = r.Bool(t, "cutscene").value_or(false);
     g.conversation = r.Bool(t, "conversation").value_or(false);
+    g.flatOnly = r.Bool(t, "flat_only").value_or(false);
+    if (g.pvp && g.flatOnly) r.Fail("a [[gate]] marked pvp holds where another player could be fought, in a headset too, so it is not marked flat_only too");
     if (g.conversation && !g.cutscene) r.Fail("a [[gate]] marked conversation is a cutscene the player stays in first person through, so it is marked cutscene too");
     if (g.pvp && g.cutscene) r.Fail("a [[gate]] marked pvp holds where another player could be fought, which CutsceneTracking must never lift, so it is not marked cutscene too");
     return g;
@@ -154,7 +156,7 @@ void ReadCameraYaw(Reader& r, Profile& p) {
     for (const toml::table* t : r.List("camera_yaw")) {
         Gate g = ReadGate(r, *t);
         const std::string where = "[[camera_yaw]] " + g.path.text;
-        if (g.pvp || g.cutscene) r.Fail(where + ": pvp and cutscene mark what holds the pose, which camera yaw does not");
+        if (g.pvp || g.cutscene || g.flatOnly) r.Fail(where + ": pvp, cutscene and flat_only mark what holds the pose, which camera yaw does not");
         auto onItem = [](const MemberPath& m) { return m.root == MemberPath::Root::Backend && m.rootName == "item"; };
         bool item = onItem(g.path);
         for (const auto* list : {&g.unless, &g.unlessAny})
@@ -357,7 +359,7 @@ void ReadPutAway(Reader& r, Profile& p) {
         const auto under = r.String(*t, "under");
         if (!under) r.Fail("a [[put_away]] needs under: the path to what is put away");
         a.under = ParsePath(r, *under, "[[put_away]] under");
-        if (a.gate.pvp || a.gate.cutscene) r.Fail("[[put_away]] " + *under + ": pvp and cutscene mark what holds the pose, which this does not");
+        if (a.gate.pvp || a.gate.cutscene || a.gate.flatOnly) r.Fail("[[put_away]] " + *under + ": pvp, cutscene and flat_only mark what holds the pose, which this does not");
         p.putAway.push_back(std::move(a));
     }
 }
@@ -466,6 +468,7 @@ void MarkPerPlayerGates(Reader& r, Profile& p) {
     auto onItem = [](const MemberPath& m) { return m.root == MemberPath::Root::Backend && m.rootName == "item"; };
     for (Gate& g : p.gates) {
         g.perPlayer = onItem(g.path);
+        if (g.flatOnly && p.players) r.Fail("[[gate]] " + g.path.text + ": flat_only is not for a game with [players]: its other players' heads are on the flat screen while the headset is on");
         if (!g.perPlayer) {
             for (const auto* list : {&g.unless, &g.unlessAny})
                 for (const MemberPath& m : *list)

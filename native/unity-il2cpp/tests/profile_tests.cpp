@@ -143,6 +143,19 @@ void Refusals() {
     Refuses(kGame + "[first_person]\neye = \"game\"\n" + vrising + "speed = 2\n", "speed");
 }
 
+// A gate holds in a headset too unless it says flat_only, and one that keeps head tracking out of PvP cannot say it.
+void FlatOnlyGates() {
+    const std::string gate = "[[gate]]\nkind = \"while_true\"\npath = \"a.b\"\n";
+    const p::Gate flat = p::Parse(kGame + gate + "flat_only = true\n", "test.toml").gates[0];
+    const p::Gate plain = p::Parse(kGame + gate, "test.toml").gates[0];
+    CHECK(p::StandsAside(flat, true) && !p::StandsAside(flat, false) && !p::StandsAside(plain, true));
+    Refuses(kGame + gate + "flat_only = true\npvp = true\n", "so it is not marked flat_only too");
+    Refuses(kGame + "[players]\ncameras = \"Character.ActiveCharacters\"\nindex = \"$item.LocalGameId\"\ncount = 2\n" + gate + "flat_only = true\n",
+            "[[gate]] a.b: flat_only is not for a game with [players]");
+    Refuses(kGame + "[[camera_yaw]]\nkind = \"while_true\"\npath = \"a.b\"\nflat_only = true\n", "[[camera_yaw]] a.b: pvp, cutscene and flat_only");
+    Refuses(kGame + "[[put_away]]\nunder = \"c.d\"\nkind = \"while_true\"\npath = \"a.b\"\nflat_only = true\n", "[[put_away]] c.d: pvp, cutscene and flat_only");
+}
+
 // Every key the sections above leave out, read once.
 void Keys() {
     const p::Profile x = p::Parse(kGame +
@@ -261,7 +274,7 @@ void SectionRefusals() {
     const p::Profile all = p::Parse(kGame + "[hide]\nunder = [\"Player.Head\", \"Player.Hat\"]\n", "hide.toml");
     CHECK(all.hide && all.hide->under.size() == 2 && all.hide->names.empty());
     Refuses(kGame + "[[put_away]]\nkind = \"while_true\"\npath = \"Player.idle\"\n", "a [[put_away]] needs under");
-    Refuses(kGame + "[[put_away]]\nkind = \"while_true\"\npath = \"Player.idle\"\nunder = \"Player.gun\"\npvp = true\n", "[[put_away]] Player.gun: pvp and cutscene");
+    Refuses(kGame + "[[put_away]]\nkind = \"while_true\"\npath = \"Player.idle\"\nunder = \"Player.gun\"\npvp = true\n", "[[put_away]] Player.gun: pvp, cutscene");
     const p::Profile away = p::Parse(kGame + "[[put_away]]\nkind = \"while_true\"\npath = \"Player.idle\"\nunder = \"Player.gun\"\n", "put_away.toml");
     CHECK(away.putAway.size() == 1 && away.putAway[0].under.text == "Player.gun" && away.gates.empty() && p::Unsupported(away).empty());
     Refuses(kGame + "[first_person]\nbone = \"Neck\"\n", "[first_person] needs body, the path to the character");
@@ -486,8 +499,8 @@ void CameraYaw() {
     CHECK(x.cameraYaw[1].kind == p::Gate::Kind::WhileTrue && x.cameraYaw[1].reason == "Player.Instance.OnWall" &&
           x.cameraYaw[1].unreadable == p::Gate::Unreadable::Block);
     const std::string head = "[[camera_yaw]]\nkind = \"while_true\"\npath = \"a.b\"\n";
-    Refuses(kGame + head + "cutscene = true\n", "[[camera_yaw]] a.b: pvp and cutscene");
-    Refuses(kGame + head + "pvp = true\n", "[[camera_yaw]] a.b: pvp and cutscene");
+    Refuses(kGame + head + "cutscene = true\n", "[[camera_yaw]] a.b: pvp, cutscene");
+    Refuses(kGame + head + "pvp = true\n", "[[camera_yaw]] a.b: pvp, cutscene");
     Refuses(kGame + head + "speed = 2\n", "speed");
     Refuses(kGame + head + "unless_any = [\"$item.alive\"]\n", "$item is a [players] item, which camera yaw does not read");
     Refuses(kGame + "[[camera_yaw]]\nkind = \"while_equals\"\npath = \"a.b\"\n", "a while_equals gate needs a value");
@@ -658,6 +671,7 @@ void RunProfileTests() {
     Defaults();
     Sections();
     Refusals();
+    FlatOnlyGates();
     Keys();
     SectionRefusals();
     GameEye();

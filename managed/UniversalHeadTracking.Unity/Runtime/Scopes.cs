@@ -107,6 +107,10 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// </summary>
         public Func<bool> DrawsForAnEye { private get; set; }
 
+        /// <summary>Whether the player looks through [vr] glass, which shows what lies along the aim: a head_direction scope leaves the
+        /// game's own answer then.</summary>
+        public Func<bool> LooksThroughGlass { private get; set; }
+
         private static bool SkippedPrefix() => _instance == null || !_instance.DrawsForAnEye();
 
         /// <summary>Runs what waits, for the eye that is being drawn.</summary>
@@ -390,6 +394,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             Scopes self = _instance;
             if (self == null || !(self._rig.Active || self._rig.Inside) || self._rig.Camera == null || !Directions.TryGetValue(__originalMethod, out Scope s)) return;
+            if (self._rig.Inside && self.LooksThroughGlass()) return;
             foreach (MemberPath p in s.Unless)
             {
                 PathValue v = p.Evaluate(self._roots, self._types);

@@ -592,7 +592,9 @@ its middle, however the head is turned. Iron sights have no glass and magnify no
 is up, a flat scope that lies black over all four corners of the HUD's panel has its black left off. The magnification
 is measured from `[zoom] base` where the profile has one, and otherwise from the field of view the hip was seen at for
 longest. If VR comes on while a scope is already up and the profile has no `[zoom] base`, the hip has not been seen yet,
-so there is no glass until the player lowers the scope once.
+so there is no glass until the player lowers the scope once. A `[[gate]]` that holds the head still while a scope is up
+would put a VR player out of the game and onto the flat screen: in a Unity game,
+`flat_only = true` leaves it unread in a headset. A `head_direction` scope answers along the aim while the glass is up.
 
 A backend draws the picture in the glass and `native/common` does the rest (`vr/vr_glass.h` explains the parts). Once a
 frame `vr::Zoom` turns the game's field of view into a magnification, or 1 for no glass. While there is one, the backend

@@ -99,6 +99,32 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Contains("if (v.Status == PathStatus.Null) return null;", Method("Host.Vr.cs", "Transform VrGround("));
         }
 
+        // Zooming Outer Wilds' signalscope put the player out of the game and onto the flat screen (2026-12-28).
+        [Fact]
+        public void A_flat_only_gate_stands_aside_in_a_headset_and_a_scope_in_the_glass_looks_along_the_aim()
+        {
+            string frame = Method("Host.Frame.cs", "void Frame(");
+            int said = frame.IndexOf("_gates.InHeadset = _vr.KnowsHead;", StringComparison.Ordinal);
+            Assert.True(said >= 0 && said < frame.IndexOf("SharedHolds(cam,", StringComparison.Ordinal), "the gates are read before they know of the headset");
+            Assert.StartsWith("if (GateValue.StandsAside(g, InHeadset)) return null;", Method("Runtime/Gates.cs", "string Check(").TrimStart());
+            Assert.Contains("if (self._rig.Inside && self.LooksThroughGlass()) return;", Method("Runtime/Scopes.cs", "void DirectionPostfix("));
+            Assert.Contains("LooksThroughGlass = () => _gates.AllTruthy(_profile.Vr.Glass),", Source("Host.cs"));
+        }
+
+        [Fact]
+        public void The_IL2CPP_backend_treats_a_flat_only_gate_and_the_glass_the_same_way()
+        {
+            string backend = Source("../../native/unity-il2cpp/src/backend.cpp"), gates = Source("../../native/unity-il2cpp/src/gates.cpp");
+            string frame = backend.Substring(backend.IndexOf("    void Frame() {", StringComparison.Ordinal));
+            int said = frame.IndexOf("gates_.SayHeadset(vr_->KnowsHead());", StringComparison.Ordinal);
+            Assert.True(said >= 0 && said < frame.IndexOf("gates_.GameHeld(", StringComparison.Ordinal), "the gates are read before they know of the headset");
+            Assert.Matches(@"std::string Gates::Check\([^{]*\{\s*if \(profile::StandsAside\(g, inHeadset_\)\) return \{\};", gates);
+            Assert.Contains("if (gates_.AllTruthy(profile_.vr.glass)) return false;", backend);
+            // A long look through a scope became the field of view that GameFov measures the hip from.
+            Assert.Contains("const bool scoped = vr_->Up() && gates_.AllTruthy(profile_.vr.glass);", backend);
+            Assert.Contains("fov_.Draw(fov.deg, flying || !held.empty() || scoped ||", backend);
+        }
+
         // The Forest crashed as it closed from full screen (2026-12-27): native/unity/src/quit.h.
         [Fact]
         public void The_window_is_kept_from_DPI_changes_while_the_game_quits_and_no_longer()

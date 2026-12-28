@@ -50,7 +50,12 @@ struct Gate {
     bool cutscene = false;
     // A cutscene gate that holds for conversations, which never hold first person.
     bool conversation = false;
+    // Holds the head on the flat screen alone, and never puts a VR player out of the game.
+    bool flatOnly = false;
 };
+
+// Whether a gate is left unread: a flat_only one, while a VR headset has the player's head.
+inline bool StandsAside(const Gate& g, bool inHeadset) { return g.flatOnly && inHeadset; }
 
 enum class ApplyMode { ViewMatrix, Transform, TransformRelative };
 

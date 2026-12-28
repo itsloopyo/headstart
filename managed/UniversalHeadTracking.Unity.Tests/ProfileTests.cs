@@ -422,6 +422,19 @@ count = 8
         }
 
         [Fact]
+        public void A_gate_holds_in_a_headset_too_unless_it_says_flat_only()
+        {
+            const string gate = "schema = 1\n[[gate]]\nkind = \"while_true\"\npath = \"Scope.Instance.zoomed\"\n";
+            Assert.False(Profile.Parse(gate, "t.toml").Gates[0].FlatOnly);
+            Assert.True(Profile.Parse(gate + "flat_only = true\n", "t.toml").Gates[0].FlatOnly);
+            ProfileException e = Assert.Throws<ProfileException>(() => Profile.Parse(gate + "flat_only = true\npvp = true\n", "t.toml"));
+            Assert.Contains("so it is not marked flat_only too", e.Message);
+            e = Assert.Throws<ProfileException>(() => Profile.Parse(
+                gate + "flat_only = true\n[players]\ncameras = \"Character.ActiveCharacters\"\nindex = \"$item.LocalGameId\"\ncount = 2\n", "t.toml"));
+            Assert.Contains("flat_only is not for a game with [players]", e.Message);
+        }
+
+        [Fact]
         public void A_conversation_gate_is_a_cutscene_gate()
         {
             Profile p = Profile.Parse(

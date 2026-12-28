@@ -123,6 +123,7 @@ namespace UniversalHeadTracking.Unity
             }
             _widescreen?.Frame(cam, _settings.Widescreen);
             Player one = _players[0];
+            _gates.InHeadset = _vr.KnowsHead;
             SharedHolds(cam, out string shared, out string sharedFirstPerson);
             string settling = Settling(one, cam);
             string scene = settling ?? shared ?? one.ItemBlocked;

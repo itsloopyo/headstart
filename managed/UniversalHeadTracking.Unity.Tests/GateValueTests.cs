@@ -18,6 +18,14 @@ namespace UniversalHeadTracking.Unity.Tests
         private sealed class PauseScreen : Screen { }
 
         [Fact]
+        public void Only_a_flat_only_gate_stands_aside_and_only_in_a_headset()
+        {
+            Assert.True(GateValue.StandsAside(new Gate { FlatOnly = true }, true));
+            Assert.False(GateValue.StandsAside(new Gate { FlatOnly = true }, false));
+            Assert.False(GateValue.StandsAside(new Gate(), true));
+        }
+
+        [Fact]
         public void Null_false_zero_and_empty_are_not_truthy()
         {
             Assert.False(GateValue.Truthy(null));

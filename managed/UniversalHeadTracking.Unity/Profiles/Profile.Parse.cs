@@ -146,10 +146,12 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             foreach (TomlTable g in r.TableArray(doc, "gate"))
             {
-                Gate gate = ParseGate(r, g, "[[gate]]", "pvp", "cutscene", "conversation");
+                Gate gate = ParseGate(r, g, "[[gate]]", "pvp", "cutscene", "conversation", "flat_only");
                 gate.Pvp = r.Bool(g, "pvp", false);
                 gate.Cutscene = r.Bool(g, "cutscene", false);
                 gate.Conversation = r.Bool(g, "conversation", false);
+                gate.FlatOnly = r.Bool(g, "flat_only", false);
+                if (gate.Pvp && gate.FlatOnly) r.Fail("a [[gate]] marked pvp holds where another player could be fought, in a headset too, so it is not marked flat_only too");
                 if (gate.Conversation && !gate.Cutscene) r.Fail("a [[gate]] marked conversation is a cutscene the player stays in first person through, so it is marked cutscene too");
                 if (gate.Pvp && gate.Cutscene) r.Fail("a [[gate]] marked pvp holds where another player could be fought, which CutsceneTracking must never lift, so it is not marked cutscene too");
                 p.Gates.Add(gate);
@@ -800,6 +802,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             foreach (Gate g in p.Gates)
             {
                 g.PerPlayer = ReadsItem(g.Path);
+                if (g.FlatOnly && p.Players != null) r.Fail("[[gate]] " + g.Path + ": flat_only is not for a game with [players]: its other players' heads are on the flat screen while the headset is on");
                 var unless = new List<MemberPath>(g.Unless);
                 unless.AddRange(g.UnlessAny);
                 foreach (MemberPath m in unless)

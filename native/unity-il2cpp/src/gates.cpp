@@ -73,6 +73,7 @@ bool Gates::EqualsValue(const Gate& g, const Value& value) {
 }
 
 std::string Gates::Check(const Gate& g, const GateView& view, const char* section) {
+    if (profile::StandsAside(g, inHeadset_)) return {};
     if (!g.unless.empty() && AllTruthy(g.unless)) return {};
     for (const MemberPath& p : g.unlessAny) {
         const PathValue u = rt_.Evaluate(p, roots_);

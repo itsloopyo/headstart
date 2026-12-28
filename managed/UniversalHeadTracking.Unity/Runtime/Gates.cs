@@ -26,6 +26,9 @@ namespace UniversalHeadTracking.Unity.Runtime
         private string _gatedScene;
         private string _gatedReason;
 
+        /// <summary>Whether a VR headset has the player's head this frame: a gate marked flat_only stands aside then.</summary>
+        public bool InHeadset;
+
         public Gates(Profile profile, TypeIndex types, IPathRoots roots)
         {
             _profile = profile;
@@ -102,6 +105,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         private string Check(Gate g, Transform view, bool firstPerson, ref bool marked)
         {
+            if (GateValue.StandsAside(g, InHeadset)) return null;
             if (g.Unless.Count > 0 && AllTruthy(g.Unless)) return null;
             foreach (MemberPath p in g.UnlessAny)
             {

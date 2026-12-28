@@ -35,6 +35,8 @@ public:
     // scenes by name in a build that cannot name the active scene.
     void CheckAtStart() const;
 
+    // Once a frame, before the gates are read: whether a VR headset has the player's head.
+    void SayHeadset(bool inHeadset) { inHeadset_ = inHeadset; }
     // What holds every player's view: the game is not in play.
     std::string GameHeld(const GateView& view);
     // The first gate marked pvp that holds: where another player could be fought, the game's
@@ -65,6 +67,7 @@ private:
     const profile::Profile& profile_;
     const Runtime::Roots& roots_;
     OnceLog once_;
+    bool inHeadset_ = false;
     // A class gate's answer for each class it has judged: it depends only on the class.
     std::map<std::pair<const profile::Gate*, il::Class*>, bool> classHolds_;
 };

@@ -336,7 +336,11 @@ namespace UniversalHeadTracking.Unity
                 var backdrop = new Backdrop(_profile.Backdrop, _types, this);
                 foreach (Player p in _players) backdrop.Attach(p.Rig);
             }
-            _scopes = new Scopes(_profile, _types, this, _rig) { DrawsForAnEye = () => _drawsEyes || (!_vr.Up && _stereo != null && _stereo.On) };
+            _scopes = new Scopes(_profile, _types, this, _rig) 
+            {
+                DrawsForAnEye = () => _drawsEyes || (!_vr.Up && _stereo != null && _stereo.On),
+                LooksThroughGlass = () => _gates.AllTruthy(_profile.Vr.Glass),
+            };
             if (_profile.Online != null) _online = new Online(_profile.Online, _types, this, _rig);
             if (_profile.Widescreen != null) _widescreen = new Widescreen(_profile.Widescreen, _types, this, _settings.Widescreen);
         }
