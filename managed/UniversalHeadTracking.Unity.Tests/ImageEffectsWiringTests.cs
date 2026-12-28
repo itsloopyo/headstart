@@ -81,6 +81,21 @@ namespace UniversalHeadTracking.Unity.Tests
         {
             Assert.Matches(@"if \(vr\) Patch\(harmony, types\.Find\(""UnityEngine\.PostProcessing\.BloomComponent""\)\?\.GetMethod\(""Prepare"", new\[\] \{ typeof\(RenderTexture\), typeof\(Material\), typeof\(Texture\) \}\), nameof\(CleanLens\)\);", Method("Seams/TemporalEffects.cs", "public TemporalEffects("));
             Assert.Contains("if (EyeDrawing.Inside) __1.SetFloat(\"_Bloom_DirtIntensity\", 0f);", Method("Seams/TemporalEffects.cs", "void CleanLens("));
+            // The second stack's (Green Hell, Risk of Rain 2).
+            string made = Method("Seams/TemporalEffects.cs", "public TemporalEffects(");
+            Assert.Contains("if (vr) _dirt = LensDirt.Of(types.Find(\"UnityEngine.Rendering.PostProcessing.Bloom\"), \"dirtIntensity\");", made);
+            Assert.Contains("Patch(harmony, bloom, nameof(DirtOff), before: true);", made);
+            Assert.Contains("Patch(harmony, bloom, nameof(DirtBack));", made);
+            string off = Method("Seams/TemporalEffects.cs", "void DirtOff(");
+            Assert.StartsWith("if (!EyeDrawing.Inside) return;", off.TrimStart());
+            Assert.Contains("__state = _dirt.Get(bloom);", off);
+            Assert.Contains("_dirt.Set(bloom, 0f);", off);
+            Assert.Contains("if (EyeDrawing.Inside) _dirt.Set(Settings(__instance), __state);", Method("Seams/TemporalEffects.cs", "void DirtBack("));
+            // URP's (PEAK), HDRP's (Shipbreaker) and Painscreek's own.
+            Assert.Contains("foreach (string name in vr ? DirtInVolumes : new string[0]) AddDirt(volumes, types.Find(name), \"dirtIntensity\");", made);
+            Assert.Contains("DirtInVolumes = { \"UnityEngine.Rendering.Universal.Bloom\", \"UnityEngine.Rendering.HighDefinition.Bloom\" };", Source("Seams/TemporalEffects.cs"));
+            Assert.Contains("if (vr) AddDirt(_cameras, types.Find(\"SENaturalBloomAndDirtyLens\"), \"lensDirtIntensity\");", made);
+            Assert.Contains("value is float strength ? strength > 0f :", Source("Seams/TemporalEffects.cs"));
         }
 
         // Below Zero's craft stood up to 42 degrees to the left of the view (2026-12-27).

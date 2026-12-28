@@ -46,6 +46,8 @@ namespace UniversalHeadTracking.Unity
         // Lens, for URP's.
         private static readonly string[] LensInVolumes = { "LensDistortion", "PaniniProjection", "ChromaticAberration", "Vignette", "DepthOfField", "FilmGrain" };
 
+        private static readonly string[] DirtInVolumes = { "UnityEngine.Rendering.Universal.Bloom", "UnityEngine.Rendering.HighDefinition.Bloom" };
+
         // On URP's asset: its STP switches temporal anti-aliasing on whatever the camera says.
         private const string UrpAsset = "UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset";
 
@@ -77,20 +79,23 @@ namespace UniversalHeadTracking.Unity
             public Type On;
             public FieldInfo Field;
             public PropertyInfo Property;
+            // In place of the two, for a bloom.
+            public LensDirt Dirt;
             // What the log calls it.
             public string What;
-            // What stands in for a temporal value; false for a switch.
+            // What stands in for a temporal value; false for a switch, 0 for a strength.
             public object Instead;
 
-            public object Get(object o) => Field != null ? Field.GetValue(o) : Property.GetValue(o, null);
+            public object Get(object o) => Dirt != null ? Dirt.Get(o) : Field != null ? Field.GetValue(o) : Property.GetValue(o, null);
 
             public void Set(object o, object value)
             {
-                if (Field != null) Field.SetValue(o, value);
+                if (Dirt != null) Dirt.Set(o, (float)value);
+                else if (Field != null) Field.SetValue(o, value);
                 else Property.SetValue(o, value, null);
             }
 
-            public bool Temporal(object value) => value is bool on ? on : StereoLayers.TemporalChoice(value.ToString());
+            public bool Temporal(object value) => value is bool on ? on : value is float strength ? strength > 0f : StereoLayers.TemporalChoice(value.ToString());
         }
 
         private struct Held
@@ -121,6 +126,8 @@ namespace UniversalHeadTracking.Unity
             var volumes = new List<Member>();
             foreach (string name in InVolumes) Add(volumes, types.Find(name), "active", "motion blur");
             foreach (string name in vr ? LensInVolumes : new string[0]) Add(volumes, types.Find("UnityEngine.Rendering.Universal." + name), "active", name);
+            foreach (string name in vr ? DirtInVolumes : new string[0]) AddDirt(volumes, types.Find(name), "dirtIntensity");
+            if (vr) AddDirt(_cameras, types.Find("SENaturalBloomAndDirtyLens"), "lensDirtIntensity");
             foreach (Member m in volumes) _volumes[m.On] = m;
             _volumeComponent = types.Find("UnityEngine.Rendering.VolumeComponent");
             var harmony = new Harmony(HarmonyId);
@@ -133,6 +140,10 @@ namespace UniversalHeadTracking.Unity
             foreach (MethodInfo pass in MotionBlurs.In(types.Find)) Patch(harmony, pass, nameof(NoBlur), before: true);
             for (int i = 0; vr && i < Lens.GetLength(0); i++) Patch(harmony, types.Find(Lens[i, 0]), Lens[i, 1], nameof(NoLens));
             if (vr) Patch(harmony, types.Find("UnityEngine.PostProcessing.BloomComponent")?.GetMethod("Prepare", new[] { typeof(RenderTexture), typeof(Material), typeof(Texture) }), nameof(CleanLens));
+            if (vr) _dirt = LensDirt.Of(types.Find("UnityEngine.Rendering.PostProcessing.Bloom"), "dirtIntensity");
+            MethodInfo bloom = _dirt == null ? null : types.Find("UnityEngine.Rendering.PostProcessing.BloomRenderer")?.GetMethod("Render");
+            Patch(harmony, bloom, nameof(DirtOff), before: true);
+            Patch(harmony, bloom, nameof(DirtBack));
             _lookedAt = Environment.TickCount - LookEveryMs;
         }
 
@@ -145,6 +156,12 @@ namespace UniversalHeadTracking.Unity
             Type value = m.Field != null ? m.Field.FieldType : m.Property.PropertyType;
             m.Instead = value == typeof(bool) ? false : Enum.Parse(value, StereoLayers.InsteadOf(Enum.GetNames(value)));
             to.Add(m);
+        }
+
+        private static void AddDirt(List<Member> to, Type bloom, string strength)
+        {
+            LensDirt dirt = LensDirt.Of(bloom, strength);
+            if (dirt != null) to.Add(new Member { On = bloom, Dirt = dirt, What = "lens dirt", Instead = 0f });
         }
 
         private static void Patch(Harmony harmony, Type type, string method, string postfix) => Patch(harmony, type?.GetMethod(method), postfix);
@@ -173,12 +190,29 @@ namespace UniversalHeadTracking.Unity
 
         private static void NoLens(ref bool __result) => __result &= !EyeDrawing.Inside;
 
-        // Smudges on the lens that light up in a bloom. They lie at one place of the picture, which for the two eyes is two
-        // directions: Valheim's stood about 30 degrees apart. The stack sets the strength anew each time.
+        // LensDirt in the first post-processing stack, which sets the strength anew each time.
         private static void CleanLens(Material __1)
         {
             if (EyeDrawing.Inside) __1.SetFloat("_Bloom_DirtIntensity", 0f);
         }
+
+        // LensDirt in the second one, whose blend of the game's profiles the strength is a part of.
+        private static void DirtOff(object __instance, ref float __state)
+        {
+            if (!EyeDrawing.Inside) return;
+            object bloom = Settings(__instance);
+            __state = _dirt.Get(bloom);
+            _dirt.Set(bloom, 0f);
+        }
+
+        private static void DirtBack(object __instance, float __state)
+        {
+            if (EyeDrawing.Inside) _dirt.Set(Settings(__instance), __state);
+        }
+
+        private static object Settings(object renderer) => renderer.GetType().GetProperty("settings").GetValue(renderer, null);
+
+        private static LensDirt _dirt;
 
         // The first post-processing stack's own FXAA, where the game asks for its TAA.
         private static void ForTaa(object __instance, ref bool __result)
@@ -293,7 +327,7 @@ namespace UniversalHeadTracking.Unity
             if (!m.Temporal(was)) return;
             m.Set(on, m.Instead);
             _held.Add(new Held { Member = m, On = on, Was = was });
-            if (m.Instead is bool || _said.Contains(m.What)) return;
+            if (!(m.Instead is Enum) || _said.Contains(m.What)) return;
             _said.Add(m.What);
             Log.Line((_vr ? "vr" : "3d") + ": the game's " + m.What + " is " + m.Instead + " in place of " + was + " while both eyes are drawn");
         }
