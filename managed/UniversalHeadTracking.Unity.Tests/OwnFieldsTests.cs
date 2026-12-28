@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using UniversalHeadTracking.Unity.Runtime;
@@ -66,6 +67,68 @@ namespace UniversalHeadTracking.Unity.Tests
             clouds.Draw(1);
             right.Swap();
             Assert.Equal(new object[] { new List<int> { 1 }, 1 }, right.Values);
+        }
+
+        // An effect that makes its meshes for the size of the picture, and makes them again whenever that is another.
+        private sealed class Meter
+        {
+            public float Speed = 1f;
+            private int _size;
+            public int Made;
+
+            public void Draw(int size)
+            {
+                if (_size == size) return;
+                _size = size;
+                Made++;
+            }
+        }
+
+        private class Exposure
+        {
+            private readonly Meter _meter = new Meter();
+            public DateTime Since = DateTime.MinValue;
+            public Meter Meter => _meter;
+        }
+
+        private sealed class ExposureOnCamera : Exposure { }
+
+        [Fact]
+        public void What_is_made_for_the_size_of_a_picture_is_made_once_for_the_eyes_and_once_for_the_glass()
+        {
+            var on = new ExposureOnCamera();
+            var into = new List<FieldInfo>();
+            Type holder = OwnFields.Holder("Shop.Exposure._meter", name => name == "Shop.Exposure" ? typeof(ExposureOnCamera) : null, into, out Type from);
+            Assert.Equal(typeof(Meter), holder);
+            Assert.Equal(typeof(ExposureOnCamera), from);
+            object meter = Assert.Single(into).GetValue(on);
+            Assert.Same(on.Meter, meter);
+            on.Meter.Speed = 3f;
+            var glass = new OwnFields(meter, new List<FieldInfo> { OwnFields.Find(holder, "_size") });
+            for (int frame = 0; frame < 5; frame++)
+            {
+                on.Meter.Draw(2000);
+                on.Meter.Draw(2000);
+                glass.Swap();
+                on.Meter.Draw(1024);
+                Assert.Equal(3f, on.Meter.Speed);
+                glass.Swap();
+            }
+            Assert.Equal(2, on.Meter.Made);
+        }
+
+        [Fact]
+        public void The_object_with_the_fields_is_found_from_the_longest_name_that_is_a_type()
+        {
+            Type Find(string name) => name == "Exposure" ? typeof(Exposure) : name == "Exposure.Meter" ? typeof(Meter) : null;
+            var into = new List<FieldInfo>();
+            Assert.Equal(typeof(Meter), OwnFields.Holder("Exposure.Meter", Find, into, out Type from));
+            Assert.Equal(typeof(Meter), from);
+            Assert.Empty(into);
+            Assert.Null(OwnFields.Holder("Exposure._none", Find, into, out _));
+            Assert.Null(OwnFields.Holder("Exposure.Since", Find, into, out _));
+            Assert.Null(OwnFields.Holder("Nothing._meter", Find, into, out from));
+            Assert.Null(from);
         }
 
         [Fact]

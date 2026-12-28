@@ -199,7 +199,7 @@ namespace UniversalHeadTracking.Unity
             if (composer != null) _rig.DrawnByHand = cam => DrawsInScene(composer, cam);
             _profile.Stereo.Off = _profile.Stereo.Off ?? _noComposer;
             _sceneEffects = new SceneEffects(_profile.Stereo.SceneEffects, _types);
-            _perEye = new PerEye(_profile.Stereo.PerEye, _types);
+            _perEye = new PerEye(_profile.Stereo.PerEye, _profile.Vr.GlassFields, _types);
             _without = new TurnedOff(_profile.Stereo.Without, "3d", "[stereo] without", "while both eyes are drawn", this, _types, Switch.Of);
             _withoutInside = new TurnedOff(_profile.Vr.Without, "vr", "[vr] without", "inside a headset", this, _types, Switch.Of);
             _stereo = Stereo.Create(_profile.Stereo, transform, _types);

@@ -539,19 +539,24 @@ namespace UniversalHeadTracking.Unity.Profiles
             p.Stereo.HudCameras = r.Paths(t, "hud_cameras");
             p.Stereo.SceneEffects = r.Strings(t, "scene_effects");
             p.Stereo.PerEye = r.Strings(t, "per_eye");
-            foreach (string field in p.Stereo.PerEye)
+            TypeFields(r, p.Stereo.PerEye, "[stereo] per_eye");
+            if (p.Players != null && (p.Stereo.ScreenAtPath != null || p.Stereo.SceneEffects.Count > 0)) r.Fail("[stereo] screen_at and scene_effects are for player one's camera, and [players] has a camera for each player");
+        }
+
+        private static void TypeFields(Reader r, List<string> fields, string key)
+        {
+            foreach (string field in fields)
             {
                 int dot = field.LastIndexOf('.');
-                if (dot <= 0 || dot == field.Length - 1) r.Fail("[stereo] per_eye \"" + field + "\" must be a type and its field, as \"Clouds.lastPicture\"");
+                if (dot <= 0 || dot == field.Length - 1) r.Fail(key + " \"" + field + "\" must be a type and its field, as \"Clouds.lastPicture\"");
             }
-            if (p.Players != null && (p.Stereo.ScreenAtPath != null || p.Stereo.SceneEffects.Count > 0)) r.Fail("[stereo] screen_at and scene_effects are for player one's camera, and [players] has a camera for each player");
         }
 
         private static void ParseVr(Reader r, TomlTable doc, Profile p)
         {
             TomlTable t = r.Table(doc, "vr");
             if (t == null) return;
-            r.OnlyKeys(t, "[vr]", "scale", "up", "centred", "glass", "without", "carried", "ground");
+            r.OnlyKeys(t, "[vr]", "scale", "up", "centred", "glass", "glass_fields", "without", "carried", "ground");
             if (t["scale"] is string) p.Vr.ScalePath = r.Path(t, "scale");
             else p.Vr.Scale = r.Number(t, "scale", p.Vr.Scale);
             if (!(p.Vr.Scale > 0)) r.Fail("[vr] scale must be above 0");
@@ -561,6 +566,13 @@ namespace UniversalHeadTracking.Unity.Profiles
             p.Vr.UpGiven = up != null;
             p.Vr.Centred = r.Bool(t, "centred", false);
             p.Vr.Glass = r.Paths(t, "glass");
+            p.Vr.GlassFields = r.Strings(t, "glass_fields");
+            TypeFields(r, p.Vr.GlassFields, "[vr] glass_fields");
+            if (p.Vr.GlassFields.Count > 0 && p.Vr.Glass.Count == 0) r.Fail("[vr] glass_fields is for a game with a glass");
+            foreach (string field in p.Vr.GlassFields)
+            {
+                if (p.Stereo.PerEye.Contains(field)) r.Fail("[vr] glass_fields \"" + field + "\" is in [stereo] per_eye, which gives the glass its own as well");
+            }
             p.Vr.Without = r.Paths(t, "without");
             p.Vr.Carried = r.Paths(t, "carried");
             p.Vr.Ground = r.Path(t, "ground");

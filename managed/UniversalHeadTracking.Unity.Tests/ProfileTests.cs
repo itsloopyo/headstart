@@ -209,6 +209,10 @@ else_main = true
         public void Vr_lists_what_says_the_player_looks_through_glass()
         {
             Assert.Empty(Profile.Parse("schema = 1\n", "v.toml").Vr.Glass);
+            Assert.Empty(Profile.Parse("schema = 1\n", "v.toml").Vr.GlassFields);
+            Assert.Equal("Eye.logic.meshes", Assert.Single(Profile.Parse("schema = 1\n[vr]\nglass = [\"Gun.scoped\"]\nglass_fields = [\"Eye.logic.meshes\"]\n", "v.toml").Vr.GlassFields));
+            foreach (string bad in new[] { "glass_fields = [\"Eye.meshes\"]", "glass = [\"Gun.scoped\"]\nglass_fields = 3", "glass = [\"Gun.scoped\"]\nglass_fields = [\"Eye\"]", "glass = [\"Gun.scoped\"]\nglass_fields = [\"Eye.\"]", "glass = [\"Gun.scoped\"]\nglass_fields = [\"Sky.last\"]\n[stereo]\nper_eye = [\"Sky.last\"]" })
+                Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[vr]\n" + bad + "\n", "v.toml"));
             Profile scoped = Profile.Parse("schema = 1\n[vr]\nglass = [\"Game.Gun.scoped\", \"Game.Player.aims\"]\n", "v.toml");
             Assert.Equal(new[] { "Game.Gun.scoped", "Game.Player.aims" }, scoped.Vr.Glass.ConvertAll(p => p.ToString()));
             Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[vr]\nglass = 3\n", "v.toml"));

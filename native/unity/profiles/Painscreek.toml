@@ -19,6 +19,20 @@ weapon = "none: an investigation game with no weapon ([absent] ads)"
 [gates]
 scenes = ["menu", "title", "intro", "credit", "load", "splash"]
 
+# TakePhoto sets cameraOn while the player holds the photo camera up. The Zoom button has no flag to read.
+[vr]
+glass = ["TakePhoto.instance.cameraOn"]
+# DeluxeEyeAdaptationLogic.RebuildMeshIfNeeded makes a triangle for each pixel of its small copy of the picture (71,000 or
+# 285,000 for an eye of 2064 x 2208) whenever the picture's size changes, so once for the glass and once for the eyes in
+# every frame. With its brightness, what the photo camera is pointed at does not change the eyes' exposure.
+glass_fields = [
+    "DeluxeEyeAdaptation.m_Logic.m_Meshes",
+    "DeluxeEyeAdaptation.m_Logic.m_CurrentWidth",
+    "DeluxeEyeAdaptation.m_Logic.m_CurrentHeight",
+    "DeluxeEyeAdaptation.m_Logic.m_BrightnessRT",
+    "DeluxeEyeAdaptation.m_Logic.m_PreviousBrightnessRT",
+]
+
 # HxVolumetricCamera and TOD_Camera read the camera transform before they draw.
 # HxVolumetricCamera.OnPreCull builds its volumetric light (the sun shafts through the trees) from
 # the camera's transform and matrices (ConstructPlanes, BuildBuffer in Assembly-CSharp-firstpass),

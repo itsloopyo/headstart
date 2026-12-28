@@ -522,6 +522,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// <summary>glass: while all of these read true the player looks through a scope or binoculars, and what is in it is
         /// magnified. False at the hip.</summary>
         public List<MemberPath> Glass = new List<MemberPath>();
+        /// <summary>glass_fields: fields, as Type.field or Type.field.field, that the eyes share and the glass has its own set of.</summary>
+        public List<string> GlassFields = new List<string>();
         /// <summary>without: the game's own components that are off inside a headset only.</summary>
         public List<MemberPath> Without = new List<MemberPath>();
         /// <summary>carried: while one of these holds the game turns the player's camera itself, as a craft or a cutscene does, and the

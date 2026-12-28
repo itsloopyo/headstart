@@ -111,6 +111,22 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Contains("LooksThroughGlass = () => _gates.AllTruthy(_profile.Vr.Glass),", Source("Host.cs"));
         }
 
+        // Painscreek's eye adaptation made its meshes again for the glass and for the eyes, in every frame (2026-12-28).
+        [Fact]
+        public void The_glass_gets_the_fields_of_its_own_and_gives_them_back()
+        {
+            Assert.Contains("new PerEye(_profile.Stereo.PerEye, _profile.Vr.GlassFields, _types)", Source("Host.cs"));
+            string take = Method("Runtime/PerEye.cs", "void TakeGlass(");
+            Assert.Contains("Take(_kinds, cameras, _glasses,", take);
+            Assert.Contains("Take(_glassKinds, cameras, _glasses,", take);
+            Assert.Contains("s.Of == kind && ReferenceEquals(s.Fields.On, on)", Source("Runtime/PerEye.cs"));
+            Assert.Contains("value is RenderTexture || value is Mesh", Source("Runtime/PerEye.cs"));
+            string glass = Method("Seams/Vr.cs", "void DrawGlass(");
+            int own = glass.IndexOf("PerEye.TakeGlass(seen);", StringComparison.Ordinal);
+            Assert.True(own >= 0 && own < glass.IndexOf("DrawViews(", StringComparison.Ordinal), "the glass is drawn with the eyes' own");
+            Assert.Matches(@"finally\s*\{[\s\S]*PerEye\.GiveBack\(\);", Method("Seams/Vr.cs", "bool DrawEyes("));
+        }
+
         [Fact]
         public void The_IL2CPP_backend_treats_a_flat_only_gate_and_the_glass_the_same_way()
         {

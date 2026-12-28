@@ -48,6 +48,12 @@ namespace UniversalHeadTracking.Unity.Tests
         public void Outer_Wilds_view_turns_with_the_planet_under_the_player() =>
             Assert.Equal("Locator.GetPlayerController().GetGroundBody()", FirstPersonHoldTests.Shipped("OuterWilds.toml").Vr.Ground.ToString());
 
+        // The rest of m_Logic has the player's brightness setting.
+        [Fact]
+        public void Painscreek_photo_camera_has_an_eye_adaptation_of_its_own() =>
+            Assert.Equal(new[] { "m_Meshes", "m_CurrentWidth", "m_CurrentHeight", "m_BrightnessRT", "m_PreviousBrightnessRT" },
+                FirstPersonHoldTests.Shipped("Painscreek.toml").Vr.GlassFields.ConvertAll(f => f.Replace("DeluxeEyeAdaptation.m_Logic.", "")));
+
         [Fact]
         public void Every_shipped_profile_parses_and_names_its_exe()
         {

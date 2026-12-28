@@ -596,6 +596,12 @@ so there is no glass until the player lowers the scope once. A `[[gate]]` that h
 would put a VR player out of the game and onto the flat screen: in a Unity game,
 `flat_only = true` leaves it unread in a headset. A `head_direction` scope answers along the aim while the glass is up.
 
+The picture in the glass has another size than an eye's. An image effect that makes something anew whenever the size
+changes then does so twice in every frame, and one that adapts to the brightness goes on in the eyes from what it met in
+the glass. In a Mono game `glass_fields` in `[vr]` lists the fields it keeps those in, as `"Type.field"`, or
+`"Type.field.field"` where they are on an object that the component holds. The glass then has a set of its own, which
+starts out empty, and the two eyes go on sharing the game's. Leave out what the player's settings are kept in.
+
 A game that cannot draw the glass in time is worse in a headset than one without it. `vr::SlowGlass`
 (`vr/vr_slow_glass.h`) watches for that. When the headset gets new pictures for fewer than half of its frames for a second,
 it leaves the glass out until the scope is raised again, and from the second time in a row until VR is switched off and

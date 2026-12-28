@@ -48,6 +48,31 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>What the second set holds while it is not in the fields.</summary>
         public IEnumerable<object> Values => _values;
 
+        /// <summary>
+        /// "Type", or "Type.field" and on from there: the type that has the fields, with the one it starts from and the
+        /// fields that lead on from that one. Null if there is no such type or field, or a struct on the way, which is only ever read as a copy.
+        /// </summary>
+        public static Type Holder(string path, Func<string, Type> find, List<FieldInfo> into, out Type from)
+        {
+            string[] parts = path.Split('.');
+            for (int n = parts.Length; n > 0; n--)
+            {
+                from = find(string.Join(".", parts, 0, n));
+                if (from == null) continue;
+                Type at = from;
+                for (int i = n; i < parts.Length; i++)
+                {
+                    FieldInfo f = Find(at, parts[i]);
+                    if (f == null || f.FieldType.IsValueType) return null;
+                    into.Add(f);
+                    at = f.FieldType;
+                }
+                return at;
+            }
+            from = null;
+            return null;
+        }
+
         /// <summary>An instance field of the type or of one it derives from, private ones too, or null.</summary>
         public static FieldInfo Find(Type type, string name)
         {
