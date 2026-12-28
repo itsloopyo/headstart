@@ -767,16 +767,17 @@ cu::FVector ShotOf(std::uintptr_t pawn, std::uintptr_t gun, bool gamepad, const 
     const auto wide = [](const Vec3f& v) { return cu::FVector{v.X, v.Y, v.Z}; };
     cu::ScriptFunction::Frame at(g_actorLocation);
     at.Call(pawn);
-    // GetFireEndPoint asks for the start point again, to aim from.
-    t_shotFrom = wide(at.Get<Vec3f>("ReturnValue"));
-    cu::ScriptFunction::Frame from(g_fireStart);
-    from.Call(gun);
-    const Vec3f start = from.Get<Vec3f>("ReturnValue");
+    cu::ScriptFunction::Frame from(g_fireStart), to(g_fireEnd);
+    Vec3f start{};
     t_gameAim.reset();
-    cu::ScriptFunction::Frame to(g_fireEnd);
-    to.Set("StartPoint", start);
-    to.Call(gun);
-    t_shotFrom.reset();
+    {
+        const AskedFrom asked(t_shotFrom, wide(at.Get<Vec3f>("ReturnValue")));
+        from.Call(gun);
+        start = from.Get<Vec3f>("ReturnValue");
+        // It asks for the start point again, to aim from.
+        to.Set("StartPoint", start);
+        to.Call(gun);
+    }
     const Vec3f end = to.Get<Vec3f>("ReturnValue");
     const cu::FVector upTo = ShotUpTo(wide(start), wide(end), !gamepad && t_gameAim ? std::optional(wide(*t_gameAim)) : std::nullopt);
     const cu::FVector lands = trace(wide(start), upTo).value_or(upTo);

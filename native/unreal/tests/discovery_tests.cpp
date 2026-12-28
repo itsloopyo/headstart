@@ -3316,6 +3316,14 @@ void TestAscentInside() {
         const auto at = [](const cu::FVector& a, double x, double y, double z) { return std::hypot(a.X - x, a.Y - y, a.Z - z) < 1e-6; };
         // Walked on from (59456, 14208) without a shot: read in the game on 2026-12-28.
         CHECK(at(ascent::FiresFrom({58973, 14366, 387}, {59456, 14366, 394}), 58973, 14366, 394));
+        std::optional<cu::FVector> from;
+        try {
+            const ascent::AskedFrom asked(from, {58973, 14366, 387});
+            CHECK(from && at(*from, 58973, 14366, 387));
+            throw std::runtime_error("a call that failed");
+        } catch (const std::runtime_error&) {
+        }
+        CHECK(!from);
         CHECK(at(ascent::ShotUpTo(gun, end, std::nullopt), 2600, 200, 353));
         CHECK(at(ascent::ShotUpTo(gun, end, cu::FVector{600, 200, 353}), 600, 200, 353));
         // The assist turned the shot off the cursor: the mark goes with the shot.

@@ -39,6 +39,19 @@ inline constexpr const char* kModuleName = "unreal.the_ascent.steering";
 // that rotation is not the aim's, so after a walk the answer was 4.8 m off. Its height is right.
 inline cu::FVector FiresFrom(const cu::FVector& pawn, const cu::FVector& told) { return {pawn.X, pawn.Y, told.Z}; }
 
+// Where our own question to the gun is asked from, in `from` for as long as this lives. Left there, the game's own shots
+// would start from it too.
+class AskedFrom {
+public:
+    AskedFrom(std::optional<cu::FVector>& from, const cu::FVector& pawn) : from_(from) { from_ = pawn; }
+    ~AskedFrom() { from_.reset(); }
+    AskedFrom(const AskedFrom&) = delete;
+    AskedFrom& operator=(const AskedFrom&) = delete;
+
+private:
+    std::optional<cu::FVector>& from_;
+};
+
 // How far a shot from `start`, whose line ends at `end`, is followed for a mark in the world. A player on the mouse aims at
 // `cursor`, the point under it at the height of the gun, and the game's own ring is there however far the shot goes on.
 inline cu::FVector ShotUpTo(const cu::FVector& start, const cu::FVector& end, const std::optional<cu::FVector>& cursor) {
