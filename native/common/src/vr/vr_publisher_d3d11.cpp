@@ -228,6 +228,7 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
         glassShown_ = glass;
         if (glass) log::Line("vr: the scope's picture, %u x %u, goes into the eyes", magnified->width, magnified->height);
     }
+    const std::optional<Source> reticle = drawn.reticle ? std::optional(Readable(drawn.reticle, reticleCopy_)) : std::nullopt;
     for (int eye = 0; eye < 2; ++eye) {
         const Source source = Readable(drawn.eyes[drawn.together ? 0 : eye], copy_);
         const UINT width = drawn.together ? source.width / 2 : source.width;
@@ -259,12 +260,14 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
             k.mark[3] = kMarkReach * tall;
             k.markOpacity = mark.opacity;
             k.markRing = mark.ring / kMarkReach;
+            if (reticle) k.reticle[0] = mark.reticle * across, k.reticle[1] = mark.reticle * tall;
         }
         ID3D11DeviceContext* const c = context_.Get();
         c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
         c->OMSetRenderTargets(1, slot.world.view.GetAddressOf(), nullptr);
         c->PSSetShaderResources(0, 1, source.view.GetAddressOf());
         if (magnified) c->PSSetShaderResources(3, 1, magnified->view.GetAddressOf());
+        if (reticle) c->PSSetShaderResources(4, 1, reticle->view.GetAddressOf());
         c->PSSetSamplers(0, 1, sampler_.GetAddressOf());
         const CD3D11_VIEWPORT half(k.origin, 0.0f, k.size[0], k.size[1]);
         c->RSSetViewports(1, &half);

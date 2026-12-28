@@ -23,6 +23,8 @@ public:
         IDirect3DSurface9* eyes[2]{};
         // As Drawn::magnified.
         IDirect3DSurface9* magnified = nullptr;
+        // As Drawn::reticle.
+        IDirect3DSurface9* reticle = nullptr;
     };
 
     // Throws std::runtime_error naming what Direct3D refused, as Show does.

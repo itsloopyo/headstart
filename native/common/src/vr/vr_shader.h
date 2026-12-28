@@ -50,8 +50,10 @@ struct PassConstants {
     float lens[4]{};
     // Glass, with its radius in pixels behind the middle, which is 0 where there is none, and 1 behind up where it has a cross.
     float glassMiddle[4]{}, glassRight[4]{}, glassUp[4]{};
+    // How far the game's reticle reaches from the middle of the aim mark across and down, in pixels. 0 where there is none.
+    float reticle[4]{};
 };
-static_assert(sizeof(PassConstants) == 176);
+static_assert(sizeof(PassConstants) == 192);
 
 inline constexpr char kPassShader[] = R"hlsl(
 cbuffer Constants : register(b0) {
@@ -76,11 +78,13 @@ cbuffer Constants : register(b0) {
     float4 glassMiddle;
     float4 glassRight;
     float4 glassUp;
+    float4 reticle;
 };
 Texture2D<float4> source : register(t0);
 Texture2D<float4> pointerImage : register(t1);
 Texture2D<float4> hud : register(t2);
 Texture2D<float4> magnified : register(t3);
+Texture2D<float4> reticleImage : register(t4);
 SamplerState smooth : register(s0);
 
 float4 VSMain(uint id : SV_VertexID) : SV_Position {
@@ -160,6 +164,11 @@ float4 PSMain(float4 position : SV_Position) : SV_Target {
         int2 texel = int2(at);
         if (upsideDown) texel.y = int(size.y) - 1 - texel.y;
         float3 c = saturate(source.Load(int3(texel.x + from, texel.y, 0)).rgb);
+        float2 across = reticle.x > 0 ? (at - mark.xy) / reticle.xy : 2;
+        if (all(abs(across) < 1)) {
+            float4 r = saturate(reticleImage.SampleLevel(smooth, across * 0.5 + 0.5, 0)) * markOpacity;
+            c = saturate(r.rgb + c * (1 - r.a));
+        }
         if (mark.z > 0) {
             // A light dot in a dark ring stands out from whatever is behind it.
             float2 away = (at - mark.xy) / mark.zw;

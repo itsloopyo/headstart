@@ -710,7 +710,7 @@ HMODULE ThisModule() {
 
 }  // namespace
 
-void InstallEyes(const EyesFound& found, const std::string& notInside) {
+Eyes& InstallEyes(const EyesFound& found, const std::string& notInside) {
     g.eyes = new Eyes(found, g.profile.stereo.screenM * 100 / kInchToCm, g.profile.stereo.off, notInside, *g.frames,
                       stereo::SettingsFile(paths::ForModule(ThisModule())));
     g.frames->Show(g.eyes);
@@ -720,6 +720,7 @@ void InstallEyes(const EyesFound& found, const std::string& notInside) {
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
         }
     }).detach();
+    return *g.eyes;
 }
 
 }  // namespace uht::source

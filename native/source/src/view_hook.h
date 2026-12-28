@@ -86,6 +86,6 @@ ListCalls FindListCalls(const RendererPush& push, const PushShape& shape, const 
 // After Install: the frame is drawn once for each eye while 3D or VR is on and the game is not on somebody else's server. The
 // hooks that takes go in the first time it is. Nobody can stand inside the game for the reason
 // in `notInside`, where there is one.
-void InstallEyes(const EyesFound& found, const std::string& notInside);
+Eyes& InstallEyes(const EyesFound& found, const std::string& notInside);
 
 }  // namespace uht::source

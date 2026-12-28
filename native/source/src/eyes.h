@@ -72,10 +72,13 @@ public:
     void RightDraws(int slot, bool inside, double shape) override;
     void RightDrawn() override;
 
+    // Round each draw of the game's reticle while the player is inside. False before one that is not to be drawn.
+    bool Reticle(bool begins);
+
 private:
     friend struct EyesTests;
     struct Step {
-        enum class At { GlassBegins, GlassDone, LeftBegins, LeftDone, RightDone } at = At::LeftDone;
+        enum class At { GlassBegins, GlassDone, LeftBegins, LeftDone, RightDone, ReticleBegins, ReticleDone } at = At::LeftDone;
         bool inside = false;
         int slot = 0;
         double shape = 1;  // of what the left lens shows
@@ -95,6 +98,7 @@ private:
     void Queue(const Step& step);
     void Run(const Step& step);
     void KeepMagnified(UINT size);
+    void KeepReticle(bool begins);
     static std::uintptr_t __fastcall OnPaint(void* self,
 #ifndef _WIN64
                                              void* edx,
@@ -115,6 +119,7 @@ private:
     LateHooks hooks_;
     std::atomic<bool> refused_{false};
     std::atomic<bool> noGlass_{false};  // what is seen in one could not be kept
+    std::atomic<bool> noReticle_{false};
 
     // The game thread only.
     bool started_ = false, checked_ = false;

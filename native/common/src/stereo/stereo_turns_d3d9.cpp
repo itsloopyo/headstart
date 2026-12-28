@@ -75,7 +75,7 @@ void TurnsD3D9::Match(IDirect3DDevice9* device) {
     const bool same = layer_ && desc.Width == desc_.Width && desc.Height == desc_.Height && desc.Format == desc_.Format &&
                       desc.MultiSampleType == desc_.MultiSampleType && desc.MultiSampleQuality == desc_.MultiSampleQuality;
     if (same) return;
-    eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset(), magnified_.Reset(), smaller_.clear();
+    eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset(), magnified_.Reset(), smaller_.clear(), reticle_.Reset(), middle_.Reset();
     eyeWidth_ = eyeHeight_ = 0;
     const bool sampled = desc.MultiSampleType != D3DMULTISAMPLE_NONE;
     const auto make = [&](UINT width, D3DFORMAT format, bool asScreen, ComPtr<IDirect3DSurface9>& to, const char* what) {
@@ -195,11 +195,50 @@ void TurnsD3D9::RightDone(IDirect3DDevice9* device) {
     Hook();
     taken_ = 2;
     hudOn_ = true;
+    reticleDrawn_ = false;
     ComPtr<IDirect3DSurface9> bound;
     Check(device->GetRenderTarget(0, &bound), "GetRenderTarget");
     if (bound.Get() != screen_) return;
     const KeptRects rects(device);
     Lay();
+}
+
+void TurnsD3D9::ReticleBegins(IDirect3DDevice9* device) {
+    if (!laid_ || onReticle_ || device != device_ || d3d9::Lost(device)) return;
+    if (!reticle_) {
+        const auto side = static_cast<UINT>(std::lround(desc_.Height * kReticlePart / 2)) * 2;
+        ComPtr<IDirect3DSurface9> all, middle;
+        Check(device->CreateRenderTarget(desc_.Width, desc_.Height, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &all, nullptr), "CreateRenderTarget (the reticle)");
+        Check(device->CreateRenderTarget(side, side, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &middle, nullptr), "CreateRenderTarget (the reticle's middle)");
+        reticle_ = std::move(all), middle_ = std::move(middle);
+    }
+    if (!std::exchange(reticleDrawn_, true)) Check(device->ColorFill(reticle_.Get(), nullptr, 0), "ColorFill (the reticle)");
+    const KeptRects rects(device);
+    device->GetDepthStencilSurface(&depth_);
+    // It may have other samples than this picture.
+    if (depth_) Check(device->SetDepthStencilSurface(nullptr), "SetDepthStencilSurface (none)");
+    onReticle_ = true;
+    Check(g_setTarget(device, 0, reticle_.Get()), "SetRenderTarget (the reticle)");
+}
+
+void TurnsD3D9::ReticleDone(IDirect3DDevice9* device) {
+    if (device != device_ || !std::exchange(onReticle_, false)) return;
+    const Microsoft::WRL::ComPtr<IDirect3DSurface9> depth = std::exchange(depth_, nullptr);
+    if (laid_) {
+        const KeptRects rects(device);
+        Check(g_setTarget(device, 0, layer_.Get()), "SetRenderTarget (the HUD's layer)");
+    }
+    if (depth) Check(device->SetDepthStencilSurface(depth.Get()), "SetDepthStencilSurface (the game's)");
+}
+
+IDirect3DSurface9* TurnsD3D9::Reticle() {
+    if (!std::exchange(reticleDrawn_, false)) return nullptr;
+    D3DSURFACE_DESC middle;
+    Check(middle_->GetDesc(&middle), "GetDesc (the reticle's middle)");
+    const LONG left = (static_cast<LONG>(desc_.Width) - static_cast<LONG>(middle.Width)) / 2, top = (static_cast<LONG>(desc_.Height) - static_cast<LONG>(middle.Height)) / 2;
+    const RECT from{left, top, left + static_cast<LONG>(middle.Width), top + static_cast<LONG>(middle.Height)};
+    Check(device_->StretchRect(reticle_.Get(), &from, middle_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (the reticle)");
+    return middle_.Get();
 }
 
 void TurnsD3D9::Lay() {
@@ -212,6 +251,7 @@ void TurnsD3D9::Lay() {
 // The engine takes its back buffer to be bound still.
 void TurnsD3D9::Lift() {
     larger_.End(false);
+    if (onReticle_) ReticleDone(device_);
     if (!std::exchange(laid_, false)) return;
     Blend(theirs_);
     const KeptRects rects(device_);
@@ -231,7 +271,7 @@ std::optional<TurnsD3D9::Pictures> TurnsD3D9::Presenting(IDirect3DDevice9* devic
     Lift();
     if (!whole || d3d9::Lost(device)) return std::nullopt;
     if (hud_) Check(device->StretchRect(layer_.Get(), nullptr, hud_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (the HUD, resolved)");
-    return Pictures{eyes_.Get(), hud_ ? hud_.Get() : layer_.Get(), magnified ? magnified_.Get() : nullptr};
+    return Pictures{eyes_.Get(), hud_ ? hud_.Get() : layer_.Get(), magnified ? magnified_.Get() : nullptr, Reticle()};
 }
 
 void TurnsD3D9::ShowLeft(const RECT& seen) {
@@ -246,14 +286,17 @@ void TurnsD3D9::ShowLeft(const RECT& seen) {
 void TurnsD3D9::LetGo() {
     taken_ = 0;
     hudOn_ = begun_ = magnifiedDone_ = false;
+    reticleDrawn_ = false;
     larger_.LetGo();
     if (std::exchange(laid_, false)) {
         // A lost device may refuse this and is reset all the same.
         Blend(theirs_);
         g_setTarget(device_, 0, screen_);
     }
+    if (std::exchange(onReticle_, false) && depth_) device_->SetDepthStencilSurface(depth_.Get());
+    depth_.Reset();
     Unhook();
-    eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset(), magnified_.Reset(), smaller_.clear();
+    eyes_.Reset(), whole_.Reset(), layer_.Reset(), hud_.Reset(), magnified_.Reset(), smaller_.clear(), reticle_.Reset(), middle_.Reset();
     eyeWidth_ = eyeHeight_ = 0;
     device_ = nullptr;
     screen_ = nullptr;
@@ -263,10 +306,10 @@ HRESULT STDMETHODCALLTYPE TurnsD3D9::OnSetTarget(IDirect3DDevice9* device, DWORD
     TurnsD3D9* const t = g_turns;
     if (t && device == t->device_ && t->larger_.In()) return t->larger_.SetTarget(index, target);
     if (!t || device != t->device_ || !t->hudOn_ || index != 0 || !target) return g_setTarget(device, index, target);
-    const bool layer = target == t->screen_ || target == t->layer_.Get();
+    const bool layer = target == t->screen_ || target == t->Onto();
     if (!layer && std::exchange(t->laid_, false)) t->Blend(t->theirs_);
     const bool lay = layer && !t->laid_;
-    const HRESULT set = g_setTarget(device, 0, layer ? t->layer_.Get() : target);
+    const HRESULT set = g_setTarget(device, 0, layer ? t->Onto() : target);
     if (!lay || FAILED(set)) return set;
     for (std::size_t i = 0; i < Blend9::kStates; ++i)
         if (const HRESULT got = device->GetRenderState(Blend9::kTypes[i], &t->theirs_.v[i]); FAILED(got)) return got;

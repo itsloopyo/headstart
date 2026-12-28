@@ -22,9 +22,9 @@ namespace uht::stereo {
 // game resets its device.
 class BridgeD3D9 {
 public:
-    // What one frame has at the most: its screen or both eyes in one, or the screen, each eye and what is
-    // seen through a glass.
-    static constexpr std::size_t kPictures = 4;
+    // What one frame has at the most: its screen or both eyes in one, or the screen, each eye, what is
+    // seen through a glass and the reticle.
+    static constexpr std::size_t kPictures = 5;
 
     // Whether red and blue have changed places in the pictures it gets (CompositorD3D9::Wide), and are to come out right.
     enum class Order { Theirs, RedLast };

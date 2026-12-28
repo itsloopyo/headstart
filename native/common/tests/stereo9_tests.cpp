@@ -1484,6 +1484,66 @@ void TestTurns(D3DMULTISAMPLE_TYPE samples) {
         // The game goes on as though its back buffer had been bound all along.
         CHECK(bound() == screen() && state(D3DRS_COLORWRITEENABLE) == 7);
     }
+    // The game's reticle, drawn in two goes, goes into its own picture and leaves the HUD's as it was.
+    const auto depthBound = [&] {
+        ComPtr<IDirect3DSurface9> s;
+        d->GetDepthStencilSurface(&s);
+        return s;
+    };
+    ComPtr<IDirect3DSurface9> depth;
+    CHECK(SUCCEEDED(d->CreateDepthStencilSurface(kW, kH, D3DFMT_D24S8, samples, 0, FALSE, &depth, nullptr)));
+    for (int again = 0; again < 2; ++again) {
+        scenes();
+        d->SetDepthStencilSurface(depth.Get());
+        quad(0, 0xFFFFFFFF, false);
+        const auto layer = bound();
+        const auto drawn = [&](int x, D3DCOLOR colour, bool blend) {
+            struct V { float x, y, z, rhw; D3DCOLOR c; };
+            const float l = float(kW / 2 + x) - 0.5f, r = l + 2, t = float(kH / 2 - 1) - 0.5f, b = t + 2;
+            const V v[] = {{l, t, 0, 1, colour}, {r, t, 0, 1, colour}, {l, b, 0, 1, colour}, {r, b, 0, 1, colour}};
+            d->SetRenderState(D3DRS_ALPHABLENDENABLE, blend);
+            d->BeginScene();
+            CHECK(SUCCEEDED(d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V))));
+            d->EndScene();
+        };
+        turns.ReticleBegins(d);
+        CHECK(bound() != layer && bound() != screen() && !depthBound());
+        // What the game takes for its screen is the reticle's picture meanwhile.
+        d->SetRenderTarget(0, screen().Get());
+        drawn(-3, 0xFF0000FF, false);
+        turns.ReticleDone(d);
+        CHECK(bound() == layer && depthBound() == depth);
+        turns.ReticleBegins(d);
+        drawn(1, 0x80FFFFFF, true);
+        turns.ReticleDone(d);
+        const auto frame = turns.Presenting(d);
+        CHECK(frame && frame->reticle && bound() == screen() && depthBound() == depth && state(D3DRS_COLORWRITEENABLE) == 7);
+        if (!frame || !frame->reticle) return;
+        const Image reticle = gpu.Read(frame->reticle), hud = gpu.Read(frame->hud);
+        const int middle = reticle.w / 2;
+        CHECK(reticle.w == reticle.h && reticle.w == kH / 4 / 2 * 2);
+        CHECK(Same(reticle.At(middle - 3, middle), {0, 0, 255, 255}) && std::abs(reticle.At(middle + 1, middle).a - 128) <= 1 && reticle.At(middle, middle).a == 0);
+        CHECK(hud.At(kW / 2 - 3, kH / 2).a == 0 && Same(hud.At(5, 15), {255, 255, 255, 255}));
+        d->SetDepthStencilSurface(nullptr);
+    }
+    // Without the HUD there is no reticle, and a frame that ends within one is put right.
+    turns.ReticleBegins(d);
+    CHECK(bound() == screen());
+    turns.ReticleDone(d);
+    scenes();
+    CHECK(turns.Presenting(d)->reticle == nullptr);
+    scenes();
+    turns.ReticleBegins(d);
+    CHECK(turns.Presenting(d) && bound() == screen() && state(D3DRS_COLORWRITEENABLE) == 7);
+    scenes();
+    d->SetDepthStencilSurface(depth.Get());
+    turns.ReticleBegins(d);
+    turns.LetGo();
+    CHECK(bound() == screen() && depthBound() == depth && state(D3DRS_COLORWRITEENABLE) == 7);
+    d->SetDepthStencilSurface(nullptr);
+    depth.Reset();
+    CHECK(SUCCEEDED(d->Reset(&gpu.present)));
+    set();
     // The right eye's scene without a left one, and a left one alone, are no frame.
     turns.RightDone(d);
     CHECK(bound() == screen() && !turns.Presenting(d));

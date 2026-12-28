@@ -433,7 +433,8 @@ void InstallEyes(const std::string& notDeep, const std::string& notInside, std::
                 f->zoomPicture = hudPaint.vtable ? source::FindZoomPicture(*g_client, hudPaint.method, hudPaint.vtable, noPicture) : 0;
                 if (f->zoomPicture) log::Line("vr: what a zoom lays over the screen, at client RVA 0x%x, is to be left out in the headset", Rva(*g_client, f->zoomPicture));
                 else log::Line("vr: nothing that a zoom lays over the screen is left out in the headset: %s", hudPaint.vtable ? noPicture.c_str() : "no HUD panel's Paint is known");
-                source::InstallEyes(*f, notInside);
+                source::Eyes& eyes = source::InstallEyes(*f, notInside);
+                source::InsideReticle([&eyes](bool begins) { return eyes.Reticle(begins); });
                 if (notDeep.empty()) feature::On("stereo");
                 else feature::Off("stereo", notDeep);
                 return;

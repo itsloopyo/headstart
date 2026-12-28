@@ -205,6 +205,8 @@ void Eyes::Run(const Step& step) {
     // One that was queued before the hooks came out, and would put those on the device in again.
     if (!device_ || !hooks_.In()) return;
     try {
+        // It comes after the frame's last scene, and the frame is still the same.
+        if (step.at == Step::At::ReticleBegins || step.at == Step::At::ReticleDone) return KeepReticle(step.at == Step::At::ReticleBegins);
         frame_.reset();
         if (step.at == Step::At::GlassBegins) return turns_.MagnifiedBegins(device_);
         if (step.at == Step::At::GlassDone) return KeepMagnified(step.width);
@@ -224,6 +226,22 @@ void Eyes::KeepMagnified(UINT size) {
     } catch (const std::exception& e) {
         if (!stereo::d3d9::Lost(device_) && !noGlass_.exchange(true)) log::Line("vr: the game's zoom magnifies nothing in the headset: %s", e.what());
     }
+}
+
+// Nor do they need this.
+void Eyes::KeepReticle(bool begins) {
+    try {
+        if (begins) turns_.ReticleBegins(device_);
+        else turns_.ReticleDone(device_);
+    } catch (const std::exception& e) {
+        if (!stereo::d3d9::Lost(device_) && !noReticle_.exchange(true)) log::Line("vr: the headset has a dot for the game's reticle: %s", e.what());
+    }
+}
+
+bool Eyes::Reticle(bool begins) {
+    if (begins && noReticle_) return false;
+    Queue({.at = begins ? Step::At::ReticleBegins : Step::At::ReticleDone});
+    return true;
 }
 
 void Eyes::GlassDraws() {
@@ -347,7 +365,8 @@ bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, 
         const RECT seen{cut.left, cut.top, cut.right, cut.bottom};
         if (up && frame->inside) {
             if (!headset_.Shows()) presenter_.LetGo();
-            headset_.Show(device, pictures->hud, pictures->eyes, frame->slot, headset_.ThroughGlass(frame->slot) ? pictures->magnified : nullptr);
+            headset_.Show(device, pictures->hud, pictures->eyes, frame->slot, headset_.ThroughGlass(frame->slot) ? pictures->magnified : nullptr,
+                          pictures->reticle);
         }
         turns_.ShowLeft(seen);
     }

@@ -11,6 +11,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <Windows.h>
@@ -231,11 +232,21 @@ void DrawMarker(int x, int y, int height) {
     g_markerRect(UHT_ON(g_markerSurface), x - half, y - half, x + half + 1, y + half + 1);
 }
 
+std::function<bool(bool)> g_round;
+std::atomic<bool> g_rounds{false};  // g_round is there
+bool g_insidePaint[kMaxPaints] = {};
+
 template <int N>
 void __fastcall Paint(UHT_THIS) {
     if (g_live.load(std::memory_order_acquire)) CoverScreen(N, self);
     const std::optional<FrameViews>& f = PlacingFrame();
     if (!f) return g_paints[N](UHT_PASS);
+    if (f->inside) {
+        if (!g_insidePaint[N] || !g_rounds.load(std::memory_order_acquire) || !g_round(true)) return;
+        g_paints[N](UHT_PASS);
+        g_round(false);
+        return;
+    }
     double px = 0, py = 0;
     // A mark drawn anywhere for an aim point behind the view would lie about
     // where the shot goes.
@@ -385,8 +396,10 @@ void InstallPaintedCrosshair(const PaintedCrosshair& found, const Image& client,
     }
     cameraunlock::hooks::InstallHookOrThrow(found.getScreenSize, &GetScreenSize, &g_getScreenSize, "GetScreenSize");
     const PaintFn detours[kMaxPaints] = {&Paint<0>, &Paint<1>, &Paint<2>, &Paint<3>};
+    const bool portals = std::ranges::any_of(found.paints, [](const PaintedCrosshair::Paint& p) { return p.what == "CHudPortalCrosshair::Paint"; });
     for (std::size_t i = 0; i < found.paints.size(); ++i) {
         const PaintedCrosshair::Paint& p = found.paints[i];
+        g_insidePaint[i] = portals && (p.what == "CHudPortalCrosshair::Paint" || p.what == "CHUDQuickInfo::Paint");
         cameraunlock::hooks::InstallHookOrThrow(p.method, detours[i], &g_paints[i], p.what.c_str());
         log::Line("crosshair: detoured %s at RVA 0x%x", p.what.c_str(), static_cast<unsigned>(p.method - client.Base()));
     }
@@ -457,6 +470,11 @@ void InstallSurfaceCrosshair(Va paint, const SurfaceDraws& draws, void* surfaceS
     log::Line("crosshair: detoured CHudCrosshair::Paint at RVA 0x%x; while it runs the weapon's crosshair is drawn where the clean aim "
               "hits, up to %.0f m",
               static_cast<unsigned>(paint - client.Base()), distanceCm / 100.0);
+}
+
+void InsideReticle(std::function<bool(bool begins)> round) {
+    g_round = std::move(round);
+    g_rounds.store(true, std::memory_order_release);
 }
 
 void CrosshairsLive() { g_live.store(true, std::memory_order_release); }

@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 #include "discovery.h"
 #include "engine_trace.h"
@@ -40,6 +41,11 @@ void InstallPaintMarker(const PaintedCrosshair& found, void* surfaceSelf, const 
 // moved by the mark's offset from the centre, so the mark keeps its size.
 void InstallSurfaceCrosshair(Va paint, const SurfaceDraws& draws, void* surfaceSelf, const Image& surface, const Image& client,
                              const EngineTrace& trace, double distanceCm);
+
+// With the player inside the game the mark in each eye is where the shot goes, and the Paints draw nothing. Portal's and
+// Portal 2's reticle says which portals stand, so its pieces are drawn at the middle of the screen then, with `round`
+// called with true before each and with false after. It is not drawn where the first answers false.
+void InsideReticle(std::function<bool(bool begins)> round);
 
 // Once every Install the backend asked for has gone in: until then each hooked
 // draw leaves the crosshair where the game puts it.

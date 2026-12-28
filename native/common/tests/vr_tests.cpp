@@ -711,6 +711,20 @@ void TestPictures() {
     CHECK(Same(ringed.At(x0 + out / 2, y0), kRed) && Same(ringed.At(x0 + out * 2, y0), kRed));
     CHECK(Same(ringed.At(kWide + x1 + out, y1), kBlue));
 
+    // The game's reticle round the mark: a half that covers, one that lets half of the world through, and nothing outside it.
+    Image halves(20, 20, kNothing);
+    halves.Fill(0, 0, 10, 20, {0, 0, 255, 255});
+    halves.Fill(10, 0, 20, 10, {128, 64, 0, 128});
+    const auto reticle = p.gpu.Texture(halves);
+    aimed.marks[0] = {.shown = true, .reticle = 0.1f};
+    aimed.reticle = reticle.Get();
+    const Image round = p.Show(aimed);
+    const int reach = column(aimed.fov[0], 0.1f) - x0;
+    CHECK(reach > 25 && Same(round.At(x0 - reach / 2, y0 + reach / 2), {0, 0, 255, 255}) && Same(round.At(x0 + reach / 2, y0 + reach / 2), kRed));
+    const Px mixed = round.At(x0 + reach / 2, y0 - reach / 2);
+    CHECK(std::abs(mixed.r - (128 + 200 * 127 / 255)) <= 2 && std::abs(mixed.g - 64) <= 2);
+    CHECK(Same(round.At(x0 - reach - 4, y0), kRed) && round.At(x0, y0).g > 200 && Same(round.At(kWide + x1 + 8, y1), kBlue));
+
     // No world: the whole screen, for each eye.
     Drawn flat;
     flat.screen = l.Get();

@@ -28,6 +28,8 @@ struct Mark {
     float opacity = 1;
     // How far from it a ring round it lies, one unit ahead too. 0 for no ring.
     float ring = 0;
+    // How far from it Drawn::reticle reaches each way, one unit ahead too.
+    float reticle = 0;
 };
 
 // What the game has drawn of one frame.
@@ -46,6 +48,8 @@ struct Drawn {
     Mark marks[2]{};
     // What is seen in `glass`: square, and with its first row where the eyes have theirs. Without it there is no glass.
     ID3D11Texture2D* magnified = nullptr;
+    // The game's own reticle, square, its colour times its cover, to lie round each eye's mark. Or null.
+    ID3D11Texture2D* reticle = nullptr;
     Glass glass[2]{};
     // The game's screen: its HUD over nothing, or everything in a frame with no world.
     ID3D11Texture2D* screen = nullptr;
@@ -134,7 +138,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_;
     Microsoft::WRL::ComPtr<ID3D11BlendState> behind_;
     // A copy of a screen that the shader cannot read as it is.
-    Source copy_, hudCopy_, glassCopy_;
+    Source copy_, hudCopy_, glassCopy_, reticleCopy_;
     bool glassShown_ = false;
     stereo::PointerLayer pointer_;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> cursor_;

@@ -27,7 +27,10 @@ public:
         IDirect3DSurface9* eyes = nullptr;  // the left eye's on the left half, each as large as it was drawn
         IDirect3DSurface9* hud = nullptr;
         IDirect3DSurface9* magnified = nullptr;  // what is seen through a scope, square, or null
+        IDirect3DSurface9* reticle = nullptr;    // the middle of what came between ReticleBegins and ReticleDone, square, or null
     };
+    // How much of the back buffer's height the reticle's picture is.
+    static constexpr double kReticlePart = 0.25;
 
     TurnsD3D9();
     ~TurnsD3D9();
@@ -47,6 +50,10 @@ public:
     void LeftDone(IDirect3DDevice9* device);
     // It has all of the right one's, and what comes now is the HUD.
     void RightDone(IDirect3DDevice9* device);
+    // Round what of the HUD is the game's reticle, drawn at the middle of the screen. It goes into a picture of its own and not
+    // into the HUD's. More than once in a frame, and nothing outside the HUD.
+    void ReticleBegins(IDirect3DDevice9* device);
+    void ReticleDone(IDirect3DDevice9* device);
     // In Present: the frame's pictures, or nothing for a frame without both steps, and the back buffer is bound again where
     // the game has bound it. They are good until the next LeftDone.
     std::optional<Pictures> Presenting(IDirect3DDevice9* device);
@@ -66,6 +73,8 @@ private:
     void CopyTo(int eye);
     void Blend(const Blend9& blend);
     void Lay();
+    IDirect3DSurface9* Onto() const { return onReticle_ ? reticle_.Get() : layer_.Get(); }
+    IDirect3DSurface9* Reticle();
     void Lift();
     void Hook();
     void Unhook();
@@ -79,6 +88,10 @@ private:
     Microsoft::WRL::ComPtr<IDirect3DSurface9> eyes_, whole_, layer_, hud_, magnified_;
     std::vector<Microsoft::WRL::ComPtr<IDirect3DSurface9>> smaller_;  // from the screen's size down to its
     UINT magnifiedSize_ = 0;
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> reticle_, middle_;  // the screen's size, and the square out of it
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> depth_;             // the game's own, while onReticle_
+    bool onReticle_ = false;     // the reticle's picture is bound in place of the layer
+    bool reticleDrawn_ = false;  // since RightDone
     bool magnifiedDone_ = false;  // since the last Presenting
     int taken_ = 0;     // how many of the frame's scenes have come
     bool hudOn_ = false;  // from RightDone to Presenting

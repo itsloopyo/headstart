@@ -90,7 +90,8 @@ public:
     void Show(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const std::optional<stereo::Pictures12>& drawn, std::optional<int> slot,
               ID3D12Resource* magnified = nullptr, D3D12_RESOURCE_STATES magnifiedState = D3D12_RESOURCE_STATE_COMMON);
     // The same on Direct3D 9, with both eyes in one picture. With no `eyes` the frame is flat, and `screen` all of it.
-    void Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3DSurface9* eyes, int slot, IDirect3DSurface9* magnified = nullptr);
+    void Show(IDirect3DDevice9* device, IDirect3DSurface9* screen, IDirect3DSurface9* eyes, int slot, IDirect3DSurface9* magnified = nullptr,
+              IDirect3DSurface9* reticle = nullptr);
     // The same on OpenGL, where the presenting thread is the one with the game's context current. The game takes vsync
     // off itself. With no `slot` the frame is flat. False when it was left out, as every picture is still on its way or its
     // frame was dropped, or after something failed for good. Throws stereo::NoGlPicture for pictures that cannot be read.

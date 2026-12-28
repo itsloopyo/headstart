@@ -13,6 +13,7 @@
 
 #include <cameraunlock/logging/file_log.h>
 
+#include "stereo/stereo_turns_d3d9.h"
 #include "vr/standing.h"
 
 namespace uht::source {
@@ -173,7 +174,9 @@ bool TwoEyes::DrawInside(std::uint8_t* setup, int whatToDraw, const Draw& draw) 
     const Vec3 way = ToNeutral(Forward(clean.angles));
     const cu::FVector ahead{way.x / kInchToCm, way.y / kInchToCm, way.z / kInchToCm};
     const double along = game_.AimedAt(frame, reach) * kInchToCm;
-    const auto marks = headset::AimMarks(eyes, ToUnreal(from), ahead, scale_.cmPerMetre, along, aimDepth_, game_.NowMs());
+    auto marks = headset::AimMarks(eyes, ToUnreal(from), ahead, scale_.cmPerMetre, along, aimDepth_, game_.NowMs());
+    // As large as on a screen at the engine's 90 degrees across 4:3.
+    for (vr::Mark& mark : marks) mark.reticle = static_cast<float>(0.75 * stereo::TurnsD3D9::kReticlePart);
     const double times = game_.Magnifies(clean, size[0], size[1]);
     std::optional<std::array<vr::Glass, 2>> glass;
     if (Shown()->KeepsGlass(times > 1)) {
