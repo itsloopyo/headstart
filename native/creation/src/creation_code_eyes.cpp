@@ -170,6 +170,39 @@ bool FindLightGrids(const Image& img, const Analysis& an, std::array<std::uint32
     return true;
 }
 
+namespace {
+
+// cmp [renderer + first], none; ...; cmp i, buffers; ...; imul at, i, bytes. A cube map is made by the one function that takes
+// the address after the last depth buffer plus 64 bytes for each.
+void ReadKept(const Image& img, const Analysis& an, const Insns& resize, ScreenSize& s) {
+    std::int64_t first = 0, buffers = 0, bytes = 0;
+    for (const Insn& in : resize) {
+        if (in.map != 0) continue;
+        if (in.opcode == 0x39 && in.rex_w && in.HasMemory() && in.base >= 0 && in.index < 0) first = in.disp;
+        if (first && !buffers && in.opcode == 0x83 && in.mod == 3 && (in.reg & 7) == 7) buffers = in.imm;
+        if (buffers && in.opcode == 0x69) {
+            bytes = in.imm;
+            break;
+        }
+    }
+    if (first <= 0 || buffers <= 0 || buffers > 64 || bytes <= 0 || bytes > 0x400 || bytes % 8) return;
+    s.keptAt = static_cast<std::uint64_t>(first);
+    s.kept = static_cast<std::uint32_t>(buffers * bytes / 8);
+    const auto end = static_cast<std::uint32_t>(first + buffers * bytes);
+    for (const std::uint32_t at : img.Find(img.Text(), &end, sizeof end)) {
+        const std::uint32_t fn = an.PrimaryOf(at);
+        if (!fn) continue;
+        const Insns& body = an.Function(fn);
+        const bool takes = std::any_of(body.begin(), body.end(), [&](const Insn& in) { return in.map == 0 && in.opcode == 0x8D && in.disp == end; });
+        const bool by64 = std::any_of(body.begin(), body.end(), [](const Insn& in) { return in.map == 0 && in.opcode == 0xC1 && (in.reg & 7) == 4 && in.imm == 6; });
+        if (!takes || !by64) continue;
+        s.kept += 64 / 8;
+        return;
+    }
+}
+
+}  // namespace
+
 bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, ScreenSize& out, Fail& fail) {
     ScreenSize s;
     std::set<std::uint32_t> firsts;
@@ -209,6 +242,8 @@ bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, S
         }
     }
 
+    ReadKept(img, an, resize, s);
+
     for (const auto& [k, site] : Calls(an.Function(s.frame)))
         if (IsDirectCall(img, an.Function(s.frame)[k])) s.size = StaticArgs(site).first;
     out = s;
@@ -218,7 +253,8 @@ bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, S
 bool SameTargets(const ScreenSize& screen, const History& history) {
     constexpr std::uint64_t kEntry = 0x30, kRead = 0x18;
     return screen.targets && history.depthBytes && screen.targetsAt == history.readAt &&
-           screen.targetsAt + screen.targets * kEntry <= history.depthAt + kRead;
+           screen.targetsAt + screen.targets * kEntry <= history.depthAt + kRead &&
+           (!screen.kept || (history.depthAt >= screen.keptAt && history.depthAt < screen.keptAt + history.depthBytes));
 }
 
 bool FindHistory(const Image& img, const Analysis& an, std::uint32_t view, History& out, Fail& fail) {

@@ -778,6 +778,10 @@ struct ScreenSize {
     // has another function do that.
     std::uint64_t targetsAt = 0;
     std::uint32_t targets = 0;
+    // Its depth buffers and after them its cube maps, `kept` pointers from `keptAt` on, each to a picture or a view. The
+    // resize lets go of the depth buffers up to the first that there is none of, and never of a cube map. 0 where not read.
+    std::uint64_t keptAt = 0;
+    std::uint32_t kept = 0;
 };
 bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, ScreenSize& out, Fail& fail);
 

@@ -626,11 +626,12 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
         log::Line("3d: volumetric light, if the game has it, mixes the two eyes: %s", noGrids.c_str());
     }
     if (f.history && code::SameTargets(f.screen, *f.history)) {
-        log::Line("vr: the renderer has %u targets, read from 0x%llX on", f.screen.targets, static_cast<unsigned long long>(f.screen.targetsAt));
+        log::Line("vr: the renderer has %u targets, read from 0x%llX on, and %u pictures and views of depth buffers and cube maps from 0x%llX on",
+                  f.screen.targets, static_cast<unsigned long long>(f.screen.targetsAt), f.screen.kept, static_cast<unsigned long long>(f.screen.keptAt));
     } else {
         log::Line("vr: the renderer's targets were not read as the size changes%s, so what the engine loses of them then stays in memory",
                   f.screen.targets ? " in the same way twice" : "");
-        f.screen.targets = 0;
+        f.screen.targets = f.screen.kept = 0;
     }
     eyes::Install(d.layout, d.orientation, f, base, kScreenMetres * d.layout.unitsPerMetre, stereo::SettingsFile(paths::ForModule(self)));
     feature::On("stereo");

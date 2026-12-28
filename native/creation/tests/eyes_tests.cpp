@@ -283,6 +283,8 @@ struct FakeRenderer {
     FakeSwap* swap = nullptr;
     // Of four targets: a picture, a copy, and the views to draw into it, to read it, to read the copy and to write into it.
     std::array<IUnknown*, 24> targets{};
+    // Depth buffers of two members each, of which the engine lets go up to the first gap, then a cube map.
+    std::array<IUnknown*, 8> kept{};
 };
 ComPtr<ID3D11UnorderedAccessView> Writable() {
     const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, 4, 4, 1, 1, D3D11_BIND_UNORDERED_ACCESS);
@@ -319,6 +321,12 @@ void EngineResize(void* renderer, int) {
     // Without letting go of the old one.
     if (r->targets[5]) r->targets[5] = Writable().Detach();
     if (r->targets[0]) r->targets[0] = PictureOf(static_cast<ID3D11UnorderedAccessView*>(r->targets[5])).Detach();
+    for (std::size_t i = 0; i < r->kept.size(); i += 2) {
+        if (!r->kept[i]) continue;
+        if (i == 0) r->kept[0]->Release(), r->kept[1]->Release();
+        const ComPtr<ID3D11RenderTargetView> made = Drawable();
+        r->kept[i] = PictureOf(made.Get()).Detach(), r->kept[i + 1] = ComPtr<IUnknown>(made).Detach();
+    }
     // One with a view to draw into it, which it does let go of.
     if (r->targets[20]) {
         r->targets[18]->Release(), r->targets[20]->Release();
@@ -456,6 +464,43 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
     renderer.targets[0]->Release(), renderer.targets[5]->Release(), renderer.targets[11]->Release();
 }
 
+void TestDepthBuffersAfterAGapAreLetGoOf() {
+    FakeSwap swap;
+    swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
+    swap.own[0] = reinterpret_cast<void*>(&FakeQuery), swap.own[2] = reinterpret_cast<void*>(&FakeRelease);
+    swap.methods = swap.own.data();
+    FakeRenderer renderer;
+    renderer.swap = &swap;
+    struct Note final : IUnknown {
+        ULONG references = 1;
+        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID, void**) override { return E_NOINTERFACE; }
+        ULONG STDMETHODCALLTYPE AddRef() override { return ++references; }
+        ULONG STDMETHODCALLTYPE Release() override { return --references; }
+    };
+    std::array<Note, 8> notes;
+    static constexpr GUID kNote = {0x5b1b0c2e, 0x7a1d, 0x4c55, {0x9e, 0x11, 0x20, 0x31, 0x42, 0x53, 0x64, 0x75}};
+    for (const std::size_t i : {0, 4, 6}) {
+        const ComPtr<ID3D11RenderTargetView> made = Drawable();
+        renderer.kept[i] = PictureOf(made.Get()).Detach(), renderer.kept[i + 1] = ComPtr<IUnknown>(made).Detach();
+        for (const std::size_t member : {i, i + 1}) static_cast<ID3D11DeviceChild*>(renderer.kept[member])->SetPrivateDataInterface(kNote, &notes[member]);
+    }
+    // Somebody else has the cube map as well, and keeps it.
+    const ComPtr<IUnknown> held = renderer.kept[7];
+    code::ScreenSize found;
+    const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
+    found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
+    found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 4;
+    found.keptAt = offsetof(FakeRenderer, kept), found.kept = 8;
+    Screen screen(found, base);
+    screen.Want(2064, 2208);
+    screen.FrameStarts(&renderer, 0, &EngineFrame);
+    g_context->Flush();
+    for (const std::size_t i : {0, 1, 4, 5}) CHECK(notes[i].references == 1);
+    CHECK(notes[7].references == 2);
+    for (IUnknown* const now : renderer.kept)
+        if (now) now->Release();
+}
+
 void TestTheWindowsPictureIsFreeAsItsSizeChanges() {
     FakeSwap swap;
     swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
@@ -563,6 +608,7 @@ int main() {
     test::Run("the depth buffer is the one of the screen's size", TestTheDepthBufferIsTheOneOfTheScreensSize);
     test::Run("a mark goes through the panel", TestAMarkGoesThroughThePanel);
     test::Run("the pictures the engine forgets are let go of", TestThePicturesTheEngineForgetsAreLetGoOf);
+    test::Run("depth buffers after a gap and cube maps are let go of as the size changes", TestDepthBuffersAfterAGapAreLetGoOf);
     test::Run("the window's picture and one that somebody has are left alone as the size changes", TestTheWindowsPictureIsFreeAsItsSizeChanges);
     test::Run("each eye has its own volumetric light", TestEachEyeHasItsOwnVolumetricLight);
     test::Run("the sky's root moves with the eye", TestTheSkysRootMovesWithTheEye);

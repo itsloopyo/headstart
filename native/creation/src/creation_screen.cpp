@@ -98,8 +98,9 @@ void Screen::Resize(void* renderer, int window) {
     using Entry = std::array<IUnknown*, kMembers>;
     const auto at = reinterpret_cast<std::uintptr_t>(renderer);
     const auto* const first = reinterpret_cast<const Entry*>(at + found_.targetsAt - kRead * sizeof(void*));
-    // The engine lets go of an entry only where there is a view to draw into it, and never of the view to write. Whatever
-    // else is gone afterwards may still be somebody's.
+    IUnknown* const* const kept = reinterpret_cast<IUnknown* const*>(at + found_.keptAt);
+    // The engine lets go of an entry only where there is a view to draw into it, and never of the view to write; of the depth
+    // buffers only up to the first gap, and never of a cube map. Whatever else is gone afterwards may still be somebody's.
     std::vector<Microsoft::WRL::ComPtr<IUnknown>> lost;
     {
         // DXGI refuses the new size while anybody holds the window's own picture or a view of it.
@@ -116,13 +117,16 @@ void Screen::Resize(void* renderer, int window) {
         for (const std::size_t member : {kWrite, std::size_t{4}, kRead, std::size_t{1}, std::size_t{0}})
             for (std::size_t i = 0; i < found_.targets; ++i)
                 if ((member == kWrite || !first[i][kDraw]) && first[i][member] && !isWindows(first[i][member])) lost.emplace_back(first[i][member]);
+        for (const bool views : {true, false})
+            for (std::uint32_t i = 0; i < found_.kept; ++i)
+                if (Microsoft::WRL::ComPtr<ID3D11View> view; kept[i] && SUCCEEDED(kept[i]->QueryInterface(IID_PPV_ARGS(&view))) == views) lost.emplace_back(kept[i]);
     }
     resize_(renderer, window);
     int left = 0;
     for (auto& was : lost) {
         IUnknown* const old = was.Detach();
         const auto has = [old](const Entry& now) { return std::find(now.begin(), now.end(), old) != now.end(); };
-        const bool gone = std::none_of(first, first + found_.targets, has);
+        const bool gone = std::none_of(first, first + found_.targets, has) && std::find(kept, kept + found_.kept, old) == kept + found_.kept;
         // One more than ours, which nobody has the address of any longer.
         if (old->Release() == 1 && gone) old->Release(), ++left;
     }

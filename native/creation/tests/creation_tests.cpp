@@ -3877,9 +3877,17 @@ void TestScreenSize() {
             want.targetsAt = 0xA70, want.targets = 0x74;
             resize.Bytes({0xBE, 0x74, 0, 0, 0}).Bytes({0x48, 0x8D, 0x9F, 0x70, 0x0A, 0, 0});  // mov esi, 0x74; lea rbx, [rdi + 0xA70]
             resize.Bytes({0x48, 0x83, 0xC3, 0x30, 0x48, 0x83, 0xEE, 0x01, 0x75, 0xF6});       // add rbx, 0x30; sub rsi, 1; jne
+            want.keptAt = 0x2018, want.kept = 12 * 0x98 / 8 + (shape == 4 ? 0 : 8);
+            resize.Bytes({0x48, 0x39, 0xAF, 0x18, 0x20, 0, 0, 0x74, 0x14});             // cmp [rdi + 0x2018], rbp; je
+            resize.Bytes({0x83, 0xFD, 0x0C, 0x73, 0x0F});                               // cmp ebp, 12; jae
+            resize.Bytes({0x8B, 0xC5, 0x48, 0x69, 0xD8, 0x98, 0, 0, 0});                // mov eax, ebp; imul rbx, rax, 0x98
             resize.Bytes({0xBE, 8, 0, 0, 0, 0x48, 0x83, 0xC3, 0x08, 0x48, 0x83, 0xEE, 0x01});  // the same by 8, which is no target's
         }
         want.resize = s.Function(resize.Bytes({0xFF, 0x50, 0x68}).Ret().out);                       // call [rax + 0x68]
+        // shl r15, 6; add r15, r14; lea r9, [r15 + 0x2738], and for shape 4 without the shift.
+        Asm cube{s.Next()};
+        if (shape != 4) cube.Bytes({0x49, 0xC1, 0xE7, 0x06});
+        s.Function(cube.Bytes({0x4D, 0x03, 0xFE, 0x4D, 0x8D, 0x8F, 0x38, 0x27, 0, 0}).Ret().out);
         Asm frame{s.Next()};
         frame.Call(want.resize);
         if (shape != 3) frame.LeaRcx(want.size);
@@ -3892,9 +3900,11 @@ void TestScreenSize() {
     CHECK(found.frame == want.frame && found.resize == want.resize && found.size == want.size);
     CHECK(found.swapAt == want.swapAt && found.windowAt == want.windowAt);
     CHECK(found.targetsAt == want.targetsAt && found.targets == want.targets);
+    CHECK(found.keptAt == want.keptAt && found.kept == want.kept);
+    CHECK(run(4) && found.kept == 12 * 0x98 / 8);
     CHECK(!run(1) && why.find("found 0") != std::string::npos);
     CHECK(!run(2) && why.find("keeps its window's size") != std::string::npos);
-    CHECK(run(3) && found.size == 0 && found.targets == 0);
+    CHECK(run(3) && found.size == 0 && found.targets == 0 && found.kept == 0);
 }
 
 // Starfield's render passes: a SceneSetupRenderPass virtual reads the
@@ -4535,6 +4545,8 @@ void InstalledGame(std::string entry) {
         same("the size its pictures are for at", screen.windowAt, 0x68);
         same("the first target's view to read at", screen.targetsAt, 0xA70);
         same("the targets the resize lets go of", screen.targets, 0x74);
+        same("its depth buffers and cube maps at", screen.keptAt, 0x2018);
+        same("the pictures and views of them", screen.kept, 12 * 0x98 / 8 + 8);
         std::uint32_t lock = 0;
         CHECK(step("the frame lock", [&] { return code::FindFrameLock(img, an, lock, fail); }));
         same("the frame lock's byte at", lock, 0x20D0200);
@@ -4554,6 +4566,8 @@ void InstalledGame(std::string entry) {
         off.targetsAt -= 8;
         CHECK(!code::SameTargets(off, history));
         off = screen, off.targets += 4;
+        CHECK(!code::SameTargets(off, history));
+        off = screen, off.keptAt += 0x98;
         CHECK(!code::SameTargets(off, history));
         same("the depth buffers to read at", history.depthAt, 0x20A0);
         same("bytes a depth buffer", history.depthBytes, 0x98);
