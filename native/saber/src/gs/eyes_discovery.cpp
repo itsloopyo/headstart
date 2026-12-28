@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "eyes_discovery.h"
+
+#include <algorithm>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <set>
+#include <tuple>
+#include <vector>
+
+namespace uht::saber::gs {
+namespace {
+
+using namespace x64;
+using Code = std::map<unsigned, Instruction>;
+using At = Code::const_iterator;
+
+constexpr unsigned kRcx = 1, kRdx = 2, kR8 = 8;
+constexpr unsigned kPictureInPicture = 1u << 6, kPlayers = 1u << 4, kToScreen = 1u << 14;
+
+unsigned Only(const std::set<unsigned>& found, const char* what) {
+    if (found.size() != 1) throw Rejected(std::string(what) + (found.empty() ? " was not found" : " is ambiguous"));
+    return *found.begin();
+}
+
+const Code& Whole(const Image& image, unsigned root, const char* what) {
+    const Function& f = image.Code(root);
+    if (!f.complete) throw Rejected(std::string(what) + " cannot be read to its end");
+    return f.code;
+}
+
+bool Is(const Instruction& i, unsigned char opcode) { return i.h.opcode == opcode; }
+bool IsMemory(const Instruction& i) { return (i.h.flags & F_MODRM) && i.h.modrm_mod != 3; }
+bool Loads64(const Instruction& i) { return Is(i, 0x8b) && i.h.rex_w && IsMemory(i); }
+bool LoadsGlobal(const Instruction& i, unsigned reg) { return Loads64(i) && i.Rip() && i.Reg() == reg; }
+bool SetsImmediate(const Instruction& i) { return i.h.opcode >= 0xb8 && i.h.opcode <= 0xbf && !i.h.rex_w; }
+unsigned SetReg(const Instruction& i) { return (i.h.opcode & 7u) + 8u * i.h.rex_b; }
+// cmp/add/sub r/m, imm
+bool Group1(const Instruction& i, unsigned operation) { return (Is(i, 0x81) || Is(i, 0x83)) && i.h.modrm_reg == operation; }
+
+unsigned Target(const Instruction& i) { return static_cast<unsigned>(i.Target()); }
+unsigned Global(const Instruction& i) { return static_cast<unsigned>(i.RipTarget()); }
+
+// The last instruction of the `most` before `call` that `wanted` is true of.
+template <class F>
+std::optional<Instruction> Before(const Code& code, At call, int most, F wanted) {
+    while (call != code.begin() && most-- > 0) {
+        --call;
+        if (wanted(call->second)) return call->second;
+        if (call->second.Call()) break;
+    }
+    return std::nullopt;
+}
+
+void FindDrawing(const Image& image, EyesCode& out) {
+    out.drawView = Only(image.Named("Render View: Cam%d | %s | %dx%d"), "the function that draws a view");
+    out.drawScene = Only(image.Referencing(out.drawView), "the caller of the function that draws a view");
+    const Code& scene = Whole(image, out.drawScene, "the function that draws the scene");
+
+    // test rax, imm32 of a view's flags, one of which is the picture in picture's: which views the second loop leaves out.
+    const auto flags = std::find_if(scene.begin(), scene.end(), [](const auto& c) {
+        const Instruction& i = c.second;
+        return Is(i, 0xa9) && i.h.rex_w && (i.h.imm.imm32 & kPictureInPicture);
+    });
+    Require(flags != scene.end(), "the loop over the full views was not found");
+    const auto loaded = Before(scene, flags, 3, [](const Instruction& i) { return Loads64(i); });
+    Require(loaded.has_value(), "the views' flags are not loaded");
+    out.views = static_cast<unsigned>(loaded->Disp());
+
+    const auto count = Before(scene, flags, 14, [](const Instruction& i) { return Is(i, 0x39) && !i.h.rex_w && i.Base() == static_cast<int>(kRcx); });
+    const auto frame = Before(scene, flags, 14, [](const Instruction& i) { return LoadsGlobal(i, kRcx); });
+    Require(count && frame, "the count of the views was not found");
+    out.viewCount = static_cast<unsigned>(count->Disp());
+    out.frame = Global(*frame);
+
+    std::set<unsigned> sizes;
+    for (auto at = flags; at != scene.end(); ++at) {
+        const Instruction& i = at->second;
+        if (Group1(i, 0) && i.h.rex_w && i.h.modrm_mod == 3 && i.Immediate() > 0x400) sizes.insert(static_cast<unsigned>(i.Immediate()));
+    }
+    out.viewSize = Only(sizes, "the size of a view");
+}
+
+void FindPlayersView(const Image& image, EyesCode& out) {
+    std::set<unsigned> makers, returns, flags, counts, builders;
+    for (const unsigned named : image.Named("PIP camera cannot be created, because camList is full")) {
+        const Code& code = Whole(image, named, "a function that makes views");
+        // cmp dword [list + count], 64
+        for (const auto& [at, i] : code) {
+            if (Group1(i, 7) && i.Base() >= 0 && i.Immediate() == 64 && i.Disp() > 0x1000) makers.insert(named), counts.insert(static_cast<unsigned>(i.Disp()));
+        }
+    }
+    out.makeView = Only(makers, "the function that makes a view");
+    out.listCount = Only(counts, "the count in the list of views");
+    for (const unsigned caller : image.Referencing(out.makeView)) {
+        const Code& code = Whole(image, caller, "a caller of the function that makes a view");
+        for (auto at = code.begin(); at != code.end(); ++at) {
+            if (!at->second.Call() || Target(at->second) != out.makeView) continue;
+            const auto given = Before(code, at, 40, [](const Instruction& i) { return SetsImmediate(i) && SetReg(i) == kR8; });
+            if (!given) continue;
+            const auto v = static_cast<unsigned>(given->Immediate());
+            if ((v & kPlayers) && (v & kToScreen) && !(v & kPictureInPicture)) returns.insert(at->second.next), flags.insert(v), builders.insert(caller);
+        }
+    }
+    out.playerViewReturn = Only(returns, "the call that makes the player's view");
+    out.playerViewFlags = Only(flags, "the flags of the player's view");
+    out.buildFrame = Only(builders, "the function that makes the player's view");
+}
+
+void FindKept(const Image& image, EyesCode& out) {
+    const Code& build = Whole(image, out.buildFrame, "the function that makes the player's view");
+    const auto after = build.find(out.playerViewReturn);
+    Require(after != build.end(), "what follows the player's view was not found");
+    // cmp byte [scene + hasKept], r8 and the first that is loaded after it, 16 bytes at a time
+    auto at = after;
+    const auto kept = [](const Instruction& i) { return Is(i, 0x38) && IsMemory(i) && i.Base() >= 0 && i.Disp() > 0x80; };
+    for (int left = 12; left-- > 0 && at != build.end() && !kept(at->second);) ++at;
+    Require(at != build.end() && kept(at->second), "what the scene keeps between frames was not found");
+    out.hasKept = static_cast<unsigned>(at->second.Disp());
+    const int scene = at->second.Base();
+    for (int left = 8; left-- > 0 && at != build.end() && !out.kept; ++at) {
+        const Instruction& i = at->second;
+        if (i.h.opcode == 0x0f && i.h.opcode2 == 0x10 && i.Base() == scene) out.kept = static_cast<unsigned>(i.Disp());
+    }
+    Require(out.kept && out.kept < out.hasKept && out.hasKept - out.kept < 0x1000, "what the scene keeps between frames was not found");
+
+    // mov eax, [count]; test eax, eax; jle, and something between them, before the player's view
+    std::set<unsigned> counts;
+    for (auto b = build.begin(); b != after; ++b) {
+        if (!Is(b->second, 0x8b) || b->second.h.rex_w || !b->second.Rip()) continue;
+        auto to = std::next(b);
+        bool tested = false;
+        for (int left = 3; left-- > 0 && to != after; ++to) {
+            const Instruction& i = to->second;
+            if (Is(i, 0x85) && i.h.modrm_mod == 3 && i.Reg() == b->second.Reg()) tested = true;
+            else if (tested && (Is(i, 0x7e) || (Is(i, 0x0f) && i.h.opcode2 == 0x8e))) counts.insert(Global(b->second));
+        }
+    }
+    out.cameraCallbacks = Only(counts, "the callbacks on the camera");
+
+    // cmp byte [global], r8; jne near
+    std::set<std::pair<unsigned, unsigned>> ends;
+    for (auto b = after; b != build.end(); ++b) {
+        const auto jump = std::next(b);
+        if (jump != build.end() && Is(b->second, 0x38) && b->second.Rip() && Is(jump->second, 0x0f) && jump->second.h.opcode2 == 0x85)
+            ends.emplace(b->first, Target(jump->second));
+    }
+    Require(ends.size() == 1 && ends.begin()->second > ends.begin()->first && build.contains(ends.begin()->second), "where the small pictures begin was not found");
+    std::tie(out.smallPictures, out.noSmallPictures) = *ends.begin();
+}
+
+// Picks the row in use: whichever has both numbers it is given, or -1. It calls nothing, so it has no unwind entry.
+bool PicksRow(const Image& image, unsigned function, EyesCode& out) {
+    unsigned rows = 0, count = 0, row = 0, size = 0, at = function;
+    for (int left = 24; left-- > 0 && image.text.Contains(at);) {
+        const Instruction i = image.Decode(at);
+        if (i.Call() || Is(i, 0xcc)) break;
+        if (Loads64(i) && i.Base() == static_cast<int>(kRcx)) rows = static_cast<unsigned>(i.Disp());
+        else if (Is(i, 0x8b) && i.Base() == static_cast<int>(kRcx)) count = static_cast<unsigned>(i.Disp());
+        else if (Is(i, 0xc7) && i.Base() == static_cast<int>(kRcx) && i.Immediate() == -1) row = static_cast<unsigned>(i.Disp());
+        else if (i.h.rex_w && Is(i, 0x05)) size = i.h.imm.imm32;
+        at = i.next;
+    }
+    if (!rows || !count || !row || !size) return false;
+    out.rows = rows, out.rowCount = count, out.row = row, out.rowSize = size;
+    return true;
+}
+
+void FindPictures(const Image& image, EyesCode& out) {
+    std::set<unsigned> pickers, owners;
+    const Code& scene = image.Code(out.drawScene).code;
+    for (auto at = scene.begin(); at != scene.end(); ++at) {
+        if (!at->second.Call() || !PicksRow(image, Target(at->second), out)) continue;
+        pickers.insert(Target(at->second));
+        const auto owner = Before(scene, at, 12, [](const Instruction& i) { return LoadsGlobal(i, kRcx); });
+        if (owner) owners.insert(Global(*owner));
+    }
+    Only(pickers, "the function that picks a size of pictures");
+    out.pictures = Only(owners, "the engine's pictures");
+
+    // Adds a row: it goes over all of them for the size first, and is the only one that sizes the last of them.
+    std::set<unsigned> adders;
+    for (const auto& [root, ranges] : image.Functions()) {
+        unsigned bytes = 0;
+        for (const Range r : ranges) bytes += r.end - r.begin;
+        if (bytes < 0x80 || bytes > 0x400 || root > out.drawScene + 0x2000000) continue;
+        const auto raw = [&](unsigned value) {
+            for (const Range r : ranges)
+                for (unsigned at = r.begin; at + 4 <= r.end; ++at)
+                    if (image.Read<unsigned>(at) == value) return true;
+            return false;
+        };
+        if (!raw(out.rowCount) || !raw(out.rows) || !raw(out.rowSize) || raw(out.row)) continue;
+        const Code& code = image.Code(root).code;
+        bool grows = false, compares = false;
+        for (const auto& [at, i] : code) {
+            grows |= Is(i, 0xff) && i.h.modrm_reg == 0 && !i.h.rex_w && IsMemory(i);
+            compares |= Is(i, 0x39) && !i.h.rex_w && IsMemory(i) && i.Disp() == 4;
+        }
+        if (grows && compares) adders.insert(root);
+    }
+    out.addRow = Only(adders, "the function that adds a size of pictures");
+}
+
+void FindFrameSteps(const Image& image, EyesCode& out) {
+    const Code& view = Whole(image, out.drawView, "the function that draws a view");
+
+    std::map<unsigned, unsigned> floats;
+    for (const auto& [at, i] : view)
+        if (i.h.opcode == 0x0f && i.h.opcode2 == 0x10 && i.h.p_rep == 0xf3 && i.Rip() && image.data.Contains(i.RipTarget(), 4)) ++floats[Global(i)];
+    unsigned most = 0, next = 0;
+    for (const auto& [global, times] : floats) {
+        if (times > most) next = most, most = times, out.timeStep = global;
+        else if (times > next) next = times;
+    }
+    Require(most >= 8 && next * 3 <= most, "the time step was not found");
+
+    // The time step is the fourth argument, after the commands and the view, of the first call that has it there.
+    std::set<unsigned> lights;
+    for (auto at = view.begin(); at != view.end() && lights.empty(); ++at) {
+        const Instruction& i = at->second;
+        if (!(i.h.opcode == 0x0f && i.h.opcode2 == 0x10 && i.Rip() && Global(i) == out.timeStep && i.Reg() == 3)) continue;
+        auto call = at;
+        for (int k = 0; k < 8 && call != view.end() && !call->second.Call(); ++k) ++call;
+        if (call == view.end() || !call->second.Call()) continue;
+        const auto owner = Before(view, call, 8, [](const Instruction& x) { return LoadsGlobal(x, kRcx); });
+        if (owner) lights.insert(Target(call->second));
+    }
+    out.stepLight = Only(lights, "the step of the bounced light");
+
+    // mov eax, [settings]; bt eax, 13 ... ret, with no unwind entry
+    std::set<unsigned> gates;
+    for (const auto& [at, i] : view) {
+        if (!i.Call() || !image.text.Contains(Target(i), 16)) continue;
+        const Instruction load = image.Decode(Target(i));
+        if (!Is(load, 0x8b) || !load.Rip()) continue;
+        const Instruction bit = image.Decode(load.next);
+        if (Is(bit, 0x0f) && bit.h.opcode2 == 0xba && bit.h.imm.imm8 == 13) gates.insert(Target(i));
+    }
+    out.simulates = Only(gates, "the simulation on the graphics card");
+
+    // shr reg, 14, and then the first call that is given true as its third argument.
+    std::set<unsigned> last;
+    for (auto at = view.begin(); at != view.end(); ++at) {
+        const Instruction& i = at->second;
+        if (!(Is(i, 0xc1) && i.h.modrm_reg == 5 && i.h.imm.imm8 == 14)) continue;
+        int left = 40;
+        for (auto to = at; to != view.end() && left-- > 0; ++to) {
+            if (!to->second.Call()) continue;
+            const auto yes = Before(view, to, 4, [](const Instruction& x) { return Is(x, 0xb0) && x.h.rex_b && x.h.imm.imm8 == 1; });
+            if (yes) { last.insert(Target(to->second)); break; }
+        }
+    }
+    out.toScreen = Only(last, "the last step of the player's view");
+}
+
+// The method that gets pictures ready for an upscaler's own commands: it transitions them all, records what is pending and
+// goes no further.
+void FindCommands(const Image& image, EyesCode& out) {
+    constexpr int kShaderResource = 0xc0, kDepthRead = 0xe0;
+    std::set<unsigned> roots, transitions, makers, barriers, queues, depths, on;
+    for (unsigned at = image.text.begin; image.text.Contains(at, 6); ++at) {
+        if (image.Bytes()[at] != 0x41 || image.Bytes()[at + 1] != 0xb8 || image.Read<int>(at + 2) != kDepthRead) continue;
+        if (const unsigned root = image.Root(at)) roots.insert(root);
+    }
+    for (const unsigned root : roots) {
+        const Function& f = image.Code(root);
+        if (!f.complete || f.code.size() > 400) continue;
+        std::map<unsigned, std::pair<int, int>> given;
+        for (auto at = f.code.begin(); at != f.code.end(); ++at) {
+            if (!at->second.Call()) continue;
+            const auto state = Before(f.code, at, 10, [](const Instruction& i) { return SetsImmediate(i) && SetReg(i) == kR8; });
+            if (!state) continue;
+            auto& n = given[Target(at->second)];
+            n.first += state->Immediate() == kDepthRead, n.second += state->Immediate() == kShaderResource;
+        }
+        const auto found = std::find_if(given.begin(), given.end(), [](const auto& g) { return g.second.first >= 2 && g.second.second >= 3; });
+        if (found == given.end()) continue;
+        transitions.insert(found->first);
+        for (auto at = f.code.begin(); at != f.code.end(); ++at) {
+            const Instruction& i = at->second;
+            if (Is(i, 0x8d) && i.h.rex_w && i.Base() >= 0 && i.Disp() > 0x1000) barriers.insert(static_cast<unsigned>(i.Disp()));
+            // movsxd r, dword [context + depth] and mov r, [context + queues] next to each other
+            const auto next = std::next(at);
+            if (Is(i, 0x63) && IsMemory(i) && i.Base() >= 0 && i.Disp() < 0x1000) depths.insert(static_cast<unsigned>(i.Disp()));
+            if (Loads64(i) && next != f.code.end() && Is(next->second, 0x63) && next->second.Base() < 0) queues.insert(static_cast<unsigned>(i.Disp()));
+            if (!i.Call() || next == f.code.end() || !(Group1(next->second, 7) && next->second.Disp() == 8 && next->second.Immediate() == 2)) continue;
+            makers.insert(Target(i));
+            const auto queue = Before(f.code, at, 2, [](const Instruction& x) { return Loads64(x) && x.Reg() == kRcx; });
+            if (queue) on.insert(static_cast<unsigned>(queue->Disp()));
+        }
+    }
+    out.transition = Only(transitions, "the engine's transition");
+    out.commands = Only(makers, "the engine's command list");
+    out.barriers = Only(barriers, "the engine's pending barriers");
+    out.queues = Only(queues, "the engine's queues in use");
+    out.queueDepth = Only(depths, "the depth of the engine's queues");
+    out.barrierQueue = out.barriers + Only(on, "the queue that barriers go on");
+
+    // lea rcx, [picture + state] and a call of what then looks for the resource at [rcx + 0x..]
+    std::set<unsigned> natives;
+    const Code& transition = Whole(image, out.transition, "the engine's transition");
+    for (auto at = transition.begin(); at != transition.end(); ++at) {
+        if (!at->second.Call() || !image.text.Contains(Target(at->second), 0x40)) continue;
+        const auto state = Before(transition, at, 8, [](const Instruction& i) { return Is(i, 0x8d) && i.Reg() == kRcx && i.Base() >= 0; });
+        if (!state) continue;
+        unsigned to = Target(at->second);
+        for (int left = 14; left-- > 0;) {
+            const Instruction i = image.Decode(to);
+            if (Group1(i, 7) && i.h.rex_w && i.Base() == static_cast<int>(kRcx) && i.Immediate() == 0) natives.insert(static_cast<unsigned>(state->Disp() + i.Disp()));
+            to = i.next;
+        }
+    }
+    out.native = Only(natives, "a picture's resource");
+
+    // mov rcx, [device]; movsxd rax, dword [rcx + backBuffer]; mov rax, [rcx + rax * 8 + backBuffers]; ret
+    std::set<std::tuple<unsigned, unsigned, unsigned>> screens;
+    const auto* bytes = image.Bytes();
+    for (unsigned at = image.text.begin; image.text.Contains(at, 23); ++at) {
+        const auto* b = bytes + at;
+        if (b[0] == 0x48 && b[1] == 0x8b && b[2] == 0x0d && b[7] == 0x48 && b[8] == 0x63 && b[9] == 0x81 && b[14] == 0x48 && b[15] == 0x8b && b[16] == 0x84 &&
+            b[17] == 0xc1 && b[22] == 0xc3)
+            screens.emplace(at + 7 + image.Read<unsigned>(at + 3), image.Read<unsigned>(at + 10), image.Read<unsigned>(at + 18));
+    }
+    Require(screens.size() == 1, "the engine's back buffer was not found");
+    std::tie(out.device, out.backBuffer, out.backBuffers) = *screens.begin();
+
+    // The one global that the view's drawing takes both `queues` and `queueDepth` of.
+    std::map<unsigned, unsigned> contexts;
+    const Code& view = image.Code(out.drawView).code;
+    for (auto at = view.begin(); at != view.end(); ++at) {
+        const Instruction& i = at->second;
+        if (!(Is(i, 0x63) && i.Base() >= 0 && i.Disp() == static_cast<int>(out.queueDepth))) continue;
+        const auto held = Before(view, at, 4, [&](const Instruction& x) { return Loads64(x) && x.Rip() && static_cast<int>(x.Reg()) == i.Base(); });
+        if (held) ++contexts[Global(*held)];
+    }
+    if (contexts.size() != 1) throw Rejected("the engine's commands were not found");
+    out.context = contexts.begin()->first;
+}
+
+}  // namespace
+
+bool DiscoverEyes(ImageView view, EyesCode& result) {
+    result = {};
+    try {
+        const Image image(view);
+        EyesCode out;
+        FindDrawing(image, out);
+        FindPlayersView(image, out);
+        FindKept(image, out);
+        Require(out.viewCount - out.listCount == out.views - 8, "the frame's views are not the list that the game made");
+        FindPictures(image, out);
+        FindFrameSteps(image, out);
+        FindCommands(image, out);
+        result = out;
+        return true;
+    } catch (const Rejected& e) {
+        result = {};
+        result.error = e.what();
+        return false;
+    }
+}
+
+}  // namespace uht::saber::gs

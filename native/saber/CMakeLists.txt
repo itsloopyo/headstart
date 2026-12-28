@@ -32,6 +32,7 @@ endif()
 # so the tests drive them with no game.
 add_library(uht_saber_discovery STATIC
     src/gs/discovery.cpp
+    src/gs/eyes_discovery.cpp
     src/gs/camera_contract.cpp
     src/combine/discovery.cpp
     src/combine/eyes_discovery.cpp

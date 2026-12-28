@@ -16,6 +16,7 @@
 #include "combine/discovery.h"
 #include "combine/eyes_discovery.h"
 #include "gs/discovery.h"
+#include "gs/eyes_discovery.h"
 
 namespace {
 
@@ -124,5 +125,24 @@ int main(int argc, char** argv) {
                 o.camera_set_transform_rva, o.camera_system_return_a_rva, o.camera_system_return_b_rva,
                 o.camera_horizontal_fov, o.camera_vertical_fov, r.camera_aspect, r.camera_size);
     std::printf("loading screen global 0x%X\n", o.loading_screen_global_rva);
+    uht::saber::gs::EyesCode e;
+    if (!uht::saber::gs::DiscoverEyes(view, e)) {
+        std::printf("eyes: rejected after %lld ms: %s\n", ms(), e.error.c_str());
+        return 1;
+    }
+    std::printf("eyes in %lld ms\n", ms());
+    std::printf("make view 0x%X, the player's returns to 0x%X with flags 0x%X, count +0x%X in the list\n", e.makeView, e.playerViewReturn,
+                e.playerViewFlags, e.listCount);
+    std::printf("draw scene 0x%X, draw view 0x%X, to screen 0x%X, step light 0x%X, time step 0x%X\n", e.drawScene, e.drawView, e.toScreen,
+                e.stepLight, e.timeStep);
+    std::printf("frame 0x%X, views +0x%X, count +0x%X, each 0x%X bytes\n", e.frame, e.views, e.viewCount, e.viewSize);
+    std::printf("pictures 0x%X, rows +0x%X, count +0x%X, in use +0x%X, each 0x%X bytes, add 0x%X\n", e.pictures, e.rows, e.rowCount, e.row,
+                e.rowSize, e.addRow);
+    std::printf("context 0x%X, transition 0x%X, commands 0x%X, queues +0x%X depth +0x%X, barriers +0x%X on +0x%X\n", e.context, e.transition,
+                e.commands, e.queues, e.queueDepth, e.barriers, e.barrierQueue);
+    std::printf("build frame 0x%X, kept +0x%X to +0x%X, camera callbacks 0x%X, small pictures at 0x%X, none at 0x%X\n", e.buildFrame, e.kept,
+                e.hasKept, e.cameraCallbacks, e.smallPictures, e.noSmallPictures);
+    std::printf("simulates 0x%X, resource +0x%X, device 0x%X, back buffers +0x%X, which +0x%X\n", e.simulates, e.native, e.device, e.backBuffers,
+                e.backBuffer);
     return 0;
 }

@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+#pragma once
+
+#include <string>
+
+#include "x64/image.h"
+
+// What 3D and VR need of the gs engine (RoadCraft), found like the camera is: from strings, shapes of code and what the
+// functions do to their arguments.
+namespace uht::saber::gs {
+
+// The engine draws a frame from a list of views. One function draws any of them, and leaves work out for those that only
+// fill a small picture in the cab or the HUD.
+struct EyesCode {
+    // The game's side: MakeView(list, camera, flags, ...) adds a view, and the player's is made with these flags, by the
+    // call that returns here. Views begin 8 bytes into the list.
+    unsigned makeView = 0, playerViewReturn = 0, playerViewFlags = 0;
+    unsigned listCount = 0;  // in the list
+    // BuildFrame(scene, list) makes the player's view with that call, and has the first in the list go on from what it keeps of
+    // the last frame's in the scene, from `kept` to the byte `hasKept` that says it does.
+    unsigned buildFrame = 0;
+    unsigned kept = 0, hasKept = 0;
+    unsigned cameraCallbacks = 0;  // global: how many are called with the camera first, an int
+    // From here on it adds the small pictures, and jumps to the second where there are to be none.
+    unsigned smallPictures = 0, noSmallPictures = 0;
+
+    // The render thread's side: DrawView(renderer, options, index).
+    unsigned drawScene = 0, drawView = 0;
+    unsigned frame = 0;                               // global: the frame being drawn, a pointer
+    unsigned views = 0, viewCount = 0, viewSize = 0;  // in the frame
+    // ToScreen(picture, view, bool): the last step of the player's view.
+    unsigned toScreen = 0;
+    // The seconds that everything drawn moves on by in a frame, a float.
+    unsigned timeStep = 0;
+    // Moves the bounced light on by a frame.
+    unsigned stepLight = 0;
+    // Whether what is simulated on the graphics card moves on, a bool.
+    unsigned simulates = 0;
+
+    // The engine's pictures: one row of them for each size that views are drawn at.
+    unsigned pictures = 0;  // global, a pointer
+    unsigned rows = 0, rowCount = 0, row = 0, rowSize = 0;
+    unsigned addRow = 0;  // AddRow(pictures, width, height)
+
+    // The Direct3D 12 commands being recorded.
+    unsigned context = 0;     // global, a pointer
+    unsigned transition = 0;  // Transition(picture, context, state, -1, -1, -1, true, true)
+    unsigned commands = 0;    // Commands(context, queue)
+    unsigned queues = 0, queueDepth = 0;  // in the context: the queues in use, a stack
+    unsigned barriers = 0;                // in the context: those not yet recorded, for each queue
+    unsigned barrierQueue = 0;            // in the context: the queue they are recorded on
+    unsigned native = 0;                  // in a picture: its ID3D12Resource
+    unsigned device = 0;                  // global, a pointer
+    unsigned backBuffers = 0, backBuffer = 0;  // in the device: pictures, and which of them is drawn on
+
+    std::string error;
+};
+
+// All or nothing: false leaves `result` empty but for `error`.
+bool DiscoverEyes(x64::ImageView image, EyesCode& result);
+
+}  // namespace uht::saber::gs
