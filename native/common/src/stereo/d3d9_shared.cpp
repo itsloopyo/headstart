@@ -6,6 +6,7 @@
 #include <dxgi.h>
 
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #include "d3d11_state.h"
@@ -65,6 +66,11 @@ void SharedD3D9::Fit(Both& both, const D3DSURFACE_DESC& desc) {
                 "CreateTexture (a shared picture)");
     ComPtr<ID3D11Texture2D> from;
     d3d11::Check(device11_->OpenSharedResource(handle, IID_PPV_ARGS(&from)), "OpenSharedResource (a picture of Direct3D 9)");
+    // Microsoft's list of what can be opened leaves this format out, though it opens here.
+    D3D11_TEXTURE2D_DESC opened;
+    from->GetDesc(&opened);
+    if (opened.Format != DXGI_FORMAT_B8G8R8A8_UNORM || opened.Width != desc.Width || opened.Height != desc.Height || !(opened.BindFlags & D3D11_BIND_SHADER_RESOURCE))
+        throw std::runtime_error("Direct3D 11 opens a shared picture as another one, of DXGI_FORMAT " + std::to_string(opened.Format));
     d3d9::Check(texture->GetSurfaceLevel(0, &both.to), "GetSurfaceLevel (a shared picture)");
     both.from = std::move(from);
     both.width = desc.Width, both.height = desc.Height;

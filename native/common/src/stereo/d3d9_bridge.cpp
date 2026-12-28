@@ -31,6 +31,7 @@ BridgeD3D9::BridgeD3D9(IDirect3DDevice9* device, D3D_DRIVER_TYPE on, Order order
     d3d11::Check(D3D11CreateDevice(nullptr, on, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &device11_, nullptr, &context11_),
                  "D3D11CreateDevice (for a Direct3D 9 game)");
     if (way == Way::Memory) return;
+    if (order != Order::Theirs) throw std::logic_error("a shared picture comes out in the order of its own colours");
     try {
         shared_ = std::make_unique<SharedD3D9>(device, device11_.Get(), kPictures);
         cameraunlock::logging::Line("vr: the pictures go to Direct3D 11 without leaving the graphics card, as the game's device is a Direct3D 9Ex one");

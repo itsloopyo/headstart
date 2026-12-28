@@ -4,6 +4,7 @@
 #pragma once
 
 #include <d3d9.h>
+#include <wrl/client.h>
 
 #include <cstdio>
 #include <stdexcept>
@@ -21,8 +22,10 @@ inline void Check(HRESULT hr, const char* what) {
 // Lost, or back and not reset yet. Nothing drawn with it then is seen, and it gives no picture. Not a fault: the player
 // has only left a game that has the screen to itself.
 inline bool Lost(IDirect3DDevice9* device) {
-    const HRESULT is = device->TestCooperativeLevel();
-    return is == D3DERR_DEVICELOST || is == D3DERR_DEVICENOTRESET;
+    // An Ex device answers TestCooperativeLevel with D3D_OK whatever has become of it.
+    Microsoft::WRL::ComPtr<IDirect3DDevice9Ex> ex;
+    const HRESULT is = SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&ex))) ? ex->CheckDeviceState(nullptr) : device->TestCooperativeLevel();
+    return is == D3DERR_DEVICELOST || is == D3DERR_DEVICENOTRESET || is == D3DERR_DEVICEHUNG;
 }
 
 // The HUD's layer says in its alpha how much of the scene it covers. Two bits of it are too few to.

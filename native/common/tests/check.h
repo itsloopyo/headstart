@@ -15,7 +15,7 @@ namespace uht::test {
 
 inline int g_checks = 0;
 inline int g_failures = 0;
-// Parts of a test left out under Wine (wine.h's SkippedUnderWine), each said with its reason as it is
+// Parts of a test left out, as under Wine (wine.h's SkippedUnderWine), each said with its reason as it is
 // skipped. A part may hold several checks.
 inline int g_skips = 0;
 
@@ -42,7 +42,7 @@ inline void Run(const char* name, const std::function<void()>& test) {
 
 inline int Tally() {
     if (g_skips)
-        std::printf("%d checks, %d failed, %d parts skipped under Wine\n", g_checks, g_failures, g_skips);
+        std::printf("%d checks, %d failed, %d parts skipped\n", g_checks, g_failures, g_skips);
     else
         std::printf("%d checks, %d failed\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
