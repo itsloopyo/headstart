@@ -131,6 +131,10 @@ filter_component = "via.physics.CharacterController"
 gui = "ReticleGUI"
 node = "main"
 block_layers = ["Terrain", "Press", "Effect"]
+# What the game casts its bullets with (HavokSystem.EffectCheckBullet, re7.exe+157b5d0). Without it no cast met
+# anything, and a lean put the reticle off a near target. With it the marker lay in the hole in both eyes in the VR
+# headset, straight, turned 18 degrees and leaned 25 cm (Not a Hero, run x27). Enemies are not on this layer.
+cast_filters = [{ layer = "Bullet", mask = 0xA }]
 
 # World markers: the interact chevron (app.InteractPointGuideFarIcon) and the
 # close prompt with its button (app.InteractPointGuide) are placed by their
