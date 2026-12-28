@@ -648,6 +648,109 @@ void TestTheWindowsPictureIsFreeAsItsSizeChanges() {
     renderer.targets[18]->Release(), renderer.targets[20]->Release();
 }
 
+void TestAPictureStandsInForOneThatIsHeld() {
+    FakeSwap swap;
+    swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
+    swap.own[0] = reinterpret_cast<void*>(&FakeQuery), swap.own[2] = reinterpret_cast<void*>(&FakeRelease);
+    swap.methods = swap.own.data();
+    FakeRenderer renderer;
+    renderer.swap = &swap;
+    RECT desktop;
+    GetClientRect(GetDesktopWindow(), &desktop);
+    swap.width = static_cast<UINT>(desktop.right), swap.height = static_cast<UINT>(desktop.bottom);
+    const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, swap.width, swap.height, 1, 1, D3D11_BIND_RENDER_TARGET);
+    ComPtr<ID3D11Texture2D> buffer;
+    Made(g_device->CreateTexture2D(&desc, nullptr, &buffer));
+    swap.buffer = buffer.Get();  // and nobody else may have it, but this test does
+    code::ScreenSize found;
+    const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
+    found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
+    Screen screen(found, base);
+    const auto frame = [&] { return screen.FrameStarts(&renderer, 0, &EngineFrame); };
+    screen.Want(64, 32);
+    frame();
+    CHECK(swap.resizes == 1 && screen.StandIn() && screen.Drawn() == (std::array<UINT, 2>{64, 32}));
+    if (!screen.StandIn()) return;
+    CHECK(screen.Has(&renderer, screen.StandIn(), 64, 32) && !screen.Has(&renderer, buffer.Get(), 64, 32));
+
+    // It is shown in the window whole, also while the game still has it as its target, which it gets back.
+    ComPtr<ID3D11RenderTargetView> draw;
+    Made(g_device->CreateRenderTargetView(screen.StandIn(), nullptr, &draw));
+    const float red[] = {1, 0, 0, 1};
+    g_context->ClearRenderTargetView(draw.Get(), red);
+    g_context->OMSetRenderTargets(1, draw.GetAddressOf(), nullptr);
+    screen.ToWindow(g_device.Get(), g_context.Get(), buffer.Get());
+    ComPtr<ID3D11RenderTargetView> bound;
+    g_context->OMGetRenderTargets(1, &bound, nullptr);
+    CHECK(bound == draw);
+    g_context->ClearState();
+    CD3D11_TEXTURE2D_DESC read = desc;
+    read.BindFlags = 0, read.Usage = D3D11_USAGE_STAGING, read.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> copy;
+    Made(g_device->CreateTexture2D(&read, nullptr, &copy));
+    g_context->CopyResource(copy.Get(), buffer.Get());
+    D3D11_MAPPED_SUBRESOURCE at{};
+    Made(g_context->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &at));
+    const auto pixel = [&](UINT x, UINT y) { return *reinterpret_cast<const std::uint32_t*>(static_cast<const std::uint8_t*>(at.pData) + y * at.RowPitch + x * 4); };
+    CHECK(pixel(0, 0) == 0xFF0000FF && pixel(desc.Width - 1, desc.Height - 1) == 0xFF0000FF);
+    g_context->Unmap(copy.Get(), 0);
+
+    // The window's own picture still has the window's size.
+    screen.Want(0, 0);
+    frame();
+    CHECK(!screen.StandIn() && !screen.Changed());
+}
+
+ComPtr<ID3D11Texture2D> g_engines;  // what the engine draws on
+
+// A frame in which the engine finds that its window has another size.
+std::uintptr_t EngineFrameAnew(void* renderer, int) {
+    auto* const swap = reinterpret_cast<IDXGISwapChain*>(static_cast<FakeRenderer*>(renderer)->swap);
+    swap->ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, 0);
+    swap->GetBuffer(0, IID_PPV_ARGS(g_engines.ReleaseAndGetAddressOf()));
+    return 5;
+}
+
+// The window has changed while its picture was held, so one of the window's new size is still ours after VR.
+void TestAPictureThatStandsInAfterVrGoesWithTheNextSize() {
+    FakeSwap swap;
+    swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
+    swap.own[0] = reinterpret_cast<void*>(&FakeQuery), swap.own[2] = reinterpret_cast<void*>(&FakeRelease);
+    swap.methods = swap.own.data();
+    FakeRenderer renderer;
+    renderer.swap = &swap;
+    CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, 48, 24, 1, 1, D3D11_BIND_RENDER_TARGET);
+    ComPtr<ID3D11Texture2D> buffer;
+    Made(g_device->CreateTexture2D(&desc, nullptr, &buffer));
+    swap.buffer = buffer.Get();
+    code::ScreenSize found;
+    const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
+    found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
+    Screen screen(found, base);
+    screen.Want(64, 32);
+    screen.FrameStarts(&renderer, 0, &EngineFrameAnew);
+    CHECK(screen.StandIn() && g_engines.Get() == screen.StandIn());
+    screen.Want(0, 0);
+    screen.FrameStarts(&renderer, 0, &EngineFrame);
+    CHECK(screen.StandIn() && screen.Changed());
+
+    // Still held, the engine gets another of ours. Free, it has the window's own again.
+    screen.FrameStarts(&renderer, 0, &EngineFrameAnew);
+    CHECK(screen.StandIn() && g_engines.Get() == screen.StandIn() && screen.Changed());
+    swap.others = References(buffer.Get());
+    screen.FrameStarts(&renderer, 0, &EngineFrameAnew);
+    CHECK(!screen.StandIn() && g_engines == buffer && !screen.Changed());
+    g_engines.Reset();
+
+    // One that ToWindow could not read is refused.
+    desc.SampleDesc.Count = 4;
+    Made(g_device->CreateTexture2D(&desc, nullptr, &buffer));
+    swap.buffer = buffer.Get(), swap.others = 0;
+    screen.Want(64, 32);
+    screen.FrameStarts(&renderer, 0, &EngineFrame);
+    CHECK(!screen.StandIn());
+}
+
 int g_updated = 0;
 
 // As Fallout 4's, which clears and marks what lies past the time.
@@ -787,6 +890,8 @@ int main() {
     test::Run("the pictures the engine forgets are let go of", TestThePicturesTheEngineForgetsAreLetGoOf);
     test::Run("depth buffers after a gap and cube maps are let go of as the size changes", TestDepthBuffersAfterAGapAreLetGoOf);
     test::Run("the window's picture and one that somebody has are left alone as the size changes", TestTheWindowsPictureIsFreeAsItsSizeChanges);
+    test::Run("a picture stands in for one that is held as the size changes", TestAPictureStandsInForOneThatIsHeld);
+    test::Run("a picture that stands in after VR goes with the next size", TestAPictureThatStandsInAfterVrGoesWithTheNextSize);
     test::Run("each eye has its own volumetric light", TestEachEyeHasItsOwnVolumetricLight);
     test::Run("the right eye has a light context of its own", TestTheRightEyeHasALightContextOfItsOwn);
     test::Run("an update has room for what the engine writes", TestAnUpdateHasRoomForWhatTheEngineWrites);

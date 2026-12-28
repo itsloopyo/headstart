@@ -245,6 +245,7 @@ private:
     std::optional<Movies> movies_;
     bool movieStays_ = false;  // its hook is in while 3D and VR are off
     Screen size_;
+    ComPtr<ID3D11Texture2D> notShown_;  // the picture in place of the window's that could not be brought there
     std::optional<std::uint8_t> lock_;  // the frame lock's own value while the headset is up
     std::size_t eye_ = 0;
     std::array<float, 3> armsBy_{};               // the eye being drawn is this far from the game's own camera
@@ -748,7 +749,8 @@ void Eyes::Say(const Transform& clean) {
               clean.t[2]);
 }
 
-bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
+bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* windows, const uht::view::Mark& mark) {
+    ID3D11Texture2D* const screen = size_.StandIn() ? size_.StandIn() : windows;
     const bool inside = std::exchange(inside_, false), begun = std::exchange(begun_, false);
     const bool up = headset_.Up() && headset_.KeepsTime(begun);
     gone_ = !up;
@@ -791,6 +793,15 @@ bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
         drawn = !over && presenter_.Present(device, context, screen, mark);
     }
     split_.Presented();
+    if (screen != notShown_.Get()) notShown_.Reset();
+    if (screen != windows && !notShown_) {
+        try {
+            size_.ToWindow(device, context, windows);
+        } catch (const std::exception& e) {
+            notShown_ = screen;
+            log::Line("vr: the window on the monitor stands still: %s", e.what());
+        }
+    }
     return drawn;
 }
 

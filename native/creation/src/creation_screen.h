@@ -11,6 +11,8 @@
 #include <atomic>
 #include <cstdint>
 
+#include <wrl/client.h>
+
 #include "creation_code.h"
 
 namespace uht::creation {
@@ -34,6 +36,9 @@ public:
     std::uintptr_t FrameStarts(void* renderer, int window, FrameFn original);
     // Whether `buffer` is what the renderer draws on now, and still of this size. `buffer` is only compared.
     bool Has(void* renderer, const ID3D11Texture2D* buffer, UINT width, UINT height) const;
+    // What the game draws on where its window's own picture cannot have the size: ToWindow then brings it there, once a frame.
+    ID3D11Texture2D* StandIn() const { return standIn_.Get(); }
+    void ToWindow(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* windows);
     // The size the game draws at, and its window's as that last changed. Nothing until it has.
     const std::array<UINT, 2>& Drawn() const { return drawn_; }
     const std::array<UINT, 2>& Window() const { return window_; }
@@ -57,7 +62,11 @@ private:
     int waits_ = 0;  // frames until the window's size is asked for again
     Size refused_{};  // Direct3D would not have a back buffer of this one
     std::atomic<bool> changed_{false};
-    bool saidLeft_ = false, saidStuck_ = false;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> standIn_;
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs_;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> ps_;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> smooth_;
+    bool saidLeft_ = false, saidStuck_ = false, saidStandIn_ = false;
 };
 
 }  // namespace uht::creation
