@@ -106,3 +106,10 @@ aiming = ["local.m_iFOV"]
 # m_iDefaultFOV still read 90 and widened to 67.4. Zoom compensation and
 # GameFov measure against the FOV each view is drawn at longest, counted again
 # when the view's rect changes.
+
+# In VR the sniper rifles' scopes magnify inside a round glass, and the world
+# round it stays as it is. With a scope up the flashlight can leave a near wall
+# dark and light the room behind it. That is the game's: its flat scope showed
+# the same (2026-12-28), and r_flashlight_attach_to_viewmodel 0 ended it.
+[vr]
+glass = ["local.m_iFOV"]
