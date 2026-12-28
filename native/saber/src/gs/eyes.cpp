@@ -182,6 +182,7 @@ private:
     EyePictures pictures_;
     std::mutex wholeLock_;
     std::optional<Tag> whole_;  // both eyes were drawn since the last Present
+    std::pair<int, int> drawnAt_{0, 0};  // the size of an eye
     bool saidDrawn_ = false, saidApart_ = false;
     std::atomic<bool> begun_{false};
     std::array<std::atomic<bool>, kStages> reached_{};
@@ -407,8 +408,20 @@ void Eyes::DrawView(void* scene, std::uint64_t options, int index) {
     const Tag tag = Read<Tag>(TagIn(frame, code_.views));
     const bool ours = tag.mark == Tag::kMark && tag.run == run_ && Read<int>(frame, code_.viewCount) < kMostViews;
     if (index == kLeft) both_ = ours && !refused_;
-    if (!ours || index > kRight || refused_) return drawView(scene, options, index);
     std::uint8_t* const pictures = Global(code_.pictures);
+    try {
+        // On the thread that draws, before anything of the frame: the sets of pictures that eyes were drawn on and are not any more.
+        if (index == kLeft && ours && !refused_) {
+            const auto* const own = Read<std::uint8_t*>(pictures, code_.rows);
+            const std::pair<int, int> size = tag.width ? std::pair(tag.width, tag.height) : std::pair(Read<int>(own), Read<int>(own, 4));
+            if (std::exchange(drawnAt_, size) != size) DropRows(code_, base_, size.first, size.second);
+        } else if (index == kLeft && (!in_ || refused_) && std::exchange(drawnAt_, std::pair(0, 0)).first) {
+            DropRows(code_, base_, 0, 0);
+        }
+    } catch (const std::exception& e) {
+        Refuse(e.what());
+    }
+    if (!ours || index > kRight || refused_) return drawView(scene, options, index);
     const int was = Read<int>(pictures, code_.row);
     try {
         const int row = Row(pictures, index, tag);

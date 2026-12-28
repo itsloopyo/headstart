@@ -30,6 +30,8 @@ void Write(void* at, std::size_t offset, const T& value) {
 // The engine's own set of pictures for views of a size: which one is the `which`th of that size past the first set, which is
 // the game's. One that is missing is added by the engine. Throws where it adds none.
 int RowFor(const EyesCode& code, std::uintptr_t base, int width, int height, int which);
+// Takes away those that RowFor added, but for the ones of this size.
+void DropRows(const EyesCode& code, std::uintptr_t base, int width, int height);
 
 // Copies what the engine draws, among its own Direct3D 12 commands. Throws std::runtime_error for what cannot be copied.
 class EyePictures {

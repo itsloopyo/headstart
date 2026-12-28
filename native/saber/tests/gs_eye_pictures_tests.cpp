@@ -82,6 +82,14 @@ void __fastcall AddRow(std::uint8_t* pictures, int width, int height) {
     p.all.push_back({width, height, 0});
     p.rows = p.all.data(), ++p.count;
 }
+void __fastcall RemoveRow(std::uint8_t* pictures, int width, int height) {
+    auto& p = *reinterpret_cast<Pictures*>(pictures);
+    for (int k = 1; k < p.count; ++k) {
+        if (p.rows[k].width != width || p.rows[k].height != height) continue;
+        p.rows[k] = p.rows[p.count - 1], --p.count, p.all.pop_back();
+        return;
+    }
+}
 
 std::uintptr_t Base() { return reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)); }
 template <class T>
@@ -94,7 +102,7 @@ gs::EyesCode Found() {
     c.barriers = offsetof(Context, pending), c.barrierContext = offsetof(Context, own);
     c.native = offsetof(Picture, resource), c.device = Rva(&g_deviceAt), c.backBuffers = 0, c.backBuffer = offsetof(Device, which);
     c.pictures = Rva(&g_picturesAt), c.rows = 0, c.rowCount = offsetof(Pictures, count), c.row = offsetof(Pictures, row);
-    c.rowSize = sizeof(Row), c.addRow = Rva(&AddRow);
+    c.rowSize = sizeof(Row), c.addRow = Rva(&AddRow), c.removeRow = Rva(&RemoveRow);
     return c;
 }
 
@@ -198,6 +206,12 @@ void Rows() {
     Check(gs::eyes::RowFor(c, Base(), 2000, 2040, 1) == 4 && gs::eyes::RowFor(c, Base(), 2000, 2040, 0) == 3 && g_pictures.count == 5, "each eye has one of a headset's size");
     g_pictures.rows[1] = g_pictures.rows[4], --g_pictures.count, g_pictures.all.pop_back();
     Check(gs::eyes::RowFor(c, Base(), 2000, 2040, 0) == 1 && gs::eyes::RowFor(c, Base(), 2000, 2040, 1) == 3, "they are found where the engine moves them to");
+    gs::eyes::DropRows(c, Base(), 2000, 2040);
+    Check(g_pictures.count == 3 && g_pictures.rows[0].tag == 1, "the set of a size that is not drawn at any more goes");
+    Check(gs::eyes::RowFor(c, Base(), 2000, 2040, 0) > 0 && gs::eyes::RowFor(c, Base(), 2000, 2040, 1) > 0 && g_pictures.count == 3, "and those in use stay");
+    gs::eyes::RowFor(c, Base(), 1920, 1080, 0);
+    gs::eyes::DropRows(c, Base(), 0, 0);
+    Check(g_pictures.count == 1 && g_pictures.rows[0].width == 1920 && g_pictures.rows[0].tag == 1, "they all go in the end, and the game's own of the same size stays");
     g_addsNone = true;
     bool refused = false;
     try {

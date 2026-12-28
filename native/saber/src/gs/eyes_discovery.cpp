@@ -182,8 +182,9 @@ void FindPictures(const Image& image, EyesCode& out) {
     Only(pickers, "the function that picks a size of pictures");
     out.pictures = Only(owners, "the engine's pictures");
 
-    // Adds a row: it goes over all of them for the size first, and is the only one that sizes the last of them.
-    std::set<unsigned> adders;
+    // Adds a row: it goes over all of them for the size first, and is the only one that sizes the last of them. The other of the
+    // two counts one less.
+    std::set<unsigned> adders, removers;
     for (const auto& [root, ranges] : image.Functions()) {
         unsigned bytes = 0;
         for (const Range r : ranges) bytes += r.end - r.begin;
@@ -196,14 +197,17 @@ void FindPictures(const Image& image, EyesCode& out) {
         };
         if (!raw(out.rowCount) || !raw(out.rows) || !raw(out.rowSize) || raw(out.row)) continue;
         const Code& code = image.Code(root).code;
-        bool grows = false, compares = false;
+        bool grows = false, compares = false, shrinks = false;
         for (const auto& [at, i] : code) {
             grows |= Is(i, 0xff) && i.h.modrm_reg == 0 && !i.h.rex_w && IsMemory(i);
+            shrinks |= Is(i, 0xff) && i.h.modrm_reg == 1 && !i.h.rex_w && IsMemory(i) && i.Disp() == static_cast<int>(out.rowCount);
             compares |= Is(i, 0x39) && !i.h.rex_w && IsMemory(i) && i.Disp() == 4;
         }
         if (grows && compares) adders.insert(root);
+        if (shrinks && !grows) removers.insert(root);
     }
     out.addRow = Only(adders, "the function that adds a size of pictures");
+    out.removeRow = Only(removers, "the function that takes a size of pictures away");
 }
 
 void FindFrameSteps(const Image& image, EyesCode& out) {

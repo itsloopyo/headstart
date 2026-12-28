@@ -5,6 +5,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <cameraunlock/logging/file_log.h>
@@ -15,11 +16,11 @@ namespace uht::saber::gs::eyes {
 namespace {
 
 constexpr int kKeptPresents = 8;
-// Each takes as much memory as the game's own, and none is taken away while the game runs.
-constexpr int kMostAdded = 6;
-int g_added = 0;
+// Each takes as much memory as the game's own.
+constexpr std::size_t kMostAdded = 4;
+std::vector<std::pair<int, int>> g_added;  // their sizes
 
-using AddRowFn = void(__fastcall*)(std::uint8_t* pictures, int width, int height);
+using RowsFn = void(__fastcall*)(std::uint8_t* pictures, int width, int height);
 using TransitionFn = void(__fastcall*)(std::uint8_t* picture, void* context, unsigned state, int, int, int, bool, bool);
 using CommandsFn = std::uint8_t*(__fastcall*)(void* context, int queue);
 
@@ -45,13 +46,37 @@ int RowFor(const EyesCode& code, std::uintptr_t base, int width, int height, int
         for (int k = 0; k < count(); ++k)
             if (is(k)) hidden.push_back(k), Write(row(k), 0, -1);
         const int had = count();
-        if (g_added == kMostAdded) throw std::runtime_error("the window or the headset was made another size too many times; start the game again");
-        reinterpret_cast<AddRowFn>(base + code.addRow)(pictures, width, height);
+        if (g_added.size() == kMostAdded) throw std::runtime_error("the eyes would need more sets of pictures than there is to be memory for");
+        reinterpret_cast<RowsFn>(base + code.addRow)(pictures, width, height);
         for (const int k : hidden) Write(row(k), 0, width);
         if (count() != had + 1) throw std::runtime_error("the engine made no pictures for the other eye");
-        ++g_added;
+        g_added.emplace_back(width, height);
         cameraunlock::logging::Line("3d: a set of %d x %d pictures was added for an eye, and the game has %d now", width, height, count());
     }
+}
+
+void DropRows(const EyesCode& code, std::uintptr_t base, int width, int height) {
+    auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base + code.pictures));
+    const auto row = [&](int k) { return Read<std::uint8_t*>(pictures, code.rows) + static_cast<std::size_t>(k) * code.rowSize; };
+    const auto count = [&] { return Read<int>(pictures, code.rowCount); };
+    std::vector<std::pair<int, int>> stay;
+    for (const auto& [w, h] : g_added) {
+        if (w == width && h == height) {
+            stay.emplace_back(w, h);
+            continue;
+        }
+        int k = count() - 1;
+        while (k > 0 && !(Read<int>(row(k)) == w && Read<int>(row(k), 4) == h)) --k;
+        if (k <= 0) continue;
+        // It takes the first of a size, which is to be this one.
+        constexpr int kNone = -1000;
+        Write(row(k), 0, kNone);
+        const int had = count();
+        reinterpret_cast<RowsFn>(base + code.removeRow)(pictures, kNone, h);
+        if (count() != had - 1) throw std::runtime_error("the engine did not take an eye's pictures away");
+        cameraunlock::logging::Line("3d: a set of %d x %d pictures was taken away, and the game has %d now", w, h, count());
+    }
+    g_added = std::move(stay);
 }
 
 std::uint8_t* EyePictures::BackBuffer() const {

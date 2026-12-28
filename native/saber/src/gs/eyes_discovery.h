@@ -45,7 +45,8 @@ struct EyesCode {
     // The engine's pictures: one row of them for each size that views are drawn at.
     unsigned pictures = 0;  // global, a pointer
     unsigned rows = 0, rowCount = 0, row = 0, rowSize = 0;
-    unsigned addRow = 0;  // AddRow(pictures, width, height)
+    unsigned addRow = 0;     // AddRow(pictures, width, height)
+    unsigned removeRow = 0;  // RemoveRow(pictures, width, height): the first of that size after the game's own, and the last one takes its place
 
     // The Direct3D 12 commands being recorded.
     unsigned context = 0;     // global, a pointer

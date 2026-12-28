@@ -31,6 +31,7 @@ struct Faults {
     bool noStep = false;         // no float is what everything moves on by
     bool noGate = false;         // the simulation is never asked about
     bool noSmoothing = false;    // it is never asked whether edges are smoothed the engine's own way
+    bool noRemoving = false;     // no set of pictures is ever taken away
     bool noFlush = false;        // the pictures for an upscaler are transitioned, and no more
     bool twoEnds = false;        // two switches lead past the small pictures
     unsigned shift = 0;          // members that much further on
@@ -92,6 +93,14 @@ struct Fixture {
         Emit({0xff, 0x43, 0x08});                            // inc dword [rbx + 8]
         for (int k = 0; k < 0x80; ++k) Emit({0x90});
         End("add row");
+        Begin("remove row");
+        Emit({0x48, 0x8b, 0x81}), Dword(0x2a90 + f.shift);          // mov rax, [rcx + rows]
+        Emit({0x48, 0x05}), Dword(0x9a4 + f.shift);                 // add rax, size
+        for (int k = 0; k < 0x80; ++k) Emit({0x90});
+        if (!f.noRemoving) Emit({0xff, 0x8f});                      // dec dword [rdi + count]
+        else Emit({0x8b, 0x8f});
+        Dword(0x2a98 + f.shift);
+        End("remove row");
     }
 
     void Commands(const Faults& f) {
@@ -208,8 +217,8 @@ void Finds(unsigned shift) {
     Check(c.timeStep == at("step") && c.stepLight == at("light step") && c.simulates == at("gate"), "what moves on by a frame");
     Check(c.smoothing == at("smoothing") && c.settings == at("settings"), "how edges are smoothed");
     Check(c.pictures == at("pictures") && c.rows == 0x2a90 + shift && c.rowCount == 0x2a98 + shift && c.row == 0x2aa0 + shift && c.rowSize == 0x9a4 + shift &&
-              c.addRow == at("add row"),
-          "the sets of pictures, and what adds one");
+              c.addRow == at("add row") && c.removeRow == at("remove row"),
+          "the sets of pictures, and what adds one and takes one away");
     Check(c.context == at("context") && c.transition == at("transition") && c.commands == at("commands"), "the commands being recorded");
     Check(c.queues == 0x38 && c.queueDepth == 0x40 && c.barriers == 0x24e48 + shift && c.barrierContext == 0x24ed8 + shift, "their queue and barriers");
     Check(c.native == 0x2b8 + shift && c.device == at("device") && c.backBuffers == 0xa3960 + shift && c.backBuffer == 0xa3978 + shift, "and the back buffer");
@@ -235,6 +244,7 @@ int main() {
         Rejects({.noStep = true}, "the time step was not found", "and one with no time step");
         Rejects({.noGate = true}, "the simulation on the graphics card was not found", "and one that never asks whether to simulate");
         Rejects({.noSmoothing = true}, "how edges are smoothed was not found", "and one that never asks how to smooth edges");
+        Rejects({.noRemoving = true}, "the function that takes a size of pictures away was not found", "and one that never takes a set of pictures away");
         Rejects({.noFlush = true}, "the engine's command list was not found", "and one whose commands are not found");
         Rejects({.twoEnds = true}, "where the small pictures begin was not found", "and one where two switches could be the small pictures'");
     });
