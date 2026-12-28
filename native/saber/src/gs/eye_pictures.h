@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+#pragma once
+
+#include <Windows.h>
+#include <d3d12.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <utility>
+
+#include "eyes_discovery.h"
+
+namespace uht::saber::gs::eyes {
+
+template <class T>
+T Read(const void* at, std::size_t offset = 0) {
+    T value;
+    std::memcpy(&value, static_cast<const std::uint8_t*>(at) + offset, sizeof value);
+    return value;
+}
+template <class T>
+void Write(void* at, std::size_t offset, const T& value) {
+    std::memcpy(static_cast<std::uint8_t*>(at) + offset, &value, sizeof value);
+}
+
+// The engine's own set of pictures for views of a size: which one is the `which`th of that size past the first set, which is
+// the game's. One that is missing is added by the engine. Throws where it adds none.
+int RowFor(const EyesCode& code, std::uintptr_t base, int width, int height, int which);
+
+// Copies what the engine draws, among its own Direct3D 12 commands. Throws std::runtime_error for what cannot be copied.
+class EyePictures {
+public:
+    EyePictures(const EyesCode& code, std::uintptr_t base) : code_(code), base_(base) {}
+
+    // The thread that draws. `eye` 0 is the left one. Answers whether both are of one size and have come since the last left.
+    bool Take(std::uint8_t* picture, int eye);
+    // The back buffer with nothing on it.
+    void Wipe();
+    std::uint8_t* BackBuffer() const;
+    ID3D12Resource* Resource(const std::uint8_t* picture) const { return Read<ID3D12Resource*>(picture, code_.native); }
+
+    // The thread that presents, once for each Present: both eyes next to each other, in the COMMON state.
+    Microsoft::WRL::ComPtr<ID3D12Resource> Presenting();
+
+private:
+    // The commands being recorded, with `picture` in `state`.
+    ID3D12GraphicsCommandList* Record(std::uint8_t* picture, D3D12_RESOURCE_STATES state) const;
+
+    const EyesCode code_;
+    const std::uintptr_t base_;
+    int took_ = 0;  // a bit for each eye
+    std::mutex lock_;
+    Microsoft::WRL::ComPtr<ID3D12Device> device_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> eyes_;
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> targets_;
+    // What the graphics card may still be reading, and the Present it is let go of at.
+    std::deque<std::pair<Microsoft::WRL::ComPtr<ID3D12Resource>, std::uint64_t>> spent_;
+    std::uint64_t presents_ = 0;
+};
+
+}  // namespace uht::saber::gs::eyes

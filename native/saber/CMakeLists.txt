@@ -49,6 +49,8 @@ add_library(UniversalHeadTracking.Saber SHARED
     src/combine/camera_hook.cpp
     src/combine/dialog_gate.cpp
     src/combine/eyes.cpp
+    src/gs/eyes.cpp
+    src/gs/eye_pictures.cpp
     src/combine/eyes_size.cpp
     src/combine/mirror/mirror_renderer.cpp
     src/combine/mirror/preserving_thunk.cpp
@@ -85,7 +87,7 @@ add_executable(saber_scan tools/saber_scan.cpp)
 target_link_libraries(saber_scan PRIVATE uht_saber_discovery)
 
 enable_testing()
-foreach(suite runtime_discovery combine_discovery d3d9_discovery basis profile mirror_discovery mirror_glass mirror_math wwise look_at eyes_discovery eyes_math)
+foreach(suite runtime_discovery combine_discovery d3d9_discovery basis profile mirror_discovery mirror_glass mirror_math wwise look_at eyes_discovery eyes_math gs_eyes_discovery)
     add_executable(uht_saber_${suite}_tests tests/${suite}_tests.cpp)
     target_include_directories(uht_saber_${suite}_tests PRIVATE tests)
     target_link_libraries(uht_saber_${suite}_tests PRIVATE uht_saber_discovery)
@@ -95,6 +97,10 @@ add_executable(uht_saber_eyes_size_tests tests/eyes_size_tests.cpp src/combine/e
 target_include_directories(uht_saber_eyes_size_tests PRIVATE tests src)
 target_link_libraries(uht_saber_eyes_size_tests PRIVATE uht_saber_discovery uht_common cameraunlock_hooks minhook d3d11 dxgi)
 add_test(NAME saber_eyes_size COMMAND uht_saber_eyes_size_tests)
+add_executable(uht_saber_gs_eye_pictures_tests tests/gs_eye_pictures_tests.cpp src/gs/eye_pictures.cpp)
+target_include_directories(uht_saber_gs_eye_pictures_tests PRIVATE tests src)
+target_link_libraries(uht_saber_gs_eye_pictures_tests PRIVATE uht_saber_discovery uht_common uht_common_stereo cameraunlock d3d12 dxgi)
+add_test(NAME saber_gs_eye_pictures COMMAND uht_saber_gs_eye_pictures_tests)
 target_compile_definitions(uht_saber_profile_tests PRIVATE UHT_SABER_PROFILES="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 uht_prerelease_profiles(uht_saber_profile_tests)
 if(UHT_DEV_INPUT)

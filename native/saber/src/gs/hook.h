@@ -4,7 +4,9 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
+#include "basis.h"
 #include "discovery.h"
 #include "profile.h"
 #include "trackers.h"
@@ -18,5 +20,15 @@ namespace uht::saber::gs {
 // Hooks SetTransform and the Wwise state setter. Throws naming what failed.
 void Install(const DiscoveryResult& found, std::uintptr_t moduleBase, const profile::Profile& profile,
              view::Trackers& trackers);
+
+// The player's camera as the game last had it, while the game drives it and no gate is closed. Any thread.
+struct Live {
+    basis::Basis clean{};
+};
+std::optional<Live> LiveView();
+
+// Puts a camera object, or a copy of one, at `at` as the engine does, which works out the rest from its lens. It is not
+// taken for the game's own doing.
+void Place(void* camera, const basis::Basis& at);
 
 }  // namespace uht::saber::gs

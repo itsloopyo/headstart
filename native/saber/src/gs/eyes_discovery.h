@@ -49,7 +49,7 @@ struct EyesCode {
     unsigned commands = 0;    // Commands(context, queue)
     unsigned queues = 0, queueDepth = 0;  // in the context: the queues in use, a stack
     unsigned barriers = 0;                // in the context: those not yet recorded, for each queue
-    unsigned barrierQueue = 0;            // in the context: the queue they are recorded on
+    unsigned barrierContext = 0;          // in the context: the one whose commands they go with
     unsigned native = 0;                  // in a picture: its ID3D12Resource
     unsigned device = 0;                  // global, a pointer
     unsigned backBuffers = 0, backBuffer = 0;  // in the device: pictures, and which of them is drawn on

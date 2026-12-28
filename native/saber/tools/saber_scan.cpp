@@ -138,8 +138,8 @@ int main(int argc, char** argv) {
     std::printf("frame 0x%X, views +0x%X, count +0x%X, each 0x%X bytes\n", e.frame, e.views, e.viewCount, e.viewSize);
     std::printf("pictures 0x%X, rows +0x%X, count +0x%X, in use +0x%X, each 0x%X bytes, add 0x%X\n", e.pictures, e.rows, e.rowCount, e.row,
                 e.rowSize, e.addRow);
-    std::printf("context 0x%X, transition 0x%X, commands 0x%X, queues +0x%X depth +0x%X, barriers +0x%X on +0x%X\n", e.context, e.transition,
-                e.commands, e.queues, e.queueDepth, e.barriers, e.barrierQueue);
+    std::printf("context 0x%X, transition 0x%X, commands 0x%X, queues +0x%X depth +0x%X, barriers +0x%X with +0x%X\n", e.context, e.transition,
+                e.commands, e.queues, e.queueDepth, e.barriers, e.barrierContext);
     std::printf("build frame 0x%X, kept +0x%X to +0x%X, camera callbacks 0x%X, small pictures at 0x%X, none at 0x%X\n", e.buildFrame, e.kept,
                 e.hasKept, e.cameraCallbacks, e.smallPictures, e.noSmallPictures);
     std::printf("simulates 0x%X, resource +0x%X, device 0x%X, back buffers +0x%X, which +0x%X\n", e.simulates, e.native, e.device, e.backBuffers,

@@ -298,7 +298,7 @@ void FindCommands(const Image& image, EyesCode& out) {
     out.barriers = Only(barriers, "the engine's pending barriers");
     out.queues = Only(queues, "the engine's queues in use");
     out.queueDepth = Only(depths, "the depth of the engine's queues");
-    out.barrierQueue = out.barriers + Only(on, "the queue that barriers go on");
+    out.barrierContext = out.barriers + Only(on, "the context that barriers go with");
 
     // lea rcx, [picture + state] and a call of what then looks for the resource at [rcx + 0x..]
     std::set<unsigned> natives;

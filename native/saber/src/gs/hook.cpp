@@ -18,6 +18,7 @@
 
 #include "basis.h"
 #include "camera_contract.h"
+#include "eyes.h"
 #include "game_memory.h"
 #include "hooking.h"
 #include "pose_applier.h"
@@ -48,6 +49,9 @@ SetTransformFn g_setTransform = nullptr;
 SetStateFn g_setState = nullptr;
 std::atomic<std::uint32_t> g_menuState{0};
 std::atomic<bool> g_menuStateKnown{false};
+std::mutex g_cleanLock;
+std::optional<basis::Basis> g_clean;
+ULONGLONG g_cleanAt = 0;
 
 int __fastcall SetStateDetour(std::uint32_t group, std::uint32_t state) {
     if (group == g.menuGroup) {
@@ -115,6 +119,11 @@ void __fastcall SetTransformDetour(void* camera, const float* position, const fl
     for (int k = 0; k < 3; ++k) {
         clean.right[k] = right[k], clean.up[k] = up[k], clean.forward[k] = forward[k], clean.eye[k] = position[k];
     }
+    {
+        const std::lock_guard<std::mutex> hold(g_cleanLock);
+        g_clean = clean, g_cleanAt = GetTickCount64();
+    }
+    if (const std::optional<basis::Basis> head = eyes::HeadFrom(clean)) return Place(camera, *head);
     basis::Neutral n = basis::ToNeutral(clean);
     g.applier->Compute(reinterpret_cast<std::uintptr_t>(camera), n.location, n.rotation, *fov,
                        HeldBy, {});
@@ -123,6 +132,17 @@ void __fastcall SetTransformDetour(void* camera, const float* position, const fl
 }
 
 }  // namespace
+
+std::optional<Live> LiveView() {
+    // The camera system sets the camera in every frame that has one.
+    constexpr ULONGLONG kStaleMs = 500;
+    if (!HeldBy().empty()) return std::nullopt;
+    const std::lock_guard<std::mutex> hold(g_cleanLock);
+    if (!g_clean || GetTickCount64() - g_cleanAt > kStaleMs) return std::nullopt;
+    return Live{*g_clean};
+}
+
+void Place(void* camera, const basis::Basis& at) { g_setTransform(camera, at.eye, at.up, at.right, at.forward); }
 
 void Install(const DiscoveryResult& found, std::uintptr_t moduleBase, const profile::Profile& profile,
              view::Trackers& trackers) {

@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// Finding what RoadCraft's engine draws its views with, on a small x64 image built here.
+
+#include "gs/eyes_discovery.h"
+
+#include "test_support.h"
+
+#include <cstdint>
+#include <cstring>
+#include <initializer_list>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace uht::saber;
+using saber_test::Check;
+
+namespace {
+
+constexpr unsigned kSize = 0x9000, kRead = 0x5000, kData = 0x6000, kFunctions = 0x8000, kUnwind = 0x5f00;
+constexpr std::uint64_t kBase = 0x140000000;
+
+struct Faults {
+    bool twoDrawers = false;     // two functions draw views
+    bool otherCount = false;     // the drawn frame is not the list that was made
+    bool noPlayersView = false;  // no view has the player's flags
+    bool noRow = false;          // nothing picks a set of pictures by its size
+    bool noStep = false;         // no float is what everything moves on by
+    bool noGate = false;         // the simulation is never asked about
+    bool noFlush = false;        // the pictures for an upscaler are transitioned, and no more
+    bool twoEnds = false;        // two switches lead past the small pictures
+    unsigned shift = 0;          // members that much further on
+};
+
+struct Fixture {
+    std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(kSize);
+    std::map<std::string, unsigned> labels;
+    std::vector<std::pair<unsigned, std::pair<unsigned, std::string>>> fixups;  // where, and from where to what
+    std::vector<std::pair<unsigned, unsigned>> functions;
+    unsigned at = 0x1000, data = kData, strings = kRead;
+
+    template <class T>
+    void Put(unsigned where, T v) { std::memcpy(bytes.data() + where, &v, sizeof v); }
+    void Emit(std::initializer_list<int> code) {
+        for (const int b : code) bytes[at++] = static_cast<std::uint8_t>(b);
+    }
+    void Dword(unsigned v) { Put(at, v), at += 4; }
+    void To(const std::string& label, unsigned after = 0) { fixups.push_back({at, {at + 4 + after, label}}), at += 4; }
+    void Call(const std::string& label) { Emit({0xe8}), To(label); }
+    void Label(const std::string& name) { labels[name] = at; }
+    void Begin(const std::string& name) { at = (at + 15) & ~15u, Label(name); }
+    void End(const std::string& name) { Emit({0xc3}), functions.emplace_back(labels.at(name), at); }
+    void Global(const std::string& name) { labels[name] = data, data += 8; }
+    void String(const std::string& name, const char* text) {
+        labels[name] = strings;
+        std::memcpy(bytes.data() + strings, text, std::strlen(text) + 1), strings += static_cast<unsigned>(std::strlen(text)) + 9;
+    }
+    void Nothing(const std::string& name) { Begin(name), Emit({0x33, 0xc0}), End(name); }
+
+    void Leaves(const Faults& f) {
+        // Picks a row: no unwind entry.
+        Begin("pick");
+        Emit({0x44, 0x8b, 0x91}), Dword(f.noRow ? 0x40 : 0x2a98 + f.shift);  // mov r10d, [rcx + count]
+        Emit({0x48, 0x8b, 0x81}), Dword(0x2a90 + f.shift);                   // mov rax, [rcx + rows]
+        Emit({0x39, 0x10, 0x48, 0x05}), Dword(0x9a4 + f.shift);              // cmp [rax], edx; add rax, size
+        if (!f.noRow) Emit({0xc7, 0x81}), Dword(0x2aa0 + f.shift), Dword(~0u);  // mov dword [rcx + row], -1
+        Emit({0xc3});
+        Begin("gate");
+        Emit({0x8b, 0x05}), To("simulation");
+        Emit({0x0f, 0xba, 0xe0, f.noGate ? 12 : 13, 0x72, 0x03, 0x32, 0xc0, 0xc3, 0xb0, 0x01, 0xc3});  // bt eax, 13; jb; xor al, al; ret; mov al, 1; ret
+        Begin("state");
+        Emit({0x48, 0x83, 0xb9}), Dword(0x1e0 + f.shift), Emit({0x00, 0x75, 0x03, 0x32, 0xc0, 0xc3, 0xc3});  // cmp qword [rcx + X], 0; jne; xor al, al; ret; ret
+        Begin("back buffer");
+        Emit({0x48, 0x8b, 0x0d}), To("device");
+        Emit({0x48, 0x63, 0x81}), Dword(0xa3978 + f.shift), Emit({0x48, 0x8b, 0x84, 0xc1}), Dword(0xa3960 + f.shift), Emit({0xc3});
+    }
+
+    void AddRow(const Faults& f) {
+        Begin("add row");
+        Emit({0x48, 0x8d, 0x99}), Dword(0x2a90 + f.shift);   // lea rbx, [rcx + rows]
+        Emit({0x83, 0xb9}), Dword(0x2a98 + f.shift), Emit({0x00});  // cmp dword [rcx + count], 0
+        Emit({0x44, 0x39, 0x40, 0x04});                      // cmp [rax + 4], r8d
+        Emit({0x48, 0x05}), Dword(0x9a4 + f.shift);          // add rax, size
+        Emit({0xff, 0x43, 0x08});                            // inc dword [rbx + 8]
+        for (int k = 0; k < 0x80; ++k) Emit({0x90});
+        End("add row");
+    }
+
+    void Commands(const Faults& f) {
+        Nothing("commands");
+        Begin("transition");
+        Emit({0x48, 0x8b, 0xd9});                                      // mov rbx, rcx
+        Emit({0x48, 0x8d, 0x8b}), Dword(0xd8), Call("state");  // lea rcx, [rbx + state]
+        End("transition");
+        Begin("hand over");
+        for (const int state : {0xe0, 0xc0, 0xe0, 0xc0, 0xc0}) Emit({0x41, 0xb8}), Dword(state), Call("transition");  // mov r8d, state
+        if (!f.noFlush) {
+            Emit({0x48, 0x63, 0x4b, 0x40});                                     // movsxd rcx, dword [rbx + depth]
+            Emit({0x4c, 0x8d, 0x83}), Dword(0x24e48 + f.shift);                 // lea r8, [rbx + barriers]
+            Emit({0x48, 0x8b, 0x43, 0x38, 0x48, 0x63, 0x54, 0x88, 0xfc});       // mov rax, [rbx + queues]; movsxd rdx, [rax + rcx * 4 - 4]
+            Emit({0x49, 0x8b, 0x88}), Dword(0x90), Call("commands");            // mov rcx, [r8 + 0x90]
+            Emit({0x83, 0x78, 0x08, 0x02});                                     // cmp dword [rax + 8], 2
+        }
+        End("hand over");
+    }
+
+    void DrawView(const Faults& f, const std::string& name) {
+        Begin(name);
+        Emit({0x48, 0x8d, 0x05}), To("format");  // lea rax, [format]
+        const auto step = [&](int modrm) { Emit({0xf3, 0x0f, 0x10, modrm}), To("step"); };  // movss xmm, [step]
+        for (int k = 0; k < (f.noStep ? 2 : 9); ++k) step(0x05);
+        Emit({0xf3, 0x0f, 0x10, 0x0d}), To("other float");
+        Emit({0x48, 0x8b, 0x0d}), To("light"), step(0x1d), Call("light step");  // mov rcx, [light]; movss xmm3, [step]
+        Call("gate");
+        Emit({0x48, 0x8b, 0x3d}), To("context"), Emit({0x48, 0x63, 0x4f, 0x40});  // mov rdi, [context]; movsxd rcx, dword [rdi + depth]
+        Emit({0x48, 0xc1, 0xe9, 0x0e, 0xf6, 0xc1, 0x01});                          // shr rcx, 14; test cl, 1
+        Call("name"), Emit({0x41, 0xb0, 0x01}), Call("to screen");                 // mov r8b, 1
+        End(name);
+    }
+
+    void DrawScene(const Faults& f) {
+        Begin("draw scene");
+        Emit({0x48, 0x8b, 0x0d}), To("pictures"), Call("pick");
+        Emit({0x33, 0xf6, 0x48, 0x8b, 0x0d}), To("frame");                                  // xor esi, esi; mov rcx, [frame]
+        Emit({0x39, 0xb1}), Dword(0x2ad78 + f.shift + (f.otherCount ? 8 : 0));              // cmp [rcx + count], esi
+        Emit({0x48, 0x8b, 0x84, 0x0e}), Dword(0x178);                                       // mov rax, [rsi + rcx + views]
+        Emit({0x48, 0xa9}), Dword(0x50000044);                                              // test rax, flags
+        Call("draw view");
+        Emit({0x48, 0x81, 0xc6}), Dword(0xab0 + f.shift);                                   // add rsi, size
+        End("draw scene");
+    }
+
+    void MakeView(const Faults& f) {
+        Begin("make view");
+        Emit({0x48, 0x8d, 0x05}), To("full");
+        Emit({0x83, 0xb9}), Dword(0x2ac08 + f.shift), Emit({0x40});  // cmp dword [rcx + count], 64
+        End("make view");
+        Begin("small picture");
+        Emit({0x48, 0x8d, 0x05}), To("full");
+        Emit({0x41, 0xb8}), Dword(0x43), Call("make view");
+        End("small picture");
+        Begin("build");
+        Emit({0x8b, 0x05}), To("callbacks"), Emit({0x8b, 0xf0, 0x85, 0xc0, 0x7e, 0x02, 0x33, 0xc0});  // mov eax, [callbacks]; mov esi, eax; test eax, eax; jle
+        Emit({0x41, 0xb8}), Dword(f.noPlayersView ? 0x3f7c003 : 0x3f7c013), Call("make view");
+        Label("made");
+        Emit({0x45, 0x38, 0xa7}), Dword(0x654 + f.shift);  // cmp [r15 + hasKept], r12b
+        Emit({0x74, 0x08});                                // je
+        Emit({0x41, 0x0f, 0x10, 0x87}), Dword(0x408 + f.shift);  // movups xmm0, [r15 + kept]
+        for (int k = 0; k < (f.twoEnds ? 2 : 1); ++k) {
+            if (!k) Label("small");
+            Emit({0x44, 0x38, 0x25}), To("switch"), Emit({0x0f, 0x85}), To("none");  // cmp [switch], r12b; jne
+        }
+        Emit({0x48, 0x8b, 0x05}), To("other float");
+        Label("none");
+        End("build");
+    }
+
+    explicit Fixture(const Faults& f) {
+        Put<std::uint16_t>(0, 0x5a4d), Put<unsigned>(0x3c, 0x80), Put<unsigned>(0x80, 0x4550), Put<std::uint16_t>(0x84, 0x8664);
+        Put<std::uint16_t>(0x86, 4), Put<std::uint16_t>(0x94, 240), Put<std::uint16_t>(0x98, 0x20b), Put<unsigned>(0x98 + 56, kSize);
+        const struct {
+            const char* name;
+            unsigned begin, size, flags;
+        } sections[] = {{".text", 0x1000, 0x4000, 0x60000020}, {".rdata", kRead, 0x1000, 0x40000040}, {".data", kData, 0x2000, 0xc0000040},
+                        {".pdata", kFunctions, 0x1000, 0x40000040}};
+        unsigned header = 0x98 + 240;
+        for (const auto& s : sections) {
+            std::memcpy(bytes.data() + header, s.name, std::strlen(s.name));
+            Put(header + 8, s.size), Put(header + 12, s.begin), Put(header + 36, s.flags), header += 40;
+        }
+        bytes[kUnwind] = 1;
+        String("format", "Render View: Cam%d | %s | %dx%d");
+        String("full", "PIP camera cannot be created, because camList is full");
+        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch"}) Global(name);
+        Leaves(f);
+        for (const char* name : {"light step", "name", "to screen"}) Nothing(name);
+        AddRow(f), Commands(f);
+        DrawView(f, "draw view");
+        if (f.twoDrawers) DrawView(f, "draw view too");
+        DrawScene(f), MakeView(f);
+        for (const auto& [where, target] : fixups) Put(where, labels.at(target.second) - target.first);
+        unsigned record = kFunctions;
+        for (const auto& [begin, end] : functions) Put(record, begin), Put(record + 4, end), Put(record + 8, kUnwind), record += 12;
+        Put<unsigned>(0x98 + 136, kFunctions), Put<unsigned>(0x98 + 140, record - kFunctions);
+    }
+    x64::ImageView View() const { return {bytes.data(), bytes.size(), kBase}; }
+};
+
+void Finds(unsigned shift) {
+    const Fixture f({.shift = shift});
+    const auto at = [&](const char* name) { return f.labels.at(name); };
+    gs::EyesCode c;
+    if (!Check(gs::DiscoverEyes(f.View(), c), "everything is found")) return void(std::printf("  %s\n", c.error.c_str()));
+    Check(c.makeView == at("make view") && c.buildFrame == at("build") && c.playerViewReturn == at("made") && c.playerViewFlags == 0x3f7c013,
+          "the call that makes the player's view, and not the one for a small picture");
+    Check(c.listCount == 0x2ac08 + shift && c.kept == 0x408 + shift && c.hasKept == 0x654 + shift, "the list, and what is kept of the last frame's");
+    Check(c.cameraCallbacks == at("callbacks") && c.smallPictures == at("small") && c.noSmallPictures == at("none"), "where the small pictures are left out");
+    Check(c.drawView == at("draw view") && c.drawScene == at("draw scene") && c.toScreen == at("to screen"), "what draws a view and puts it on the screen");
+    Check(c.frame == at("frame") && c.views == 0x178 && c.viewCount == 0x2ad78 + shift && c.viewSize == 0xab0 + shift, "the frame's views");
+    Check(c.timeStep == at("step") && c.stepLight == at("light step") && c.simulates == at("gate"), "what moves on by a frame");
+    Check(c.pictures == at("pictures") && c.rows == 0x2a90 + shift && c.rowCount == 0x2a98 + shift && c.row == 0x2aa0 + shift && c.rowSize == 0x9a4 + shift &&
+              c.addRow == at("add row"),
+          "the sets of pictures, and what adds one");
+    Check(c.context == at("context") && c.transition == at("transition") && c.commands == at("commands"), "the commands being recorded");
+    Check(c.queues == 0x38 && c.queueDepth == 0x40 && c.barriers == 0x24e48 + shift && c.barrierContext == 0x24ed8 + shift, "their queue and barriers");
+    Check(c.native == 0x2b8 + shift && c.device == at("device") && c.backBuffers == 0xa3960 + shift && c.backBuffer == 0xa3978 + shift, "and the back buffer");
+}
+
+void Rejects(const Faults& faults, const char* why, const char* what) {
+    const Fixture f(faults);
+    gs::EyesCode c;
+    const bool found = gs::DiscoverEyes(f.View(), c);
+    if (!Check(!found && c.error == why && !c.drawView, what)) std::printf("  %s\n", c.error.c_str());
+}
+
+}  // namespace
+
+int main() {
+    saber_test::Run("found", [] { Finds(0); });
+    saber_test::Run("found with other members", [] { Finds(0x48); });
+    saber_test::Run("refused", [] {
+        Rejects({.twoDrawers = true}, "the function that draws a view is ambiguous", "two functions that draw views are refused");
+        Rejects({.otherCount = true}, "the frame's views are not the list that the game made", "so is a frame that is not the list");
+        Rejects({.noPlayersView = true}, "the call that makes the player's view was not found", "and a game that makes no view for the player");
+        Rejects({.noRow = true}, "the function that picks a size of pictures was not found", "and one with no sets of pictures");
+        Rejects({.noStep = true}, "the time step was not found", "and one with no time step");
+        Rejects({.noGate = true}, "the simulation on the graphics card was not found", "and one that never asks whether to simulate");
+        Rejects({.noFlush = true}, "the engine's command list was not found", "and one whose commands are not found");
+        Rejects({.twoEnds = true}, "where the small pictures begin was not found", "and one where two switches could be the small pictures'");
+    });
+    return saber_test::Summary("gs_eyes_discovery");
+}

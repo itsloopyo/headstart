@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// Taking both eyes out of an engine's own Direct3D 12 commands, on Windows' software renderer, with a stand-in for the parts
+// of RoadCraft's that it goes through.
+
+#include "gs/eye_pictures.h"
+
+#include "../../common/tests/gpu12.h"
+#include "test_support.h"
+
+#include <cstdint>
+#include <vector>
+
+using namespace uht::saber;
+using namespace uht::test;
+using saber_test::Check;
+
+namespace {
+
+constexpr Px kNothing{0, 0, 0, 0}, kRed{255, 0, 0, 255}, kGreen{0, 255, 0, 255}, kBlue{0, 0, 255, 255};
+
+struct Picture {
+    std::uint8_t other[0x40];
+    ID3D12Resource* resource;
+    D3D12_RESOURCE_STATES state;
+};
+struct Held {
+    std::uint8_t other[8];
+    int use, recorded;
+    std::uint8_t more[0x10];
+    ID3D12GraphicsCommandList* lists[2];
+};
+static_assert(offsetof(Held, lists) == 0x20);
+struct Context {
+    int* queues;
+    int depth;
+    const D3D12_RESOURCE_BARRIER* pending;
+    int count;
+    Context* own;
+    std::vector<D3D12_RESOURCE_BARRIER> barriers;
+    Held held;
+};
+struct Device {
+    Picture* backBuffers[3];
+    int which;
+};
+struct Row {
+    int width, height, tag;
+};
+struct Pictures {
+    Row* rows;
+    int count, row;
+    std::vector<Row> all;
+};
+
+Context g_context;
+Context* g_contextAt = &g_context;
+Device g_device;
+Device* g_deviceAt = &g_device;
+Pictures g_pictures;
+Pictures* g_picturesAt = &g_pictures;
+bool g_addsNone = false;
+
+void __fastcall Transition(std::uint8_t* at, void* context, unsigned state, int, int, int, bool, bool) {
+    auto& p = *reinterpret_cast<Picture*>(at);
+    auto& c = *static_cast<Context*>(context);
+    if (p.state == static_cast<D3D12_RESOURCE_STATES>(state)) return;
+    if (!c.count) c.barriers.clear();
+    D3D12_RESOURCE_BARRIER b{};
+    b.Transition = {p.resource, 0, p.state, static_cast<D3D12_RESOURCE_STATES>(state)};
+    c.barriers.push_back(b);
+    c.pending = c.barriers.data(), c.count = static_cast<int>(c.barriers.size());
+    p.state = b.Transition.StateAfter;
+}
+std::uint8_t* __fastcall Commands(void* context, int) { return reinterpret_cast<std::uint8_t*>(&static_cast<Context*>(context)->held); }
+void __fastcall AddRow(std::uint8_t* pictures, int width, int height) {
+    auto& p = *reinterpret_cast<Pictures*>(pictures);
+    if (g_addsNone) return;
+    for (int k = 0; k < p.count; ++k)
+        if (p.rows[k].width == width && p.rows[k].height == height) return;
+    p.all.push_back({width, height, 0});
+    p.rows = p.all.data(), ++p.count;
+}
+
+std::uintptr_t Base() { return reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)); }
+template <class T>
+unsigned Rva(T* of) { return static_cast<unsigned>(reinterpret_cast<std::uintptr_t>(of) - Base()); }
+
+gs::EyesCode Found() {
+    gs::EyesCode c;
+    c.context = Rva(&g_contextAt), c.transition = Rva(&Transition), c.commands = Rva(&Commands);
+    c.queues = offsetof(Context, queues), c.queueDepth = offsetof(Context, depth);
+    c.barriers = offsetof(Context, pending), c.barrierContext = offsetof(Context, own);
+    c.native = offsetof(Picture, resource), c.device = Rva(&g_deviceAt), c.backBuffers = 0, c.backBuffer = offsetof(Device, which);
+    c.pictures = Rva(&g_picturesAt), c.rows = 0, c.rowCount = offsetof(Pictures, count), c.row = offsetof(Pictures, row);
+    c.rowSize = sizeof(Row), c.addRow = Rva(&AddRow);
+    return c;
+}
+
+struct Engine {
+    Gpu12 gpu;
+    int queues[2] = {1, 0};
+
+    Engine() {
+        g_context = {};
+        g_context.queues = queues, g_context.depth = 2, g_context.own = &g_context;
+    }
+    // A list of the engine's, which has either of two that it records on.
+    template <class F>
+    void Frame(int use, const F& draw) {
+        gpu.Run([&](ID3D12GraphicsCommandList* list) {
+            g_context.held.use = use, g_context.held.lists[use == 2 ? 1 : 0] = list, g_context.held.lists[use == 2 ? 0 : 1] = nullptr;
+            draw();
+            if (g_context.count) list->ResourceBarrier(static_cast<UINT>(g_context.count), g_context.pending);
+            g_context.count = 0, g_context.barriers.clear();
+        });
+    }
+    Picture Make(int w, int h, Px colour, D3D12_RESOURCE_STATES state) {
+        const Image i(w, h, colour);
+        Picture p{};
+        made.push_back(gpu.Texture(i, state));
+        p.resource = made.back().Get(), p.state = state;
+        return p;
+    }
+    bool All(ID3D12Resource* of, D3D12_RESOURCE_STATES state, int from, int to, Px colour) {
+        const Image i = gpu.Read(of, state);
+        for (int y = 0; y < i.h; ++y)
+            for (int x = from; x < to; ++x)
+                if (i.px[static_cast<std::size_t>(y * i.w + x)] != Image::Bytes(colour)) return false;
+        return true;
+    }
+    bool Quiet() { return gpu.Complaints() == 0; }
+    std::vector<ComPtr<ID3D12Resource>> made;
+};
+std::uint8_t* At(Picture& p) { return reinterpret_cast<std::uint8_t*>(&p); }
+
+void Takes(int use) {
+    Engine e;
+    gs::eyes::EyePictures pictures(Found(), Base());
+    Picture left = e.Make(16, 8, kRed, D3D12_RESOURCE_STATE_RENDER_TARGET), right = e.Make(16, 8, kGreen, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    Picture screen = e.Make(32, 8, kBlue, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    g_device = {{nullptr, &screen, nullptr}, 1};
+    bool half = true, whole = false;
+    e.Frame(use, [&] {
+        half = pictures.Take(At(left), 0);
+        whole = pictures.Take(At(right), 1);
+        pictures.Wipe();
+    });
+    Check(!half && whole, "a frame is whole once both eyes have come");
+    Check(g_context.held.recorded == 2, "the engine is told that its list was used");
+    const ComPtr<ID3D12Resource> eyes = pictures.Presenting();
+    Check(eyes && eyes->GetDesc().Width == 32 && eyes->GetDesc().Height == 8, "they are handed over next to each other");
+    Check(e.All(eyes.Get(), D3D12_RESOURCE_STATE_COMMON, 0, 16, kRed) && e.All(eyes.Get(), D3D12_RESOURCE_STATE_COMMON, 16, 32, kGreen), "the left one on the left");
+    Check(screen.state == D3D12_RESOURCE_STATE_RENDER_TARGET && e.All(screen.resource, screen.state, 0, 32, kNothing), "the HUD starts on nothing");
+    Check(e.Quiet(), "and Direct3D has nothing against any of it");
+}
+
+void AnotherSize() {
+    Engine e;
+    gs::eyes::EyePictures pictures(Found(), Base());
+    Picture little = e.Make(16, 8, kRed, D3D12_RESOURCE_STATE_COMMON), big = e.Make(24, 8, kGreen, D3D12_RESOURCE_STATE_COMMON);
+    bool torn = true, whole = false;
+    e.Frame(0, [&] { pictures.Take(At(little), 0), torn = pictures.Take(At(big), 1); });
+    Check(!torn, "two eyes of different sizes are no frame");
+    ID3D12Resource* const before = pictures.Presenting().Get();
+    e.Frame(0, [&] { pictures.Take(At(big), 0), whole = pictures.Take(At(big), 1); });
+    Check(whole && pictures.Presenting().Get() != before && e.All(pictures.Presenting().Get(), D3D12_RESOURCE_STATE_COMMON, 0, 48, kGreen), "the next is of the new size");
+    e.Frame(0, [&] { whole = pictures.Take(At(big), 1); });
+    e.Frame(0, [&] { whole = pictures.Take(At(big), 0); });
+    Check(!whole, "a left eye begins a frame, whatever came before");
+    Check(e.Quiet(), "and Direct3D has nothing against any of it");
+}
+
+void OtherQueue() {
+    Engine e;
+    e.queues[1] = 1;
+    gs::eyes::EyePictures pictures(Found(), Base());
+    Picture p = e.Make(16, 8, kRed, D3D12_RESOURCE_STATE_COMMON);
+    bool refused = false;
+    e.Frame(0, [&] {
+        try {
+            pictures.Take(At(p), 0);
+        } catch (const std::exception&) {
+            refused = true;
+        }
+    });
+    Check(refused, "what is recorded for the compute queue is refused");
+}
+
+void Rows() {
+    const gs::EyesCode c = Found();
+    g_pictures.all = {{1920, 1080, 1}, {480, 240, 2}};
+    g_pictures.rows = g_pictures.all.data(), g_pictures.count = 2;
+    Check(gs::eyes::RowFor(c, Base(), 1920, 1080, 0) == 2, "the other eye has a set of the game's own size");
+    Check(g_pictures.rows[0].width == 1920 && g_pictures.rows[0].tag == 1, "and the game keeps its own");
+    Check(gs::eyes::RowFor(c, Base(), 1920, 1080, 0) == 2 && g_pictures.count == 3, "it is made once");
+    Check(gs::eyes::RowFor(c, Base(), 2000, 2040, 1) == 4 && gs::eyes::RowFor(c, Base(), 2000, 2040, 0) == 3 && g_pictures.count == 5, "each eye has one of a headset's size");
+    g_pictures.rows[1] = g_pictures.rows[4], --g_pictures.count, g_pictures.all.pop_back();
+    Check(gs::eyes::RowFor(c, Base(), 2000, 2040, 0) == 1 && gs::eyes::RowFor(c, Base(), 2000, 2040, 1) == 3, "they are found where the engine moves them to");
+    g_addsNone = true;
+    bool refused = false;
+    try {
+        gs::eyes::RowFor(c, Base(), 800, 600, 0);
+    } catch (const std::exception&) {
+        refused = true;
+    }
+    g_addsNone = false;
+    Check(refused, "an engine that adds none is refused");
+}
+
+}  // namespace
+
+int main() {
+    saber_test::Run("taken", [] { Takes(0); });
+    saber_test::Run("taken on the other list", [] { Takes(2); });
+    saber_test::Run("another size", AnotherSize);
+    saber_test::Run("another queue", OtherQueue);
+    saber_test::Run("sets of pictures", Rows);
+    return saber_test::Summary("gs_eye_pictures");
+}

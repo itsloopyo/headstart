@@ -25,6 +25,7 @@
 #include "feature_log.h"
 #include "game_memory.h"
 #include "gs/discovery.h"
+#include "gs/eyes.h"
 #include "gs/hook.h"
 #include "hotkeys.h"
 #include "paths.h"
@@ -150,7 +151,7 @@ void StartCombine(x64::ImageView image, const std::wstring& stereoSettings, std:
 }
 
 // RoadCraft.
-void StartGs(x64::ImageView image, std::chrono::steady_clock::time_point started, const profile::Profile& gameProfile,
+void StartGs(x64::ImageView image, const std::wstring& stereoSettings, std::chrono::steady_clock::time_point started, const profile::Profile& gameProfile,
              view::Trackers& trackers) {
     if (gameProfile.mirrors) throw std::runtime_error("[mirrors] is drawn in the combine engine only, and this game runs on gs");
     gs::DiscoveryResult found;
@@ -163,6 +164,13 @@ void StartGs(x64::ImageView image, std::chrono::steady_clock::time_point started
               o.camera_vertical_fov, found.camera_aspect);
     log::Line("  loading screen global RVA 0x%x", o.loading_screen_global_rva);
     gs::Install(found, static_cast<std::uintptr_t>(image.base), gameProfile, trackers);
+    if (gs::EyesCode code; gs::DiscoverEyes(image, code)) {
+        log::Line("3d: views are made by RVA 0x%x, drawn by 0x%x and put on the screen by 0x%x", code.makeView, code.drawView, code.toScreen);
+        gs::eyes::Install(found, code, static_cast<std::uintptr_t>(image.base), stereoSettings);
+        feature::On("stereo");
+    } else {
+        feature::Off("stereo", code.error);
+    }
     feature::Off("mirrors", "the Saber backend draws mirrors only in the combine engine on Direct3D 9");
 }
 
@@ -189,7 +197,7 @@ void RunBackend(HMODULE self) {
 
     const x64::ImageView module{image.data(), image.size(), base};
     if (combine::IsCombineImage(module)) StartCombine(module, stereo::SettingsFile(paths::ForModule(self)), started, gameProfile, config, trackers);
-    else StartGs(module, started, gameProfile, trackers);
+    else StartGs(module, stereo::SettingsFile(paths::ForModule(self)), started, gameProfile, trackers);
     if (gameProfile.zoom.enabled) feature::On("zoom");
     else feature::Off("zoom", "the profile turns zoom compensation off");
 #ifdef UHT_DEV_INPUT
