@@ -78,8 +78,11 @@ distance_m = 200
 [stereo]
 eye_by_eye = true
 
+# A rifle's scope lays its frame over the whole picture with the post process material J_Scope_Material
+# (logged in the game, 2026-12-28).
 # ReticuleInteract is the interaction prompt, and stays in view with a VR headset on.
 [vr]
+own_scope = "J_Scope_Material"
 crosshair = ["Crosshair", "CauseDamageWidget", "StealthOverlay", "TTDOverlay", "TTDDTOverlay"]
 
 # The first-person arms and gun (pawn.FPVMesh, with the gun and its effects

@@ -735,6 +735,10 @@ Profile Parse(const std::string& text, const std::string& source) {
             if (moved) r.Fail("[vr] hands: " + hand.text + " is moved by [[follow]], [[eye_anchor]] or [weapon] already");
         }
         ReadGlass(r, kRules, *t, p.vr);
+        if (const auto scope = r.String(*t, "own_scope")) {
+            if (scope->empty() || scope->find_first_of("*/. ") != std::string::npos) r.Fail("[vr] own_scope must be the name of a post process material: '" + *scope + "'");
+            p.vr.ownScope = *scope;
+        }
         p.vr.flatWhile = detail::Paths(r, kRules, *t, "flat_while");
         if (t->contains("flat_while") && p.vr.flatWhile.empty()) r.Fail("[vr] flat_while must list a path");
         if (!p.vr.flatWhile.empty() && !(p.vr.off.empty() && p.stereo.off.empty())) r.Fail("[vr] flat_while cannot go with off, in [vr] or [stereo], which keeps the player out of the game all the time");

@@ -539,6 +539,9 @@ struct Vr : BasicGlass<ue::Path> {
     // While all of these read truthy the game is played on the headset's flat screen, as something in it can only be right
     // for one view.
     std::vector<ue::Path> flatWhile;
+    // What the game draws a scope of its own over the whole picture with, which is left out of the headset. UE4 and UE5: a material
+    // in a post process component of the pawn's, by its name or its instance's parent's.
+    std::string ownScope;
     // Why nobody can stand inside this game; empty where they can.
     std::string off;
 };

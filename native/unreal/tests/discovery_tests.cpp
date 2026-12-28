@@ -71,6 +71,7 @@
 #include <cameraunlock/memory/process_memory.h>
 #include "ue3_profiles.h"
 #include "scope_capture.h"
+#include "own_scope.h"
 #include "screen_cover.h"
 #include "screen_position.h"
 #include "ue_frame.h"
@@ -1809,6 +1810,11 @@ void TestStereoProfile() {
     CHECK(profile::Parse(scoped, "least").vr.glassLeast == vr::Zoom::kGoes && profile::Parse(scoped + "glass_least = 1.14\n", "own least").vr.glassLeast == 1.14);
     for (const char* bad : {"1.0", "1.16", "nan", "\"1.14\""}) CHECK(Throws([&] { profile::Parse(scoped + "glass_least = " + bad + "\n", bad); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\nglass_least = 1.14\n", "least of no glass"); }));
+    const profile::Profile own = profile::Parse(scoped + "own_scope = \"ScopeEffect\"\n", "own scope");
+    CHECK(own.vr.ownScope == "ScopeEffect" && profile::Parse(scoped, "no own scope").vr.ownScope.empty());
+    profile::RefuseUe3Only(own);
+    CHECK(profile::Parse("schema = 1\n[vr]\nown_scope = \"J_Scope\"\n", "own scope without glass").vr.ownScope == "J_Scope");
+    for (const char* bad : {"\"\"", "\"pawn.Scope\"", "\"*Scope*\"", "true"}) CHECK(Throws([&] { profile::Parse(scoped + "own_scope = " + bad + "\n", bad); }));
     const std::string lit = "[[follow]]\ncomponent = \"pawn.L\"\naims_in_glass = true\n";
     CHECK(profile::Parse(scoped + lit, "lit").follows[0].aimsInGlass && Throws([&] { profile::Parse("schema = 1\n" + lit, "lit without glass"); }));
     for (const char* bad : {"glass = true", "glass = [1]", "glass = [\"nowhere.bA\"]"})
@@ -1991,6 +1997,54 @@ void TestHeldBy() {
     const auto isActor = [](std::uintptr_t o) { return o == kPawn || o == kGun || o == kSight; };
     CHECK((eyes::HeldBy(kPawn, kPawnRoot, attachedTo, outerOf, isActor) == std::vector<std::uintptr_t>{kPawn, kGun, kSight}));
     CHECK((eyes::HeldBy(kPawn, 0, attachedTo, outerOf, isActor) == std::vector<std::uintptr_t>{kPawn}));
+}
+
+// A scope the game lays over the whole picture weighs nothing while the eyes are drawn, and the game finds it as it left it.
+void TestHeldMaterials() {
+    std::printf("-- the game's own scope over the headset's view\n");
+    struct Entry {
+        float weight = 0;
+        std::uintptr_t material = 0;
+    };
+    struct Component {
+        std::uint64_t before = 0;
+        Entry* data = nullptr;
+        std::int32_t count = 0, room = 0;
+    };
+    enum : std::uintptr_t { kScope = 1, kStealth, kOther };
+    std::array<Entry, 3> one{{{0.75f, kScope}, {1, kStealth}, {0, kScope}}};
+    std::array<Entry, 2> two{{{1, kOther}, {1, kScope}}};
+    Component a{0, one.data(), 3, 3}, b{0, two.data(), 2, 2}, none{}, broken{0, one.data(), 100000, 3};
+    const eyes::MaterialList list{offsetof(Component, data), sizeof(Entry), offsetof(Entry, weight), offsetof(Entry, material)};
+    const auto at = [](Component& c) { return reinterpret_cast<std::uintptr_t>(&c); };
+    const auto scope = [](std::uintptr_t m) { return m == kScope; };
+    {
+        const eyes::HeldMaterials held(list, {at(a), at(b), at(none), at(broken)}, scope);
+        CHECK(held.Any() && one[0].weight == 0 && one[1].weight == 1 && two[0].weight == 1 && two[1].weight == 0);
+    }
+    CHECK(one[0].weight == 0.75f && one[1].weight == 1 && one[2].weight == 0 && two[1].weight == 1);
+    std::array<Entry, 2> twice{{{0, kScope}, {0.7f, kScope}}};
+    Component c{0, twice.data(), 2, 2};
+    { const eyes::HeldMaterials held(list, {at(c)}, scope); }
+    CHECK(twice[0].weight == 0 && twice[1].weight == 0.7f);
+    std::array<Entry, 2> moved{{{1, kOther}, {0, kScope}}};
+    {
+        const eyes::HeldMaterials held(list, {at(a), at(b)}, scope);
+        one[0].weight = 0.5f;
+        b.data = moved.data();
+    }
+    {
+        eyes::HeldMaterials first(list, {at(a)}, scope);
+        const eyes::HeldMaterials second(std::move(first));
+        CHECK(!first.Any() && second.Any() && one[0].weight == 0);
+    }
+    CHECK(one[0].weight == 0.5f && moved[1].weight == 1 && two[1].weight == 0);
+    {
+        const eyes::HeldMaterials held(list, {at(b)}, scope);
+        moved[1].material = kOther;
+    }
+    CHECK(moved[1].weight == 0);
+    CHECK(!eyes::HeldMaterials(list, {at(a)}, [](std::uintptr_t) { return false; }).Any());
 }
 
 // A game's gamma slider at 2.78 left a scope at 2.2, and so darker than what was round it.
@@ -5161,6 +5215,7 @@ int main() {
     Run("TestEffects", [] { TestEffects(); });
     Run("TestViewSettings", [] { TestViewSettings(); });
     Run("TestHeldBy", [] { TestHeldBy(); });
+    Run("TestHeldMaterials", [] { TestHeldMaterials(); });
     Run("TestScopeGamma", [] { TestScopeGamma(); });
     Run("TestLeftOut", [] { TestLeftOut(); });
     Run("TestAbsentProfile", [] { TestAbsentProfile(); });

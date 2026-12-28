@@ -36,6 +36,7 @@
 #include "stereo/stereo_split_d3d12.h"
 #include "shared_exposure.h"
 #include "stereo_engine.h"
+#include "own_scope.h"
 #include "scope_capture.h"
 #include "user_settings.h"
 #include "stereo_rules.h"
@@ -149,6 +150,11 @@ public:
     // high, and both eyes show it in `glass`.
     void Magnify(std::uintptr_t pawn, const cu::FVector& from, const cu::FRotator& facing, float fovDeg, const std::array<vr::Glass, 2>& glass,
                  std::uintptr_t location);
+    // Before the first frame, for a game that lays a scope of its own over the whole picture: `material` is left out of what the
+    // player sees while they stand inside.
+    void LeaveOutScope(const std::string& material);
+    // Game thread, once a frame while VR is up: whose scope that is, in the next frame.
+    void ScopeOf(std::uintptr_t pawn);
     // Game thread, inside a frame: it is not to be seen after all.
     void NotSeen() { seen_ = false; }
 
@@ -414,6 +420,9 @@ private:
     bool lensInPlace_ = false;       // the function itself has it
     bool lensRight_ = false;         // a projection has come through it
     std::unordered_set<std::uintptr_t> notLens_;
+    std::optional<OwnScope> ownScope_;
+    std::uintptr_t scopesPawn_ = 0;
+    std::int32_t scopesPawnIndex_ = -1;
     std::optional<ScopeCapture> scope_;
     Target glass_;  // its picture
     bool scopeOff_ = false, saidScope_ = false;

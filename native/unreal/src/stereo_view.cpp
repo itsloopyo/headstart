@@ -546,6 +546,20 @@ bool Stereo::ReadyScope(std::uintptr_t pawn, int pixels) {
     }
 }
 
+void Stereo::LeaveOutScope(const std::string& material) {
+    try {
+        ownScope_.emplace(refl_, material);
+    } catch (const std::exception& e) {
+        log::Line("vr: the game's own scope lies over the headset's view: %s", e.what());
+    }
+}
+
+void Stereo::ScopeOf(std::uintptr_t pawn) {
+    if (!ownScope_) return;
+    scopesPawn_ = pawn;
+    scopesPawnIndex_ = pawn ? ReadAt<std::int32_t>(pawn + cu::kUObjectIndex) : -1;
+}
+
 void Stereo::LetGoOfScope() {
     if (!glass_.object) return;
     scope_->LetGo();
@@ -1187,7 +1201,11 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
     if (composes_) coming_.Built(slot_ ? std::optional(static_cast<int>(*slot_)) : std::nullopt);
     drew_.store(GetCurrentThreadId(), std::memory_order_relaxed);
     drawing_.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    draw(client, into_, canvas, c);
+    {
+        std::optional<HeldMaterials> without;
+        if (inside_ && ownScope_) without.emplace(ownScope_->Hold(scopesPawn_, scopesPawnIndex_));
+        draw(client, into_, canvas, c);
+    }
     drawing_.store(0, std::memory_order_relaxed);
     if (eyeByEye_ && slot_) {
         const bool apart = eyeByEye_->Over();

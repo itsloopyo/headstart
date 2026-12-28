@@ -1489,6 +1489,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         const Roots roots = g_scene->RootsOf(controller);
         const bool plays = InPlay(g_gates->HeldBy(controller, clean, gameRotation)) && !FlatInHeadset(roots);
         g_stereo->InPlay(plays);
+        g_stereo->ScopeOf(roots.pawn);
         // It has just closed. The headset keeps the last picture until the next frame, which is flat.
         if (!plays) g_stereo->NotSeen();
         const double cmPerMetre = 100 * g.profile.vr.scale;
@@ -2099,6 +2100,7 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
         WaitForDefaults(discovery, {"/Script/Engine.Default__GameplayStatics"});
         g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, headset::SeenFor(g.profile.vr.cullsBeforeDraw, eyes::SeenFn(&StereoSeen)), *g_headset, g.profile.stereo.eyeByEye,
                                      g.profile.stereo.engineLimits, g.profile.stereo.flatUntilPlay);
+        if (!g.profile.vr.ownScope.empty()) g_stereo->LeaveOutScope(g.profile.vr.ownScope);
         feature::On("stereo");
     } catch (const std::exception& e) {
         return without(e.what());

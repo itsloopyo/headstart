@@ -668,6 +668,8 @@ copied out of the back buffer (`TwoEyes::DrawInside`, `TurnsD3D9::MagnifiedDone`
 over the whole picture, `own_scope` names the weapon's networked bool that says so. The glass then stands in for it in VR:
 the bool is held at 0 while the glass and the eyes are drawn and put back after each frame, and the held weapon is left out.
 Where the glass is not drawn, the game's own scope and weapon stay as they are.
+In Unreal 4 and 5 `own_scope` is the name of the post process material that the game lays its scope over the picture with, in
+a post process component of the pawn's. It weighs nothing while a frame for the headset is drawn, with a glass or without.
 In Unity the game's own cameras draw a third time, after both eyes, without the ones that draw the held gun or lay
 something over the picture, and without the HUD (`DrawGlass` in `Seams/Vr.cs` and in `vr.cpp`). A game on HDRP has
 no glass yet: HDRP keeps its exposure and last picture for each camera, so the eyes would go on from what the glass
