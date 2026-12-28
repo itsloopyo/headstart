@@ -47,7 +47,8 @@ namespace log = cameraunlock::logging;
 std::unique_ptr<view::Trackers> g_trackers;
 std::unique_ptr<view::PoseApplier> g_applier;
 #ifdef _WIN32
-std::unique_ptr<TwoEyes> g_eyes;
+// Never destroyed: its thread and what it holds on the graphics card go with the game's process.
+TwoEyes* g_eyes = nullptr;
 #endif
 // The game's thread only, all of these.
 bool g_started = false;
@@ -189,7 +190,7 @@ void Start(paths::Module self) {
     LogFeatures();
     hotkeys::Register(config, *g_trackers, false);
 #ifdef _WIN32
-    g_eyes = std::make_unique<TwoEyes>(stereo::SettingsFile(paths::ForModule(self)));
+    g_eyes = new TwoEyes(stereo::SettingsFile(paths::ForModule(self)));
     g_eyes->Start();
 #endif
     log::Line("plugin: ready, tracking %s; the game asks before it lets plugins run", config.enable_on_startup ? "on" : "off until the toggle key");
