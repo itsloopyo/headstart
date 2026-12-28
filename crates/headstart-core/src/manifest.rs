@@ -1204,6 +1204,18 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn of_the_creation_engine_games_only_skyrim_draws_3d() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/creation").join(MANIFEST_NAME);
+        let backend = parse("creation", &file, &std::fs::read_to_string(&file).unwrap()).unwrap();
+        let draws = |exe: &str| {
+            let game = backend.games.iter().find(|g| g.exe.iter().any(|e| e == exe)).unwrap();
+            game.stereo.unwrap_or(backend.stereo)
+        };
+        assert!(draws("SkyrimSE.exe"));
+        assert!(!draws("Fallout4.exe") && !draws("Starfield.exe"));
+    }
+
+    #[test]
     fn a_shipped_profile_seen_in_3d_or_vr_is_of_a_backend_that_draws_them() {
         let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native");
         let mut marked = 0;
