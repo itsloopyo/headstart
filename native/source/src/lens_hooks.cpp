@@ -58,6 +58,25 @@ void __cdecl BlurDetour(Arg<0> a, Arg<1> b, Arg<2> c, Arg<3> d, Arg<4> e, Arg<5>
     if (!g_eyes->Twice()) g_blur(a, b, c, d, e, f, h, i);
 }
 
+EdgeBlur g_edges;
+using Bind = void(__fastcall*)(UHT_THIS_TYPES, Arg<0>);
+Bind g_bind = nullptr;
+
+template <class T>
+void SetVariable(const void* proxy, std::uint32_t field, int method, T to) {
+    void* const variable = *reinterpret_cast<void* const*>(static_cast<const std::uint8_t*>(proxy) + field);
+    if (!variable) return;
+    const Va set = (*static_cast<const Va* const*>(variable))[method];
+    reinterpret_cast<void(__fastcall*)(UHT_THIS_TYPES, T)>(set)(UHT_ON(variable), to);
+}
+
+void __fastcall BindDetour(UHT_THIS, Arg<0> of) {
+    g_bind(UHT_PASS, of);
+    if (!g_eyes->ForLens()) return;
+    SetVariable(self, g_edges.enable, g_edges.set, 0);
+    if (*reinterpret_cast<const float*>(g_edges.atEdges) < 0) SetVariable(self, g_edges.edge, g_edges.setFloat, *reinterpret_cast<const float*>(g_edges.middle));
+}
+
 std::function<bool()> g_again;
 using Drawn = bool(__fastcall*)(UHT_THIS_TYPES);
 std::array<Drawn, 2> g_drawn{};
@@ -78,6 +97,12 @@ LateHook WorldListsHook(TwoEyes& eyes, const ListCalls& calls, std::function<voi
 LateHook NoBlurHook(TwoEyes& eyes, Va blur, std::function<void(const std::string&)> without) {
     g_eyes = &eyes;
     return {blur, reinterpret_cast<void*>(&BlurDetour), reinterpret_cast<void**>(&g_blur), "the client's motion blur", std::move(without)};
+}
+
+LateHook SharpEdgesHook(TwoEyes& eyes, const EdgeBlur& blur, std::function<void(const std::string&)> without) {
+    g_eyes = &eyes;
+    g_edges = blur;
+    return {blur.bind, reinterpret_cast<void*>(&BindDetour), reinterpret_cast<void**>(&g_bind), "the client's blurred edges", std::move(without)};
 }
 
 std::array<LateHook, 2> GlowMarkHooks(const std::array<Va, 2>& drawnThisFrame, std::function<bool()> again, const std::function<void(const std::string&)>& without) {

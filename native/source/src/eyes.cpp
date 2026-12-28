@@ -97,6 +97,8 @@ Eyes::Eyes(const EyesFound& found, double screenUnits, const std::string& notDee
         hooks_.Add(WorldListsHook(frames, *found.lists, [this](const std::string& why) { headset_.CannotBe(kPartsMissing + why); }));
     if (found.blur)
         hooks_.Add(NoBlurHook(frames, found.blur, [](const std::string& why) { log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", why.c_str()); }));
+    if (found.edges.bind)
+        hooks_.Add(SharpEdgesHook(frames, found.edges, [](const std::string& why) { log::Line("vr: %s%s", kEdgesBlurred, why.c_str()); }));
     if (found.drawnThisFrame.size() == 2)
         for (LateHook& hook : GlowMarkHooks({found.drawnThisFrame[0], found.drawnThisFrame[1]}, [this] { return worldSeen_; },
                                             [](const std::string& why) { log::Line("3d: %s%s", kGlowFilled, why.c_str()); }))

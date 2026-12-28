@@ -418,6 +418,10 @@ void InstallEyes(const std::string& notDeep, const std::string& notInside, std::
                 f->blur = source::FindMotionBlur(*g_client, noBlur);
                 if (f->blur) log::Line("3d: the game's motion blur at client RVA 0x%x is to be left out while both eyes are drawn", Rva(*g_client, f->blur));
                 else log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());
+                std::string noEdges;
+                f->edges = source::FindEdgeBlur(*g_client, noEdges);
+                if (f->edges.bind) log::Line("vr: the game's blurred edges, set at client RVA 0x%x, are to be drawn as the middle is in a headset", Rva(*g_client, f->edges.bind));
+                else if (!noEdges.empty()) log::Line("vr: %s%s", source::kEdgesBlurred, noEdges.c_str());
                 std::string noMarks;
                 f->drawnThisFrame = source::FindDrawnThisFrame(*g_client, noMarks);
                 if (!f->drawnThisFrame.empty())

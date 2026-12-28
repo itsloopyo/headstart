@@ -30,6 +30,12 @@ LateHook WorldListsHook(TwoEyes& eyes, const ListCalls& calls, std::function<voi
 // The view the client last blurred by is the other eye's.
 LateHook NoBlurHook(TwoEyes& eyes, Va blur, std::function<void(const std::string&)> without);
 
+// The blur is laid round the middle of each eye's own picture, so the same thing is sharp to one eye and blurred to the
+// other. In an eye's picture for a headset, edges the game would blur are drawn as the middle is; whatever else that pass does
+// to the picture stays.
+inline constexpr const char* kEdgesBlurred = "the edges of each eye's picture are blurred by themselves where the game blurs its edges: ";
+LateHook SharpEdgesHook(TwoEyes& eyes, const EdgeBlur& blur, std::function<void(const std::string&)> without);
+
 // What the player sees without that, before why.
 inline constexpr const char* kGlowFilled = "whoever glows behind a wall is a filled shape to the right eye: ";
 // A mark is written once a frame, and each view of the world starts without any. While `again` says that a view was drawn in

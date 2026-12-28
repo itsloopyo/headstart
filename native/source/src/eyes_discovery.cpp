@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <span>
 #include <string_view>
 
 #ifdef _WIN64
@@ -504,6 +505,67 @@ Va FindMotionBlur(const Image& client, std::string& why) {
     if (found.size() == 1) return *found.begin();
     why = std::to_string(found.size()) + " functions of the client draw with dev/motion_blur, not one";
     return 0;
+}
+
+EdgeBlur FindEdgeBlur(const Image& client, std::string& why) {
+    constexpr char kSwitch[] = "$blurredVignetteEnable", kAtEdges[] = "$localContrastEdgeScale", kInMiddle[] = "$localContrastScale";
+    const std::vector<Va> switches = client.FindAll(kSwitch, sizeof kSwitch);
+    if (switches.empty()) return {};
+    std::vector<EdgeBlur> found;
+#ifndef _WIN64
+    constexpr std::uint32_t kLongest = 0x400;
+    const std::vector<Va> edges = client.FindAll(kAtEdges, sizeof kAtEdges), middles = client.FindAll(kInMiddle, sizeof kInMiddle);
+    for (const Image::Vtable& v : client.AllVtables(".?AVCEnginePostMaterialProxy@@")) {
+        std::vector<std::vector<Op>> methods;
+        for (const Va method : client.Methods(v.table)) methods.push_back(UpToReturn(client, method, kLongest));
+        // Init asks for a variable by its name, and the first field it writes after that has the answer.
+        const auto fieldOf = [&](const std::vector<Va>& names) -> std::uint8_t {
+            for (const std::vector<Op>& ops : methods) {
+                bool named = false;
+                for (const Op& op : ops) {
+                    int base = 0;
+                    if (op.h.opcode == 0x68 && std::ranges::find(names, Va{op.h.imm.imm32}) != names.end()) named = true;
+                    else if (named && op.h.opcode == 0x89)
+                        if (const auto field = Field(op.h, base)) return *field > 0 && *field <= 0x7F ? static_cast<std::uint8_t>(*field) : 0;
+                }
+            }
+            return 0;
+        };
+        const std::uint8_t enable = fieldOf(switches), edge = fieldOf(edges), middle = fieldOf(middles);
+        if (!enable || !edge || !middle) continue;
+        for (const std::vector<Op>& ops : methods) {
+            // mov ecx, [esi+field], and what follows up to the call.
+            const auto setting = [&](std::uint8_t field) {
+                const std::array<std::uint8_t, 3> loads{0x8B, 0x4E, field};
+                const auto from = std::ranges::find_if(ops, [&](const Op& op) { return std::memcmp(client.Ptr(op.at), loads.data(), loads.size()) == 0; });
+                return std::span(from, std::find_if(from, ops.end(), [](const Op& op) { return op.h.opcode == 0xFF; }));
+            };
+            // mov reg, [reg+slot], after mov reg, [ecx].
+            const auto slot = [&](std::uint8_t field) {
+                for (const Op& op : setting(field)) {
+                    int base = 0;
+                    if (op.h.opcode == 0x8B && op.h.modrm_mod == 1 && op.h.modrm_rm != 6)
+                        if (const auto offset = Field(op.h, base); offset && *offset > 0) return *offset / static_cast<int>(sizeof(Va));
+                }
+                return 0;
+            };
+            // The first player's of the values for each player on a split screen: fld [player*4+values] or movss xmm0, [player*size+values].
+            const auto value = [&](std::uint8_t field) -> Va {
+                for (const Op& op : setting(field)) {
+                    const bool fld = op.h.opcode == 0xD9 && op.h.modrm_reg == 0 && op.h.modrm_mod == 0 && op.h.modrm_rm == 4 && op.h.sib_base == 5;
+                    const bool movss = op.h.opcode == 0x0F && op.h.opcode2 == 0x10 && op.h.modrm_mod == 2 && op.h.modrm_rm != 4;
+                    if ((fld || movss) && client.InImage(op.h.disp.disp32, sizeof(float))) return op.h.disp.disp32;
+                }
+                return 0;
+            };
+            const EdgeBlur e{.bind = ops.empty() ? 0 : ops[0].at, .enable = enable, .set = slot(enable), .edge = edge, .setFloat = slot(edge), .atEdges = value(edge), .middle = value(middle)};
+            if (e.set && e.setFloat && e.atEdges && e.middle) found.push_back(e);
+        }
+    }
+#endif
+    if (found.size() == 1) return found[0];
+    why = std::to_string(found.size()) + " places of the client set how its last pass blurs the edges, not one";
+    return {};
 }
 
 std::vector<Va> FindDrawnThisFrame(const Image& client, std::string& why) {

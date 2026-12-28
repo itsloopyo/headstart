@@ -484,6 +484,65 @@ void TestDrawnThisFrame() {
 #endif
 }
 
+// Left 4 Dead 2's proxy, as its client has it, and The Stanley Parable's, whose vtable goes through a table of jumps.
+void TestEdgeBlur() {
+    std::printf("-- the blurred edges of the client's last pass\n");
+    std::string why;
+    Fake none;
+    CHECK(!FindEdgeBlur(none.Map(), why).bind && why.empty());
+    Fake alone;
+    alone.Text("$blurredVignetteEnable");
+    CHECK(!FindEdgeBlur(alone.Map(), why).bind && why.starts_with("0 places"));
+#ifndef _WIN64
+    for (const bool jumps : {false, true}) {
+        Fake f;
+        const auto middleName = static_cast<std::uint32_t>(f.Text("$localContrastScale")), edgeName = static_cast<std::uint32_t>(f.Text("$localContrastEdgeScale"));
+        const auto name = static_cast<std::uint32_t>(f.Text("$blurredVignetteEnable"));
+        Asm a{f.Next(), {}};
+        a({0x56, 0x57, 0x8B, 0xF9, 0x89, 0x47, 0x24});  // push esi; push edi; mov edi, ecx; mov [edi+0x24], eax
+        for (const auto& [text, field] : {std::pair{middleName, 0x28}, {edgeName, 0x2C}, {name, 0x38}})
+            a({0x6A, 0x00, 0x68}).Word(text)({0x8B, 0xCE, 0xFF, 0xD2, 0x89, 0x47, static_cast<std::uint8_t>(field)});  // push 0; push text; mov ecx, esi; call edx; mov [edi+field], eax
+        a({0x89, 0x47, 0x3C, 0x5F, 0x5E, 0xC2, 0x08, 0x00});                                                           // mov [edi+0x3c], eax; pop edi; pop esi; ret 8
+        const Va init = f.Code(a.b), other = f.Code({0x33, 0xC0, 0xC3});
+        Asm b{f.Next(), {}};
+        const auto middle = static_cast<std::uint32_t>(middleName), atEdges = static_cast<std::uint32_t>(edgeName);
+        b({0x56, 0x8B, 0xF1});  // push esi; mov esi, ecx
+        if (!jumps) {
+            // mov ecx, [esi+field]; fld [edi*4+value]; mov edx, [ecx]; mov eax, [edx+0xc]; push ecx; fstp [esp]; call eax
+            b({0x8B, 0x4E, 0x28, 0xD9, 0x04, 0xBD}).Word(middle)({0x8B, 0x11, 0x8B, 0x42, 0x0C, 0x51, 0xD9, 0x1C, 0x24, 0xFF, 0xD0});
+            b({0x8B, 0x4E, 0x2C, 0xD9, 0x04, 0xBD}).Word(atEdges)({0x8B, 0x11, 0x8B, 0x42, 0x0C, 0x51, 0xD9, 0x1C, 0x24, 0xFF, 0xD0});
+        } else {
+            // mov ecx, [esi+field]; mov eax, [ecx]; mov eax, [eax+0x10]; mov edx, edi; imul edx, edx, 0x2c; movss xmm0, [edx+value]; push ecx; movss [esp], xmm0; call eax
+            b({0x8B, 0x4E, 0x28, 0x8B, 0x01, 0x8B, 0x40, 0x10, 0x8B, 0xD7, 0x6B, 0xD2, 0x2C, 0xF3, 0x0F, 0x10, 0x82}).Word(middle)({0x51, 0xF3, 0x0F, 0x11, 0x04, 0x24, 0xFF, 0xD0});
+            b({0x8B, 0x4E, 0x2C, 0x8B, 0x01, 0x8B, 0x40, 0x10, 0x8B, 0xD7, 0x6B, 0xD2, 0x2C, 0xF3, 0x0F, 0x10, 0x82}).Word(atEdges)({0x51, 0xF3, 0x0F, 0x11, 0x04, 0x24, 0xFF, 0xD0});
+        }
+        // mov ecx, [esi+0x38]; mov edx, [ecx]; push eax; mov eax, [edx+slot]; call eax; pop esi; ret 4
+        const std::uint8_t whole = jumps ? 0x14 : 0x10;
+        b({0x8B, 0x4E, 0x38, 0x8B, 0x11, 0x50, 0x8B, 0x42, whole, 0xFF, 0xD0, 0x5E, 0xC2, 0x04, 0x00});
+        const Va bind = f.Code(b.b);
+        std::vector<Va> methods{init, other, bind};
+        if (jumps) {
+            const Va at = f.Next();
+            Asm table{at, {}};
+            for (std::size_t i = 0; i < methods.size(); ++i) {
+                table({0xE9}).Word(static_cast<std::uint32_t>(methods[i] - (at + 5 * i + 5)));
+                methods[i] = at + 5 * i;
+            }
+            f.Code(table.b);
+        }
+        constexpr char kClass[] = ".?AVCEnginePostMaterialProxy@@";
+        f.Vtable(kClass, {methods[0], methods[1], methods[1]});
+        CHECK(!FindEdgeBlur(f.Map(), why).bind && why.starts_with("0 places"));
+        f.Vtable(kClass, methods, 4);
+        const EdgeBlur found = FindEdgeBlur(f.Map(), why);
+        CHECK(found.bind == bind && found.enable == 0x38 && found.set == (jumps ? 5 : 4));
+        CHECK(found.edge == 0x2C && found.setFloat == (jumps ? 4 : 3) && found.middle == middle && found.atEdges == atEdges);
+        f.Vtable(kClass, methods, 8);
+        CHECK(!FindEdgeBlur(f.Map(), why).bind && why.starts_with("2 places"));
+    }
+#endif
+}
+
 // The engine's client, whose state is where the globals are or behind one of them.
 void TestConnection() {
     std::printf("-- where the engine has its connection to a server\n");
@@ -647,6 +706,7 @@ void EyesTests() {
     TestWorldLists();
     TestMotionBlur();
     TestDrawnThisFrame();
+    TestEdgeBlur();
     TestConnection();
     TestEyeParts();
     TestPutPart();

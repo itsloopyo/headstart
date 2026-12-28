@@ -254,6 +254,8 @@ bool TwoEyes::DrawDeep(std::uint8_t* setup, int whatToDraw, const Draw& draw) {
     return true;
 }
 
+bool TwoEyes::ForLens() const { return thread_.load() == GetCurrentThreadId() && twice_ && eye_ && eye_->inside; }
+
 void TwoEyes::ListWorld(const ViewStack& stack, const std::function<void()>& build) {
     if (thread_.load() != GetCurrentThreadId() || !eye_ || !eye_->inside || stack.size > kMostView) return build();
     const std::uint8_t* const top = stack.top();

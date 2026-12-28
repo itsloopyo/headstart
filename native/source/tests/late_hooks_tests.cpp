@@ -17,6 +17,7 @@
 #include <regex>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -541,6 +542,90 @@ void TestGlowMarks() {
     Unhook({Of(&GamePaint), Of(&SurvivorDrawn), Of(&InfectedDrawn)});
 }
 
+struct Proxy {
+    void* vtable = nullptr;
+    struct Variable {
+        const Va* vtable;
+        int is = 0;
+        float strength = 0;
+    }* enable = nullptr;
+    Variable* edge = nullptr;
+};
+
+float g_atEdges = -1;
+
+__declspec(noinline) void __fastcall GameBind(UHT_THIS, std::uintptr_t to) {
+    g_ran = g_ran + 1;
+#ifndef _WIN64
+    (void)edx;
+#endif
+    if (Proxy::Variable* const v = static_cast<Proxy*>(self)->enable) v->is = static_cast<int>(to);
+    if (Proxy::Variable* const v = static_cast<Proxy*>(self)->edge) v->strength = g_atEdges;
+}
+
+void __fastcall SetWhole(UHT_THIS, int to) {
+#ifndef _WIN64
+    (void)edx;
+#endif
+    static_cast<Proxy::Variable*>(self)->is = to;
+}
+
+void __fastcall SetStrength(UHT_THIS, float to) {
+#ifndef _WIN64
+    (void)edx;
+#endif
+    static_cast<Proxy::Variable*>(self)->strength = to;
+}
+
+void TestSharpEdges() {
+    std::printf("-- blurred edges, with a headset and without\n");
+    Rig r;
+    Connection c;
+    SettingsAt settings;
+    settings.Set(true, false);
+    EyesFound found;
+    found.fields = r.screen.eye, found.vguiPaint = Of(&GamePaint), found.connection = c.Fields();
+    const float middle = 1.5f;
+    found.edges = {Of(&GameBind), offsetof(Proxy, enable), 1, offsetof(Proxy, edge), 2, Of(&g_atEdges), Of(&middle)};
+    Eyes eyes(found, 100, "", "", r.eyes, settings.file.wstring());
+    EyesTests::Started(eyes);
+    eyes.Look();
+    CHECK(EyesTests::In(eyes));
+    void(__fastcall* volatile bind)(UHT_THIS_TYPES, std::uintptr_t) = &GameBind;
+    const std::array<Va, 3> methods{0, Of(&SetWhole), Of(&SetStrength)};
+    Proxy::Variable enable{methods.data()}, edge{methods.data()};
+    Proxy proxy{nullptr, &enable, &edge}, without;
+    const auto after = [&] {
+        const int had = g_ran;
+        bind(UHT_ON(&without), 1);
+        bind(UHT_ON(&proxy), 1);
+        return g_ran - had == 2 ? std::pair(enable.is, edge.strength) : std::pair(-1, 0.f);
+    };
+    const std::pair games(1, -1.f), even(0, middle);
+    CHECK(after() == games);
+    for (const bool headset : {false, true}) {
+        r.screen.headset = headset, r.screen.deep = !headset;
+        int drawn = 0;
+        r.meanwhile = [&](int) {
+            ++drawn;
+            std::thread([&] { CHECK(after() == games); }).join();
+            CHECK(after() == (headset ? even : games));
+        };
+        r.Frame();
+        CHECK(drawn == 2 && after() == games);
+    }
+    // Edges that are not blurred stay the game's own.
+    for (const float own : {0.f, 0.3f}) {
+        g_atEdges = own;
+        r.meanwhile = [&](int) { CHECK(after() == std::pair(0, own)); };
+        r.Frame();
+    }
+    g_atEdges = -1;
+    settings.Set(false, false);
+    CHECK(!eyes.FrameBegins() && !EyesTests::In(eyes) && after() == games);
+    Unhook({Of(&GamePaint), Of(&GameBind)});
+}
+
 // What is hooked in a game with 3D and VR off is what was before they were: each call that hooks, in the backend's own code.
 void TestHooksOfOld() {
     std::printf("-- the hooks that go in as the backend starts\n");
@@ -579,5 +664,6 @@ void LateHooksTests() {
     uht::test::Run("TestEyes", [] { TestEyes(); });
     uht::test::Run("TestInTheFrame", [] { TestInTheFrame(); });
     uht::test::Run("TestGlowMarks", [] { TestGlowMarks(); });
+    uht::test::Run("TestSharpEdges", [] { TestSharpEdges(); });
     uht::test::Run("TestHooksOfOld", [] { TestHooksOfOld(); });
 }

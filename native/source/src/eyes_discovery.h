@@ -72,6 +72,19 @@ WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, 
 // dev/motion_blur, which takes the view first and answers nothing. 0 with the reason in `why`.
 Va FindMotionBlur(const Image& client, std::string& why);
 
+// What gives the client's last pass over the picture its blurred edges, as in Left 4 Dead 2 on the third strike. That pass
+// sharpens or blurs the middle and the edges by a strength each, and has a second blur of the edges with a switch.
+struct EdgeBlur {
+    Va bind = 0;               // the material proxy's OnBind; 0 where the client has no such pass, or with the reason in `why`
+    std::uint32_t enable = 0;  // where the proxy has the material's switch for the second blur,
+    int set = 0;               // and which of that variable's methods takes a whole number
+    std::uint32_t edge = 0;    // where it has the strength at the edges,
+    int setFloat = 0;          // and which of that variable's methods takes a float
+    Va atEdges = 0;            // the strengths the game has for the edges and for the middle, floats; below 0 blurs
+    Va middle = 0;
+};
+EdgeBlur FindEdgeBlur(const Image& client, std::string& why);
+
 // Left 4 Dead 2 leaves the figure of a survivor or an infected out of its glow by a mark in the stencil, which each writes
 // as it is drawn. The glow draws the ones that are not in the picture for the mark alone, and asks of each whether it was
 // drawn this frame. These are the two functions that answer. Empty in a client without that glow, and with the reason in

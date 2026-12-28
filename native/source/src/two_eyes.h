@@ -145,6 +145,8 @@ public:
     void Abandon();
 
     const std::optional<EyeDrawn>& Eye() const { return eye_; }
+    // Whether what this thread draws is an eye's picture for a headset.
+    bool ForLens() const;
     // Whether a frame is being drawn once for each eye.
     bool Twice() const { return twice_; }
 

@@ -212,6 +212,12 @@ int wmain(int argc, wchar_t** argv) {
                 std::printf("motion blur at client RVA 0x%x\n", static_cast<unsigned>(blur - client.Base()));
             else
                 std::printf("no motion blur: %s\n", why.c_str());
+            std::string noEdges;
+            if (const uht::source::EdgeBlur edges = uht::source::FindEdgeBlur(client, noEdges); edges.bind)
+                std::printf("blurred edges set at client RVA 0x%x, the switch at +0x%x in slot %d, the strength at +0x%x in slot %d, the middle's at RVA 0x%x\n", static_cast<unsigned>(edges.bind - client.Base()), edges.enable,
+                            edges.set, edges.edge, edges.setFloat, static_cast<unsigned>(edges.middle - client.Base()));
+            else
+                std::printf("no blurred edges%s%s\n", noEdges.empty() ? "" : ": ", noEdges.c_str());
             if (const uht::source::ConnectionFields c = uht::source::FindConnection(engine, engineMethods, m.isInGame, why); c.channelVtable)
                 std::printf("connection: signed on at 0x%x, the channel at 0x%x%s, its address at +0x%x\n",
                             c.holder ? static_cast<unsigned>(c.signon) : rva(c.signon), c.holder ? static_cast<unsigned>(c.channel) : rva(c.channel),

@@ -36,6 +36,7 @@ struct EyesFound {
     ConnectionFields connection;
     std::optional<ListCalls> lists;  // null where nobody can stand inside the game
     Va blur = 0;                     // or 0
+    EdgeBlur edges;                  // or none
     std::vector<Va> drawnThisFrame;  // two, or none
 };
 
