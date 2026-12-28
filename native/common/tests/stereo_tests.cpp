@@ -1423,7 +1423,15 @@ void TestSplitAlso12() {
     int asked = 1;
     while (!split->StateOfAlso() && asked < 20) ++asked;
     CHECK(asked < 20 && split->StateOfAlso() == kDrawn);
+    // A second beside it, with a state of its own, which outlasts the first's change.
+    split->WatchAlso(also.Get(), 1);
+    CHECK(!split->StateOfAlso(1) && split->StateOfAlso() == kDrawn);
+    move(kRead, kDrawn);
+    move(kDrawn, kRead);
+    split->Submitted(gpu.queue.Get(), 1, &gpu.last);
+    CHECK(split->StateOfAlso(1) == kRead && split->StateOfAlso() == kDrawn);
     split->WatchAlso(nullptr);
+    CHECK(split->StateOfAlso(1) == kRead);
     CHECK(!split->StateOfAlso() && gpu.Complaints() == 0);
 }
 

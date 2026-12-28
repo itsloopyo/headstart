@@ -6,6 +6,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <deque>
@@ -50,10 +51,11 @@ public:
     // Any thread: the engine is told to draw no more into it. Frames on their way still count. Said again, it changes nothing.
     void Unwatch();
     // Any thread: another picture that the engine draws in the same frames, for StateOfAlso; null for none. It is known by its
-    // address alone, so who names it keeps it until it names another.
-    void WatchAlso(ID3D12Resource* also);
+    // address alone, so who names it keeps it until it names another. There may be kAlso of them, by `which`.
+    static constexpr int kAlso = 3;
+    void WatchAlso(ID3D12Resource* also, int which = 0);
     // The presenting thread, after Presenting: the state the engine left that one in. Nothing while it is not known.
-    std::optional<D3D12_RESOURCE_STATES> StateOfAlso();
+    std::optional<D3D12_RESOURCE_STATES> StateOfAlso(int which = 0);
     // Whether a frame drawn into the last picture handed to Watch would be split.
     bool Ready() const { return ready_.load(std::memory_order_acquire); }
     // Any thread: why frames have gone by flat for longer than the patience, or null. It passes with what the
@@ -105,7 +107,7 @@ private:
     // What a list not yet submitted does.
     struct Recorded {
         std::optional<D3D12_RESOURCE_STATES> eyes;  // what it leaves the eyes in
-        std::optional<D3D12_RESOURCE_STATES> also;  // and WatchAlso's
+        std::array<std::optional<D3D12_RESOURCE_STATES>, kAlso> also;  // and WatchAlso's
         ID3D12Resource* draws = nullptr;            // which of copied_ it makes a render target, for its address alone
         bool copies = false;                        // copies over the whole back buffer
     };
@@ -116,8 +118,9 @@ private:
         bool copiedInto = false;  // since the same
     };
     std::unordered_map<ID3D12CommandList*, Recorded> recorded_;
-    std::optional<D3D12_RESOURCE_STATES> state_, alsoState_;
-    int alsoUnnamed_ = 0;  // askings of StateOfAlso in a row that found none
+    std::optional<D3D12_RESOURCE_STATES> state_;
+    std::array<std::optional<D3D12_RESOURCE_STATES>, kAlso> alsoState_;
+    std::array<int, kAlso> alsoUnnamed_{};  // askings of StateOfAlso in a row that found none
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> eyesOn_;  // where the eyes are drawn
     // Of the frame on its way: how the back buffer was filled, and what was copied over all of it.
     bool copiedInto_ = false, drawnInto_ = false;
@@ -127,7 +130,7 @@ private:
     bool neverNamed_ = false;  // no barrier has named any of this engine's eyes, for long enough to go by
     std::atomic<bool> copies_{false};               // copied_ is not empty
     std::atomic<ID3D12Resource*> screen_{nullptr};  // the back buffer of the frame on its way, for its address alone
-    std::atomic<ID3D12Resource*> also_{nullptr};     // likewise
+    std::array<std::atomic<ID3D12Resource*>, kAlso> also_{};  // likewise
     std::atomic<ID3D12Resource*> watched_{nullptr};  // eyes_, for its address alone
 
     // The presenting thread only.

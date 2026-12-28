@@ -81,20 +81,20 @@ void SplitD3D12::Unwatch() {
     ready_.store(false, std::memory_order_release);
 }
 
-void SplitD3D12::WatchAlso(ID3D12Resource* also) {
+void SplitD3D12::WatchAlso(ID3D12Resource* also, int which) {
     const std::lock_guard<std::mutex> hold(lock_);
-    also_.store(also, std::memory_order_release);
-    for (auto& [list, did] : recorded_) did.also.reset();
-    alsoState_.reset();
-    alsoUnnamed_ = 0;
+    also_[which].store(also, std::memory_order_release);
+    for (auto& [list, did] : recorded_) did.also[which].reset();
+    alsoState_[which].reset();
+    alsoUnnamed_[which] = 0;
 }
 
 // As for the eyes: where the engine never names it, it has been a render target all along.
-std::optional<D3D12_RESOURCE_STATES> SplitD3D12::StateOfAlso() {
+std::optional<D3D12_RESOURCE_STATES> SplitD3D12::StateOfAlso(int which) {
     const std::lock_guard<std::mutex> hold(lock_);
-    if (!also_.load(std::memory_order_relaxed)) return std::nullopt;
-    if (!alsoState_ && ++alsoUnnamed_ > kOnTheirWay) alsoState_ = D3D12_RESOURCE_STATE_RENDER_TARGET;
-    return alsoState_;
+    if (!also_[which].load(std::memory_order_relaxed)) return std::nullopt;
+    if (!alsoState_[which] && ++alsoUnnamed_[which] > kOnTheirWay) alsoState_[which] = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    return alsoState_[which];
 }
 
 void SplitD3D12::Drew(int slot, bool wipes) {
@@ -109,19 +109,21 @@ void STDMETHODCALLTYPE SplitD3D12::OnBarrier(ID3D12GraphicsCommandList* list, UI
     ID3D12Resource* const eyes = s ? s->watched_.load(std::memory_order_acquire) : nullptr;
     if (!eyes || Bridge12::Records()) return;
     ID3D12Resource* const screen = s->screen_.load(std::memory_order_acquire);
-    ID3D12Resource* const also = s->also_.load(std::memory_order_acquire);
+    std::array<ID3D12Resource*, kAlso> others;
+    std::ranges::transform(s->also_, others.begin(), [](const auto& a) { return a.load(std::memory_order_acquire); });
     const bool copies = s->copies_.load(std::memory_order_acquire);
     for (UINT i = 0; i < count; ++i) {
         const D3D12_RESOURCE_BARRIER& b = barriers[i];
         if (b.Type != D3D12_RESOURCE_BARRIER_TYPE_TRANSITION || b.Flags & D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY) continue;
         ID3D12Resource* const what = b.Transition.pResource;
         const D3D12_RESOURCE_STATES to = b.Transition.StateAfter;
-        if (what != eyes && what != screen && what != also && !(copies && (to == D3D12_RESOURCE_STATE_RENDER_TARGET || to == D3D12_RESOURCE_STATE_COPY_DEST))) continue;
+        const auto also = what ? std::ranges::find(others, what) : others.end();
+        if (what != eyes && what != screen && also == others.end() && !(copies && (to == D3D12_RESOURCE_STATE_RENDER_TARGET || to == D3D12_RESOURCE_STATE_COPY_DEST))) continue;
         const std::lock_guard<std::mutex> hold(s->lock_);
         if (what == eyes) {
             s->recorded_[list].eyes = to;
-        } else if (what == also) {
-            s->recorded_[list].also = to;
+        } else if (also != others.end()) {
+            s->recorded_[list].also[also - others.begin()] = to;
         } else if (what == screen) {
             s->copiedInto_ |= to == D3D12_RESOURCE_STATE_COPY_DEST;
             s->drawnInto_ |= to == D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -155,7 +157,8 @@ void SplitD3D12::Submitted(ID3D12CommandQueue* queue, UINT count, ID3D12CommandL
             // An engine may move them from one state to another on its compute queue as well.
             if (eyesOn_.Get() != queue && queue->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_DIRECT) eyesOn_ = queue;
         }
-        if (did.also) alsoState_ = did.also;
+        for (int k = 0; k < kAlso; ++k)
+            if (did.also[k]) alsoState_[k] = did.also[k];
         if (did.copies) copiedOn_ = queue;
         if (const auto drawn = std::ranges::find(copied_, did.draws, &Copied::picture); drawn != copied_.end()) drawn->drawnOn = queue;
         recorded_.erase(found);
@@ -199,8 +202,9 @@ void SplitD3D12::Forget() {
     {
         const std::lock_guard<std::mutex> hold(lock_);
         recorded_.clear();
-        state_.reset(), alsoState_.reset();
-        alsoUnnamed_ = 0;
+        state_.reset();
+        alsoState_ = {};
+        alsoUnnamed_ = {};
         copiedInto_ = drawnInto_ = false;
         copiedFrom_.Reset();
         copied_.clear();
