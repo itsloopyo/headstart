@@ -10,6 +10,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
@@ -89,18 +90,30 @@ void Size::TakeOut() {
 void Size::Apply(void* game) {
     applyOriginal(game);
     const std::uint64_t want = want_;
-    if (want != have_) Remake(want);
+    if (lost_.exchange(false) || want != have_) Remake(want);
+}
+
+void Size::Drawn(const Pixels& size) {
+    // The game has a few frames under way while it makes its pictures anew.
+    constexpr int kEnough = 30;
+    const std::uint64_t have = have_;
+    others_ = have && have == want_ && have != Pack(size) ? others_ + 1 : 0;
+    // Once for each time that it changes: a size that the game never takes is not asked for over and over.
+    if (others_ == kEnough) lost_ = true;
 }
 
 void Size::Remake(std::uint64_t size) {
     auto* const settings = *reinterpret_cast<std::uint8_t**>(base_ + code_.settings);
     int mode = 0;
     std::memcpy(&mode, settings + code_.mode, sizeof mode);
-    have_ = size;
     if (size && mode == kExclusive) {
+        have_ = 0;
+        if (std::exchange(saidAlone_, true)) return;
         log::Line("vr: the game has the screen to itself and goes on at its size; a window or a borderless one gives a sharper picture in the headset");
         return;
     }
+    have_ = size;
+    saidAlone_ = false;
     Pixels window;
     std::memcpy(window.data(), settings + code_.width, sizeof window);
     if (size) {

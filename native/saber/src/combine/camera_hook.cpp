@@ -59,8 +59,8 @@ double g_gameFov = 0;
 std::atomic<ULONGLONG> g_lastDriveView{0};
 std::optional<basis::Basis> g_clean;  // under g_lock
 float g_away = 0;                     // the same
-// The shape the main camera has of the game's own, while a headset had it given another. The game's thread only.
-float g_ownAspect = 0;
+eyes::OwnLens g_ownLens;              // the same
+std::atomic<DWORD> g_drawnBy{0};
 constexpr ULONGLONG kDriveViewLiveMs = 250;
 // Where SPIN_TIRES keeps the main camera, learnt from the camera views: the one
 // member that points at the camera a view was written into. Looked for on each
@@ -178,24 +178,27 @@ void* __fastcall SetLookAtDetour(void* camera, const float* eye, const float* at
 void* __fastcall SetPerspectiveDetour(void* camera, float verticalFov, float aspect, float zNear, float zFar, int flags,
                                       const void* depthRange) {
     if (!g_cameraMember.load()) LearnCameraMember(reinterpret_cast<std::uintptr_t>(camera));
-    // The game keeps the shape its camera has by giving none, and that is not to be the one a headset had it given.
-    if (g_ownAspect > 0 && static_cast<std::uint8_t*>(camera) == MainCamera()) {
-        if (!(aspect > 0)) aspect = g_ownAspect;
-        g_ownAspect = 0;
-    }
-    if (!(verticalFov > 0) || static_cast<std::uint8_t*>(camera) != MainCamera() || !DriveViewLive())
+    const bool main = static_cast<std::uint8_t*>(camera) == MainCamera() && g_drawnBy != GetCurrentThreadId();
+    if (!(verticalFov > 0) || !main || !DriveViewLive()) {
+        if (main && aspect > 0) {
+            const std::lock_guard<std::mutex> guard(g_lock);
+            g_ownLens.Reshape(aspect);
+        }
         return g_setPerspective(camera, verticalFov, aspect, zNear, zFar, flags, depthRange);
+    }
 #ifdef UHT_DEV_INPUT
     static std::vector<std::uintptr_t> callers;
     if (const auto caller = reinterpret_cast<std::uintptr_t>(_ReturnAddress()); NewCaller(callers, caller))
         log::Line("dev: the main camera's FOV is set to %.1f from RVA 0x%llx", verticalFov * basis::kDeg,
                   static_cast<unsigned long long>(caller - g.base));
 #endif
-    float shape = aspect;
-    if (!(shape > 0)) ReadGameValue(reinterpret_cast<std::uintptr_t>(camera) + g.found.verticalFov + 4, shape);
+    float shape = 0;
+    ReadGameValue(reinterpret_cast<std::uintptr_t>(camera) + g.found.verticalFov + 4, shape);
+    const std::optional<eyes::Wide> wide = eyes::LensOfBoth();
     double drawn = 0;
     {
         const std::lock_guard<std::mutex> guard(g_lock);
+        shape = g_ownLens.Shape(aspect, shape);
         const double gameDeg = verticalFov * basis::kDeg;
         g_gameFov = gameDeg;
         // What the game sets here is its cab or chase slider times a factor
@@ -203,11 +206,11 @@ void* __fastcall SetPerspectiveDetour(void* camera, float verticalFov, float asp
         // the mod's Fov did (snowrunner-headtracking src/camera_hook.cpp:126-137).
         g_fov->SetBase(gameDeg);
         drawn = g_fov->Draw(gameDeg, !dialogs::HeldBy().empty(), ::cameraunlock::camera::FovAxis::Vertical, shape);
+        // The game keeps the shape its camera has by giving none, and that is not to be a headset's.
+        if (wide) g_ownLens.Keep({static_cast<float>(drawn / basis::kDeg), shape});
+        else if (g_ownLens.Take() && !(aspect > 0)) aspect = shape;
     }
-    if (const std::optional<eyes::Wide> wide = eyes::LensOfBoth()) {
-        g_ownAspect = shape;
-        return g_setPerspective(camera, wide->vertical, wide->aspect, zNear, zFar, flags, depthRange);
-    }
+    if (wide) return g_setPerspective(camera, wide->vertical, wide->aspect, zNear, zFar, flags, depthRange);
     return g_setPerspective(camera, static_cast<float>(drawn / basis::kDeg), aspect, zNear, zFar, flags, depthRange);
 }
 
@@ -236,6 +239,23 @@ void SetEdges(std::uint8_t* camera, float verticalFov, float aspect) {
     std::array<float, 2> shift{};
     if (!ReadGameValue(reinterpret_cast<std::uintptr_t>(camera) + g.found.verticalFov + 0x10, shift)) return;
     g_setPerspective(camera, verticalFov, aspect, -1, -1, 0, shift.data());
+}
+
+void DrawnBy(unsigned long thread) { g_drawnBy = thread; }
+
+bool PutLensBack(std::uint8_t* camera) {
+    std::optional<eyes::Wide> own;
+    {
+        const std::lock_guard<std::mutex> guard(g_lock);
+        own = g_ownLens.Take();
+    }
+    if (own) SetEdges(camera, own->vertical, own->aspect);
+    return own.has_value();
+}
+
+bool MenuOpen() {
+    const std::lock_guard<std::mutex> guard(g_lock);
+    return !dialogs::HeldBy().empty();
 }
 
 bool DriveViewLive() {

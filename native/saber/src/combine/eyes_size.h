@@ -32,6 +32,10 @@ public:
     // Whether the game draws at a size of ours, or is about to. Any thread.
     bool Changed() const { return want_ != 0 || have_ != 0; }
 
+    // The presenting thread: the size of the game's last frame. It makes its pictures at its window's size again by itself when
+    // its video settings change.
+    void Drawn(const Pixels& size);
+
     // The game's own thread, between two frames, in place of what it takes new settings up with.
     void Apply(void* game);
 
@@ -44,6 +48,9 @@ private:
     const SizeCode code_;
     const std::uintptr_t base_;
     std::atomic<std::uint64_t> want_{0}, have_{0};
+    std::atomic<bool> lost_{false};
+    int others_ = 0;           // frames on end at another size than ours. The presenting thread only.
+    bool saidAlone_ = false;   // the game's own thread
 };
 
 }  // namespace uht::saber::combine::eyes

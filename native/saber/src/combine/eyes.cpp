@@ -109,6 +109,8 @@ private:
     void AfterEye(void* renderer, UINT eye);
     ComPtr<ID3D11Texture2D> Picture(void* renderer, unsigned member) const;
     void LetGo();
+    bool Stale(void* renderer, const History& own) const;
+    void PutCameraBack();
 
     const Discovery camera_;
     const EyesCode code_;
@@ -139,6 +141,7 @@ private:
     bool begun_ = false;    // the headset was asked for its next frame since the last Present
     bool reached_ = false;  // the game has drawn a world for this call
     bool said_ = false;
+    bool insideBefore_ = false;  // the last that both eyes were drawn for was a headset
     int elsewhere_ = 0;  // frames on end
 };
 
@@ -180,6 +183,8 @@ void Eyes::Look() {
         size_->Want({});
         if (size_->Changed()) return;
     }
+    // The same for its camera.
+    if (!wanted && LensOfBoth()) return;
     const std::lock_guard<std::mutex> hold(hold_);
     if (wanted) PutIn();
     else TakeOut();
@@ -267,7 +272,8 @@ public:
     ~Without() {
         while (count_) {
             const auto& w = was_[--count_];
-            std::memcpy(w.at, &w.value, w.size);
+            // One that the player has changed meanwhile stays as they have it.
+            if (std::memcmp(w.at, &w.put, w.size) == 0) std::memcpy(w.at, &w.value, w.size);
         }
     }
     Without(const Without&) = delete;
@@ -276,12 +282,12 @@ public:
 private:
     struct Was {
         std::uint8_t* at;
-        std::uint32_t value;
+        std::uint32_t value, put;
         std::size_t size;
     };
     void Put(std::uint8_t* at, std::uint32_t value, std::size_t size) {
         Was& w = was_[count_++];
-        w = {at, 0, size};
+        w = {at, 0, value, size};
         std::memcpy(&w.value, at, size);
         std::memcpy(at, &value, size);
     }
@@ -291,6 +297,10 @@ private:
 
 void Eyes::Scene(void* renderer, float seconds, Callback* hudMayStart, Callback* updateMayStart) {
     const std::lock_guard<std::mutex> hold(hold_);
+    const struct Drawing {
+        Drawing() { DrawnBy(GetCurrentThreadId()); }
+        ~Drawing() { DrawnBy(0); }
+    } drawing;
     reached_ = false;
     try {
         if (in_ && !refused_ && !whole_ && DrawTwice(renderer, seconds, hudMayStart, updateMayStart)) return;
@@ -299,6 +309,8 @@ void Eyes::Scene(void* renderer, float seconds, Callback* hudMayStart, Callback*
         // The callbacks have been called by now.
         if (reached_) return;
     }
+    PutCameraBack();
+    histories_ = {};
     sceneOriginal(renderer, seconds, hudMayStart, updateMayStart);
 }
 
@@ -345,7 +357,10 @@ void Eyes::Prepare() {
 
 bool Eyes::DrawTwice(void* renderer, float seconds, Callback* hudMayStart, Callback* updateMayStart) {
     begun_ = true;
-    if (headset_.Begin(presenter_.VrOn())) return DrawInside(renderer, seconds, hudMayStart, updateMayStart);
+    const bool inside = headset_.Begin(presenter_.VrOn());
+    if (std::exchange(insideBefore_, inside) != inside) histories_ = {};
+    if (inside) return DrawInside(renderer, seconds, hudMayStart, updateMayStart);
+    PutCameraBack();
     return DrawDeep(renderer, seconds, hudMayStart, updateMayStart);
 }
 
@@ -401,7 +416,7 @@ bool Eyes::DrawDeep(void* renderer, float seconds, Callback* hudMayStart, Callba
 bool Eyes::DrawInside(void* renderer, float seconds, Callback* hudMayStart, Callback* updateMayStart) {
     const vr::View* const view = headset_.Now();
     std::uint8_t* const camera = MainCamera();
-    const std::optional<basis::Basis> clean = view && dialogs::HeldBy().empty() ? CleanView() : std::nullopt;
+    const std::optional<basis::Basis> clean = view && !MenuOpen() ? CleanView() : std::nullopt;
     const bool ready = clean && Ready(camera);
     {
         const std::lock_guard<std::mutex> hold(viewLock_);
@@ -503,16 +518,35 @@ ComPtr<ID3D11Texture2D> Eyes::Picture(void* renderer, unsigned member) const {
     return texture;
 }
 
+// Whether that is of pictures of another size than the game has now.
+bool Eyes::Stale(void* renderer, const History& own) const {
+    const auto other = [&](const ComPtr<ID3D11Texture2D>& kept, unsigned member) {
+        const ComPtr<ID3D11Texture2D> now = Picture(renderer, member);
+        if (!kept || !now) return kept.Get() != now.Get();
+        D3D11_TEXTURE2D_DESC a, b;
+        kept->GetDesc(&a), now->GetDesc(&b);
+        return a.Width != b.Width || a.Height != b.Height || a.Format != b.Format;
+    };
+    return other(own.kept, code_.kept) || other(own.depth, code_.keptDepth);
+}
+
+// The game's camera as the game had it, where it was last made ready for a headset.
+void Eyes::PutCameraBack() {
+    std::uint8_t* const camera = MainCamera();
+    const std::optional<basis::Basis> clean = CleanView();
+    if (camera && clean && PutLensBack(camera)) Place(camera, *clean);
+}
+
 void Eyes::BeforeEye(void* renderer, UINT eye) {
+    if (!code_.history) return;
     History& own = histories_[eye];
-    if (!code_.history || !own.has) return;
+    // Both start from what the game has.
+    if (!own.has || Stale(renderer, own))
+        for (const UINT each : {kRight, kLeft}) AfterEye(renderer, each);
     std::memcpy(reinterpret_cast<void*>(base_ + code_.history), own.state.data(), own.state.size());
     const auto put = [&](const ComPtr<ID3D11Texture2D>& from, unsigned member) {
         const ComPtr<ID3D11Texture2D> to = Picture(renderer, member);
-        if (!from || !to) return;
-        D3D11_TEXTURE2D_DESC a, b;
-        from->GetDesc(&a), to->GetDesc(&b);
-        if (a.Width == b.Width && a.Height == b.Height && a.Format == b.Format) context_->CopyResource(to.Get(), from.Get());
+        if (from && to) context_->CopyResource(to.Get(), from.Get());
     };
     put(own.kept, code_.kept);
     put(own.depth, code_.keptDepth);
@@ -550,12 +584,16 @@ void Eyes::LetGo() {
 
 bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const view::Mark& mark) {
     const std::lock_guard<std::mutex> hold(hold_);
+    if (device_.Get() != device) LetGo();
     device_ = device;
     context_ = context;
     screen_ = screen;
     screen->GetDesc(&desc_);
     const bool whole = std::exchange(whole_, false), inside = std::exchange(inside_, false), begun = std::exchange(begun_, false);
+    // It goes down with the rest.
+    if (refused_ && headset_.Up()) headset_.Look(false);
     if (headset_.Up() && headset_.KeepsTime(begun)) {
+        if (size_) size_->Drawn({desc_.Width, desc_.Height});
         try {
             view::PresentUnsynced(true);
             // Both hand their pictures to HeadStart by the same name.

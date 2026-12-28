@@ -43,4 +43,13 @@ float LookedAtAway();
 // The camera's own perspective setter, past what the profile makes of it. SnowRunner only.
 void SetEdges(std::uint8_t* camera, float verticalFov, float aspect);
 
+// The thread that draws the world, while it does: what that sets on the main camera is for the eye that is drawn. 0 for none.
+void DrawnBy(unsigned long thread);
+
+// The main camera has the game's own lens again, where it had a headset's. False where it did not. Before the world is drawn.
+bool PutLensBack(std::uint8_t* camera);
+
+// Whether one of the game's menus is open.
+bool MenuOpen();
+
 }  // namespace uht::saber::combine

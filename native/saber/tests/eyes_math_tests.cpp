@@ -154,6 +154,22 @@ void Away() {
     CheckClose(static_cast<float>(combine::eyes::ScreenAway(40)), 6, "and not far beyond the truck");
 }
 
+// The scene and the pause menu give the camera no shape, which keeps the one it has: a headset's, while VR is up.
+void Own() {
+    combine::eyes::OwnLens own;
+    CheckClose(own.Shape(-1, 1.78f), 1.78f, "without a headset the game keeps the shape its camera has");
+    Check(!own.Take(), "and there is nothing to put back");
+    own.Keep({0.8f, 1.78f});
+    CheckClose(own.Shape(-1, 2.4f), 1.78f, "the lens for both eyes is never taken for the game's own");
+    CheckClose(own.Shape(1.5f, 2.4f), 1.5f, "one that the game gives is its own");
+    own.Reshape(0.93f);
+    const auto back = own.Take();
+    Check(back && back->vertical == 0.8f && back->aspect == 0.93f, "what is put back has the shape of the game's new size");
+    Check(!own.Take(), "once");
+    own.Reshape(2);
+    Check(!own.Take(), "a new shape without a headset is the game's own business");
+}
+
 }  // namespace
 
 int main() {
@@ -164,5 +180,6 @@ int main() {
     saber_test::Run("covers", Covers);
     saber_test::Run("panel", Panel);
     saber_test::Run("away", Away);
+    saber_test::Run("own lens", Own);
     return saber_test::Summary("eyes_math");
 }

@@ -184,12 +184,20 @@ unsigned Vignette(const Code& code) {
     return found;
 }
 
-// What a function that this code calls answers, where 2 of it is enough for something.
-unsigned FromTwo(const Image& image, const Code& code) {
+// What a function that this code calls with the global `of` answers, where 2 of it is enough for something.
+unsigned FromTwo(const Image& image, const Code& code, unsigned of) {
+    const auto given = [&](auto call) {
+        for (int back = 0; back < 4 && call != code.begin(); ++back) {
+            const Instruction& i = (--call)->second;
+            if (i.Call()) return false;
+            if (Loads(i) && i.Reg() == kRcx) return i.Rip() && static_cast<unsigned>(i.RipTarget()) == of;
+        }
+        return false;
+    };
     std::set<unsigned> found;
     for (auto at = code.begin(); at != code.end() && std::next(at) != code.end(); ++at) {
         const Instruction& next = std::next(at)->second;
-        if (!at->second.Call() || next.h.opcode != 0x83 || next.h.modrm_mod != 3 || next.h.modrm_reg != 7 || next.Rm() != 0 || next.Immediate() != 2) continue;
+        if (!at->second.Call() || next.h.opcode != 0x83 || next.h.modrm_mod != 3 || next.h.modrm_reg != 7 || next.Rm() != 0 || next.Immediate() != 2 || !given(at)) continue;
         if (const unsigned member = Answers(image, static_cast<unsigned>(at->second.Target()), true)) found.insert(member);
     }
     Require(found.size() == 1, "how much the picture is worked on was not found");
@@ -218,7 +226,7 @@ bool FindEffectsCode(ImageView view, const EyesCode& eyes, EffectsCode& out, std
         Require(compose.size() == 1, "what puts the picture together was not found");
         const Code& code = image.Code(*compose.begin()).code;
         found.vignette = Vignette(code);
-        found.post = FromTwo(image, code);
+        found.post = FromTwo(image, code, found.quality);
         out = found;
         return true;
     } catch (const Rejected& e) {
@@ -271,10 +279,12 @@ bool FindSizeCode(ImageView view, SizeCode& out, std::string& reason) {
                             --b;
                             if (!Loads(b->second) || static_cast<int>(b->second.Reg()) != i.Base()) continue;
                             if (b->second.Rip()) {
-                                SizeCode& w = windows[root];
+                                SizeCode w;
                                 w.settings = static_cast<unsigned>(b->second.RipTarget());
                                 w.mode = static_cast<unsigned>(i.Disp());
                                 w.width = static_cast<unsigned>(first->second.Disp());
+                                const SizeCode& other = windows.try_emplace(root, w).first->second;
+                                Require(other.settings == w.settings && other.mode == w.mode && other.width == w.width, "what sizes the window has two sizes in it");
                             }
                             break;
                         }

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "basis.h"
 #include "discovery.h"
@@ -26,6 +27,23 @@ struct Wide {
     float vertical = 0, aspect = 0;
 };
 std::optional<Wide> LensOfBoth();
+
+// The lens the game's camera has of its own, while it is given a headset's.
+class OwnLens {
+public:
+    // The shape the game means, when it `given` one, or none for the one its camera has, which is `has` now.
+    float Shape(float given, float has) const { return given > 0 ? given : own_ ? own_->aspect : has; }
+    void Keep(const Wide& own) { own_ = own; }
+    // The game gave its camera another shape and nothing else.
+    void Reshape(float aspect) {
+        if (own_) own_->aspect = aspect;
+    }
+    // What the camera is to have again, once.
+    std::optional<Wide> Take() { return std::exchange(own_, std::nullopt); }
+
+private:
+    std::optional<Wide> own_;
+};
 
 // What was found of the game. Without the parts that may be missing, 3D and VR go on.
 struct Code {

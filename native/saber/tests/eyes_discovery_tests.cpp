@@ -29,6 +29,8 @@ struct Faults {
     bool noSwap = false;       // the two pictures never trade places
     bool otherBlock = false;   // what is called with the block does not count frames in it
     bool twoRemakes = false;   // two functions have everything made anew and leave the window
+    bool twoWindows = false;   // the window's smallest size is set in two places
+    bool otherPost = false;    // how much is done to the picture is asked of something else
     bool noWindow = false;     // nothing falls back on the window's smallest size
     bool noVignette = false;   // the picture is put together without one
     bool otherNames = false;   // the quality settings have no motion blur
@@ -87,7 +89,7 @@ struct Fixture {
         Emit({0xf3, 0x0f, 0x10, 0x87}), Dword(0xb8c + f.shift);    // movss xmm0, [rdi + vignette]
         Emit({0x0f, 0x57, 0xc9, 0x0f, 0x2e, 0xc1, 0x74, 0x03});    // xorps xmm1, xmm1; ucomiss xmm0, xmm1; je
         Emit({0x83, 0xc8, f.noVignette ? 4 : 1});                  // or eax, 1
-        Emit({0x48, 0x8b, 0x0d}), To(kQuality), Call(post);        // mov rcx, [quality]
+        Emit({0x48, 0x8b, 0x0d}), To(f.otherPost ? kSettings : kQuality), Call(post);  // mov rcx, [quality]
         Emit({0x83, 0xf8, 0x02});                                  // cmp eax, 2
         End(begin);
         return begin;
@@ -154,6 +156,7 @@ struct Fixture {
         Emit({0x48, 0x8b, 0x05}), To(kSettings);                   // mov rax, [settings]
         Emit({0xc7, 0x40, 0x18}), Dword(f.noWindow ? 1024 : 1280);  // mov dword [rax + 0x18], 1280
         Emit({0xc7, 0x40, 0x1c}), Dword(720);                      // mov dword [rax + 0x1c], 720
+        if (f.twoWindows) Emit({0xc7, 0x40, 0x28}), Dword(1280), Emit({0xc7, 0x40, 0x2c}), Dword(720);
         End(window);
         const unsigned resize = Remake(window);
         remake = Remake(0);
@@ -287,12 +290,14 @@ int main() {
         FindsSize();
         NoSize({.twoRemakes = true}, "two that could be it are refused");
         NoSize({.noWindow = true}, "so is a build where nothing sizes the window");
+        NoSize({.twoWindows = true}, "and one that sizes two things");
     });
     saber_test::Run("effects", [] {
         FindsEffects(0);
         FindsEffects(0x48);
         NoEffects({.noVignette = true}, "a picture without a vignette is not the one");
         NoEffects({.otherNames = true}, "nor are settings with no motion blur");
+        NoEffects({.otherPost = true}, "nor what something else than the settings answers");
     });
     saber_test::Run("the HUD's camera", HudCamera);
     return saber_test::Summary("eyes_discovery");
