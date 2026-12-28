@@ -496,10 +496,6 @@ void ATurnedLensIsTakenOutOfAWiderPicture() {
     CHECK(gpu.Complaints() == 0);
 }
 
-void OnlyTheGameItWasSeenInHasIt() {
-    CHECK(HeldBack(L"amtrucks") && HeldBack(L"AMTRUCKS") && !HeldBack(L"eurotrucks2"));
-}
-
 void AGameThatCannotIsLeftAlone() {
     {
         TwoEyesRig rig;
@@ -532,6 +528,5 @@ void RunTwoEyesTests() {
     uht::test::Run("the UI", TheUiIsOverBothEyesAndGoneFromTheNextFrame);
     uht::test::Run("a headset", InAHeadsetTheEyesAreItsOwn);
     uht::test::Run("a turned lens", ATurnedLensIsTakenOutOfAWiderPicture);
-    uht::test::Run("a game not seen in it", OnlyTheGameItWasSeenInHasIt);
     uht::test::Run("a game that cannot", AGameThatCannotIsLeftAlone);
 }

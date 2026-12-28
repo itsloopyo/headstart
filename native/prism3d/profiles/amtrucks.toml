@@ -9,6 +9,8 @@ local_players = "one: the Steam store page lists Online Co-op and no Shared/Spli
 exe = "amtrucks.exe"
 engine = "prism3d"
 steam = 270880
+# Both eyes' pictures captured in play on 2026-12-28, in 3D and in VR.
+seen_in = ["3d", "vr"]
 # None. The Steam store API gives app 270880 no "Valve Anti-Cheat enabled" category, which it does
 # give Counter-Strike 2. The game's folder holds no Easy Anti-Cheat, BattlEye, PunkBuster or other
 # anti-cheat file or driver, and amtrucks.exe names none. Its strings mp_invite_vac_banned and
@@ -28,10 +30,6 @@ weapon = "none: a driving game; nothing is held"
 # The view rides in a cab that banks and climbs with the road.
 [position]
 basis = "view"
-
-# Euro Truck Simulator 2 draws both through the same code. native/prism3d/src/two_eyes.h (HeldBack) keeps it off here.
-[stereo]
-off = "3D and VR have not been seen working in American Truck Simulator yet"
 
 [absent]
 ads = "a driving game; nothing is aimed"

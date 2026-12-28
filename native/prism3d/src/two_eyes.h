@@ -15,7 +15,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <string_view>
 
 #include <cameraunlock/hooks/vtable_slot.h>
 
@@ -30,11 +29,6 @@
 // and draws both eyes of each frame into pictures of ours. The game's own Resize puts it in and takes it out, once the engine
 // is done with the frame before. Until 3D or VR is first turned on nothing of the game is written or hooked.
 namespace uht::prism3d {
-
-// Why 3D and VR stay off in this game, as its profile's [stereo] off has it, or nothing where they work. `exe` has no extension.
-inline const char* HeldBack(std::wstring_view exe) {
-    return _wcsicmp(std::wstring(exe).c_str(), L"amtrucks") == 0 ? "3D and VR have not been seen working in American Truck Simulator yet" : nullptr;
-}
 
 class TwoEyes final : public EyeDevice {
 public:

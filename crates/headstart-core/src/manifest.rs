@@ -1192,11 +1192,13 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
-    fn only_the_truck_simulator_that_was_seen_in_3d_has_it() {
+    fn both_truck_simulators_are_listed_as_seen_in_3d_and_vr() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/prism3d");
         let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
-        let off = |name: &str| set.iter().find(|p| p.name == name).unwrap().stereo_off;
-        assert!(!off("Euro Truck Simulator 2") && off("American Truck Simulator"));
+        for name in ["Euro Truck Simulator 2", "American Truck Simulator"] {
+            let game = set.iter().find(|p| p.name == name).unwrap();
+            assert!(!game.stereo_off && game.seen_in == [SeenIn::Stereo, SeenIn::Vr], "{name}");
+        }
         let backend = parse("prism3d", &folder.join(MANIFEST_NAME), &std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap()).unwrap();
         assert!(backend.stereo);
     }
