@@ -1780,6 +1780,39 @@ fn a_game_in_front_without_a_picture_leaves_the_headset_to_one_that_has() {
 }
 
 #[test]
+fn a_game_in_front_that_takes_its_picture_back_for_a_moment_keeps_the_headset() {
+    for between in [NEVER, Duration::ZERO] {
+        let mut rig = Rig::patient(Patience { between, ..PATIENT }, |_| {});
+        let process = Process::new();
+        let mut other = Game::new(process.id(), software_card(), EYE, PANEL);
+        let slot = other.free();
+        other.paint(slot, RED, BLUE, GREEN);
+        other.show(slot, None);
+        rig.vr.games(vec![process.id(), rig.pid()]);
+        rig.vr.front(rig.pid());
+        rig.draw_flat();
+        rig.headset.frame();
+        let view = rig.look(Posef::IDENTITY);
+        rig.draw(view.id);
+        assert_world(&rig.headset.frame(), &Posef::IDENTITY);
+        rig.game.show_none();
+        for _ in 0..3 {
+            rig.headset.frame();
+            assert_eq!(other.view().is_some_and(|v| v.up), between.is_zero());
+        }
+        rig.is(if between.is_zero() { State::Flat(process.id()) } else { State::Waiting });
+        for _ in 0..2 {
+            let view = rig.look(Posef::IDENTITY);
+            rig.draw(view.id);
+            rig.headset.frame();
+        }
+        rig.is(State::Inside(rig.pid()));
+        assert!(!other.view().is_some_and(|v| v.up));
+        rig.end();
+    }
+}
+
+#[test]
 fn a_game_that_stands_still_does_not_take_the_place_of_one_that_hangs() {
     let mut rig = Rig::new();
     let process = Process::new();

@@ -67,6 +67,9 @@ struct Patience {
     /// The session is ended once no game has had a picture for this long: it keeps whatever else the
     /// headset would show, such as the desktop, off it.
     deserted: Duration,
+    /// How long the game in front may take its picture back, as for a new resolution, before another is shown. Less than
+    /// `deserted`, which would end the session first.
+    between: Duration,
     /// How long the player has to read what is said of a game that has no picture. After that the
     /// headset is theirs again, as they may need their desktop in it to do something about it.
     notice: Duration,
@@ -82,6 +85,7 @@ const PATIENCE: Patience = Patience {
     away: Duration::from_secs(60),
     away_most: Duration::from_secs(600),
     deserted: Duration::from_secs(10),
+    between: Duration::from_secs(5),
     notice: Duration::from_secs(20),
     unread: Duration::from_secs(60),
     answers: Duration::from_secs(5),
@@ -359,6 +363,8 @@ struct Keeper {
     /// A game in front that has shown nothing new for long, and the frame count it stands at. Another may be shown until that
     /// goes on.
     hung: Option<(u32, u64)>,
+    /// The game in front that last had a picture, and when.
+    fronted: Option<(u32, Instant)>,
 }
 
 impl Keeper {
@@ -366,7 +372,7 @@ impl Keeper {
         // A game may still draw from a view that an earlier HeadStart gave it, which must not pass
         // for one of these. Fewer than a thousand are given a second, so the clock is ahead of them.
         let since = SystemTime::now().duration_since(UNIX_EPOCH).expect("the clock is past 1970");
-        Keeper { shared, log, patience, counters, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None, had: BTreeSet::new(), asked: BTreeMap::new(), hung: None }
+        Keeper { shared, log, patience, counters, said: BTreeSet::new(), id: since.as_millis() as u64, mapped: Mapped::default(), pictured: None, had: BTreeSet::new(), asked: BTreeMap::new(), hung: None, fronted: None }
     }
 
     fn next_id(&mut self) -> u64 {
@@ -475,7 +481,11 @@ impl Keeper {
         let Some(front) = front else { return games };
         match self.mapped.read_as(front, share::parse) {
             Ok(Block::Picture(shared)) if self.hung == Some((front, shared.both.frames)) => games,
-            Ok(Block::Picture(_) | Block::Torn) => vec![front],
+            Ok(Block::Picture(_) | Block::Torn) => {
+                self.fronted = Some((front, Instant::now()));
+                vec![front]
+            }
+            Ok(Block::Empty) if self.fronted.is_some_and(|(pid, at)| pid == front && at.elapsed() < self.patience.between) => vec![front],
             Ok(Block::Empty) | Err(_) => games,
         }
     }
