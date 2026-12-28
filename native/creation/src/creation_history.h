@@ -64,4 +64,30 @@ private:
     bool swapped_ = false;
 };
 
+// The grids that volumetric light adds up in from frame to frame, a pair for each eye. They lie over an eye's own view, so
+// one pair would put every shaft of light where the other eye has it. The engine's own are the left eye's. The thread that
+// draws only.
+class LightGrids {
+public:
+    LightGrids(const std::array<std::uint32_t, 2>& found, std::uintptr_t base);
+
+    // Around the drawing of the right eye's view. Throws std::runtime_error when Direct3D refuses a grid.
+    void Before(ID3D11Device* device, ID3D11DeviceContext* context);
+    void After();
+    void LetGo();
+
+private:
+    using Entry = std::array<IUnknown*, 3>;  // the texture, and the views to read and to write it by
+    struct Twin {
+        Entry of{};  // for the addresses alone
+        std::array<Microsoft::WRL::ComPtr<IUnknown>, 3> own;
+        Microsoft::WRL::ComPtr<IUnknown> held;  // the engine's texture, so that no new one of its has the same address
+    };
+    static void Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11DeviceContext* context);
+
+    std::array<Entry*, 2> entries_;
+    std::array<Twin, 2> twins_;
+    std::array<bool, 2> swapped_{};
+};
+
 }  // namespace uht::creation

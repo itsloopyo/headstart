@@ -617,6 +617,12 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
         log::Line("3d: temporal anti-aliasing is drawn by RVA 0x%X (0 where that does not matter), it keeps %zu pictures, and the renderer's targets are at RVA 0x%X",
                   h.draw, h.targets.size(), h.table);
     }
+    std::string noGrids;
+    code::Fail gridsFail(noGrids);
+    if (std::array<std::uint32_t, 2> grids; code::FindLightGrids(img, an, grids, gridsFail)) {
+        f.lightGrids = grids;
+        log::Line("3d: volumetric light adds up in the grids at RVA 0x%X and 0x%X", grids[0], grids[1]);
+    }
     eyes::Install(d.layout, d.orientation, f, base, kScreenMetres * d.layout.unitsPerMetre, stereo::SettingsFile(paths::ForModule(self)));
     feature::On("stereo");
 }

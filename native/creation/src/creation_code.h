@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -750,6 +751,10 @@ bool FindHistory(const Image& img, const Analysis& an, std::uint32_t view, Histo
 // The pair is what ImageSpaceEffectTemporalAA reads, and what it is made from may be drawn outside it. `draw` here is the
 // function that draws the world's view.
 bool FindKeptPictures(const Image& img, const Analysis& an, std::uint32_t draw, History& out, Fail& fail);
+
+// Where Skyrim's renderer keeps the two grids its volumetric light adds up in from frame to frame: an entry is a 3D texture
+// and its two views. The function that makes them names each for Direct3D, and hands a third one the renderer and a number.
+bool FindLightGrids(const Image& img, const Analysis& an, std::array<std::uint32_t, 2>& out, Fail& fail);
 
 // The byte of the setting that holds the game to 60 frames a second, bLockFramerate:Display. Skyrim's, which waits for it
 // ahead of each Present.

@@ -395,6 +395,53 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
     renderer.targets[0]->Release(), renderer.targets[5]->Release(), renderer.targets[11]->Release();
 }
 
+void TestEachEyeHasItsOwnVolumetricLight() {
+    ComPtr<ID3D11Texture3D> texture;
+    ComPtr<ID3D11UnorderedAccessView> write;
+    ComPtr<ID3D11ShaderResourceView> read;
+    const auto make = [&](UINT size) {
+        const CD3D11_TEXTURE3D_DESC desc(DXGI_FORMAT_R8G8B8A8_UNORM, size, size, size, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
+        Made(g_device->CreateTexture3D(&desc, nullptr, texture.ReleaseAndGetAddressOf()));
+        Made(g_device->CreateUnorderedAccessView(texture.Get(), nullptr, write.ReleaseAndGetAddressOf()));
+        Made(g_device->CreateShaderResourceView(texture.Get(), nullptr, read.ReleaseAndGetAddressOf()));
+        return std::array<IUnknown*, 3>{texture.Get(), write.Get(), read.Get()};
+    };
+    // The second one is not made, as neither is while the game's volumetric light is off.
+    std::array<std::array<IUnknown*, 3>, 2> entries{make(4), {}};
+    const auto engines = entries;
+    LightGrids grids({0, sizeof entries[0]}, reinterpret_cast<std::uintptr_t>(entries.data()));
+    const auto of = [](IUnknown* view) {
+        ComPtr<ID3D11View> as;
+        ComPtr<ID3D11Resource> resource;
+        view->QueryInterface(IID_PPV_ARGS(&as));
+        as->GetResource(&resource);
+        return resource;
+    };
+    grids.Before(g_device.Get(), g_context.Get());
+    const auto rights = entries;
+    CHECK(rights[0][0] != engines[0][0] && rights[1] == engines[1]);
+    CHECK(of(rights[0][1]).Get() == rights[0][0] && of(rights[0][2]).Get() == rights[0][0]);
+    ComPtr<ID3D11UnorderedAccessView> writes;
+    CHECK(SUCCEEDED(rights[0][1]->QueryInterface(IID_PPV_ARGS(&writes))));
+    grids.After();
+    CHECK(entries == engines);
+    grids.After();
+    CHECK(entries == engines);
+    // The same pair in the next frame, or nothing would add up.
+    grids.Before(g_device.Get(), g_context.Get());
+    CHECK(entries == rights);
+    grids.After();
+    // The engine has made its own anew, at another size.
+    const ComPtr<IUnknown> old = texture;
+    entries[0] = make(8);
+    grids.Before(g_device.Get(), g_context.Get());
+    D3D11_TEXTURE3D_DESC desc{};
+    static_cast<ID3D11Texture3D*>(entries[0][0])->GetDesc(&desc);
+    CHECK(desc.Width == 8 && entries[0][0] != texture.Get());
+    grids.After();
+    CHECK(entries[0][0] == texture.Get());
+}
+
 void TestTheSkysRootMovesWithTheEye() {
     for (const Storage s : {Storage::Packed, Storage::Padded}) {
         std::array<float, 16> t;
@@ -425,6 +472,7 @@ int main() {
     test::Run("the depth buffer is the one of the screen's size", TestTheDepthBufferIsTheOneOfTheScreensSize);
     test::Run("a mark goes through the panel", TestAMarkGoesThroughThePanel);
     test::Run("the pictures the engine forgets are let go of", TestThePicturesTheEngineForgetsAreLetGoOf);
+    test::Run("each eye has its own volumetric light", TestEachEyeHasItsOwnVolumetricLight);
     test::Run("the sky's root moves with the eye", TestTheSkysRootMovesWithTheEye);
     test::Run("the game draws at the headset's size", TestTheGameDrawsAtTheHeadsetsSize);
     return test::Tally();

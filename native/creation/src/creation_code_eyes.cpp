@@ -133,6 +133,42 @@ bool FindFrameLock(const Image& img, const Analysis& an, std::uint32_t& out, Fai
     return true;
 }
 
+bool FindLightGrids(const Image& img, const Analysis& an, std::array<std::uint32_t, 2>& out, Fail& fail) {
+    constexpr const char* kNames[] = {"VOLUMETRIC_LIGHTING_ACCUMULATION", "VOLUMETRIC_LIGHTING_ACCUMULATION_COPY"};
+    for (std::size_t grid = 0; grid < out.size(); ++grid) {
+        std::set<std::uint32_t> entries;
+        for (const std::uint32_t text : Strings(img, kNames[grid]))
+            for (const cameraunlock::memory::x64::Ref& r : an.RipTo(text)) {
+                const std::uint32_t fn = an.PrimaryOf(r.site);
+                if (!fn) continue;
+                const Insns& body = an.Function(fn);
+                const std::size_t at = Analysis::IndexOf(body, r.site);
+                if (at == SIZE_MAX || !insn::IsLea(body[at], kR8)) continue;
+                for (const auto& [k, site] : Calls(body)) {
+                    if (k < at || !IsDirectCall(img, body[k])) continue;
+                    const std::uint32_t renderer = StaticArgs(site).first;
+                    const Insn* const number = site.writer[kRdx];
+                    if (!renderer || !number) break;
+                    const bool zero = number->map == 0 && (number->opcode == 0x33 || number->opcode == 0x31);
+                    if (!zero && !(number->map == 0 && number->opcode == 0xB8 + kRdx)) break;
+                    // shl r, n; ...; lea x, [r + texture].
+                    int entry = Insn::kNone;
+                    std::int64_t bytes = 0, texture = 0;
+                    for (const Insn& in : an.Function(body[k].target)) {
+                        if (in.map != 0) continue;
+                        if (entry == Insn::kNone && in.opcode == 0xC1 && (in.reg & 7) == 4 && in.mod == 3) entry = in.rm, bytes = std::int64_t{1} << in.imm;
+                        if (in.opcode == 0x8D && in.HasMemory() && in.base == entry && in.index == Insn::kNone && (!texture || in.disp < texture)) texture = in.disp;
+                    }
+                    if (bytes >= 0x18 && texture > 0) entries.insert(static_cast<std::uint32_t>(renderer + texture + (zero ? 0 : number->imm) * bytes));
+                    break;
+                }
+            }
+        if (entries.size() != 1) return fail("two eyes: expected one place for %s, found %zu", kNames[grid], entries.size());
+        out[grid] = *entries.begin();
+    }
+    return true;
+}
+
 bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, ScreenSize& out, Fail& fail) {
     ScreenSize s;
     std::set<std::uint32_t> firsts;

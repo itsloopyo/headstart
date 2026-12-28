@@ -3821,6 +3821,40 @@ void TestHistory() {
     CHECK(!run(3) && why.find("found 0") != std::string::npos);
 }
 
+// FindLightGrids on Skyrim's shape: what makes both hands a third function the renderer and a number. 0: so. 1: the second
+// grid is made nowhere. 2: the first one is made in two places.
+void TestLightGrids() {
+    std::string why;
+    std::array<std::uint32_t, 2> found{};
+    std::uint32_t renderer = 0;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        renderer = s.Data();
+        const std::uint32_t first = s.String("VOLUMETRIC_LIGHTING_ACCUMULATION"), second = s.String("VOLUMETRIC_LIGHTING_ACCUMULATION_COPY");
+        Asm entry{s.Next()};
+        entry.Bytes({0x89, 0xD7, 0x48, 0xC1, 0xE7, 0x05, 0x48, 0x01, 0xCF});  // mov edi, edx; shl rdi, 5; add rdi, rcx
+        entry.Bytes({0x4C, 0x8D, 0x8F, 0x78, 0x27, 0, 0});                    // lea r9, [rdi + 0x2778]
+        entry.Bytes({0x4C, 0x8D, 0x8F, 0x88, 0x27, 0, 0});                    // lea r9, [rdi + 0x2788]
+        const std::uint32_t makes = s.Function(entry.Ret().out);
+        const auto make = [&](bool copy) {
+            Asm a{s.Next()};
+            a.Bytes({0x4C, 0x8D, 0x05}).Rel32(first).Bytes({0x33, 0xD2}).LeaRcx(renderer).Call(makes);  // lea r8, [rip + first]; xor edx, edx
+            if (copy) a.Bytes({0x4C, 0x8D, 0x05}).Rel32(second).LeaRcx(renderer).Bytes({0xBA, 1, 0, 0, 0}).Call(makes);  // ...; mov edx, 1
+            s.Function(a.Ret().out);
+        };
+        make(shape != 1);
+        if (shape == 2) {
+            renderer += 0x100;
+            make(false);
+        }
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindLightGrids(img, an, found, fail); }, why);
+    };
+    CHECK(run(0));
+    CHECK(found[0] == renderer + 0x2778 && found[1] == renderer + 0x2798);
+    CHECK(!run(1) && why.find("COPY, found 0") != std::string::npos);
+    CHECK(!run(2) && why.find("found 2") != std::string::npos);
+}
+
 // FindScreenSize on Skyrim's shape. 0: so. 1: what resizes the back buffers has Direct3D let go of nothing. 2: the
 // window's size is not two dwords beside each other. 3: the frame puts no size anywhere, as Fallout 4's does not.
 void TestScreenSize() {
@@ -4502,6 +4536,10 @@ void InstalledGame(std::string entry) {
         std::uint32_t lock = 0;
         CHECK(step("the frame lock", [&] { return code::FindFrameLock(img, an, lock, fail); }));
         same("the frame lock's byte at", lock, 0x20D0200);
+        std::array<std::uint32_t, 2> grids{};
+        CHECK(step("the grids volumetric light adds up in", [&] { return code::FindLightGrids(img, an, grids, fail); }));
+        same("volumetric light adds up at", grids[0], 0x33346B8);
+        same("and at", grids[1], 0x33346D8);
         code::History history;
         CHECK(step("the pictures kept from frame to frame", [&] { return code::FindHistory(img, an, eyes.view, history, fail); }));
         same("temporal anti-aliasing drawn at", history.draw, 0x1544DA0);
@@ -5062,6 +5100,7 @@ int main() {
     Run("TestEyePassesInTwo", [] { TestEyePassesInTwo(); });
     Run("TestKeptPictures", [] { TestKeptPictures(); });
     Run("TestHistory", [] { TestHistory(); });
+    Run("TestLightGrids", [] { TestLightGrids(); });
     Run("TestScreenSize", [] { TestScreenSize(); });
     Run("TestWeaponPassFinder", [] { TestWeaponPassFinder(); });
     Run("TestWeaponPassMath", [] { TestWeaponPassMath(); });

@@ -118,4 +118,58 @@ ID3D11ShaderResourceView* Histories::Depth(UINT width, UINT height) const {
     return nullptr;
 }
 
+LightGrids::LightGrids(const std::array<std::uint32_t, 2>& found, std::uintptr_t base)
+    : entries_{reinterpret_cast<Entry*>(base + found[0]), reinterpret_cast<Entry*>(base + found[1])} {}
+
+void LightGrids::Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11DeviceContext* context) {
+    twin = {};
+    ComPtr<ID3D11Texture3D> from, made;
+    if (FAILED(of[0]->QueryInterface(IID_PPV_ARGS(&from)))) throw std::runtime_error("the engine's volumetric light is not laid out as expected");
+    D3D11_TEXTURE3D_DESC desc;
+    from->GetDesc(&desc);
+    Check(device->CreateTexture3D(&desc, nullptr, &made), "CreateTexture3D (the right eye's volumetric light)");
+    context->CopyResource(made.Get(), from.Get());
+    for (std::size_t i = 1; i < of.size(); ++i) {
+        ComPtr<ID3D11ShaderResourceView> read;
+        ComPtr<ID3D11UnorderedAccessView> write;
+        if (!of[i]) continue;
+        if (SUCCEEDED(of[i]->QueryInterface(IID_PPV_ARGS(&read)))) {
+            D3D11_SHADER_RESOURCE_VIEW_DESC view;
+            read->GetDesc(&view);
+            read.Reset();
+            Check(device->CreateShaderResourceView(made.Get(), &view, &read), "CreateShaderResourceView (the right eye's volumetric light)");
+            twin.own[i] = read;
+        } else if (SUCCEEDED(of[i]->QueryInterface(IID_PPV_ARGS(&write)))) {
+            D3D11_UNORDERED_ACCESS_VIEW_DESC view;
+            write->GetDesc(&view);
+            write.Reset();
+            Check(device->CreateUnorderedAccessView(made.Get(), &view, &write), "CreateUnorderedAccessView (the right eye's volumetric light)");
+            twin.own[i] = write;
+        } else {
+            throw std::runtime_error("the engine's volumetric light is not laid out as expected");
+        }
+    }
+    twin.own[0] = made;
+    twin.of = of;
+    twin.held = of[0];
+}
+
+void LightGrids::Before(ID3D11Device* device, ID3D11DeviceContext* context) {
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        Entry& entry = *entries_[i];
+        // There are none while the game's volumetric light is off.
+        if (!entry[0]) continue;
+        if (twins_[i].of != entry) Make(twins_[i], entry, device, context);
+        for (std::size_t k = 0; k < entry.size(); ++k) entry[k] = twins_[i].own[k].Get();
+        swapped_[i] = true;
+    }
+}
+
+void LightGrids::After() {
+    for (std::size_t i = 0; i < entries_.size(); ++i)
+        if (std::exchange(swapped_[i], false)) *entries_[i] = twins_[i].of;
+}
+
+void LightGrids::LetGo() { twins_ = {}; }
+
 }  // namespace uht::creation

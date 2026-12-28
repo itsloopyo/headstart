@@ -80,6 +80,7 @@ public:
           presenter_(settingsFile, {false, false}, &uht::view::PresentOurOwn),
           size_(found.screen, base) {
         if (found.history) histories_.emplace(*found.history, base);
+        if (found.lightGrids) lightGrids_.emplace(*found.lightGrids, base);
     }
 
     // A few times a second, on a thread of ours.
@@ -183,6 +184,7 @@ private:
     ComPtr<ID3D11RenderTargetView> eyesView_;
     std::array<std::vector<std::uint8_t>, 2> kept_;
     std::optional<Histories> histories_;
+    std::optional<LightGrids> lightGrids_;
     Screen size_;
     std::optional<std::uint8_t> lock_;  // the frame lock's own value while the headset is up
     std::size_t eye_ = 0;
@@ -427,7 +429,9 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     if (begin_ && drawn.at) BeginAgain();
     const bool own = histories_ && histories_->OverView();
     if (own) histories_->Before(nullptr, eye, device_.Get(), context_);
+    if (lightGrids_ && eye == 1) lightGrids_->Before(device_.Get(), context_);
     drawOriginal(self, marker);
+    if (lightGrids_) lightGrids_->After();
     if (own) histories_->After(nullptr, eye);
     KeepViews(eye);
     ArmsBack();
@@ -436,6 +440,7 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
 
 void Eyes::PutBack(const Camera& camera) {
     edges_ = nullptr;
+    if (lightGrids_) lightGrids_->After();
     ArmsBack();
     // A flat frame after this one starts from the left eye's, whose pictures are the engine's own.
     PutViews(0);
@@ -594,6 +599,7 @@ bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
             eyesView_.Reset(), eyes_.Reset();
             aimDepth_.LetGo();
             if (histories_) histories_->LetGo();
+            if (lightGrids_) lightGrids_->LetGo();
             kept_ = {};
         }
         frame = split_.Presenting(device, context, screen, up);

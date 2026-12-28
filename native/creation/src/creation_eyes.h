@@ -50,6 +50,7 @@ struct Found {
     code::EyePasses passes;
     std::optional<code::History> history;
     std::string noHistory;
+    std::optional<std::array<std::uint32_t, 2>> lightGrids;  // none where the game's light keeps nothing
     code::ScreenSize screen;
     std::uint32_t frameLock = 0;  // 0 where the game has none
 };
