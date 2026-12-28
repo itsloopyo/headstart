@@ -78,13 +78,17 @@ final class Eyes {
     private final Constructor<?> newProjectionBuffer;
     private final Method projectionBuffer, setProjection;
     private final Object perspective;
-    private final Method device, commandEncoder, clearColor, submit;
+    private final Method device, commandEncoder, clearColor;
     private final Class<?> vulkanDevice, vulkanTexture;
     private final Field backend;
-    private final Method encoderBackend, execute, signal, await, vkDevice, queue, family, image, address, card, instance;
+    private final Method encoderBackend, endCommands, newSubmission, sendSubmission, execute, signal, await, vkDevice, queue, family, image, address, card, instance;
     private final Constructor<?> newCommands;
     private final Object rgba8;
-    private final Field surface, reconfigure;
+    private final Field surface, reconfigure, submission;
+    private final Class<?> surfaceTrouble;
+    private final Field gameMode, hitResult, gui, hud;
+    private final Method playerMode, spectatorCrosshair;
+    private final Object spectator;
     private final Method presentModes, vsyncMode, configuration, configurationWidth, configurationHeight;
     private final Constructor<?> newConfiguration;
     private final Field vx, vy, vz;
@@ -252,13 +256,16 @@ final class Eyes {
         commandEncoder = m.method(m.type(api + "device.GpuDevice"), "createCommandEncoder()");
         Class<?> encoder = m.type(api + "commands.CommandEncoder");
         clearColor = m.method(encoder, "clearColorTexture(" + api + "textures.GpuTexture,org.joml.Vector4fc)");
-        submit = m.method(encoder, "submit()");
 
         backend = m.field(m.type("com.mojang.renderpearl.frontend.FrontendGpuDevice"), "backend");
         encoderBackend = m.method(m.type("com.mojang.renderpearl.frontend.FrontendCommandEncoder"), "backend()");
         vulkanDevice = m.type(vulkan + "VulkanDevice");
         vulkanTexture = m.type(vulkan + "VulkanGpuTexture");
         Class<?> vulkanEncoder = m.type(vulkan + "VulkanCommandEncoder");
+        submission = m.field(vulkanEncoder, "submissionBuilder");
+        endCommands = m.method(vulkanEncoder, "endCommandBuffer()");
+        newSubmission = m.method(m.type(vulkan + "VulkanQueue"), "beginSubmit()");
+        sendSubmission = m.method(typeOf(submission), "close()");
         execute = m.method(vulkanEncoder, "execute(org.lwjgl.vulkan.VkCommandBuffer)");
         signal = m.method(vulkanEncoder, "signalSemaphore(long,long,long)");
         await = m.method(vulkanEncoder, "waitSemaphore(long,long,long)");
@@ -276,6 +283,7 @@ final class Eyes {
         reconfigure = m.field(minecraft, "windowSurfaceNeedsReconfiguring");
         Class<?> surfaces = m.type(api + "device.GpuSurface"), settings = m.type(api + "device.GpuSurface$Configuration");
         Class<?> modes = m.type(api + "device.GpuSurface$PresentMode");
+        surfaceTrouble = m.type(api + "device.SurfaceException");
         configure = m.method(surfaces, "configure(" + api + "device.GpuSurface$Configuration)");
         presentModes = m.method(surfaces, "supportedPresentModes()");
         configuration = m.method(surfaces, "currentConfiguration()");
@@ -283,6 +291,14 @@ final class Eyes {
         configurationWidth = m.method(settings, "width()");
         configurationHeight = m.method(settings, "height()");
         newConfiguration = m.constructor(settings, "int,int," + api + "device.GpuSurface$PresentMode");
+
+        gui = m.field(minecraft, "gui");
+        hud = m.field(typeOf(gui), "hud");
+        gameMode = m.field(minecraft, "gameMode");
+        hitResult = m.field(minecraft, "hitResult");
+        playerMode = m.method(typeOf(gameMode), "getPlayerMode()");
+        spectator = m.constant(m.type("net.minecraft.world.level.GameType"), "SPECTATOR");
+        spectatorCrosshair = m.method(typeOf(hud), "canRenderCrosshairForSpectator(net.minecraft.world.phys.HitResult)");
     }
 
     private static Class<?> typeOf(Field field) {
@@ -771,7 +787,7 @@ final class Eyes {
             if (blend.getParameterCount() == 2) blend.invoke(layer.target, colorView.get(main), depthView.get(main));
             else blend.invoke(layer.target, colorView.get(main));
         }
-        submit.invoke(encoder);
+        send(under, queue.invoke(behind));
         if (Host.eyesTaken(work)) run(under, vk);
     }
 
@@ -788,6 +804,24 @@ final class Eyes {
         takeIn[at + 2] = targetHeight.getInt(target);
     }
 
+    /**
+     * Gives the graphics card what the game has asked for so far. The game's own submit would count it as a frame,
+     * and wait at the end of this one for the card to have drawn the world of this same frame.
+     */
+    private void send(Object encoder, Object to) throws ReflectiveOperationException {
+        endCommands.invoke(encoder);
+        Object next = newSubmission.invoke(to), full = submission.get(encoder);
+        submission.set(encoder, next);
+        sendSubmission.invoke(full);
+    }
+
+    /** Whether the game has a crosshair for this player: a spectator has one only on what they can open or become. */
+    boolean hasCrosshair() throws ReflectiveOperationException {
+        Object minecraft = client.get(rendererNow);
+        return playerMode.invoke(gameMode.get(minecraft)) != spectator
+                || (Boolean) spectatorCrosshair.invoke(hud.get(gui.get(minecraft)), hitResult.get(minecraft));
+    }
+
     private void run(Object encoder, Object vk) throws ReflectiveOperationException {
         if (work[WORK_WAITS] != 0) await.invoke(encoder, work[WORK_WAITS], work[WORK_WAITS_FOR], EVERY_STAGE);
         execute.invoke(encoder, newCommands.newInstance(work[WORK_COMMANDS], vk));
@@ -801,6 +835,12 @@ final class Eyes {
         Optional<?> now = (Optional<?>) configuration.invoke(its);
         if (now.isEmpty()) return;
         Object how = vsyncMode.invoke(null, (Collection<?>) presentModes.invoke(its), false);
-        configure.invoke(its, newConfiguration.newInstance(configurationWidth.invoke(now.get()), configurationHeight.invoke(now.get()), how));
+        try {
+            configure.invoke(its, newConfiguration.newInstance(configurationWidth.invoke(now.get()), configurationHeight.invoke(now.get()), how));
+        } catch (InvocationTargetException e) {
+            if (!surfaceTrouble.isInstance(e.getCause())) throw e;
+            // The window changed in between, which the game answers the same way: it sets it up again next frame.
+            reconfigure.setBoolean(minecraft, true);
+        }
     }
 }
