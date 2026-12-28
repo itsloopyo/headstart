@@ -625,10 +625,89 @@ void SplitBeside(int larger) {
     g.split.Presented();
 }
 
+// The same view in an engine whose scene ends in the back buffer, as Outlast's does, by a draw for each view or by a copy.
+// `steps` are drawn before each view's last one, and `rightSteps` before the right eye's, into two surfaces by turns.
+void BesideInScreen(int steps, int rightSteps, bool copies) {
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    constexpr int kGlass = 24, kAll = 2 * kW + kGlass;
+    constexpr D3DCOLOR kColours[] = {0xFFFF0000, 0xFF00FFFF, 0xFFFFFF00};
+    const Px left{255, 0, 0, 255}, right{0, 255, 255, 255}, glass{255, 255, 0, 255};
+    const std::array<ComPtr<IDirect3DSurface9>, 2> pair{g.gpu.Target(kAll, kH, D3DFMT_A8R8G8B8), g.gpu.Target(kAll, kH, D3DFMT_A8R8G8B8)};
+    const auto drawn = g.gpu.Target(kAll, kH, D3DFMT_A8R8G8B8);
+    g.eyes = g.gpu.Target(kAll, kH, D3DFMT_A8R8G8B8);
+    g.split.Watch(g.eyes.Get(), kAll, kH, kGlass);
+    g.split.ScreenAsked();
+    g.Presenting();
+    g.split.Presented();
+    for (int again = 0; again < 2; ++again) {
+        for (const auto& one : pair) d->ColorFill(one.Get(), nullptr, 0xFF00FF00);
+        g.split.ScreenAsked();
+        d->SetRenderTarget(0, drawn.Get());
+        const auto viewport = [&](int view) {
+            const D3DVIEWPORT9 v{static_cast<DWORD>(view * kW), 0, view == 2 ? DWORD{kGlass} : DWORD{kW}, kH, 0, 1};
+            CHECK(SUCCEEDED(d->SetViewport(&v)));
+        };
+        for (int view = 0; view < 3; ++view) {
+            viewport(view);
+            d->Clear(0, nullptr, D3DCLEAR_TARGET, kColours[view], 1, 0);
+        }
+        CHECK(SUCCEEDED(d->StretchRect(drawn.Get(), nullptr, pair[0].Get(), nullptr, D3DTEXF_NONE)));
+        int at = 0;
+        const auto last = [&](int view) {
+            const RECT from{view * kW, 0, view == 2 ? kAll : (view + 1) * kW, kH};
+            Px has = left;
+            // Not of the first, whose picture would be read by a copy that looks like the engine's own.
+            if (view) {
+                const Image reads = g.gpu.Read(pair[at].Get());
+                has = reads.At(from.left + 5, 5);
+                CHECK(Same(has, view == 1 ? right : glass));
+                // Where its steps look by the place in the view alone.
+                if (steps) CHECK(Same(reads.At(5, 5), has));
+            }
+            d->SetRenderTarget(0, g.screen.Get());
+            const D3DVIEWPORT9 all{0, 0, kW, kH, 0, 1};
+            CHECK(SUCCEEDED(d->SetViewport(&all)));
+            viewport(view);
+            d->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, has.r, has.g, has.b), 1, 0);
+            // An engine may bind it again for the same view.
+            d->SetRenderTarget(0, g.screen.Get());
+        };
+        if (copies) {
+            CHECK(SUCCEEDED(d->StretchRect(drawn.Get(), nullptr, g.screen.Get(), nullptr, D3DTEXF_NONE)));
+        } else {
+            for (int view = 0; view < 3; ++view) {
+                for (int i = 0; i < (view == 1 ? rightSteps : steps); ++i) {
+                    // Each reads the one before it.
+                    const Px was = view ? g.gpu.Read(pair[at].Get()).At(view * kW + 5, 5) : left;
+                    at = 1 - at;
+                    d->SetRenderTarget(0, pair[at].Get());
+                    viewport(view);
+                    d->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, was.r, was.g, was.b), 1, 0);
+                }
+                last(view);
+            }
+        }
+        g.split.ScreenAsked();
+        g.Hud();
+        const auto frame = g.Presenting();
+        CHECK(frame.has_value() && frame->all);
+        if (!frame || !frame->all) return;
+        const Image eyes = g.gpu.Read(frame->eyes), whole = g.gpu.Read(frame->all);
+        CHECK(eyes.w == 2 * kW && Same(eyes.At(kW - 1, 5), left) && Same(eyes.At(kW, 5), right) && Same(eyes.At(2 * kW - 1, 5), right));
+        CHECK(whole.w == kAll && Same(whole.At(2 * kW, 0), glass) && Same(whole.At(kAll - 1, kH - 1), glass));
+        CHECK(g.gpu.Read(frame->hud).At(0, 0).a == 0);
+        g.split.Presented();
+    }
+}
+
 void TestSplitBeside() {
     std::printf("-- a view beside both eyes\n");
     SplitBeside(0);
     SplitBeside(6);  // in a picture the engine made larger than it was asked to
+    for (const int steps : {0, 2, 3}) BesideInScreen(steps, steps, false);
+    BesideInScreen(3, 2, false);
+    BesideInScreen(0, 0, true);
 }
 
 // Eyes of a headset's size, narrower than the screen and higher: what the game copies from behind its HUD is the middle of
@@ -836,7 +915,7 @@ void TestSplitApart() {
         CHECK(frame.has_value());
         if (!frame) return;
         const Image eyes = g.gpu.Read(frame->eyes), hud = g.gpu.Read(frame->hud);
-        CHECK(eyes.w == 2 * int(kWide) && eyes.h == int(kTall) && !frame->leftOnly);
+        CHECK(eyes.w == 2 * int(kWide) && eyes.h == int(kTall) && !frame->leftOnly && !frame->all);
         for (int eye = 0; eye < 2; ++eye) {
             const Px all = eye ? Px{0, 255, 255, 255} : Px{255, 0, 0, 255};
             const int x = eye * int(kWide);
@@ -1162,7 +1241,7 @@ void TestSplitScreenKept() {
         g.split.ScreenAsked();
         g.Hud();
         const auto frame = g.Presenting();
-        CHECK(frame && frame->eyes == g.eyes.Get() && !frame->all);
+        CHECK(frame && frame->eyes == g.eyes.Get() && frame->all == g.eyes.Get());
         if (!frame) return;
         const Image hud = g.gpu.Read(frame->hud), eyes = g.gpu.Read(frame->eyes), own = g.gpu.Read(g.screen.Get());
         // The second one's clear went over the first eye.

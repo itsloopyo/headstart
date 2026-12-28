@@ -752,7 +752,7 @@ bool Stereo::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen
 // What is seen through glass, by itself, or null where the engine has not drawn it.
 IDirect3DSurface9* Stereo::InGlass(IDirect3DDevice9* device, IDirect3DSurface9* all, const GlassPart& part) {
     if (!all) {
-        NoGlass("the engine ends its scene in the window's own picture");
+        NoGlass("the engine draws the eyes one after the other");
         return nullptr;
     }
     D3DSURFACE_DESC from, had{};

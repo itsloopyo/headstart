@@ -191,20 +191,28 @@ void SplitD3D9::LeftEyeDone() {
     if (std::exchange(leftDone_, true)) return;
     if (onLeftDone_) onLeftDone_();
     if (!swaps_ || onScene_ || !other_) return;
-    const RECT right = RightPart();
+    const RECT right = RightPart(), beside = BesidePart();
     g_stretch(device_, scene_.Get(), &right, other_.Get(), &right, D3DTEXF_NONE);
+    if (beside.right > beside.left) g_stretch(device_, scene_.Get(), &beside, other_.Get(), &beside, D3DTEXF_NONE);
 }
 
 // A last step that the game's own makers wrote may read its picture from the top left whichever eye it is for (Mirror's
 // Edge's colours do). The left eye is done with that part by then, so what each step of the right eye's drew goes there as
 // well. Direct3D 9 copies no surface onto itself, and the next step has no use for that part of the other one.
-void SplitD3D9::RightEyeStep(IDirect3DSurface9* next) {
+void SplitD3D9::LaterStep(IDirect3DSurface9* next) {
     if (!leftDone_ || !swaps_ || next == step_) return;
+    const bool beside = std::exchange(stepBeside_, false);
     IDirect3DSurface9* const done = std::exchange(step_, next == scene_.Get() || next == other_.Get() ? next : nullptr);
     if (!done || !other_) return;
     IDirect3DSurface9* const by = done == scene_.Get() ? other_.Get() : scene_.Get();
-    const RECT right = RightPart(), first{0, 0, right.right - right.left, right.bottom - right.top};
-    if (SUCCEEDED(g_stretch(device_, done, &right, by, &first, D3DTEXF_NONE))) g_stretch(device_, by, &first, done, &first, D3DTEXF_NONE);
+    const RECT there = beside ? BesidePart() : RightPart(), first{0, 0, there.right - there.left, there.bottom - there.top};
+    if (SUCCEEDED(g_stretch(device_, done, &there, by, &first, D3DTEXF_NONE))) g_stretch(device_, by, &first, done, &first, D3DTEXF_NONE);
+}
+
+RECT SplitD3D9::BesidePart() const {
+    const auto picture = Picture(eyes_);
+    const auto x = static_cast<LONG>(eyesWidth_), wide = picture == watched_.end() ? 0 : static_cast<LONG>(picture->beside);
+    return {x, 0, x + wide, static_cast<LONG>(eyesHeight_)};
 }
 
 RECT SplitD3D9::RightPart() const {
@@ -219,7 +227,7 @@ HRESULT STDMETHODCALLTYPE SplitD3D9::OnSetTarget(IDirect3DDevice9* device, DWORD
     if (target != s->screen_ && s->Picture(target) == s->watched_.end()) s->SceneStep(target);
     // What is bound can be from the last frame still.
     if (s->drawn_ && s->bound_ && target != s->bound_) s->LeftEyeDone();
-    s->RightEyeStep(target);
+    s->LaterStep(target);
     if (s->Picture(target) != s->watched_.end()) s->drawn_ = target, s->direct_ = true;
     D3DSURFACE_DESC desc;
     s->sceneBound_ = s->eyes_ && !s->bothEyes_ && !s->apart_ && SUCCEEDED(target->GetDesc(&desc)) && desc.Width >= s->eyesWidth_ && desc.Height >= s->eyesHeight_;
@@ -263,6 +271,7 @@ bool SplitD3D9::IsRightEye(const D3DVIEWPORT9& v) const {
 HRESULT STDMETHODCALLTYPE SplitD3D9::OnSetViewport(IDirect3DDevice9* device, const D3DVIEWPORT9* viewport) {
     SplitD3D9* const s = g_split;
     if (!s || s->ours_ || device != s->device_ || !viewport) return g_setViewport(device, viewport);
+    if (s->step_) s->stepBeside_ = s->BesidePart().right > s->BesidePart().left && viewport->X >= s->eyesWidth_;
     if (s->sceneBound_ && s->IsRightEye(*viewport)) s->bothEyes_ = true, s->right_ = *viewport;
     // An engine that sets all of what it has bound, by the size it knows that to have.
     if (std::exchange(s->whole_, false) && s->bound_ && !viewport->X && !viewport->Y && static_cast<LONG>(viewport->Width) == s->used_.cx && static_cast<LONG>(viewport->Height) == s->used_.cy) {
@@ -426,7 +435,7 @@ std::optional<SplitD3D9::Pictures> SplitD3D9::Presenting(IDirect3DDevice9* devic
     if (drawn_) {
         const auto eyes = Picture(drawn_);
         frame = Pictures{TopLeft(device, drawn_, {static_cast<LONG>(eyes->width - eyes->beside), static_cast<LONG>(eyes->height)}, part_),
-                         TopLeft(device, layer_.Get(), used_, hudPart_), apart_ && !second_, direct_ ? drawn_ : nullptr};
+                         TopLeft(device, layer_.Get(), used_, hudPart_), apart_ && !second_, apart_ ? nullptr : drawn_};
     }
     for (Watched& w : watched_) w.idle = w.surface.Get() == drawn_ ? 0 : w.idle + 1;
     std::erase_if(watched_, [&](const Watched& w) { return !w.wanted && w.idle > kIdleFrames; });
@@ -502,7 +511,7 @@ void SplitD3D9::NextFrame() {
     if (onFrameDone_) onFrameDone_();
     drawn_ = nullptr;
     scene_.Reset(), other_.Reset();
-    swaps_ = onScene_ = leftDone_ = false;
+    swaps_ = onScene_ = leftDone_ = stepBeside_ = false;
     step_ = nullptr;
     whole_ = second_ = sceneBound_ = bothEyes_ = direct_ = asked_ = behind_ = ours_ = false;
 }

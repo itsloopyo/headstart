@@ -62,7 +62,7 @@ public:
         IDirect3DSurface9* eyes = nullptr;  // as large as Watch was told, without what lies beside them
         IDirect3DSurface9* hud = nullptr;   // as large as the screen
         bool leftOnly = false;  // the engine drew no second scene, and the right half is black
-        // All of the picture handed to Watch where the engine drew its scene there itself, with what lies beside the eyes.
+        // All of the picture handed to Watch, with what lies beside the eyes. Null for an engine that draws the eyes apart.
         IDirect3DSurface9* all = nullptr;
     };
 
@@ -133,8 +133,9 @@ private:
     void SceneCopied(IDirect3DSurface9* to, const RECT* part);
     void SceneStep(IDirect3DSurface9* target);
     void LeftEyeDone();
-    void RightEyeStep(IDirect3DSurface9* next);
+    void LaterStep(IDirect3DSurface9* next);
     RECT RightPart() const;
+    RECT BesidePart() const;
     std::vector<Watched>::const_iterator Picture(const IDirect3DSurface9* surface) const;
     D3DVIEWPORT9 All(const IDirect3DSurface9* eyes) const;
     D3DVIEWPORT9 Used(const D3DVIEWPORT9& viewport) const;
@@ -181,7 +182,8 @@ private:
     bool onScene_ = false;                 // and was the last of them
     bool leftDone_ = false;
     std::function<void()> onLeftDone_, onFrameDone_;
-    IDirect3DSurface9* step_ = nullptr;    // the one of the two that a step of the right eye's is drawing into
+    IDirect3DSurface9* step_ = nullptr;    // the one of the two that a step after the left eye's is drawing into
+    bool stepBeside_ = false;              // and it is the view's beside the eyes
     bool whole_ = false;                   // eyes_ was bound for the screen, and no viewport was set since
     bool instead_ = false;                 // it is bound for the screen still
     bool apart_ = false;                   // SceneBegins at all
