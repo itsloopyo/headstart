@@ -39,10 +39,12 @@ inline TurnedLens LensOf(const vr::Eye& eye) {
     for (const float x : {lens.shown.left, lens.shown.right})
         for (const float y : {lens.shown.up, lens.shown.down}) {
             const vr::Vec ray = vr::Turned(lens.turn, {x, y, -1});
-            lens.drawn.left = std::fmin(lens.drawn.left, ray[0] / -ray[2]);
-            lens.drawn.right = std::fmax(lens.drawn.right, ray[0] / -ray[2]);
-            lens.drawn.up = std::fmax(lens.drawn.up, ray[1] / -ray[2]);
-            lens.drawn.down = std::fmin(lens.drawn.down, ray[1] / -ray[2]);
+            // A corner beside or behind the head has no place in a picture that looks ahead, which ends 84 degrees out.
+            const float ahead = std::fmax(-ray[2], 0.1f);
+            lens.drawn.left = std::fmin(lens.drawn.left, ray[0] / ahead);
+            lens.drawn.right = std::fmax(lens.drawn.right, ray[0] / ahead);
+            lens.drawn.up = std::fmax(lens.drawn.up, ray[1] / ahead);
+            lens.drawn.down = std::fmin(lens.drawn.down, ray[1] / ahead);
         }
     return lens;
 }

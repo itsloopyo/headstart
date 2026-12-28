@@ -49,7 +49,7 @@ public:
     virtual std::int64_t* Wait(std::int64_t* out) = 0;
     // The game thread, before the frame's drawing is built.
     virtual void Begin() = 0;
-    // The drawing thread, as it takes that frame up.
+    // As that frame's drawing is taken up.
     virtual void Drawn() = 0;
     virtual void Prepared() = 0;
     virtual Turned* Placement(Turned* out) = 0;

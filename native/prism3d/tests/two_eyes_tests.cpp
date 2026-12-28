@@ -68,6 +68,7 @@ struct TwoEyesRig {
     std::map<std::uint16_t, std::pair<ID3D11Texture2D*, int>> images;  // what is held of each
     std::uint16_t nextImage = 7;
     int resized = 0, settled = 0;
+    float larger = 1;  // the config's size of an eye
     static constexpr std::array<float, 4> kWindow{0, kWidth, kHeight, 0};
     std::array<float, 4> part{};  // of its picture, that the last frame's world is drawn on
     std::filesystem::path folder;
@@ -130,6 +131,10 @@ struct TwoEyesRig {
         eyes->Look();
     }
 
+    void Refuse() { eyes->Refuse("a test"); }
+    void PutIn() { eyes->PutIn(game.Address()); }
+    void Ready() { eyes->Ready(); }
+
     static const char* Name(void*) { return now->drawsWith; }
     static ID3D11Device* Device(void*) { return now->gpu.device.Get(); }
     static std::uint16_t* Wrap(void*, std::uint16_t* out, const std::uint8_t* image, int usage, ID3D11Texture2D* picture) {
@@ -176,6 +181,7 @@ struct TwoEyesRig {
             now->panel = now->uiSize;
             Size size;
             d->EyeSize(&size);
+            for (std::uint32_t* const side : {&size.width, &size.height}) *side = (static_cast<std::uint32_t>(static_cast<float>(*side) * now->larger) + 7) & ~7u;
             d->SetSize(&size);
             CHECK(d->MakePictures());
         }
@@ -252,7 +258,7 @@ struct TwoEyesRig {
     }
     bool Untouched() {
         return !Held() && !device && !renderer.At<void*>(kRendererDevice) && !context.At<void*>(kContextDevice) && !renderer.At<int>(kEyes) && game.At<bool>(kMenus) &&
-               images.empty() && !camera[0].At<bool>(kHeld) && !camera[1].At<bool>(kHeld);
+               images.empty() && uiSize == std::array<std::uint32_t, 2>{1440, 900} && !camera[0].At<bool>(kHeld) && !camera[1].At<bool>(kHeld);
     }
     bool Hooked() const { return game.table[kResizeSlot / 8] != reinterpret_cast<const void*>(&Resize); }
 };
@@ -293,6 +299,49 @@ void BothEyesAreShownAndTheGameIsAsItWasAfterwards() {
     }
     CHECK(rig.resized == 6 && rig.settled == 9);
     CHECK(rig.gpu.Complaints() == 0);
+}
+
+void TheWorldFillsAnEyeOfAnotherSizeThanTheWindow() {
+    TwoEyesRig rig;
+    rig.larger = 1.01f;
+    rig.Look();
+    for (int i = 0; i < 3; ++i) rig.Frame(true, kRed, kGreen);
+    CHECK((rig.part == std::array<float, 4>{0, 648, 368, 0}));
+    CHECK(Same(rig.Halves()[0], kRed) && Same(rig.Halves()[1], kGreen));
+    rig.Say("Enabled=false\n");
+    rig.Look();
+    for (int i = 0; i < 2; ++i) rig.Frame(true, kRed, kGreen);
+    CHECK(rig.part == TwoEyesRig::kWindow);
+}
+
+void ARefusalTakesTheDeviceOut() {
+    TwoEyesRig rig;
+    rig.Look();
+    for (int i = 0; i < 3; ++i) rig.Frame(true, kRed, kGreen);
+    CHECK(rig.Held());
+    rig.Refuse();
+    rig.Look();
+    // Shown by hand, as Show takes a refusal for a fault.
+    TwoEyesRig::Seen seen;
+    rig.Build(true, kBlue, kBlue, kNothing, seen)();
+    CHECK(rig.Untouched());
+    rig.Look();
+    CHECK(!rig.Hooked());
+
+    // The game was in its Resize as 3D was refused, and puts the device in behind that.
+    rig.PutIn();
+    CHECK(rig.Held());
+    rig.Look();
+    rig.Build(true, kBlue, kBlue, kNothing, seen)();
+    CHECK(rig.Untouched());
+}
+
+void AClosingGameIsNotAsked() {
+    TwoEyesRig rig;
+    rig.Ready();
+    rig.globals[0] = 0;
+    rig.Look();
+    CHECK(!rig.Hooked() && !rig.game.At<int>(TwoEyesRig::kResizeIn));
 }
 
 void TheEyesLookFromEitherSideOfTheGamesOwn() {
@@ -388,6 +437,15 @@ void InAHeadsetTheEyesAreItsOwn() {
     CHECK(seen.head && Near(seen.head->axes[0], 30.0 / 180, 1e-5) && Near(seen.head->axes[3], 0.1));
     CHECK(rig.camera[0].At<bool>(TwoEyesRig::kHeld) && rig.camera[1].At<float>(TwoEyesRig::kAcross) > 2 * 0.9 * kDegrees);
 
+    // What the headset has been given last is a frame of the world, with its own left and right.
+    const test::Shown block;
+    for (int i = 0; i < 200 && test::U64(block.at, 48) < 9; ++i) Sleep(5);
+    CHECK(test::U64(block.at, 48) >= 9);
+    ComPtr<ID3D11Texture2D> given;
+    CHECK(SUCCEEDED(rig.gpu.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(test::U64(block.at, 24))), IID_PPV_ARGS(&given))));
+    const test::Image both = rig.gpu.Read(given.Get());
+    CHECK(both.w == 1024 && both.h == 544 && Same(both.At(256, 272), kRed) && Same(both.At(768, 272), kGreen));
+
     rig.Say("Enabled=false\n");
     rig.Look();
     rig.Frame(true, kRed, kGreen);
@@ -407,6 +465,12 @@ void ATurnedLensIsTakenOutOfAWiderPicture() {
     CHECK(IsTurned(eye.fromHead) && !IsTurned({{}, {0, 0, 0, 1}}));
     const TurnedLens lens = LensOf(eye);
     CHECK(Near(std::atan(lens.drawn.right), 0.9 + 10 / kDegrees, 1e-3) && lens.drawn.up > lens.shown.up && lens.drawn.down < lens.shown.down);
+
+    // A lens so far out that a corner of it is behind the head.
+    vr::Eye wide = eye;
+    wide.fromHead = {{0.032f, 0, 0}, {0, std::sin(-35 / kDegrees), 0, std::cos(-35 / kDegrees)}};
+    const TurnedLens behind = LensOf(wide);
+    CHECK(behind.drawn.right > behind.drawn.left && behind.drawn.right < 20 && behind.drawn.up > behind.drawn.down && behind.drawn.up < 20);
 
     // A white bar straight ahead of the head, on red to its left and blue to its right.
     test::Image drawn(400, 400, kRed);
@@ -455,6 +519,9 @@ void RunTwoEyesTests() {
     cameraunlock::hooks::InitializeHooksOrThrow();
     uht::test::Run("nothing until it is wanted", NothingOfTheGameIsTouchedUntilItIsWanted);
     uht::test::Run("on and off", BothEyesAreShownAndTheGameIsAsItWasAfterwards);
+    uht::test::Run("an eye of another size", TheWorldFillsAnEyeOfAnotherSizeThanTheWindow);
+    uht::test::Run("a refusal while in", ARefusalTakesTheDeviceOut);
+    uht::test::Run("a game that closes", AClosingGameIsNotAsked);
     uht::test::Run("either side", TheEyesLookFromEitherSideOfTheGamesOwn);
     uht::test::Run("a frame's own pictures", AFrameIsShownWithItsOwnPicturesAndAMenuFlat);
     uht::test::Run("on in a menu", SwitchedOnInAMenuTheMenuIsFlat);

@@ -222,7 +222,7 @@ Engine FindEngine(const Memory& memory, const ModuleMap& module) {
         e.adviser = find.Only("the route adviser", "40 55 41 56 48 8D AC 24 ? ? ? ? 48 81 EC ? ? ? ? 48 8B 81 ? ? ? ? 4C 8B F1 48 85 C0 74 0E 8B 40 08 C1 E8 1F 84 C0 74 04 "
                                                     "32 C0 EB 02 B0 01 84 C0 0F 85 ? ? ? ? 48 8B 81 ? ? ? ? 48 8B 48 20")[0];
     } catch (const std::runtime_error&) {
-        // It is laid out for a headset then, which is said as the device is put in.
+        // It is laid out for a headset then, which is said when 3D or VR is first turned on.
     }
 
     // The one the engine has to try itself with. A device with more to do than it had would be called for what ours has not.

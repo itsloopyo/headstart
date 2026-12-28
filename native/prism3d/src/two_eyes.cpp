@@ -9,6 +9,7 @@
 #include <limits>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
@@ -25,7 +26,7 @@ namespace log = cameraunlock::logging;
 using Microsoft::WRL::ComPtr;
 
 constexpr DWORD kLookMs = 250;
-// How long the first Present may take before 3D says that it sees none.
+// How long the first Present may take before the log says that none is seen.
 constexpr std::uint64_t kMostUnpresentedMs = 20000;
 // What sits on the screen in 3D: the windscreen, about, as the driver has it.
 constexpr double kScreenMetres = 1.0;
@@ -103,14 +104,13 @@ DWORD WINAPI TwoEyes::Watching(LPVOID self) {
         } catch (const std::exception& e) {
             eyes.Refuse(e.what());
         }
-        if (eyes.refused_ && !eyes.in_ && !eyes.swaps_.Count()) return 0;
         Sleep(kLookMs);
     }
 }
 
 void TwoEyes::Refuse(const std::string& why) {
-    if (!refused_.exchange(true)) feature::Off("stereo", why);
-    presenter_.Fail("3D: " + why);
+    refused_ = true;
+    presenter_.Fail(why);
     headset_.CannotBe(why);
 }
 
@@ -132,7 +132,8 @@ void TwoEyes::Look() {
     }
     if (want && !screen_) {
         if (view::AimMarkerSettled() && !view::AimMarkerDraws()) Refuse("the overlay that shows it did not install");
-        else if (GetTickCount64() - waitingSinceMs_ > kMostUnpresentedMs) Refuse("none of the game's frames is seen on its way to the screen");
+        else if (GetTickCount64() - waitingSinceMs_ > kMostUnpresentedMs && !std::exchange(saidUnpresented_, true))
+            log::Line("3d: none of the game's frames is seen on its way to the screen yet, and 3D starts with the first one");
         return;
     }
     wanted_ = want;
@@ -141,6 +142,7 @@ void TwoEyes::Look() {
         return;
     }
     const std::uintptr_t game = Object(engine_.game);
+    if (!game) return;  // it is closing
     if (!swaps_.Count()) {
         void** const slot = reinterpret_cast<void**>(*reinterpret_cast<const std::uintptr_t*>(game) + engine_.resizeSlot);
         g_resize = reinterpret_cast<Resize>(*slot);
@@ -333,7 +335,8 @@ void TwoEyes::HoldCameras(bool hold) {
     }
 }
 
-// The game draws the world on a part of its picture that it works out from its window.
+// The game draws the world on a part of its picture that it works out from its window. An eye's picture has another size: a
+// headset's own, and the window's rounded up to eights, times what the game's config makes of a headset's picture.
 void TwoEyes::DrawOnAll(bool all) {
     const std::uintptr_t game = Object(engine_.game);
     if (all) At<std::array<float, 4>>(game, engine_.part) = {0, static_cast<float>(size_.width), static_cast<float>(size_.height), 0};
@@ -350,7 +353,7 @@ void TwoEyes::Begin() {
     }
     if (made_ != Wished()) At<int>(Object(engine_.game), engine_.resizeIn) = 1;
     Cameras();
-    DrawOnAll(made_.inside);
+    DrawOnAll(true);
     building_ = std::make_shared<Frame>();
     building_->pictures = pictures_;
     building_->inside = made_.inside;
@@ -420,7 +423,10 @@ void TwoEyes::MakePictures(ID3D11Device* device) {
         const Size size = i == kHud ? made_.screen : size_;
         ComPtr<ID3D11Texture2D>& picture = i == kHud ? pictures->hud : pictures->eyes[i];
         const CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R8G8B8A8_TYPELESS, size.width, size.height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
-        Check(device->CreateTexture2D(&desc, nullptr, &picture), "CreateTexture2D (an eye)");
+        // The HUD is wiped only once it has been shown.
+        const std::vector<std::uint32_t> nothing(i == kHud ? std::size_t{size.width} * size.height : 0);
+        const D3D11_SUBRESOURCE_DATA empty{nothing.data(), size.width * 4, 0};
+        Check(device->CreateTexture2D(&desc, i == kHud ? &empty : nullptr, &picture), "CreateTexture2D (an eye)");
         ImageOf image{DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB};
         image.width = size.width, image.height = size.height;
         std::uint16_t made = 0xFFFF;
@@ -474,7 +480,9 @@ ID3D11Texture2D* TwoEyes::Together(ID3D11Device* device, ID3D11DeviceContext* co
     D3D11_TEXTURE2D_DESC eye, had{};
     pictures.eyes[0]->GetDesc(&eye);
     if (frame.lenses) eye.Width = pictures.seen.width, eye.Height = pictures.seen.height;
-    if (together_) together_->GetDesc(&had);
+    ComPtr<ID3D11Device> of;
+    if (together_) together_->GetDevice(&of);
+    if (of.Get() == device) together_->GetDesc(&had);
     if (had.Width != eye.Width * 2 || had.Height != eye.Height) {
         const CD3D11_TEXTURE2D_DESC desc(eye.Format, eye.Width * 2, eye.Height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
         Check(device->CreateTexture2D(&desc, nullptr, together_.ReleaseAndGetAddressOf()), "CreateTexture2D (both eyes)");

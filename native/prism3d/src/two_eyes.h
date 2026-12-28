@@ -26,8 +26,8 @@
 #include "vr/headset.h"
 
 // 3D, and the player inside the cab with a VR headset on: the game is given a headset's device to draw for, which is this,
-// and draws both eyes of each frame into pictures of ours. The game's own Resize puts it in and takes it out, as nothing of
-// the game's is being drawn there. Until 3D or VR is on nothing of the game is written or hooked.
+// and draws both eyes of each frame into pictures of ours. The game's own Resize puts it in and takes it out, once the engine
+// is done with the frame before. Until 3D or VR is first turned on nothing of the game is written or hooked.
 namespace uht::prism3d {
 
 class TwoEyes final : public EyeDevice {
@@ -50,7 +50,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> hudView;
         Size seen;
     };
-    // One frame, on its way from the thread that builds it to the one that shows it.
+    // One frame, from where the game builds it to where it is shown, which can be a frame later.
     struct Frame {
         std::shared_ptr<const Pictures> pictures;
         bool inside = false;
@@ -130,12 +130,13 @@ private:
     // The watching thread only.
     bool found_ = false, ready_ = false, started_ = false;
     std::uint64_t waitingSinceMs_ = 0;
+    bool saidUnpresented_ = false;
     cameraunlock::hooks::SlotSwaps swaps_;
 
     // The game thread only.
     int eyesBefore_ = 0;
     bool menusBefore_ = false;
-    bool onAll_ = false;  // the world is drawn on the whole of an eye's picture, and not on a part of the window's size
+    bool onAll_ = false;  // the world is drawn on the whole of an eye's picture
     Made made_;
     Size size_;
     std::array<std::uint16_t, 3> images_;
@@ -153,7 +154,7 @@ private:
     std::mutex lock_;  // guards the frames that wait
     std::deque<std::shared_ptr<Frame>> waiting_;
 
-    // The drawing thread only.
+    // The thread that presents, which has been the game's own.
     std::shared_ptr<Frame> drawing_;
     bool shown_ = false;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> together_;
