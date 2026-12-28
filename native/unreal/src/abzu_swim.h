@@ -110,6 +110,11 @@ inline Turned TurnedBy(const Turned& by, bool invertX, bool invertY) {
     return {invertX ? -by.right : by.right, invertY ? by.up : -by.up};
 }
 
+// The mouse and the stick together. The engine has the stick pushed away as -1 here, and the mouse as 1.
+inline Turned LookedBy(const Turned& mouse, const Turned& stick, bool invertX, bool invertY) {
+    return TurnedBy({mouse.right + stick.right, mouse.up - stick.up}, invertX, invertY);
+}
+
 // Who moves the diver, and how.
 enum class Moves { ByGame, Swum, SwumLevel, Walked };
 
@@ -123,6 +128,7 @@ public:
         if (resumes) Carried(body);
         else yaw_ = facing.Yaw, pitch_ = std::clamp(facing.Pitch, -kPitchLimit, kPitchLimit);
         held_ = false;
+        faces_ = faces_ && same;
         body_ = body;
         return resumes;
     }
@@ -131,8 +137,15 @@ public:
         if (moved) Carried(body);
         body_ = body;
     }
-    // The body has been put to a heading the game kept apart, from facing the view, which does not go along with that.
-    void PutBack(const cu::FQuat4d& body) { body_ = body; }
+    // After a step in the player's hands: a `walked` one leaves the body facing the view, away from the heading the
+    // game keeps apart.
+    void Stepped(bool walked) { faces_ = walked; }
+    // Whether the game's own step just now was the one that put the body back to that heading, `body`. The view does not
+    // go along with that.
+    void PutBack(const cu::FQuat4d& body) {
+        if (std::exchange(faces_, false)) body_ = body;
+    }
+    bool Faces() const { return faces_; }
     // Degrees, to the right and up.
     void Turn(double right, double up) {
         yaw_ = std::remainder(yaw_ + right, 360.0);
@@ -152,7 +165,7 @@ private:
 
     double yaw_ = 0, pitch_ = 0;
     cu::FQuat4d body_{0, 0, 0, 1};
-    bool held_ = false;
+    bool held_ = false, faces_ = false;
 };
 
 // Whether the movement keeps the body where it is taken to. One odd frame, as a level comes in, says nothing.

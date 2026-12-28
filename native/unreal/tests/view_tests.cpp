@@ -1546,11 +1546,30 @@ void TestAbzuLook() {
     CHECK(is(look, 0, -50));
     // Walking to the side when a climb begins: the game's own heading first, and then the turns of the climb.
     look.Follow(false, body(-50));
+    look.Stepped(true);
     look.PutBack(body(-140));
     look.Follow(true, body(-140));
     CHECK(is(look, 0, -50));
     look.Follow(true, body(-130));
     CHECK(is(look, 0, -40));
+    // Only the first of the game's steps does that. Out of the pocket and swimming, none does: a script that takes the
+    // diver then turns the view with it.
+    look.PutBack(body(-170));
+    look.Follow(true, body(-140));
+    CHECK(is(look, 0, -50));
+    look.Stepped(true);
+    look.Stepped(false);
+    look.PutBack(body(-170));
+    look.Follow(true, body(-130));
+    CHECK(is(look, 0, -40));
+    // Put back while a gate holds the view, which comes back as it was; and nothing of it is kept for another diver.
+    look.Stepped(true);
+    look.LetGo(false);
+    look.PutBack(body(20));
+    CHECK(look.Start(true, {0, 20, 0}, body(20)) && is(look, 0, -40));
+    look.Stepped(true);
+    look.LetGo(false);
+    CHECK(!look.Start(false, {0, -40, 0}, body(-40)) && !look.Faces() && is(look, 0, -40));
     look.Turn(-10, 0);
     look.Turn(-170, 200);
     CHECK(is(look, 80, 140));
@@ -1561,6 +1580,10 @@ void TestAbzuLook() {
     const auto turned = [](bool x, bool y) { return abzu::TurnedBy({3, 2}, x, y); };
     CHECK(turned(false, true).right == 3 && turned(false, true).up == 2);
     CHECK(turned(true, true).right == -3 && turned(true, false).up == -2);
+    // The mouse and the stick pushed away both look up as the game comes, and both down with the option the other way.
+    CHECK(abzu::LookedBy({0, 2}, {}, false, true).up == 2 && abzu::LookedBy({}, {0, -2}, false, true).up == 2);
+    CHECK(abzu::LookedBy({0, 2}, {}, false, false).up == -2 && abzu::LookedBy({}, {0, -2}, false, false).up == -2);
+    CHECK(abzu::LookedBy({3, 0}, {1, 0}, false, true).right == 4);
 
     abzu::BodyCheck check;
     CHECK(!check.Passed() && !check.Broken());

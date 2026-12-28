@@ -33,7 +33,8 @@ constexpr double kLongestFrame = 0.1;
 // EControllerAnalogStick::CAS_RightStick
 constexpr std::uint8_t kLookStick = 1;
 // Where the movement keeps the body, back from its AttachOverride, and where the controller keeps how far the swim
-// button or trigger is held, on from its SwimInput. Neither is reflected; both are checked against what is.
+// button or trigger is held, on from its SwimInput. Neither is reflected. The body is checked against what is; the
+// button is only known to be from 0 to 1.
 constexpr std::int32_t kBodyBefore = 0x70, kSwimHeldAfter = 0x4c;
 // In the air pocket's mode, its EAirPocketSubstate. Not reflected, so the step is checked for it.
 constexpr std::int32_t kAirSubstate = 0x194;
@@ -76,7 +77,6 @@ struct View {
 };
 View g_view;  // game thread, as the step is
 Stroke g_stroke;
-bool g_facesView = false;  // the body, since a step that walked it; the game's next own step puts it to its own heading
 std::uint64_t g_atEyeMs = 0;
 #ifdef UHT_DEV_INPUT
 DWORD g_viewThread = 0;
@@ -139,13 +139,14 @@ void StepDetour(std::uintptr_t mode, float seconds, Before* before) {
     Body& body = At<Body>(g_view.movement + g_at.body);
     if (moves == Moves::ByGame) {
         step();
-        if (std::exchange(g_facesView, false)) g_view.look.PutBack(TurnOf(body));
+        // Steps run on while the view is not at the eye, and the diver it was on may be gone by then.
+        if (g_view.look.Faces() && cu::Live(g_discovery->objects, g_view.pawn, g_view.pawnIndex)) g_view.look.PutBack(TurnOf(body));
         return;
     }
     if (moves == Moves::Walked) {
         Walk(body, g_view.look.Yaw(), seconds, Mode == kAir ? &At<float>(mode + g_at.quickTurnSpeed) : nullptr, step, [&] { return StateOf(mode) == 0; });
-        g_facesView = StateOf(mode) == 0;
-        if (!g_facesView) g_view.look.PutBack(TurnOf(body));
+        g_view.look.Stepped(true);
+        if (StateOf(mode) != 0) g_view.look.PutBack(TurnOf(body));
 #ifdef UHT_DEV_INPUT
         Probe(body, "walks");
 #endif
@@ -156,6 +157,7 @@ void StepDetour(std::uintptr_t mode, float seconds, Before* before) {
                              At<float>(controller + g_at.swim + kSwimHeldAfter));
     const cu::FQuat4d view = moves == Moves::Swum ? ViewTurn() : cu::QuatFromEulerDeg(0, g_view.look.Yaw(), 0);
     Swim(body, *before, g_stroke, view, keys, At<float>(controller + g_at.swim), seconds, step);
+    g_view.look.Stepped(false);
 #ifdef UHT_DEV_INPUT
     Probe(body, "swims");
 #endif
@@ -309,8 +311,7 @@ std::optional<cu::FRotator> Facing(std::uintptr_t controller, std::uintptr_t paw
         stick.Call(controller);
         const ascent::StickTurn by = ascent::TurnBy({stick.Get<float>("StickX"), stick.Get<float>("StickY")},
                                                     std::min(std::chrono::duration<double>(now - g_view.at).count(), kLongestFrame));
-        // The engine has the stick pushed away as -1 here.
-        const Turned turned = TurnedBy({mouse.yaw + by.yaw, mouse.pitch - by.pitch}, At<bool>(controller + g_at.lookInvertX),
+        const Turned turned = LookedBy({mouse.yaw, mouse.pitch}, {by.yaw, by.pitch}, At<bool>(controller + g_at.lookInvertX),
                                        At<bool>(controller + g_at.lookInvertY));
         g_view.look.Turn(turned.right, turned.up);
     }
