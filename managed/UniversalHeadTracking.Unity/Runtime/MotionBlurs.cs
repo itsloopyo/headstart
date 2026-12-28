@@ -30,12 +30,14 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>The blurring methods of those that the game has. One without its method blurs nothing: Tacoma's
         /// CameraMotionBlur has it renamed, so that Unity never calls it. A class that merely
         /// has the same name is left alone too.</summary>
-        public static List<MethodInfo> In(Func<string, Type> types)
+        public static List<MethodInfo> In(Func<string, Type> types) => Among(Passes, types);
+
+        internal static List<MethodInfo> Among(string[,] passes, Func<string, Type> types)
         {
             var found = new List<MethodInfo>();
-            for (int i = 0; i < Passes.GetLength(0); i++)
+            for (int i = 0; i < passes.GetLength(0); i++)
             {
-                MethodInfo pass = types(Passes[i, 0])?.GetMethod(Passes[i, 1], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                MethodInfo pass = types(passes[i, 0])?.GetMethod(passes[i, 1], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
                 if (pass != null && TakesOnePictureToAnother(pass)) found.Add(pass);
             }
             return found;

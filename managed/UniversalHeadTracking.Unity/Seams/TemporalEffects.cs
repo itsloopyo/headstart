@@ -46,6 +46,15 @@ namespace UniversalHeadTracking.Unity
         // Lens, for URP's.
         private static readonly string[] LensInVolumes = { "LensDistortion", "PaniniProjection", "ChromaticAberration", "Vignette", "DepthOfField", "FilmGrain" };
 
+        // Scion's, which The Forest and Painscreek have. It draws them in one pass with the rest of its work.
+        private static readonly string[,] LensOnCamera =
+        {
+            { "ScionEngine.ScionPostProcess", "vignette" },
+            { "ScionEngine.ScionPostProcess", "chromaticAberration" },
+            { "ScionEngine.ScionPostProcessNoTonemap", "vignette" },
+            { "ScionEngine.ScionPostProcessNoTonemap", "chromaticAberration" },
+        };
+
         private static readonly string[] DirtInVolumes = { "UnityEngine.Rendering.Universal.Bloom", "UnityEngine.Rendering.HighDefinition.Bloom" };
 
         // On URP's asset: its STP switches temporal anti-aliasing on whatever the camera says.
@@ -128,6 +137,7 @@ namespace UniversalHeadTracking.Unity
             foreach (string name in vr ? LensInVolumes : new string[0]) Add(volumes, types.Find("UnityEngine.Rendering.Universal." + name), "active", name);
             foreach (string name in vr ? DirtInVolumes : new string[0]) AddDirt(volumes, types.Find(name), "dirtIntensity");
             if (vr) AddDirt(_cameras, types.Find("SENaturalBloomAndDirtyLens"), "lensDirtIntensity");
+            for (int i = 0; vr && i < LensOnCamera.GetLength(0); i++) Add(_cameras, types.Find(LensOnCamera[i, 0]), LensOnCamera[i, 1], "lens");
             foreach (Member m in volumes) _volumes[m.On] = m;
             _volumeComponent = types.Find("UnityEngine.Rendering.VolumeComponent");
             var harmony = new Harmony(HarmonyId);
@@ -138,6 +148,7 @@ namespace UniversalHeadTracking.Unity
             MethodInfo haze = VolumetricLights.In(types.Find);
             if (vr) Patch(harmony, haze, nameof(HazeOfEye), before: true);
             foreach (MethodInfo pass in MotionBlurs.In(types.Find)) Patch(harmony, pass, nameof(NoBlur), before: true);
+            foreach (MethodInfo pass in vr ? LensPasses.In(types.Find) : new List<MethodInfo>()) Patch(harmony, pass, nameof(NoLensPass), before: true);
             for (int i = 0; vr && i < Lens.GetLength(0); i++) Patch(harmony, types.Find(Lens[i, 0]), Lens[i, 1], nameof(NoLens));
             if (vr) Patch(harmony, types.Find("UnityEngine.PostProcessing.BloomComponent")?.GetMethod("Prepare", new[] { typeof(RenderTexture), typeof(Material), typeof(Texture) }), nameof(CleanLens));
             if (vr) _dirt = LensDirt.Of(types.Find("UnityEngine.Rendering.PostProcessing.Bloom"), "dirtIntensity");
@@ -178,11 +189,14 @@ namespace UniversalHeadTracking.Unity
             harmony.Patch(m, prefix: before ? ours : null, postfix: before ? null : ours);
         }
 
-        // The picture goes on as it came.
-        private static bool NoBlur(RenderTexture __0, RenderTexture __1)
+        private static bool NoBlur(RenderTexture __0, RenderTexture __1) => !EyeDrawing.Any || GoesOnAsItCame(__0, __1);
+
+        private static bool NoLensPass(RenderTexture __0, RenderTexture __1) => !EyeDrawing.Inside || GoesOnAsItCame(__0, __1);
+
+        // False: the effect does not draw.
+        private static bool GoesOnAsItCame(RenderTexture from, RenderTexture to)
         {
-            if (!EyeDrawing.Any) return true;
-            RenderTextures.Copy(__0, __1);
+            RenderTextures.Copy(from, to);
             return false;
         }
 

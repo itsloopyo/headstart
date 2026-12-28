@@ -48,6 +48,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\PictureHistory.cs" Link="UnderTest\PictureHistory.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\EyeDrawing.cs" Link="UnderTest\EyeDrawing.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\MotionBlurs.cs" Link="UnderTest\MotionBlurs.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\LensPasses.cs" Link="UnderTest\LensPasses.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\LensDirt.cs" Link="UnderTest\LensDirt.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\VolumetricLights.cs" Link="UnderTest\VolumetricLights.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WaitingCalls.cs" Link="UnderTest\WaitingCalls.cs" />

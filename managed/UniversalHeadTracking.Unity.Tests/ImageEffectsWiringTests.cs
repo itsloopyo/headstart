@@ -98,6 +98,23 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Contains("value is float strength ? strength > 0f :", Source("Seams/TemporalEffects.cs"));
         }
 
+        [Fact]
+        public void Dark_edges_and_coloured_outlines_are_off_in_a_headset_only()
+        {
+            string made = Method("Seams/TemporalEffects.cs", "public TemporalEffects(");
+            Assert.Contains("foreach (MethodInfo pass in vr ? LensPasses.In(types.Find) : new List<MethodInfo>()) Patch(harmony, pass, nameof(NoLensPass), before: true);", made);
+            Assert.Contains("bool NoLensPass(RenderTexture __0, RenderTexture __1) => !EyeDrawing.Inside || GoesOnAsItCame(__0, __1);", Source("Seams/TemporalEffects.cs"));
+            Assert.Contains("bool NoBlur(RenderTexture __0, RenderTexture __1) => !EyeDrawing.Any || GoesOnAsItCame(__0, __1);", Source("Seams/TemporalEffects.cs"));
+            Assert.Matches(@"RenderTextures\.Copy\(from, to\);\s*return false;", Method("Seams/TemporalEffects.cs", "bool GoesOnAsItCame("));
+            // Scion's switches.
+            Assert.Contains("for (int i = 0; vr && i < LensOnCamera.GetLength(0); i++) Add(_cameras, types.Find(LensOnCamera[i, 0]), LensOnCamera[i, 1], \"lens\");", made);
+            foreach (string scion in new[] { "ScionPostProcess", "ScionPostProcessNoTonemap" })
+            {
+                Assert.Contains("{ \"ScionEngine." + scion + "\", \"vignette\" },", Source("Seams/TemporalEffects.cs"));
+                Assert.Contains("{ \"ScionEngine." + scion + "\", \"chromaticAberration\" },", Source("Seams/TemporalEffects.cs"));
+            }
+        }
+
         // Below Zero's craft stood up to 42 degrees to the left of the view (2026-12-27).
         [Fact]
         public void The_view_turns_all_the_way_with_a_camera_that_the_game_turns_itself()
