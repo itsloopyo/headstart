@@ -624,7 +624,7 @@ void TestCursor() {
     const auto screen = p.gpu.Texture(Image(kW, kH, kGreen));
     Drawn flat;
     flat.screen = screen.Get();
-    const uht::stereo::PointerNow arrow{LoadCursorW(nullptr, IDC_ARROW), 0.25f, 0.25f, kW, kH};
+    const uht::stereo::PointerNow arrow{LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)), 0.25f, 0.25f, kW, kH};
     const Image hidden = p.Show(flat);
     const Image shown = p.Show(flat, 24, arrow);
     int changed = 0;
