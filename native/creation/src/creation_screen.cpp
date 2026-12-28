@@ -86,7 +86,7 @@ bool Screen::Has(void* renderer, const ID3D11Texture2D* buffer, UINT width, UINT
 
 void Screen::Want(UINT width, UINT height) {
     constexpr int kSteadyFrames = 60;
-    const Size size = Size{width, height} == refused_ ? Size{} : Size{width, height};
+    const Size size = refused_ != Size{} && Size{width, height} == refused_ ? want_ : Size{width, height};
     if (size == want_ || size != std::exchange(next_, size)) asked_ = 0;
     if (size != want_ && (want_ == Size{} || size == Size{} || ++asked_ >= kSteadyFrames)) want_ = size;
 }
@@ -100,11 +100,7 @@ void Screen::Resize(void* renderer, int window) {
     const auto* const first = reinterpret_cast<const Entry*>(at + found_.targetsAt - kRead * sizeof(void*));
     // The engine lets go of an entry only where there is a view to draw into it, and never of the view to write. Whatever
     // else is gone afterwards may still be somebody's.
-    struct Lost {
-        std::size_t entry;
-        Microsoft::WRL::ComPtr<IUnknown> was;
-    };
-    std::vector<Lost> lost;
+    std::vector<Microsoft::WRL::ComPtr<IUnknown>> lost;
     {
         // DXGI refuses the new size while anybody holds the window's own picture or a view of it.
         Microsoft::WRL::ComPtr<ID3D11Texture2D> windows;
@@ -119,14 +115,14 @@ void Screen::Resize(void* renderer, int window) {
         // Views before the pictures they hold.
         for (const std::size_t member : {kWrite, std::size_t{4}, kRead, std::size_t{1}, std::size_t{0}})
             for (std::size_t i = 0; i < found_.targets; ++i)
-                if ((member == kWrite || !first[i][kDraw]) && first[i][member] && !isWindows(first[i][member])) lost.push_back({i, first[i][member]});
+                if ((member == kWrite || !first[i][kDraw]) && first[i][member] && !isWindows(first[i][member])) lost.emplace_back(first[i][member]);
     }
     resize_(renderer, window);
     int left = 0;
-    for (Lost& one : lost) {
-        IUnknown* const old = one.was.Detach();
-        const Entry& now = first[one.entry];
-        const bool gone = std::find(now.begin(), now.end(), old) == now.end();
+    for (auto& was : lost) {
+        IUnknown* const old = was.Detach();
+        const auto has = [old](const Entry& now) { return std::find(now.begin(), now.end(), old) != now.end(); };
+        const bool gone = std::none_of(first, first + found_.targets, has);
         // One more than ours, which nobody has the address of any longer.
         if (old->Release() == 1 && gone) old->Release(), ++left;
     }
@@ -138,7 +134,8 @@ std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original)
     void* const swap = *reinterpret_cast<void**>(at + found_.swapAt);
     if (window != 0 || !swap || (want_ == Size{} && have_ == Size{})) return original(renderer, window);
 
-    if (want_ != have_) {
+    constexpr int kFramesToWait = 120;
+    if (want_ != have_ && (waits_ == 0 || --waits_ == 0)) {
         auto* const drawnAt = reinterpret_cast<std::uint32_t*>(at + found_.windowAt);
         const std::array<std::uint32_t, 2> was{drawnAt[0], drawnAt[1]};
         changed_ = true;
@@ -149,16 +146,22 @@ std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original)
             Resize(renderer, window);
         }
         drawnAt[0] = was[0], drawnAt[1] = was[1];
-        have_ = want_;
-        DXGI_SWAP_CHAIN_DESC now{};
-        static_cast<IDXGISwapChain*>(swap)->GetDesc(&now);
-        if (want_ != Size{} && want_ != Size{now.BufferDesc.Width, now.BufferDesc.Height}) {
-            refused_ = want_;
-            want_ = have_ = {};
-            log::Line("vr: the game could not be made to draw at %u x %u and goes on at %u x %u", refused_[0], refused_[1], now.BufferDesc.Width,
-                      now.BufferDesc.Height);
+        DXGI_SWAP_CHAIN_DESC desc{};
+        static_cast<IDXGISwapChain*>(swap)->GetDesc(&desc);
+        const Size now{desc.BufferDesc.Width, desc.BufferDesc.Height};
+        RECT client{};
+        GetClientRect(desc.OutputWindow, &client);
+        const Size windows{static_cast<UINT>(client.right), static_cast<UINT>(client.bottom)};
+        if (want_ != Size{} && now != want_) {
+            refused_ = std::exchange(want_, have_);
+            log::Line("vr: the game could not be made to draw at %u x %u and goes on at %u x %u", refused_[0], refused_[1], now[0], now[1]);
+        } else if (want_ == Size{} && now == have_ && now != windows) {
+            // It has to come back to its window's at some time, or it would be left at the headset's for good.
+            waits_ = kFramesToWait;
+            if (!std::exchange(saidStuck_, true)) log::Line("vr: the game could not be made to draw at its window's size again and is asked now and then");
         } else {
-            log::Line("vr: the game draws at %u x %u from here", now.BufferDesc.Width, now.BufferDesc.Height);
+            have_ = want_;
+            log::Line("vr: the game draws at %u x %u from here", now[0], now[1]);
         }
     }
     if (have_ == Size{}) {

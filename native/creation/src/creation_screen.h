@@ -50,9 +50,10 @@ private:
     std::uint32_t* const size_;
     Size want_{}, have_{}, next_{};
     int asked_ = 0;  // for next_, in frames in a row
+    int waits_ = 0;  // frames until the window's size is asked for again
     Size refused_{};  // Direct3D would not have a back buffer of this one
     std::atomic<bool> changed_{false};
-    bool saidLeft_ = false;
+    bool saidLeft_ = false, saidStuck_ = false;
 };
 
 }  // namespace uht::creation

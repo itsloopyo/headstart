@@ -246,6 +246,7 @@ struct FakeSwap {
     ID3D11Texture2D* buffer = nullptr;
     IUnknown* ofBuffer = nullptr;  // a view of it
     ULONG held = 0;                // how many had that view as the size was changed
+    ULONG others = 0;                 // how many have the buffer when nobody of ours does
 };
 HRESULT STDMETHODCALLTYPE FakeGetBuffer(IDXGISwapChain* swap, UINT, REFIID as, void** out) {
     const auto* s = reinterpret_cast<FakeSwap*>(swap);
@@ -268,7 +269,11 @@ HRESULT STDMETHODCALLTYPE FakeResize(IDXGISwapChain* swap, UINT, UINT width, UIN
     s->asked[0] = width, s->asked[1] = height;
     ++s->resizes;
     if (s->ofBuffer) s->ofBuffer->AddRef(), s->held = s->ofBuffer->Release();
-    if (s->refuses && width) return E_OUTOFMEMORY;
+    if (s->buffer) {
+        s->buffer->AddRef();
+        if (s->buffer->Release() > s->others) return DXGI_ERROR_INVALID_CALL;
+    }
+    if (s->refuses) return E_OUTOFMEMORY;
     s->width = width ? width : 640, s->height = height ? height : 480;
     return S_OK;
 }
@@ -376,6 +381,29 @@ void TestTheGameDrawsAtTheHeadsetsSize() {
     CHECK(frame() == 5 && swap.resizes == 4 && swap.width == 640 && g_drawnAt[0] == 640 && !screen.Changed());
     screen.Want(4000, 4000);
     CHECK(frame() == 5 && swap.resizes == 4 && g_drawnAt[0] == 640);
+
+    // Refused while it draws at another headset's size, it stays at that one and still goes back.
+    swap.refuses = false;
+    screen.Want(2064, 2208);
+    CHECK(frame() == 5 && swap.resizes == 5 && g_drawnAt[0] == 2064);
+    swap.refuses = true;
+    for (int i = 0; i < 90; ++i) {
+        screen.Want(3000, 3000);
+        frame();
+    }
+    CHECK(swap.resizes == 6 && swap.width == 2064 && g_drawnAt[0] == 2064 && screen.Changed());
+    // The way back refused is asked for again, now and then, and is not forgotten.
+    const auto back = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            screen.Want(0, 0);
+            frame();
+        }
+    };
+    back(100);
+    CHECK(swap.resizes == 7 && screen.Changed() && g_drawnAt[0] == 2064);
+    swap.refuses = false;
+    back(100);
+    CHECK(swap.resizes == 8 && swap.width == 640 && !screen.Changed() && g_drawnAt[0] == 640);
 }
 
 void TestThePicturesTheEngineForgetsAreLetGoOf() {
@@ -393,7 +421,7 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
     code::ScreenSize found;
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
-    found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 2;
+    found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 4;
     Screen screen(found, base);
     screen.Want(2064, 2208);
     screen.FrameStarts(&renderer, 0, &EngineFrame);
@@ -413,6 +441,18 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
     screen.FrameStarts(&renderer, 0, &EngineFrame);
     g_context->Flush();
     CHECK(note.references == 1 && References(stays.Get()) == 2);
+
+    // Nor one that only the table has and the engine has not made anew, or that it still has in another entry.
+    renderer.targets[17] = Writable().Detach();
+    static_cast<ID3D11UnorderedAccessView*>(renderer.targets[17])->SetPrivateDataInterface(kNote, &note);
+    static_cast<ID3D11Texture2D*>(renderer.targets[0])->SetPrivateDataInterface(kNote, &note);
+    IUnknown* const shared = renderer.targets[19] = renderer.targets[0];
+    CHECK(note.references == 3);
+    screen.Want(2064, 2208);
+    screen.FrameStarts(&renderer, 0, &EngineFrame);
+    g_context->Flush();
+    CHECK(note.references == 3 && renderer.targets[0] != shared);
+    shared->Release(), renderer.targets[17]->Release();
     renderer.targets[0]->Release(), renderer.targets[5]->Release(), renderer.targets[11]->Release();
 }
 
@@ -426,7 +466,7 @@ void TestTheWindowsPictureIsFreeAsItsSizeChanges() {
     const ComPtr<ID3D11UnorderedAccessView> buffers = Writable();
     ComPtr<ID3D11Texture2D> buffer;
     PictureOf(buffers.Get()).As(&buffer);
-    swap.buffer = buffer.Get(), swap.ofBuffer = buffers.Get();
+    swap.buffer = buffer.Get(), swap.ofBuffer = buffers.Get(), swap.others = References(buffer.Get());
     renderer.targets[17] = buffers.Get();
     // As the right eye's last pictures keep the engine's: the only one left to have it once the engine lets go.
     const ComPtr<ID3D11RenderTargetView> drawn = Drawable();
@@ -440,7 +480,7 @@ void TestTheWindowsPictureIsFreeAsItsSizeChanges() {
     CHECK(References(kept.Get()) == 2);
     screen.Want(2064, 2208);
     screen.FrameStarts(&renderer, 0, &EngineFrame);
-    CHECK(swap.resizes == 1 && swap.held == 1);
+    CHECK(swap.resizes == 1 && swap.held == 1 && swap.width == 2064);
     kept->AddRef();
     CHECK(kept->Release() == 1 && References(drawn.Get()) == 1);
     renderer.targets[18]->Release(), renderer.targets[20]->Release();
