@@ -14,6 +14,8 @@ namespace uht::stereo {
 // A picture and a depth buffer of ours, of another size than the back buffer, that a Direct3D 9 game draws its scene into
 // in place of its own. The game goes on as though its back buffer were bound: what it says in pixels of that is turned into
 // pixels of ours, across and down apart. Its own textures, with depth buffers of their own or its own one, are left alone.
+// One the size of the back buffer that it copies all of its scene into has a twin of the scene's size, which its shaders
+// read in the place of that one until the game writes something else in it or the scene ends.
 //
 // Everything is for the thread that draws. SetRenderTarget is hooked by the owner, which passes it on while In().
 class LargerD3D9 {
@@ -44,11 +46,25 @@ public:
 
 private:
     struct Hooks;
+    struct Twin {
+        Microsoft::WRL::ComPtr<IDirect3DTexture9> texture;
+        Microsoft::WRL::ComPtr<IDirect3DSurface9> surface;
+        D3DFORMAT format = D3DFMT_UNKNOWN;
+        // Null while it stands for none. Held, as the device holds the twin in the place of what the game has bound.
+        Microsoft::WRL::ComPtr<IDirect3DBaseTexture9> theirs;
+        Microsoft::WRL::ComPtr<IDirect3DSurface9> theirSurface;
+    };
     bool Make(IDirect3DDevice9* device, const D3DSURFACE_DESC& screen, UINT width, UINT height, IDirect3DSurface9* depth);
     HRESULT BindOurs();
     void Refuse(const std::string& why);
     void Free();
     HRESULT Resolve();
+    void CopyToTwin(IDirect3DSurface9* picture, const RECT* part, IDirect3DSurface9* to, const RECT* there);
+    Twin* TwinFor(IDirect3DSurface9* to);
+    Twin* TwinOf(const IDirect3DSurface9* theirs);
+    // Bound where the game has the one, the other is.
+    void Swap(IDirect3DBaseTexture9* from, IDirect3DBaseTexture9* to);
+    void Release(Twin& twin);
     HRESULT CopyIn(IDirect3DSurface9* from, const RECT* part, const RECT* there);
     // Mid-scene: the game does what cannot be followed.
     void GiveUp(const std::string& why);
@@ -71,6 +87,8 @@ private:
     Microsoft::WRL::ComPtr<IDirect3DSurface9> color_, depth_;
     Microsoft::WRL::ComPtr<IDirect3DSurface9> whole_;   // ours with its samples resolved, where it has more than one
     Microsoft::WRL::ComPtr<IDirect3DSurface9> window_;  // the same, the back buffer's size
+    std::vector<Twin> twins_;
+    bool noTwins_ = false;
     bool in_ = false;
     bool bound_ = false;  // ours is, where the game has bound its back buffer
     D3DVIEWPORT9 viewport_{};  // as the game has set them, while bound_

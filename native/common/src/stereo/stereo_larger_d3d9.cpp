@@ -30,6 +30,11 @@ using SetScissorFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*)
 using GetScissorFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, RECT*);
 using ClearFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
 using StretchFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, IDirect3DSurface9*, const RECT*, IDirect3DSurface9*, const RECT*, D3DTEXTUREFILTERTYPE);
+using UpdateSurfaceFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, IDirect3DSurface9*, const RECT*, IDirect3DSurface9*, const POINT*);
+using UpdateTextureFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, IDirect3DBaseTexture9*, IDirect3DBaseTexture9*);
+using ColorFillFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, IDirect3DSurface9*, const RECT*, D3DCOLOR);
+using SetTextureFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, IDirect3DBaseTexture9*);
+using GetTextureFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, DWORD, IDirect3DBaseTexture9**);
 
 SetDepthFn g_setDepth = nullptr;
 SetViewportFn g_setViewport = nullptr;
@@ -38,6 +43,11 @@ SetScissorFn g_setScissor = nullptr;
 GetScissorFn g_getScissor = nullptr;
 ClearFn g_clear = nullptr;
 StretchFn g_stretch = nullptr;
+UpdateSurfaceFn g_updateSurface = nullptr;
+UpdateTextureFn g_updateTexture = nullptr;
+ColorFillFn g_colorFill = nullptr;
+SetTextureFn g_setTexture = nullptr;
+GetTextureFn g_getTexture = nullptr;
 LargerD3D9::SetTargetFn g_setTarget = nullptr;
 LargerD3D9* g_larger = nullptr;
 
@@ -51,6 +61,8 @@ bool IsTexture(IDirect3DSurface9* surface) {
 
 // A frame or two can begin with something else bound, as after a load.
 constexpr int kMostUnbound = 60;
+// More than any game copies its whole scene into.
+constexpr std::size_t kMostTwins = 4;
 
 bool HasStencil(D3DFORMAT f) { return f == D3DFMT_D24S8 || f == D3DFMT_D24FS8 || f == D3DFMT_D24X4S4 || f == D3DFMT_D15S1; }
 
@@ -109,15 +121,58 @@ struct LargerD3D9::Hooks {
             l->GiveUp("the game copies its depth buffer");
             return g_stretch(device, l->theirDepth_, part, to, there, filter);
         }
+        RECT source{}, target{};
         const auto isOurs = [&](IDirect3DSurface9* s) { return s == l->screen_ || s == l->color_.Get(); };
         const bool out = isOurs(from), in = isOurs(to);
-        if (!out && !in) return g_stretch(device, from, part, to, there, filter);
-        RECT source{}, target{};
-        if (out && part) source = l->Ours(*part), part = &source;
+        if (!out && !in) {
+            if (Twin* const twin = l->TwinOf(to)) l->Release(*twin);
+            return g_stretch(device, from, part, to, there, filter);
+        }
+        const Twin* const twin = out ? nullptr : l->TwinOf(from);
+        if (twin) from = twin->surface.Get();
+        if ((out || twin) && part) source = l->Ours(*part), part = &source;
         if (in && there) target = l->Ours(*there), there = &target;
         if (in) return l->CopyIn(from, part, there);
         if (const HRESULT resolved = l->Resolve(); FAILED(resolved)) return resolved;
-        return g_stretch(device, l->whole_ ? l->whole_.Get() : l->color_.Get(), part, to, there, D3DTEXF_LINEAR);
+        IDirect3DSurface9* const picture = l->whole_ ? l->whole_.Get() : l->color_.Get();
+        const HRESULT copied = g_stretch(device, picture, part, to, there, D3DTEXF_LINEAR);
+        if (SUCCEEDED(copied)) l->CopyToTwin(picture, part, to, there);
+        return copied;
+    }
+    static HRESULT STDMETHODCALLTYPE UpdateSurface(IDirect3DDevice9* device, IDirect3DSurface9* from, const RECT* part, IDirect3DSurface9* to, const POINT* there) {
+        if (LargerD3D9* const l = Of(device))
+            if (Twin* const twin = l->TwinOf(to)) l->Release(*twin);
+        return g_updateSurface(device, from, part, to, there);
+    }
+    static HRESULT STDMETHODCALLTYPE UpdateTexture(IDirect3DDevice9* device, IDirect3DBaseTexture9* from, IDirect3DBaseTexture9* to) {
+        if (LargerD3D9* const l = Of(device); l && to)
+            for (Twin& t : l->twins_)
+                if (t.theirs.Get() == to) l->Release(t);
+        return g_updateTexture(device, from, to);
+    }
+    static HRESULT STDMETHODCALLTYPE ColorFill(IDirect3DDevice9* device, IDirect3DSurface9* surface, const RECT* part, D3DCOLOR color) {
+        if (LargerD3D9* const l = Of(device))
+            if (Twin* const twin = l->TwinOf(surface)) l->Release(*twin);
+        return g_colorFill(device, surface, part, color);
+    }
+    static HRESULT STDMETHODCALLTYPE SetTexture(IDirect3DDevice9* device, DWORD stage, IDirect3DBaseTexture9* texture) {
+        LargerD3D9* const l = Of(device);
+        if (l && texture)
+            for (const Twin& t : l->twins_)
+                if (t.theirs.Get() == texture) return g_setTexture(device, stage, t.texture.Get());
+        return g_setTexture(device, stage, texture);
+    }
+    static HRESULT STDMETHODCALLTYPE GetTexture(IDirect3DDevice9* device, DWORD stage, IDirect3DBaseTexture9** texture) {
+        LargerD3D9* const l = Of(device);
+        const HRESULT got = g_getTexture(device, stage, texture);
+        if (!l || FAILED(got) || !*texture) return got;
+        for (const Twin& t : l->twins_)
+            if (t.theirs && t.texture.Get() == *texture) {
+                (*texture)->Release();
+                (*texture = t.theirs.Get())->AddRef();
+                break;
+            }
+        return got;
     }
 };
 
@@ -132,7 +187,75 @@ LargerD3D9::~LargerD3D9() {
     g_larger = nullptr;
 }
 
-void LargerD3D9::Free() { color_.Reset(), depth_.Reset(), whole_.Reset(), window_.Reset(); }
+void LargerD3D9::Swap(IDirect3DBaseTexture9* from, IDirect3DBaseTexture9* to) {
+    const auto swap = [&](DWORD stage) {
+        ComPtr<IDirect3DBaseTexture9> bound;
+        if (SUCCEEDED(g_getTexture(device_, stage, &bound)) && bound.Get() == from) g_setTexture(device_, stage, to);
+    };
+    for (DWORD stage = 0; stage < 16; ++stage) swap(stage);
+    for (DWORD stage = D3DVERTEXTEXTURESAMPLER0; stage <= D3DVERTEXTEXTURESAMPLER3; ++stage) swap(stage);
+}
+
+void LargerD3D9::Release(Twin& twin) {
+    if (!twin.theirs) return;
+    Swap(twin.texture.Get(), twin.theirs.Get());
+    twin.theirs.Reset(), twin.theirSurface.Reset();
+}
+
+LargerD3D9::Twin* LargerD3D9::TwinOf(const IDirect3DSurface9* theirs) {
+    const auto t = std::ranges::find_if(twins_, [&](const Twin& twin) { return twin.theirs && twin.theirSurface.Get() == theirs; });
+    return t == twins_.end() ? nullptr : &*t;
+}
+
+// Null for a surface that is no texture like the game's copies of its screen, and where there can be no more.
+LargerD3D9::Twin* LargerD3D9::TwinFor(IDirect3DSurface9* to) {
+    D3DSURFACE_DESC d;
+    ComPtr<IDirect3DTexture9> texture;
+    if (FAILED(to->GetDesc(&d)) || d.Width != screenDesc_.Width || d.Height != screenDesc_.Height || !(d.Usage & D3DUSAGE_RENDERTARGET) || (d.Usage & D3DUSAGE_AUTOGENMIPMAP) ||
+        FAILED(to->GetContainer(__uuidof(IDirect3DTexture9), reinterpret_cast<void**>(texture.GetAddressOf()))) || texture->GetLevelCount() != 1)
+        return nullptr;
+    auto t = std::ranges::find_if(twins_, [&](const Twin& twin) { return !twin.theirs && twin.format == d.Format; });
+    if (t == twins_.end()) {
+        if (twins_.size() >= kMostTwins) return nullptr;
+        Twin made;
+        Check(device_->CreateTexture(width_, height_, 1, D3DUSAGE_RENDERTARGET, d.Format, D3DPOOL_DEFAULT, &made.texture, nullptr), "CreateTexture (the game's copy of a larger scene)");
+        Check(made.texture->GetSurfaceLevel(0, &made.surface), "GetSurfaceLevel (the game's copy of a larger scene)");
+        made.format = d.Format;
+        t = twins_.insert(twins_.end(), std::move(made));
+    }
+    t->theirs = texture, t->theirSurface = to;
+    Swap(t->theirs.Get(), t->texture.Get());
+    return &*t;
+}
+
+// The game's own has its copy already, so that without a twin it is only less sharp.
+void LargerD3D9::CopyToTwin(IDirect3DSurface9* picture, const RECT* part, IDirect3DSurface9* to, const RECT* there) {
+    if (noTwins_) return;
+    try {
+        const RECT all{0, 0, static_cast<LONG>(screenDesc_.Width), static_cast<LONG>(screenDesc_.Height)};
+        Twin* twin = TwinOf(to);
+        // What the game draws in it next would not be in the twin.
+        for (DWORD index = 0; index < 4; ++index) {
+            ComPtr<IDirect3DSurface9> target;
+            if (FAILED(device_->GetRenderTarget(index, &target)) || target.Get() != to) continue;
+            if (twin) Release(*twin);
+            return;
+        }
+        // A part goes where the rest of the scene is already.
+        if (!twin && (!there || EqualRect(there, &all))) twin = TwinFor(to);
+        if (!twin) return;
+        RECT ours{};
+        if (there) ours = Ours(*there), there = &ours;
+        Check(g_stretch(device_, picture, part, twin->surface.Get(), there, D3DTEXF_LINEAR), "StretchRect (the game's copy of a larger scene)");
+    } catch (const std::exception& e) {
+        for (Twin& t : twins_) Release(t);
+        if (d3d9::Lost(device_)) return;
+        noTwins_ = true;
+        log::Line("vr: what the game draws with a copy of its picture is as sharp as its window, not as the headset: %s", e.what());
+    }
+}
+
+void LargerD3D9::Free() { twins_.clear(), color_.Reset(), depth_.Reset(), whole_.Reset(), window_.Reset(); }
 
 void LargerD3D9::CannotBe(const std::string& why) {
     End(false);
@@ -241,6 +364,7 @@ HRESULT LargerD3D9::BindOurs() {
 }
 
 HRESULT LargerD3D9::SetTarget(DWORD index, IDirect3DSurface9* target) {
+    if (Twin* const twin = target ? TwinOf(target) : nullptr) Release(*twin);
     if (index) {
         if (target) {
             D3DSURFACE_DESC desc;
@@ -276,6 +400,7 @@ void LargerD3D9::ToScreen() {
 
 void LargerD3D9::End(bool keep) {
     if (!std::exchange(in_, false)) return;
+    for (Twin& t : twins_) Release(t);
     if (std::exchange(bound_, false)) {
         g_setTarget(device_, 0, screen_);
         ComPtr<IDirect3DSurface9> depth;
@@ -337,7 +462,7 @@ void LargerD3D9::LetGo() {
     End(false);
     Unhook();
     Free();
-    refused_ = false;
+    refused_ = noTwins_ = false;
     unbound_ = 0;
     device_ = nullptr;
     screen_ = theirDepth_ = nullptr;
@@ -357,10 +482,15 @@ void LargerD3D9::Hook() {
             hooks_.push_back(vtable[slot]);
         };
         hook(34, &Hooks::Stretch, g_stretch, "StretchRect");
+        hook(30, &Hooks::UpdateSurface, g_updateSurface, "UpdateSurface");
+        hook(31, &Hooks::UpdateTexture, g_updateTexture, "UpdateTexture");
+        hook(35, &Hooks::ColorFill, g_colorFill, "ColorFill");
         hook(39, &Hooks::SetDepth, g_setDepth, "SetDepthStencilSurface");
         hook(43, &Hooks::Clear, g_clear, "Clear");
         hook(47, &Hooks::SetViewport, g_setViewport, "SetViewport");
         hook(48, &Hooks::GetViewport, g_getViewport, "GetViewport");
+        hook(64, &Hooks::GetTexture, g_getTexture, "GetTexture");
+        hook(65, &Hooks::SetTexture, g_setTexture, "SetTexture");
         hook(75, &Hooks::SetScissor, g_setScissor, "SetScissorRect");
         hook(76, &Hooks::GetScissor, g_getScissor, "GetScissorRect");
     }

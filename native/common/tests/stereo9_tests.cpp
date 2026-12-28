@@ -1562,7 +1562,7 @@ void TestTurns(D3DMULTISAMPLE_TYPE samples) {
 // A game that draws two scenes and a HUD into its back buffer, with a depth buffer, and the scenes drawn at another size.
 struct LargerGame {
     static constexpr UINT kEyeW = 100, kEyeH = 60;
-    static constexpr std::array<std::size_t, 7> kSlots{34, 39, 43, 47, 48, 75, 76};
+    static constexpr std::array<std::size_t, 12> kSlots{30, 31, 34, 35, 39, 43, 47, 48, 64, 65, 75, 76};
     using Code = std::array<unsigned char, 8>;
 
     Gpu9 gpu;
@@ -1801,6 +1801,187 @@ void TestMagnified(D3DMULTISAMPLE_TYPE samples) {
     g.turns.LetGo();
     screen.Reset();
     CHECK(SUCCEEDED(d->Reset(&g.gpu.present)));
+}
+
+// What a game's full-screen effects read: a texture the back buffer's size that the scene is copied into.
+void TestLargerCopies(D3DMULTISAMPLE_TYPE samples) {
+    std::printf("-- the game's copies of a larger scene, %d samples\n", static_cast<int>(samples));
+    LargerGame g(samples);
+    IDirect3DDevice9* const d = g.d;
+    const auto screen = g.Screen();
+    const auto texture = [&](UINT w, UINT h) {
+        ComPtr<IDirect3DTexture9> t;
+        CHECK(SUCCEEDED(d->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &t, nullptr)));
+        return t;
+    };
+    const auto level = [](const ComPtr<IDirect3DTexture9>& t) {
+        ComPtr<IDirect3DSurface9> s;
+        t->GetSurfaceLevel(0, &s);
+        return s;
+    };
+    const auto full = texture(kW, kH), second = texture(kW, kH), half = texture(kW / 2, kH / 2);
+    const auto fullTop = level(full), secondTop = level(second), halfTop = level(half);
+    // Lines a pixel wide in ours, which a copy the window's size cannot hold. Drawn where the game cannot ask for them.
+    const auto lines = [&] {
+        const auto ours = g.Bound();
+        const auto fine = g.gpu.Target(LargerGame::kEyeW, LargerGame::kEyeH);
+        for (LONG x = 0; x < static_cast<LONG>(LargerGame::kEyeW); ++x) {
+            const RECT line{x, 0, x + 1, static_cast<LONG>(LargerGame::kEyeH)};
+            d->ColorFill(fine.Get(), &line, x % 2 ? 0xFFFFFFFF : 0xFF000000);
+        }
+        CHECK(SUCCEEDED(d->StretchRect(fine.Get(), nullptr, screen.Get(), nullptr, D3DTEXF_LINEAR)));
+        CHECK(g.Bound() == ours);
+    };
+    // Over all of the picture that is bound, a pixel for a pixel.
+    const auto draw = [&](UINT w, UINT h) {
+        struct V { float x, y, z, u, v; };
+        const float dx = 1.0f / static_cast<float>(w), dy = 1.0f / static_cast<float>(h);
+        const V v[] = {{-1 - dx, 1 + dy, 0, 0, 0}, {1 - dx, 1 + dy, 0, 1, 0}, {-1 - dx, -1 + dy, 0, 0, 1}, {1 - dx, -1 + dy, 0, 1, 1}};
+        d->SetFVF(D3DFVF_XYZ | D3DFVF_TEX1);
+        d->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG1);
+        d->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+        d->BeginScene();
+        CHECK(SUCCEEDED(d->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, v, sizeof(V))));
+        d->EndScene();
+    };
+    const auto bound = [&] {
+        ComPtr<IDirect3DBaseTexture9> t;
+        d->GetTexture(0, &t);
+        return t;
+    };
+    const auto sharp = [&](const std::optional<TurnsD3D9::Pictures>& frame) {
+        if (!frame) return false;
+        const Image eyes = g.gpu.Read(frame->eyes);
+        bool all = true;
+        for (int x = 2; x < 98; ++x) all = all && Same(eyes.At(x, 30), x % 2 ? Px{255, 255, 255, 255} : Px{0, 0, 0, 255});
+        return all;
+    };
+    const RECT whole{0, 0, kW, kH};
+    for (const bool boundBefore : {false, true, false}) {
+        // The game may have it bound from the last time, and not say so again.
+        if (boundBefore) d->SetTexture(0, full.Get());
+        CHECK(sharp(g.Frame([&] {
+            lines();
+            CHECK(SUCCEEDED(d->StretchRect(screen.Get(), &whole, fullTop.Get(), boundBefore ? &whole : nullptr, D3DTEXF_NONE)));
+            if (!boundBefore) d->SetTexture(0, full.Get());
+            CHECK(bound() == full);
+            g.Scene(0xFFFF0000);
+            draw(LargerGame::kEyeW, LargerGame::kEyeH);
+        })));
+        // The game's own is bound after the scene, with the scene in it, and lets go of ours.
+        CHECK(bound() == full);
+        const Px grey = g.gpu.Read(fullTop.Get()).At(20, 20);
+        CHECK(!Same(grey, kLeftScene) && grey.r == grey.g);
+        d->SetTexture(0, nullptr);
+    }
+    // Copied back into the scene without being drawn.
+    CHECK(sharp(g.Frame([&] {
+        lines();
+        d->StretchRect(screen.Get(), nullptr, fullTop.Get(), nullptr, D3DTEXF_NONE);
+        g.Scene(0xFFFF0000);
+        CHECK(SUCCEEDED(d->StretchRect(fullTop.Get(), &whole, screen.Get(), &whole, D3DTEXF_NONE)));
+    })));
+    // Two at a time, and what the game writes in one of them after.
+    const auto other = g.gpu.Target(8, 8);
+    d->ColorFill(other.Get(), nullptr, 0xFF00FF00);
+    const auto system = [&](IDirect3DTexture9** t) { CHECK(SUCCEEDED(d->CreateTexture(kW, kH, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, t, nullptr))); };
+    ComPtr<IDirect3DTexture9> memory;
+    ComPtr<IDirect3DSurface9> memoryTop;
+    system(&memory);
+    memory->GetSurfaceLevel(0, &memoryTop);
+    D3DLOCKED_RECT rows{};
+    CHECK(SUCCEEDED(memoryTop->LockRect(&rows, nullptr, 0)));
+    for (int y = 0; y < static_cast<int>(kH); ++y)
+        std::fill_n(reinterpret_cast<DWORD*>(static_cast<char*>(rows.pBits) + y * rows.Pitch), kW, 0xFF00FF00);
+    memoryTop->UnlockRect();
+    enum class Writes { Copy, Target, Bound, Surface, Texture, Fill };
+    for (const Writes how : {Writes::Copy, Writes::Target, Writes::Bound, Writes::Surface, Writes::Texture, Writes::Fill}) {
+        const auto frame = g.Frame([&] {
+            lines();
+            d->StretchRect(screen.Get(), nullptr, fullTop.Get(), nullptr, D3DTEXF_NONE);
+            d->StretchRect(screen.Get(), nullptr, secondTop.Get(), nullptr, D3DTEXF_NONE);
+            d->SetTexture(0, full.Get());
+            if (how == Writes::Surface) {
+                CHECK(SUCCEEDED(d->UpdateSurface(memoryTop.Get(), nullptr, fullTop.Get(), nullptr)));
+            } else if (how == Writes::Texture) {
+                CHECK(SUCCEEDED(memory->AddDirtyRect(nullptr)));
+                CHECK(SUCCEEDED(d->UpdateTexture(memory.Get(), full.Get())));
+            } else if (how == Writes::Fill) {
+                CHECK(SUCCEEDED(d->ColorFill(fullTop.Get(), nullptr, 0xFF00FF00)));
+            } else if (how == Writes::Bound) {
+                // The scene goes in while it is the target already, and more is drawn over it.
+                d->SetTexture(0, nullptr);
+                d->SetRenderTarget(0, fullTop.Get());
+                d->StretchRect(screen.Get(), nullptr, fullTop.Get(), nullptr, D3DTEXF_NONE);
+                d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF00FF00, 1, 0);
+                d->SetRenderTarget(0, screen.Get());
+                d->SetTexture(0, full.Get());
+            } else if (how == Writes::Target) {
+                d->SetTexture(0, nullptr);
+                d->SetRenderTarget(0, fullTop.Get());
+                d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF00FF00, 1, 0);
+                d->SetRenderTarget(0, screen.Get());
+                d->SetTexture(0, full.Get());
+            } else {
+                d->StretchRect(other.Get(), nullptr, fullTop.Get(), nullptr, D3DTEXF_NONE);
+            }
+            draw(LargerGame::kEyeW, LargerGame::kEyeH);
+            CHECK(bound() == full);
+        });
+        CHECK(frame && Same(g.gpu.Read(frame->eyes).At(50, 30), kNear));
+        d->SetTexture(0, nullptr);
+    }
+    // A part of the scene goes into the part of the twin that it has in the game's own.
+    const auto parts = g.Frame([&] {
+        g.Scene(0xFFFF0000);
+        d->StretchRect(screen.Get(), nullptr, fullTop.Get(), nullptr, D3DTEXF_NONE);
+        g.Scene(0xFF00FF00);
+        const RECT middle{40, 20, 80, 40};
+        d->StretchRect(screen.Get(), &middle, fullTop.Get(), &middle, D3DTEXF_NONE);
+        d->SetTexture(0, full.Get());
+        draw(LargerGame::kEyeW, LargerGame::kEyeH);
+    });
+    CHECK(parts.has_value());
+    if (parts) {
+        const Image eyes = g.gpu.Read(parts->eyes);
+        CHECK(Same(eyes.At(48, 40), kLeftScene) && Same(eyes.At(52, 28), kLeftScene) && Same(eyes.At(53, 33), kNear) && Same(eyes.At(98, 58), kNear));
+    }
+    d->SetTexture(0, nullptr);
+    // The game lets go of it while it is bound.
+    {
+        auto brief = texture(kW, kH);
+        auto briefTop = level(brief);
+        CHECK(sharp(g.Frame([&] {
+            lines();
+            d->StretchRect(screen.Get(), nullptr, briefTop.Get(), nullptr, D3DTEXF_NONE);
+            d->SetTexture(0, brief.Get());
+            IDirect3DTexture9* const was = brief.Get();
+            brief.Reset(), briefTop.Reset();
+            CHECK(bound().Get() == was);
+            draw(LargerGame::kEyeW, LargerGame::kEyeH);
+        })));
+        d->SetTexture(0, nullptr);
+    }
+    // Smaller levels that the card makes are read too, so such a one stays the game's own.
+    ComPtr<IDirect3DTexture9> levels;
+    if (SUCCEEDED(d->CreateTexture(kW, kH, 0, D3DUSAGE_RENDERTARGET | D3DUSAGE_AUTOGENMIPMAP, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &levels, nullptr))) {
+        const auto levelsTop = level(levels);
+        CHECK(!sharp(g.Frame([&] {
+            lines();
+            d->StretchRect(screen.Get(), nullptr, levelsTop.Get(), nullptr, D3DTEXF_NONE);
+            d->SetTexture(0, levels.Get());
+            draw(LargerGame::kEyeW, LargerGame::kEyeH);
+        })));
+        d->SetTexture(0, nullptr);
+    }
+    // One of another size is the game's own all along.
+    CHECK(g.Frame([&] {
+        d->StretchRect(screen.Get(), nullptr, halfTop.Get(), nullptr, D3DTEXF_LINEAR);
+        d->SetTexture(0, half.Get());
+        CHECK(bound() == half);
+    }).has_value());
+    CHECK(Same(g.gpu.Read(halfTop.Get()).At(10, 10), kLeftScene));
+    d->SetTexture(0, nullptr);
 }
 
 void TestLargerSceneGoes() {
@@ -2236,6 +2417,8 @@ int main() {
     Run("TestLargerScene, multisampled", [] { TestLargerScene(D3DMULTISAMPLE_4_SAMPLES); });
     Run("TestMagnified", [] { TestMagnified(D3DMULTISAMPLE_NONE); });
     Run("TestMagnified, multisampled", [] { TestMagnified(D3DMULTISAMPLE_4_SAMPLES); });
+    Run("TestLargerCopies", [] { TestLargerCopies(D3DMULTISAMPLE_NONE); });
+    Run("TestLargerCopies, multisampled", [] { TestLargerCopies(D3DMULTISAMPLE_4_SAMPLES); });
     Run("TestLargerSceneGoes", TestLargerSceneGoes);
     Run("TestTookAll", TestTookAll);
     Run("TestPresentPart", TestPresentPart);
