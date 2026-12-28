@@ -5,10 +5,4 @@ dll = "UniversalHeadTracking.Creation.dll"
 
 [[game]]
 detector = "creation-engine"
-exe = ["Starfield.exe", "Fallout4.exe"]
-
-# Skyrim keeps about 0.15 GB each time it makes its pictures at another size.
-[[game]]
-detector = "creation-engine"
-exe = ["SkyrimSE.exe"]
-vr_full_size = true
+exe = ["SkyrimSE.exe", "Starfield.exe", "Fallout4.exe"]
