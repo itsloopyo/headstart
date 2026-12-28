@@ -89,6 +89,8 @@ event_code = 173
 # Action_ShowBinocularOverlay.RunAction turns the pass on and off through its ItemRenderFeatureManager.
 [vr]
 without = ["Character.localCharacter.data.currentItem.GetComponent(typeof(Action_ShowBinocularOverlay)).featureManager.rendererFeature"]
+# RunAction flips binocularsActive as the player raises and lowers them.
+glass = ["Character.localCharacter.data.currentItem.GetComponent(typeof(Action_ShowBinocularOverlay)).binocularsActive"]
 
 # Nothing in PEAK is aimed down sights. Action_RaycastDart.FireDart, RopeShooter.WillAttach and
 # VineShooter.WillAttach aim their shot along MainCamera.instance.transform.forward with no aim
