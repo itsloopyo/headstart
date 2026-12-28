@@ -76,6 +76,13 @@ namespace UniversalHeadTracking.Unity
         private bool _noGlass;
         // What is seen through a glass was drawn with the eyes, and its Direct3D texture.
         private Glass? _through;
+
+        /// <summary>Whether the last frame drawn for the eyes had the glass before the aim.</summary>
+        public bool GlassUp => _through.HasValue;
+
+        /// <summary>How far away what that glass is over is.</summary>
+        public float GlassAway => (_through.Value.Aim - _through.Value.From).magnitude;
+
         private IntPtr _magnified;
 
         // native/unity vr_calls.cpp's Seen.
@@ -276,6 +283,7 @@ namespace UniversalHeadTracking.Unity
         {
             if (_eyeSized) _hdrp.Fit(Screen.width, Screen.height);
             _eyeSized = false;
+            _through = null;
         }
 
         /// <summary>

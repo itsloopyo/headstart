@@ -29,6 +29,8 @@ namespace UniversalHeadTracking.Unity
         public bool Centred { set { } }
         public bool Up => false;
         public bool KnowsHead => false;
+        public bool GlassUp => false;
+        public float GlassAway => throw new NotSupportedException();
         public Vector3 Head => Vector3.zero;
         public bool BeginFrame() => false;
         public bool TakeScene(CameraRig rig, List<Camera> hudCameras) => false;

@@ -97,6 +97,30 @@ namespace UniversalHeadTracking.Unity.Runtime
             return s.Lens(cam.nearClipPlane, cam.farClipPlane) * ViewOf(s);
         }
 
+        private readonly float[] _row1 = new float[4], _row3 = new float[4], _from3 = new float[3], _to3 = new float[3], _up3 = new float[3];
+
+        /// <summary>UnderGlass.RimOnHud for the glass over what is `away` along the aim.</summary>
+        public float GlassRimOnHud(float away)
+        {
+            // This reads the game's camera anew, for Clean as well.
+            Sight s = SeenInside(true);
+            Clean(out Vector3 from, out Quaternion rotation);
+            Matrix4x4 m = s.Lens(1f, 2f) * ViewOf(s);
+            _row1[0] = m.m10; _row1[1] = m.m11; _row1[2] = m.m12; _row1[3] = m.m13;
+            _row3[0] = m.m30; _row3[1] = m.m31; _row3[2] = m.m32; _row3[3] = m.m33;
+            Fill(_from3, s.At);
+            Fill(_to3, (from + rotation * Vector3.forward * away - s.At).normalized);
+            Fill(_up3, rotation * Vector3.up);
+            return UnderGlass.RimOnHud(_row1, _row3, _from3, _to3, _up3);
+        }
+
+        private static void Fill(float[] to, Vector3 v)
+        {
+            to[0] = v.x;
+            to[1] = v.y;
+            to[2] = v.z;
+        }
+
         private static Matrix4x4 ViewOf(Sight s) => Matrix4x4.Scale(new Vector3(1f, 1f, -1f)) * Matrix4x4.TRS(s.At, s.Turn, Vector3.one).inverse;
 
         // hold = "frame", inside: what the game projects through the camera between the frame's end and the next goes on

@@ -88,6 +88,7 @@ namespace UniversalHeadTracking.Unity
         private Stereo _stereo;
         // [stereo] without and [vr] without.
         private TurnedOff _without, _withoutInside;
+        private UnderGlass _underGlass;
         private SceneEffects _sceneEffects;
         private PerEye _perEye;
         private Vr _vr;
@@ -202,6 +203,7 @@ namespace UniversalHeadTracking.Unity
             _perEye = new PerEye(_profile.Stereo.PerEye, _profile.Vr.GlassFields, _types);
             _without = new TurnedOff(_profile.Stereo.Without, "3d", "[stereo] without", "while both eyes are drawn", this, _types, Switch.Of);
             _withoutInside = new TurnedOff(_profile.Vr.Without, "vr", "[vr] without", "inside a headset", this, _types, Switch.Of);
+            _underGlass = new UnderGlass(_profile.Vr.UnderGlass, this, _types, HudPart.Of);
             _stereo = Stereo.Create(_profile.Stereo, transform, _types);
             if (_stereo != null)
             {
@@ -772,6 +774,7 @@ namespace UniversalHeadTracking.Unity
                 {
                     _modulesTicked = Time.frameCount;
                     foreach (Module m in _modules) m.BeforeRender();
+                    _underGlass.PutBackLeftover();
                     bool inside = _vr.Up && _rig.Inside;
                     if (inside)
                     {
@@ -782,6 +785,7 @@ namespace UniversalHeadTracking.Unity
                     if (_vr.Up) InVr(h => h.PrepareVr());
                     else InStereo((s, h) => h.BeginStereo(s), this);
                     TurnOffWhileEyesDraw(inside && _vr.Up && _rig.Inside);
+                    if (inside && _vr.Up && _rig.Inside && _vr.GlassUp && _profile.Vr.UnderGlass.Count > 0) _underGlass.Move(_rig.GlassRimOnHud(_vr.GlassAway));
                 }
             }
             catch (Exception e)
@@ -830,6 +834,7 @@ namespace UniversalHeadTracking.Unity
                 else FinishEachEye();
                 try
                 {
+                    _underGlass?.PutBack();
                     _without?.AfterFrame();
                     _withoutInside?.AfterFrame();
                     foreach (Player p in _players) p.Aim?.AfterFrame();
@@ -868,6 +873,7 @@ namespace UniversalHeadTracking.Unity
         private void OnDestroy()
         {
             UnhookFrameTick();
+            _underGlass?.PutBack();
             _without?.Restore();
             _withoutInside?.Restore();
             _sceneEffects?.TakeOff();

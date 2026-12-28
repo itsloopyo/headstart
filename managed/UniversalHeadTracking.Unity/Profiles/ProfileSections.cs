@@ -507,6 +507,15 @@ namespace UniversalHeadTracking.Unity.Profiles
         Path,
     }
 
+    /// <summary>[vr] under_glass: a part of the HUD that stands below the glass while that is up.</summary>
+    public sealed class UnderGlassSection
+    {
+        /// <summary>A component on a RectTransform, or that itself.</summary>
+        public MemberPath Path;
+        /// <summary>How far below the middle of the game's screen its top is, in heights of that screen.</summary>
+        public double Top;
+    }
+
     /// <summary>[vr]: how the player stands inside the game with a VR headset on.</summary>
     public sealed class VrSection
     {
@@ -524,6 +533,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public List<MemberPath> Glass = new List<MemberPath>();
         /// <summary>glass_fields: fields, as Type.field or Type.field.field, that the eyes share and the glass has its own set of.</summary>
         public List<string> GlassFields = new List<string>();
+        /// <summary>[vr] under_glass: what of the game's HUD stands lower while the glass is up, which would cover it.</summary>
+        public List<UnderGlassSection> UnderGlass = new List<UnderGlassSection>();
         /// <summary>without: the game's own components that are off inside a headset only.</summary>
         public List<MemberPath> Without = new List<MemberPath>();
         /// <summary>carried: while one of these holds the game turns the player's camera itself, as a craft or a cutscene does, and the

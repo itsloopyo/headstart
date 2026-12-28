@@ -602,6 +602,14 @@ the glass. In a Mono game `glass_fields` in `[vr]` lists the fields it keeps tho
 `"Type.field.field"` where they are on an object that the component holds. The glass then has a set of its own, which
 starts out empty, and the two eyes go on sharing the game's. Leave out what the player's settings are kept in.
 
+The glass covers what a canvas that a scene's camera draws has in the middle of the screen. An overlay canvas is on the HUD's
+panel, over the glass, and needs nothing. In a Mono game `under_glass` in `[vr]` lists the parts of such a HUD that the player has to
+read meanwhile, as `{ path = "...", top = 0.28 }`: `path` to a component on a `RectTransform`, or that itself, and `top`, how
+far below the middle of the screen its top is, in heights of the screen. While the glass is up the part starts just below its
+rim, wherever the aim has that. For one part under another, give the lower one a smaller `top` than it has, by the height of the
+upper. They are moved only as each frame is drawn, so the game always finds them in their own place, and the flat screen never sees them
+moved. A canvas that stands in the world cannot be moved so.
+
 A game that cannot draw the glass in time is worse in a headset than one without it. `vr::SlowGlass`
 (`vr/vr_slow_glass.h`) watches for that. When the headset gets new pictures for fewer than half of its frames for a second,
 it leaves the glass out until the scope is raised again, and from the second time in a row until VR is switched off and

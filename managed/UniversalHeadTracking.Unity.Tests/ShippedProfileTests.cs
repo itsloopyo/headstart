@@ -58,6 +58,9 @@ namespace UniversalHeadTracking.Unity.Tests
             // Without the gate the game's flat edge round the scope would stand before the player as a black rectangle.
             foreach (string edge in new[] { "SignalZoomVignette", "SignalScopeTrimLeft", "SignalScopeTrimRight" })
                 Assert.Single(p.Vr.Without.FindAll(w => w.ToString().Contains("\"" + edge + "\"")));
+            // The glass covered the line the signalscope is there to show.
+            Assert.Equal(new[] { "find(SignalscopeReticleController)._scopeDistanceText", "find(HUDCanvas)._nonHudSignalscopeUI" }, p.Vr.UnderGlass.ConvertAll(u => u.Path.ToString()));
+            Assert.Equal(new[] { 0.115, 0.235 }, p.Vr.UnderGlass.ConvertAll(u => u.Top));
         }
 
         // The rest of m_Logic has the player's brightness setting.

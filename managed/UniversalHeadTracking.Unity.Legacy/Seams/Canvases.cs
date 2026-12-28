@@ -26,6 +26,13 @@ namespace UniversalHeadTracking.Unity
         public static string ParentOffset(Transform t, Camera cam, Vector2 ndc, out float x, out float y) => throw new NotSupportedException(NoUgui);
     }
 
+    internal static class HudPart
+    {
+        public static UniversalHeadTracking.Unity.Runtime.IHudPart Of(object value) => throw new NotSupportedException(NoVr);
+
+        private const string NoVr = "the Unity 4 host has no VR";
+    }
+
     internal sealed class CanvasElement
     {
         public CanvasElement(Func<GameObject> resolve, UniversalHeadTracking.Unity.Runtime.CameraRig rig, Action<string> log) => throw new NotSupportedException("[reticle] elements without ui_camera are uGUI, which the Unity 4 host does not have");

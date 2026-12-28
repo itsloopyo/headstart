@@ -556,7 +556,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "vr");
             if (t == null) return;
-            r.OnlyKeys(t, "[vr]", "scale", "up", "centred", "glass", "glass_fields", "without", "carried", "ground");
+            r.OnlyKeys(t, "[vr]", "scale", "up", "centred", "glass", "glass_fields", "under_glass", "without", "carried", "ground");
             if (t["scale"] is string) p.Vr.ScalePath = r.Path(t, "scale");
             else p.Vr.Scale = r.Number(t, "scale", p.Vr.Scale);
             if (!(p.Vr.Scale > 0)) r.Fail("[vr] scale must be above 0");
@@ -572,6 +572,15 @@ namespace UniversalHeadTracking.Unity.Profiles
             foreach (string field in p.Vr.GlassFields)
             {
                 if (p.Stereo.PerEye.Contains(field)) r.Fail("[vr] glass_fields \"" + field + "\" is in [stereo] per_eye, which gives the glass its own as well");
+            }
+            foreach (TomlTable u in r.TableArray(t, "under_glass"))
+            {
+                r.OnlyKeys(u, "[vr] under_glass", "path", "top");
+                var part = new UnderGlassSection { Path = r.Path(u, "path"), Top = r.Number(u, "top", -1) };
+                if (part.Path == null) r.Fail("[vr] under_glass needs a path");
+                if (!(part.Top >= 0 && part.Top <= 0.5)) r.Fail("[vr] under_glass needs a top from 0, the middle of the screen, to 0.5, its lower edge");
+                if (p.Vr.Glass.Count == 0) r.Fail("[vr] under_glass is for a game with a glass");
+                p.Vr.UnderGlass.Add(part);
             }
             p.Vr.Without = r.Paths(t, "without");
             p.Vr.Carried = r.Paths(t, "carried");

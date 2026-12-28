@@ -219,6 +219,17 @@ else_main = true
         }
 
         [Fact]
+        public void Vr_lists_what_of_the_HUD_stands_lower_while_the_glass_is_up()
+        {
+            const string Scoped = "schema = 1\n[vr]\nglass = [\"Gun.scoped\"]\n";
+            string Under(string part) => "under_glass = [{ " + part + " }]\n";
+            UnderGlassSection line = Assert.Single(Profile.Parse(Scoped + Under("path = \"Hud.line\", top = 0.28"), "v.toml").Vr.UnderGlass);
+            Assert.Equal(("Hud.line", 0.28), (line.Path.ToString(), line.Top));
+            foreach (string bad in new[] { Scoped + Under("path = \"Hud.line\""), Scoped + Under("path = \"Hud.line\", top = 1.5"), Scoped + Under("path = \"Hud.line\", top = -0.1"), Scoped + Under("top = 0.1"), Scoped + Under("path = \"Hud.line\", top = 0.1, up = 1"), "schema = 1\n[vr]\n" + Under("path = \"Hud.line\", top = 0.1") })
+                Assert.Throws<ProfileException>(() => Profile.Parse(bad, "v.toml"));
+        }
+
+        [Fact]
         public void Vr_says_how_many_units_a_metre_is()
         {
             VrSection none = Profile.Parse("schema = 1\n", "v.toml").Vr;

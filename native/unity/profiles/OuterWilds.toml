@@ -105,6 +105,14 @@ without = [
     "find(HUDCanvas)._nonHudSignalscopeUI._signalZoomGroup.transform.Find(\"SignalScopeTrimRight\").GetComponent(typeof(UnityEngine.UI.Image))",
 ]
 
+# In level2 the found signal's name and distance start 0.115 of the screen's height below its middle (DistanceText), and the
+# frequency's name at 0.28 over the signal's line at 0.37 (SigScopeDisplay, which holds those two). The glass covers them all. The
+# first stays over the others: 0.235 leaves its line of text room between the glass and those.
+under_glass = [
+    { path = "find(SignalscopeReticleController)._scopeDistanceText", top = 0.115 },
+    { path = "find(HUDCanvas)._nonHudSignalscopeUI", top = 0.235 },
+]
+
 # Map markers and fog-light glare project through Camera.WorldToScreenPoint
 # (MapMarker, FogLight); interaction and the translator ray read the transform,
 # which a held view matrix leaves alone.
