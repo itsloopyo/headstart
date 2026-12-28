@@ -288,6 +288,13 @@ void Stereo::MakeViewState(std::uintptr_t player) {
     viewState_ = made;
 }
 
+// Every frame, those that are shown flat as well: a player changes the resolution in a menu.
+void Stereo::TellScreen(std::uintptr_t viewport) {
+    if (!part_) return;
+    const auto own = ExtentOf(refl_.Mem(), viewport, part_->widthSlot);
+    if (own && own->width > 0 && own->height > 0) split_.ScreenIs(static_cast<UINT>(own->width), static_cast<UINT>(own->height));
+}
+
 // Has the picture two eyes of the size `eye`, or of the screen's, go into.
 bool Stereo::Prepare(std::uintptr_t player, std::uintptr_t family, std::uintptr_t viewport, std::optional<Extent> eye) {
     const std::uint64_t screen = screen_.load();
@@ -501,6 +508,7 @@ void* Stereo::Draw(std::uintptr_t player, std::uintptr_t family, std::uintptr_t 
     // Where the last frame's HUD was not heard.
     LoudAgain();
     begun_.fetch_add(1);
+    TellScreen(viewport);
     // A film that hides the world has the engine draw none, and then no picture comes either.
     if (const std::uint32_t came = came_.load(); std::exchange(turns_, std::nullopt).has_value() && came != std::exchange(cameSeen_, came)) {
         if (++undrawn_ == kMostUndrawn) Refuse("the engine draws its frames by another call than the one that was found");
@@ -586,6 +594,7 @@ void Stereo::BeforeReset(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*) {
     g_stereo->split_.LetGo();
     g_stereo->headset_.LetGo9();
     g_stereo->forLenses_.Reset();
+    g_stereo->forWindow_.Reset();
     ++g_stereo->resets_;
 }
 
@@ -614,7 +623,9 @@ bool Stereo::PresentFrame(IDirect3DDevice9* device, const view::Mark& mark) {
             stereo::DrawQuadsByTheirViews(device);
             for (std::size_t i = 0; i < tables.size(); ++i) surfaces_[i].store(tables[i]);
         }
-        screen_.store(static_cast<std::uint64_t>(desc.Width) << 32 | desc.Height);
+        const std::uint64_t size = static_cast<std::uint64_t>(desc.Width) << 32 | desc.Height;
+        // The engine may draw no world for a while that would tell how much of the new one is its screen.
+        if (screen_.exchange(size) != size) split_.ScreenIs(0, 0);
         presents_.fetch_add(1);
         drawn = PresentPictures(device, screen.Get(), mark);
     });
@@ -626,12 +637,11 @@ bool Stereo::PresentFrame(IDirect3DDevice9* device, const view::Mark& mark) {
     return drawn;
 }
 
-// The left eye's picture, `width` x `height` at the top left of `eyes`, cut to the shape of the game's own window.
-static void ToWindow(IDirect3DDevice9* device, IDirect3DSurface9* eyes, LONG width, LONG height, IDirect3DSurface9* screen) {
-    D3DSURFACE_DESC window;
-    stereo::d3d9::Check(screen->GetDesc(&window), "GetDesc (the screen)");
-    const RECT seen = stereo::CutToShape(width, height, window.Width, window.Height);
-    stereo::d3d9::Check(device->StretchRect(eyes, &seen, screen, nullptr, D3DTEXF_LINEAR), "StretchRect (the game's window)");
+// The left eye's picture, `width` x `height` at the top left of `eyes`, cut to the shape of the game's own window, which is
+// the `window` at the top left of its back buffer.
+static void ToWindow(IDirect3DDevice9* device, IDirect3DSurface9* eyes, LONG width, LONG height, IDirect3DSurface9* screen, SIZE window) {
+    const RECT seen = stereo::CutToShape(width, height, static_cast<UINT>(window.cx), static_cast<UINT>(window.cy)), there{0, 0, window.cx, window.cy};
+    stereo::d3d9::Check(device->StretchRect(eyes, &seen, screen, &there, D3DTEXF_LINEAR), "StretchRect (the game's window)");
 }
 
 bool Stereo::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, const view::Mark& mark) {
@@ -641,6 +651,9 @@ bool Stereo::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen
     // The game thread may change it meanwhile, and does not while the engine draws no world.
     const bool was = headset_.Up(), up = was && headset_.KeepsTime(unbegun_ < kFewUnbegun);
     if (was && !up) pace_.Release();
+    D3DSURFACE_DESC all;
+    stereo::d3d9::Check(screen->GetDesc(&all), "GetDesc (the screen)");
+    const SIZE window = split_.ScreenIn(all);
     const auto frame = split_.Presenting(device, screen);
     std::optional<int> slot;
     D3DSURFACE_DESC eyes{};
@@ -667,27 +680,28 @@ bool Stereo::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen
     if (slot && !inside && !up && presenter_.Failure().empty()) presenter_.TookAll(device, frame->eyes, frame->hud, *slot, frame->leftOnly);
     // One that was still drawn the other way as the headset took over or let go, or as 3D failed, or is the first of its size,
     // is shown flat, without its HUD.
-    else if (frame && !(inside && up)) ToWindow(device, frame->eyes, static_cast<LONG>(eyes.Width / 2), static_cast<LONG>(eyes.Height), screen);
+    else if (frame && !(inside && up)) ToWindow(device, frame->eyes, static_cast<LONG>(eyes.Width / 2), static_cast<LONG>(eyes.Height), screen, window);
     if (up) {
         // Both hand their pictures to HeadStart by the same name.
         if (!headset_.Shows()) presenter_.LetGo();
         if (inside) {
             try {
-                ShowInside(device, screen, *frame, *slot - kDepthSlots);
+                ShowInside(device, screen, window, *frame, *slot - kDepthSlots);
             } catch (const std::exception& e) {
                 // 3D goes on without it.
                 if (!stereo::d3d9::Lost(device)) headset_.CannotBe(e.what());
             }
         }
-        else if (!frame && !stereo::d3d9::Lost(device)) headset_.Show(device, screen, nullptr, 0);
+        else if (!frame && !stereo::d3d9::Lost(device)) headset_.Show(device, stereo::TopLeft(device, screen, window, forWindow_), nullptr, 0);
     } else {
         headset_.Down();
         forLenses_.Reset();
+        forWindow_.Reset();
     }
-    return up || (frame && (!slot || inside)) || presenter_.Present(device, mark);
+    return up || (frame && (!slot || inside)) || presenter_.Present(device, mark, window);
 }
 
-void Stereo::ShowInside(IDirect3DDevice9* device, IDirect3DSurface9* screen, const stereo::SplitD3D9::Pictures& frame, int slot) {
+void Stereo::ShowInside(IDirect3DDevice9* device, IDirect3DSurface9* screen, SIZE window, const stereo::SplitD3D9::Pictures& frame, int slot) {
     ue3inside::Cuts cuts;
     {
         const std::lock_guard<std::mutex> hold(lock_);
@@ -708,7 +722,7 @@ void Stereo::ShowInside(IDirect3DDevice9* device, IDirect3DSurface9* screen, con
         stereo::d3d9::Check(device->StretchRect(frame.eyes, &part, forLenses_.Get(), &there, D3DTEXF_NONE), "StretchRect (what the lenses show)");
     }
     headset_.Show(device, frame.hud, forLenses_.Get(), slot);
-    ToWindow(device, forLenses_.Get(), cuts.size.width, cuts.size.height, screen);
+    ToWindow(device, forLenses_.Get(), cuts.size.width, cuts.size.height, screen, window);
 }
 
 }  // namespace uht::ue3

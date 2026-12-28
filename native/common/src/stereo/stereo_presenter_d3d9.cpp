@@ -125,7 +125,7 @@ void PresenterD3D9::LetGo() {
     KeepPointerIn(false);
 }
 
-bool PresenterD3D9::Present(IDirect3DDevice9* device, const view::Mark& mark) {
+bool PresenterD3D9::Present(IDirect3DDevice9* device, const view::Mark& mark, const std::optional<SIZE>& used) {
     const bool whole = taken_ == (kTookLeft | kTookHud | kTookRight);
     taken_ = 0;
     Presented();
@@ -151,13 +151,15 @@ bool PresenterD3D9::Present(IDirect3DDevice9* device, const view::Mark& mark) {
         Check(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &screen), "GetBackBuffer");
         D3DSURFACE_DESC desc;
         Check(screen->GetDesc(&desc), "GetDesc (the screen)");
-        const int width = static_cast<int>(desc.Width), height = static_cast<int>(desc.Height);
+        const SIZE size = used.value_or(SIZE{static_cast<LONG>(desc.Width), static_cast<LONG>(desc.Height)});
+        const RECT part{0, 0, size.cx, size.cy};
+        const int width = static_cast<int>(size.cx), height = static_cast<int>(size.cy);
         CompositorD3D9& c = *compositor_;
         ShaderConstants k = Constants(frame, whole, width, height, mark);
         if (split || window || headset) pointer_.Place(k.pointer, PointerOver(), [&](const PointerImage& i) { c.SetPointer(i.bgra.data(), i.width, i.height); });
         if (!whole) {
-            c.Take(CompositorD3D9::Layer::Left, screen.Get());
-            c.Take(CompositorD3D9::Layer::Right, screen.Get());
+            c.Take(CompositorD3D9::Layer::Left, screen.Get(), &part);
+            c.Take(CompositorD3D9::Layer::Right, screen.Get(), &part);
         }
         if (window || headset) {
             if (!bridge_) bridge_ = std::make_unique<BridgeD3D9>(device, bridgeOn_, BridgeD3D9::Order::RedLast);
@@ -166,12 +168,12 @@ bool PresenterD3D9::Present(IDirect3DDevice9* device, const view::Mark& mark) {
             if (!window) wide.swapEyes = 0;
             bridge_->Carry({c.Wide(wide)});
             if (ID3D11Texture2D* const picture = bridge_->Picture(0)) {
-                const UINT across = desc.Width * 2;
+                const UINT across = static_cast<UINT>(width) * 2, high = static_cast<UINT>(height);
                 if (headset) {
                     if (!share_) share_ = std::make_unique<PictureShare>();
-                    share_->Shown(bridge_->Handle(0), across, desc.Height);
+                    share_->Shown(bridge_->Handle(0), across, high);
                 }
-                if (window) window_.Show(bridge_->Device11(), bridge_->Context11(), picture, across, desc.Height);
+                if (window) window_.Show(bridge_->Device11(), bridge_->Context11(), picture, across, high);
             }
         }
         // What the game drew is on its window already, the mark to come.
@@ -182,7 +184,7 @@ bool PresenterD3D9::Present(IDirect3DDevice9* device, const view::Mark& mark) {
         }
         // Windows draws the pointer over the game's window.
         if (!split) k.pointer[2] = 0;
-        c.Compose(k, screen.Get());
+        c.Compose(k, screen.Get(), size);
         if (whole && !saidShown_) {
             saidShown_ = true;
             log::Line("3d: the first frame with depth is shown, %d x %d, %s, on Direct3D 9", width, height,

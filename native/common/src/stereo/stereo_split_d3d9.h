@@ -39,6 +39,9 @@ std::array<std::uintptr_t, 2> SurfaceTables(IDirect3DDevice9* device);
 // SetViewport past SplitD3D9, for a viewport that GetViewport answered.
 HRESULT SetViewportAsIs(IDirect3DDevice9* device, const D3DVIEWPORT9& viewport);
 
+// The `size` at the top left of a picture: itself where that is all of it, and otherwise a copy in `part`. The thread that draws.
+IDirect3DSurface9* TopLeft(IDirect3DDevice9* device, IDirect3DSurface9* of, SIZE size, Microsoft::WRL::ComPtr<IDirect3DSurface9>& part);
+
 // Whether it is a render target of just this size with 8 bits a colour. An engine's own scene can be as large as the picture
 // it ends in, in colours that go past white.
 bool HoldsEyes(IDirect3DSurface9* surface, int width, int height);
@@ -57,7 +60,7 @@ class SplitD3D9 {
 public:
     struct Pictures {
         IDirect3DSurface9* eyes = nullptr;  // as large as Watch was told
-        IDirect3DSurface9* hud = nullptr;
+        IDirect3DSurface9* hud = nullptr;   // as large as the screen
         bool leftOnly = false;  // the engine drew no second scene, and the right half is black
     };
 
@@ -78,6 +81,13 @@ public:
     // scene there, or as far to the top left as that leaves room for. Without it the view is known by lying in the middle of
     // the right half. Any thread.
     void ViewsAt(const RECT& right, const POINT& left);
+
+    // How large the engine takes its screen to be, from the next frame on. It keeps its back buffer when its window gets smaller
+    // and draws at the top left of it from then on. Without it, or with 0, that is all of the back buffer, as it is with one that
+    // is no smaller. Any thread.
+    void ScreenIs(UINT width, UINT height);
+    // As much of a back buffer of that size as this frame's screen has. The thread that draws.
+    SIZE ScreenIn(const D3DSURFACE_DESC& backBuffer) const;
 
     // The game asks its window for the surface it is about to draw into, as its HUD does and its scene does not. For an
     // engine whose scene may end in the back buffer, which is taken for that only in a game that has asked before. Any
@@ -131,7 +141,6 @@ private:
     void PutBehind();
     void NextFrame();
     void MatchLayer(IDirect3DSurface9* screen);
-    IDirect3DSurface9* Drawn(IDirect3DDevice9* device);
     void ClearLayer();
     bool Switch(bool on);
     void Hook(IDirect3DDevice9* device);
@@ -142,10 +151,11 @@ private:
         RECT right{};
         POINT left{};
     };
-    std::mutex lock_;  // guards the three below, which any thread writes and the drawing thread takes from
+    std::mutex lock_;  // guards the four below, which any thread writes and the drawing thread takes from
     std::vector<Watched> coming_;
     bool unwatch_ = false;
     Views viewsComing_;
+    SIZE screenComing_{};
     std::atomic<bool> ready_{false};
 
     std::vector<Watched> watched_;
@@ -156,6 +166,9 @@ private:
     UINT eyesWidth_ = 0, eyesHeight_ = 0;
     Microsoft::WRL::ComPtr<IDirect3DSurface9> part_;  // that much of a larger one
     Views views_;
+    SIZE screenSize_{};                    // as ScreenIs was told
+    SIZE used_{};                          // that much of the back buffer
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> hudPart_;
     std::atomic<DWORD> thread_{0};         // that draws
     IDirect3DSurface9* bound_ = nullptr;   // the one of watched_ that is bound, for its address
     D3DVIEWPORT9 right_{};                 // that made bothEyes_ true

@@ -128,6 +128,17 @@ void SplitD3D9::ViewsAt(const RECT& right, const POINT& left) {
     viewsComing_ = {right, left};
 }
 
+void SplitD3D9::ScreenIs(UINT width, UINT height) {
+    const std::lock_guard<std::mutex> hold(lock_);
+    screenComing_ = {static_cast<LONG>(width), static_cast<LONG>(height)};
+}
+
+SIZE SplitD3D9::ScreenIn(const D3DSURFACE_DESC& backBuffer) const {
+    const auto width = static_cast<LONG>(backBuffer.Width), height = static_cast<LONG>(backBuffer.Height);
+    if (screenSize_.cx <= 0 || screenSize_.cy <= 0) return {width, height};
+    return {std::min(screenSize_.cx, width), std::min(screenSize_.cy, height)};
+}
+
 void SplitD3D9::Blend(const Blend9& blend) {
     for (std::size_t i = 0; i < Blend9::kStates; ++i) g_setState(device_, Blend9::kTypes[i], blend.v[i]);
 }
@@ -254,7 +265,7 @@ HRESULT STDMETHODCALLTYPE SplitD3D9::OnSetViewport(IDirect3DDevice9* device, con
     if (!s || s->ours_ || device != s->device_ || !viewport) return g_setViewport(device, viewport);
     if (s->sceneBound_ && s->IsRightEye(*viewport)) s->bothEyes_ = true, s->right_ = *viewport;
     // An engine that sets all of what it has bound, by the size it knows that to have.
-    if (std::exchange(s->whole_, false) && s->bound_ && !viewport->X && !viewport->Y && viewport->Width == s->layerDesc_.Width && viewport->Height == s->layerDesc_.Height) {
+    if (std::exchange(s->whole_, false) && s->bound_ && !viewport->X && !viewport->Y && static_cast<LONG>(viewport->Width) == s->used_.cx && static_cast<LONG>(viewport->Height) == s->used_.cy) {
         const D3DVIEWPORT9 all = s->All(s->bound_);
         return g_setViewport(device, &all);
     }
@@ -306,9 +317,10 @@ HRESULT STDMETHODCALLTYPE SplitD3D9::OnSetState(IDirect3DDevice9* device, D3DREN
 // on without it where Direct3D refuses.
 void SplitD3D9::PutBehind() {
     const auto eyes = Picture(drawn_);
-    const RECT left = CutToShape(static_cast<LONG>(eyes->width / 2), static_cast<LONG>(eyes->height), layerDesc_.Width, layerDesc_.Height);
-    const bool same = left.right - left.left == static_cast<LONG>(layerDesc_.Width) && left.bottom - left.top == static_cast<LONG>(layerDesc_.Height);
-    g_stretch(device_, drawn_, &left, screen_, nullptr, same ? D3DTEXF_NONE : D3DTEXF_LINEAR);
+    const RECT left = CutToShape(static_cast<LONG>(eyes->width / 2), static_cast<LONG>(eyes->height), static_cast<UINT>(used_.cx), static_cast<UINT>(used_.cy));
+    const bool same = left.right - left.left == used_.cx && left.bottom - left.top == used_.cy;
+    const RECT there{0, 0, used_.cx, used_.cy};
+    g_stretch(device_, drawn_, &left, screen_, &there, same ? D3DTEXF_NONE : D3DTEXF_LINEAR);
 }
 
 // A HUD that blurs what is behind it reads the back buffer, and finds the scene there as it does without 3D.
@@ -321,7 +333,7 @@ HRESULT STDMETHODCALLTYPE SplitD3D9::OnStretch(IDirect3DDevice9* device, IDirect
         to = s->drawn_ = s->eyes_;
         const D3DVIEWPORT9 all = s->All(to);
         const auto x = static_cast<LONG>(all.X);
-        if (toPart && (toPart->left || toPart->top || toPart->right != static_cast<LONG>(s->layerDesc_.Width) || toPart->bottom != static_cast<LONG>(s->layerDesc_.Height)))
+        if (toPart && (toPart->left || toPart->top || toPart->right != s->used_.cx || toPart->bottom != s->used_.cy))
             there = {toPart->left + x, toPart->top, toPart->right + x, toPart->bottom};
         else there = {x, 0, x + static_cast<LONG>(all.Width), static_cast<LONG>(all.Height)};
         toPart = &there;
@@ -389,30 +401,33 @@ void SplitD3D9::MatchLayer(IDirect3DSurface9* screen) {
     ClearLayer();
 }
 
-// What the frame has in drawn_, by itself where that is larger.
-IDirect3DSurface9* SplitD3D9::Drawn(IDirect3DDevice9* device) {
-    const auto eyes = Picture(drawn_);
+IDirect3DSurface9* TopLeft(IDirect3DDevice9* device, IDirect3DSurface9* of, SIZE size, ComPtr<IDirect3DSurface9>& part) {
     D3DSURFACE_DESC desc, had{};
-    Check(drawn_->GetDesc(&desc), "GetDesc (the eyes)");
-    if (desc.Width == eyes->width && desc.Height == eyes->height) {
-        part_.Reset();
-        return drawn_;
+    Check(of->GetDesc(&desc), "GetDesc (a picture to take a part of)");
+    const UINT width = static_cast<UINT>(size.cx), height = static_cast<UINT>(size.cy);
+    if (desc.Width == width && desc.Height == height) {
+        part.Reset();
+        return of;
     }
-    if (part_) Check(part_->GetDesc(&had), "GetDesc (the eyes' part)");
-    if (had.Width != eyes->width || had.Height != eyes->height) {
-        part_.Reset();
-        Check(device->CreateRenderTarget(eyes->width, eyes->height, desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &part_, nullptr), "CreateRenderTarget (the eyes' part)");
+    if (part) Check(part->GetDesc(&had), "GetDesc (a picture's part)");
+    if (had.Width != width || had.Height != height || had.Format != desc.Format) {
+        part.Reset();
+        Check(device->CreateRenderTarget(width, height, desc.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &part, nullptr), "CreateRenderTarget (a picture's part)");
     }
-    const RECT used{0, 0, static_cast<LONG>(eyes->width), static_cast<LONG>(eyes->height)};
-    Check(device->StretchRect(drawn_, &used, part_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (the eyes' part)");
-    return part_.Get();
+    const RECT used{0, 0, size.cx, size.cy};
+    Check(device->StretchRect(of, &used, part.Get(), nullptr, D3DTEXF_NONE), "StretchRect (a picture's part)");
+    return part.Get();
 }
 
 std::optional<SplitD3D9::Pictures> SplitD3D9::Presenting(IDirect3DDevice9* device, IDirect3DSurface9* screen) {
     ours_ = true;
     thread_.store(GetCurrentThreadId(), std::memory_order_release);
     std::optional<Pictures> frame;
-    if (drawn_) frame = Pictures{Drawn(device), layer_.Get(), apart_ && !second_};
+    if (drawn_) {
+        const auto eyes = Picture(drawn_);
+        frame = Pictures{TopLeft(device, drawn_, {static_cast<LONG>(eyes->width), static_cast<LONG>(eyes->height)}, part_),
+                         TopLeft(device, layer_.Get(), used_, hudPart_), apart_ && !second_};
+    }
     for (Watched& w : watched_) w.idle = w.surface.Get() == drawn_ ? 0 : w.idle + 1;
     std::erase_if(watched_, [&](const Watched& w) { return !w.wanted && w.idle > kIdleFrames; });
     {
@@ -423,6 +438,7 @@ std::optional<SplitD3D9::Pictures> SplitD3D9::Presenting(IDirect3DDevice9* devic
         std::ranges::move(coming_, std::back_inserter(watched_));
         coming_.clear();
         views_ = viewsComing_;
+        screenSize_ = screenComing_;
     }
     eyes_ = nullptr;
     if (!watched_.empty()) {
@@ -434,6 +450,7 @@ std::optional<SplitD3D9::Pictures> SplitD3D9::Presenting(IDirect3DDevice9* devic
         Unhook();
         layer_.Reset();
         part_.Reset();
+        hudPart_.Reset();
         return frame;
     }
     if (hooked_ && device_ != device) Unhook();
@@ -441,6 +458,7 @@ std::optional<SplitD3D9::Pictures> SplitD3D9::Presenting(IDirect3DDevice9* devic
     const IDirect3DSurface9* const known = std::exchange(screen_, screen);
     const ComPtr<IDirect3DSurface9> before = layer_;
     MatchLayer(screen);
+    used_ = ScreenIn(layerDesc_);
     // A back buffer this did not know had the frame's HUD drawn into it.
     if (known != screen_ || before != layer_) frame.reset();
     if (!hooked_) Hook(device);
@@ -499,6 +517,7 @@ void SplitD3D9::LetGo() {
     watched_.clear();
     layer_.Reset();
     part_.Reset();
+    hudPart_.Reset();
     screen_ = eyes_ = bound_ = nullptr;
     NextFrame();
     Unwatch();

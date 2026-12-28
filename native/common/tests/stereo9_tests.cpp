@@ -626,6 +626,78 @@ void TestSplitForLenses() {
     g.split.Presented();
 }
 
+// The game's screen has become smaller and its back buffer has not.
+void TestSplitSmallerScreen() {
+    std::printf("-- a screen that is a part of the back buffer\n");
+    SplitGame g;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    constexpr int kAcross = 60, kDown = 30;
+    const auto scene = g.gpu.Target(kW * 2, kH, D3DFMT_A8R8G8B8);
+    const D3DVIEWPORT9 right{kW, 0, kW, kH, 0, 1};
+    const auto finish = [&](bool copies, int across, int down) {
+        d->SetRenderTarget(0, scene.Get());
+        const D3DRECT l{0, 0, kW, kH}, r{kW, 0, kW * 2, kH};
+        d->Clear(1, &l, D3DCLEAR_TARGET, 0xFFFF0000, 1, 0);
+        d->Clear(1, &r, D3DCLEAR_TARGET, 0xFF00FFFF, 1, 0);
+        d->SetViewport(&right);
+        const RECT screen{0, 0, across, down};
+        if (copies) {
+            CHECK(SUCCEEDED(d->StretchRect(scene.Get(), nullptr, g.screen.Get(), &screen, D3DTEXF_NONE)));
+            return;
+        }
+        d->SetRenderTarget(0, g.screen.Get());
+        const D3DVIEWPORT9 all{0, 0, static_cast<DWORD>(across), static_cast<DWORD>(down), 0, 1};
+        CHECK(SUCCEEDED(d->SetViewport(&all)));
+        D3DVIEWPORT9 now{};
+        d->GetViewport(&now);
+        CHECK(now.Width == 2 * kW && now.Height == kH);
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFFFFFFFF, 1, 0);
+    };
+    g.split.Watch(g.eyes.Get(), 2 * kW, kH);
+    g.split.ScreenIs(kAcross, kDown);
+    g.Presenting();
+    g.split.Presented();
+    const auto frame = [&](bool copies, int across, int down) {
+        d->SetRenderTarget(0, g.screen.Get());
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, 0xFF0000FF, 1, 0);
+        g.split.ScreenAsked();
+        finish(copies, across, down);
+        g.split.ScreenAsked();
+        g.Hud();
+        // The game may take all of its back buffer to be there still.
+        const D3DVIEWPORT9 whole{0, 0, kW, kH, 0, 1};
+        CHECK(SUCCEEDED(d->SetViewport(&whole)));
+        const auto behind = g.gpu.Target(kW, kH, D3DFMT_X8R8G8B8);
+        CHECK(SUCCEEDED(d->StretchRect(g.screen.Get(), nullptr, behind.Get(), nullptr, D3DTEXF_NONE)));
+        const Image own = g.gpu.Read(behind.Get());
+        const Px left = copies ? Px{255, 0, 0, 255} : Px{255, 255, 255, 255};
+        CHECK(Same(own.At(0, 0), left) && Same(own.At(across - 1, down - 1), left));
+        if (across < kW) CHECK(Same(own.At(across, 5), {0, 0, 255, 255}) && Same(own.At(5, down), {0, 0, 255, 255}));
+        const auto shown = g.Presenting();
+        CHECK(shown.has_value());
+        if (shown) {
+            const Image eyes = g.gpu.Read(shown->eyes), hud = g.gpu.Read(shown->hud);
+            CHECK(eyes.w == 2 * kW && Same(eyes.At(0, 0), left) && Same(eyes.At(kW - 1, kH - 1), left));
+            CHECK(Same(eyes.At(2 * kW - 1, kH - 1), copies ? Px{0, 255, 255, 255} : left));
+            CHECK(hud.w == across && hud.h == down && Same(hud.At(45, 15), {0, 255, 0, 255}) && hud.At(0, 0).a == 0);
+        }
+        g.split.Presented();
+    };
+    for (const bool copies : {false, true, false}) frame(copies, kAcross, kDown);
+    // It grows again, and is never larger than the back buffer.
+    for (const UINT across : {UINT{kW}, UINT{kW * 2}, UINT{0}}) {
+        g.split.ScreenIs(across, kH);
+        g.Presenting();
+        g.split.Presented();
+        frame(false, kW, kH);
+        frame(true, kW, kH);
+    }
+    g.split.ScreenIs(kAcross, kDown);
+    g.Presenting();
+    g.split.Presented();
+    frame(false, kAcross, kDown);
+}
+
 // An engine that makes the picture larger than it was asked to, and draws at its top left.
 void TestSplitLarger() {
     std::printf("-- a picture that is larger than both eyes\n");
@@ -1177,6 +1249,35 @@ void TestTookAll() {
     CHECK(g.presenter->Failure().empty());
 }
 
+// The game draws in the top left of its back buffer alone, and shows that.
+void TestPresentPart() {
+    std::printf("-- both eyes into a part of the back buffer\n");
+    Game g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    constexpr LONG kAcross = 40, kDown = 20;
+    IDirect3DDevice9* const d = g.gpu.device.Get();
+    const auto eyes = g.gpu.Target(kAcross * 2, kDown);
+    const RECT l{0, 0, kAcross, kDown}, r{kAcross, 0, kAcross * 2, kDown};
+    d->ColorFill(eyes.Get(), &l, D3DCOLOR_XRGB(kRed.r, kRed.g, kRed.b));
+    d->ColorFill(eyes.Get(), &r, D3DCOLOR_XRGB(kBlue.r, kBlue.g, kBlue.b));
+    const auto outside = [](const Image& i) { return Same(i.At(kAcross, 10), kGreen) && Same(i.At(10, kDown), kGreen) && Same(i.At(kW - 1, kH - 1), kGreen); };
+    const std::optional<Plan> plan = g.presenter->Begin(1.0);
+    CHECK(plan.has_value());
+    if (!plan) return;
+    g.Paint(kGreen);
+    g.presenter->TookAll(d, eyes.Get(), g.gpu.Surface(Image(kAcross, kDown, {0, 0, 0, 0})).Get(), plan->slot);
+    CHECK(g.presenter->Present(d, {}, SIZE{kAcross, kDown}));
+    Image i = g.Screen();
+    CHECK(Same(i.At(1, 1), kRed) && Same(i.At(18, 18), kRed) && Same(i.At(22, 1), kBlue) && Same(i.At(38, 18), kBlue) && outside(i));
+    // A flat frame is that part of the picture twice.
+    g.Paint(kGreen);
+    g.Fill({0, 0, kAcross / 2, kDown}, kRed);
+    g.Fill({kAcross / 2, 0, kAcross, kDown}, kBlue);
+    CHECK(g.presenter->Present(d, {}, SIZE{kAcross, kDown}));
+    i = g.Screen();
+    CHECK(Same(i.At(4, 10), kRed) && Same(i.At(15, 10), kBlue) && Same(i.At(24, 10), kRed) && Same(i.At(35, 10), kBlue) && outside(i));
+    CHECK(g.presenter->Failure().empty());
+}
+
 }  // namespace
 
 int main() {
@@ -1197,6 +1298,7 @@ int main() {
     Run("TestSurfaceTables", TestSurfaceTables);
     Run("TestSplit", TestSplit);
     Run("TestSplitForLenses", TestSplitForLenses);
+    Run("TestSplitSmallerScreen", TestSplitSmallerScreen);
     Run("TestSplitLarger", TestSplitLarger);
     Run("TestSplitApart", TestSplitApart);
     Run("TestSplitStateBlock", TestSplitStateBlock);
@@ -1205,5 +1307,6 @@ int main() {
     Run("TestSplitScreenKept", TestSplitScreenKept);
     Run("TestSplitReset", TestSplitReset);
     Run("TestTookAll", TestTookAll);
+    Run("TestPresentPart", TestPresentPart);
     return uht::test::Tally();
 }

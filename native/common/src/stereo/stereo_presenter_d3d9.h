@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "d3d9_bridge.h"
@@ -38,7 +39,8 @@ public:
     void TookAll(IDirect3DDevice9* device, IDirect3DSurface9* eyes, IDirect3DSurface9* hud, int slot, bool leftOnly = false);
 
     // Packs the frame into the picture about to be shown. Answers whether it drew the marker on it as well.
-    bool Present(IDirect3DDevice9* device, const view::Mark& mark);
+    // `screen` is how much of its back buffer the game draws in, at the top left, where that is not all.
+    bool Present(IDirect3DDevice9* device, const view::Mark& mark, const std::optional<SIZE>& screen = {});
 
     // Lets go of everything held of Direct3D and of the screen and the mouse. The next Present starts afresh.
     void LetGo();

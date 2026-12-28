@@ -100,14 +100,19 @@ void CompositorD3D9::SetPointer(const void* bgra, int width, int height) {
     pointer_ = texture;
 }
 
-void CompositorD3D9::Compose(const ShaderConstants& k, IDirect3DSurface9* to) { Draw(k, to, false); }
-
-void CompositorD3D9::Draw(const ShaderConstants& k, IDirect3DSurface9* to, bool redLast) {
+void CompositorD3D9::Compose(const ShaderConstants& k, IDirect3DSurface9* to, const std::optional<SIZE>& part) {
     D3DSURFACE_DESC desc;
     Check(to->GetDesc(&desc), "GetDesc (the screen)");
+    if (part) desc.Width = static_cast<UINT>(part->cx), desc.Height = static_cast<UINT>(part->cy);
+    Draw(k, to, desc.Width, desc.Height, false);
+}
+
+void CompositorD3D9::Draw(const ShaderConstants& k, IDirect3DSurface9* to, UINT width, UINT height, bool redLast) {
     const Saved saved(device_.Get(), state_.Get());
     IDirect3DDevice9* const d = device_.Get();
     Check(d->SetRenderTarget(0, to), "SetRenderTarget (the screen)");
+    const D3DVIEWPORT9 part{0, 0, width, height, 0, 1};
+    Check(d->SetViewport(&part), "SetViewport (the screen)");
     for (DWORD i = 1; i < 4; ++i) d->SetRenderTarget(i, nullptr);
     d->SetDepthStencilSurface(nullptr);
     constexpr std::pair<D3DRENDERSTATETYPE, DWORD> kStates[] = {
@@ -141,7 +146,7 @@ void CompositorD3D9::Draw(const ShaderConstants& k, IDirect3DSurface9* to, bool 
     d->SetVertexShader(vs_.Get());
     d->SetPixelShader(ps_.Get());
     // A pixel's middle is at a whole number here, and half a pixel further on in the picture it reads.
-    const float x = -1.0f / static_cast<float>(desc.Width), y = 1.0f / static_cast<float>(desc.Height);
+    const float x = -1.0f / static_cast<float>(width), y = 1.0f / static_cast<float>(height);
     const Corner corners[] = {{-1 + x, 1 + y, 0, 1, 0, 0}, {3 + x, 1 + y, 0, 1, 2, 0}, {-1 + x, -3 + y, 0, 1, 0, 2}};
     // The overlay's Present comes after the game's last scene.
     Check(d->BeginScene(), "BeginScene");
@@ -160,7 +165,7 @@ IDirect3DSurface9* CompositorD3D9::Wide(const ShaderConstants& constants) {
     }
     ShaderConstants k = constants;
     k.packing = static_cast<int>(Packing::FullSideBySide);
-    Draw(k, wide_.Get(), true);
+    Draw(k, wide_.Get(), width, height, true);
     return wide_.Get();
 }
 

@@ -130,6 +130,7 @@ private:
     bool FindTarget(std::uintptr_t viewport);
     bool FindSurface();
     void ListenToWindow(std::uintptr_t viewport);
+    void TellScreen(std::uintptr_t viewport);
     void MakeViewState(std::uintptr_t player);
     void KeepAlive(std::uintptr_t object) const;
     void LoudAgain();
@@ -146,7 +147,7 @@ private:
     static void BeforeReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params);
     bool PresentFrame(IDirect3DDevice9* device, const view::Mark& mark);
     bool PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, const view::Mark& mark);
-    void ShowInside(IDirect3DDevice9* device, IDirect3DSurface9* screen, const stereo::SplitD3D9::Pictures& frame, int slot);
+    void ShowInside(IDirect3DDevice9* device, IDirect3DSurface9* screen, SIZE window, const stereo::SplitD3D9::Pictures& frame, int slot);
 
     const Reflection& refl_;
     const cameraunlock::memory::ModuleMap& module_;
@@ -232,7 +233,7 @@ private:
     // What the headset gets of the pictures in each slot of its own, which come after the presenter's in coming_.
     std::array<ue3inside::Cuts, headset::Headset::kSlots> cuts_{};
     // The presenting thread's: those parts of both, side by side.
-    Microsoft::WRL::ComPtr<IDirect3DSurface9> forLenses_;
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> forLenses_, forWindow_;
 };
 
 }  // namespace uht::ue3

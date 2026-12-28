@@ -6,6 +6,8 @@
 #include <d3d9.h>
 #include <wrl/client.h>
 
+#include <optional>
+
 #include "stereo_shader.h"
 
 namespace uht::stereo {
@@ -26,8 +28,8 @@ public:
     // The mouse pointer: straight BGRA already times its alpha, `width` x `height`, from the top left.
     void SetPointer(const void* bgra, int width, int height);
 
-    // Packs the layers into `to`. `constants` has no eyesMarked, hudOver or hudWiped, which only Unreal 4's route sets.
-    void Compose(const ShaderConstants& constants, IDirect3DSurface9* to);
+    // Packs the layers into `to`, or into the `part` at its top left. `constants` has no eyesMarked, hudOver or hudWiped, which only Unreal 4's route sets.
+    void Compose(const ShaderConstants& constants, IDirect3DSurface9* to, const std::optional<SIZE>& part = {});
 
     // Packs the layers side by side at full width, into a picture of our own twice `constants.size` wide that is
     // good until the next call. Its red and blue have changed places, so that its bytes are in the order that
@@ -37,7 +39,7 @@ public:
     IDirect3DDevice9* Device() const { return device_.Get(); }
 
 private:
-    void Draw(const ShaderConstants& constants, IDirect3DSurface9* to, bool redLast);
+    void Draw(const ShaderConstants& constants, IDirect3DSurface9* to, UINT width, UINT height, bool redLast);
 
     struct Picture {
         Microsoft::WRL::ComPtr<IDirect3DTexture9> texture;
