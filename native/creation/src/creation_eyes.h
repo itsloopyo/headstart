@@ -20,11 +20,7 @@ namespace uht::creation::eyes {
 
 // Where a player who stands inside the game has their eyes in a frame, in the game's own space and units.
 struct Standing {
-    struct Eye {
-        Transform at;
-        std::array<float, 4> edges{};  // left, right, top and bottom, one unit ahead
-    };
-    std::array<Eye, 2> eyes;
+    std::array<Lens, 2> eyes;
     Transform clean;
     // The same eyes in cm and the shared axes, and the clean eye and the way it is aimed.
     std::array<headset::Place, 2> places;
@@ -49,6 +45,9 @@ double Shape();
 struct Found {
     code::EyePasses passes;
     code::DrawSignals signals;
+    std::optional<code::SightLists> sight;  // these three only where the picture is brought to the back buffer after the drawing
+    std::uint32_t search = 0;
+    std::optional<code::HudCalls> hud;
     std::optional<code::History> history;
     std::string noHistory;
     std::optional<std::array<std::uint32_t, 2>> lightGrids;  // none where the game's light keeps nothing

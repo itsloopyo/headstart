@@ -734,6 +734,25 @@ bool FindEyePasses(const Image& img, const Analysis& an, std::uint64_t frustumAt
 // Fallout 4's, by where its arms' camera is set up.
 bool FindEyePasses(const Image& img, const Analysis& an, const FirstPersonPass& arms, std::uint64_t translateAt, EyePasses& out, Fail& fail);
 
+// What the engine's search for what is in sight leaves for the drawing of a view. The search runs once a frame, inside the
+// drawing. `begin` makes three new empty lists of it, whose addresses are at `lists`, and `release`, void(), lets go of those
+// and empties three more, whose counts are at `counts`.
+struct SightLists {
+    std::uint32_t release = 0;
+    std::set<std::uint32_t> lists, counts;
+};
+bool FindSightLists(const Image& img, const Analysis& an, std::uint32_t begin, SightLists& out, Fail& fail);
+// What sets that search going ahead of `draw`, void(void* manager, void* camera). It takes the frustum at `frustumAt` into the
+// camera and the place at `translateAt`.
+bool FindSearch(const Image& img, const Analysis& an, std::uint32_t draw, std::uint64_t frustumAt, std::uint64_t translateAt, std::uint32_t& out, Fail& fail);
+// The places of the functions that `finish` calls by address, each void(int target), to draw the HUD on the picture ahead of
+// its last steps, and the place of the number of the target they end on.
+struct HudCalls {
+    std::vector<std::uint32_t> at;
+    std::uint32_t target = 0;
+};
+bool FindHudCalls(const Image& img, const Analysis& an, std::uint32_t finish, HudCalls& out, Fail& fail);
+
 // The temporal anti-aliasing `view` ends in, int(effect, int from, int to), which mixes the picture with the last one.
 // It keeps pictures in pairs and swaps the two each time it runs: the dword at one of `flips` into the effect turns from 0
 // to 1 and back. `targets` are both of every pair, each a place in the renderer's table at `table`. An entry there is

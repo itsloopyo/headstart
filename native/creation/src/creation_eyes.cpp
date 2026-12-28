@@ -51,6 +51,8 @@ using FrustumFn = void (*)(void* camera, float fov, float nearPlane, float farPl
                            std::uintptr_t);
 using UpdateFn = void (*)(void* node, float* time);
 using FinishFn = void (*)();
+using SearchFn = void (*)(void* manager, void* camera);
+using HudFn = void (*)(int target);
 using SignalFn = std::uintptr_t (*)(std::uint32_t event);
 using SafeFn = std::uintptr_t (*)(bool drawing);
 using MovieFn = std::uint64_t (*)(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c);
@@ -70,6 +72,14 @@ struct ViewArray {
 };
 
 Movies::Size AsSigned(const std::array<UINT, 2>& size) { return {static_cast<std::int32_t>(size[0]), static_cast<std::int32_t>(size[1])}; }
+
+// What stands in for the functions that draw the HUD while an eye is finished, and which of them were called.
+std::array<bool, 3> g_hudLeft{};
+template <std::size_t I>
+void LeaveHud(int) {
+    g_hudLeft[I] = true;
+}
+constexpr std::array<HudFn, 3> kLeaveHud{&LeaveHud<0>, &LeaveHud<1>, &LeaveHud<2>};
 
 class Eyes {
 public:
@@ -99,6 +109,9 @@ public:
     std::uintptr_t DrawHistory(void* effect, std::uintptr_t from, std::uintptr_t to);
     // Whether the picture that the engine is about to bring to the back buffer is there already, for each eye.
     bool Finished() { return std::exchange(finished_, false); }
+    // The HUD that was left out of the eyes, over them.
+    void DrawHud();
+    void SetSearch(void* manager, void* camera);
     // Whether what the drawing tells the engine's other threads is kept from them, as it is the first eye's.
     bool Holds(bool isSafe, std::uint32_t with) {
         if (GetCurrentThreadId() != holder_) return false;
@@ -121,6 +134,7 @@ public:
     HistoryFn historyOriginal = nullptr;
     Screen::FrameFn frameOriginal = nullptr;
     FinishFn finishOriginal = nullptr;
+    SearchFn searchOriginal = nullptr;
     SignalFn signalOriginal = nullptr;
     SafeFn safeOriginal = nullptr;
     MovieFn movieOriginal = nullptr;
@@ -178,6 +192,7 @@ private:
     void ArmsAside();
     void ArmsBack();
     void BeginAgain();
+    void Finish();
     void KeepViews(std::size_t eye);
     void PutViews(std::size_t eye);
     void Take(UINT eye);
@@ -238,6 +253,7 @@ private:
     bool twice_ = false, said_ = false;
     bool reached_ = false;  // the engine has drawn a world for this view
     bool finished_ = false;  // both eyes are on the back buffer, ahead of the engine bringing its picture there
+    double apart_ = 0;       // the eyes of the last frame in 3D, in the game's units; 0 where there was none
     bool holds_ = false;    // pictures for the eyes, or some of them
     bool paired_ = false, saidMore_ = false;  // both eyes were drawn since the last Present
 };
@@ -255,8 +271,11 @@ void FrustumDetour(void* camera, float fov, float nearPlane, float farPlane, std
 std::uintptr_t HistoryDetour(void* effect, std::uintptr_t from, std::uintptr_t to) { return g->DrawHistory(effect, from, to); }
 
 void FinishDetour() {
-    if (!g->Finished()) g->finishOriginal();
+    if (g->Finished()) g->DrawHud();
+    else g->finishOriginal();
 }
+
+void SearchDetour(void* manager, void* camera) { g->SetSearch(manager, camera); }
 
 std::uintptr_t SignalDetour(std::uint32_t event) { return g->Holds(false, event) ? 0 : g->signalOriginal(event); }
 
@@ -301,6 +320,7 @@ void Eyes::PutIn() {
             make(found_.passes.draw, &DrawDetour, &drawOriginal, "what draws the world's view");
             make(found_.passes.setFrustum, &FrustumDetour, &frustumOriginal, "what sets a camera's frustum");
             if (found_.passes.finish) make(found_.passes.finish, &FinishDetour, &finishOriginal, "what brings the picture to the back buffer");
+            if (found_.search) make(found_.search, &SearchDetour, &searchOriginal, "what sets the search for what is in sight going");
             make(found_.signals.signal, &SignalDetour, &signalOriginal, "what tells the engine's threads how far the drawing is");
             if (found_.signals.safe) make(found_.signals.safe, &SafeDetour, &safeOriginal, "what marks a thread as drawing");
             if (histories_ && !histories_->OverView()) make(found_.history->draw, &HistoryDetour, &historyOriginal, "temporal anti-aliasing");
@@ -338,6 +358,7 @@ void Eyes::TakeOut() {
             log::Line("3d: a hook did not come out (%s); it passes everything on", hooks::HookStatusToString(s));
     }
     in_ = false;
+    apart_ = 0;
     // No frame's start may come after the headset is off to do it.
     KeepLock(true);
     log::Line("3d: the world's view is the game's own again");
@@ -452,7 +473,7 @@ bool Eyes::DrawDeep(void* self, int marker) {
         depth = presenter_.AimAt(plan->slot, static_cast<float>((at[0] / at[2] - edges[0]) / (edges[1] - edges[0])),
                                  static_cast<float>((edges[2] - at[1] / at[2]) / (edges[2] - edges[3])), at[2]);
 
-    const double apart = stereo::Separation(depth, 1 / shot.right);
+    const double apart = apart_ = stereo::Separation(depth, 1 / shot.right);
     Transform there = camera->world;
     Eye eye{&there};
     for (int k = 0; k < 3; ++k) there.t[k] += eye.arms[k] = right[k] * apart;
@@ -510,7 +531,7 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     reached_ = true;
     if (eye == 0) holder_ = GetCurrentThreadId();
     drawOriginal(self, marker);
-    if (finishOriginal) finishOriginal();
+    if (finishOriginal) Finish();
     holder_ = 0;
     // The second has told them all of it by now.
     if (eye == 1) held_.clear();
@@ -631,12 +652,60 @@ void Eyes::ArmsAside() {
 }
 
 // The game has begun this frame's view already, for its own camera. The frame it counts stays the same one.
+// The search for what is in sight has run for this frame and is not run again, so what it found stays for this eye too.
 void Eyes::BeginAgain() {
     ArmsAside();
     auto* const state = reinterpret_cast<std::uint8_t*>(base_ + found_.passes.viewState);
     const std::vector<std::uint8_t> counted(state, state + found_.passes.viewsAt);
+    std::vector<std::pair<std::uint32_t, void*>> lists;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> counts;
+    for (const std::uint32_t at : found_.sight->lists) lists.emplace_back(at, *reinterpret_cast<void**>(base_ + at));
+    for (const std::uint32_t at : found_.sight->counts) counts.emplace_back(at, *reinterpret_cast<std::uint32_t*>(base_ + at));
     begin_();
+    // The new lists it made.
+    reinterpret_cast<void (*)()>(base_ + found_.sight->release)();
+    for (const auto& [at, list] : lists) *reinterpret_cast<void**>(base_ + at) = list;
+    for (const auto& [at, count] : counts) *reinterpret_cast<std::uint32_t*>(base_ + at) = count;
     std::memcpy(state, counted.data(), counted.size());
+}
+
+// Brings an eye's picture to the back buffer. The engine draws its HUD on the way, which would be in each eye at no depth.
+void Eyes::Finish() {
+    if (!found_.hud) return finishOriginal();
+    std::array<HudFn, kLeaveHud.size()> own;
+    for (std::size_t i = 0; i < own.size(); ++i) own[i] = std::exchange(*reinterpret_cast<HudFn*>(base_ + found_.hud->at[i]), kLeaveHud[i]);
+    finishOriginal();
+    for (std::size_t i = 0; i < own.size(); ++i) *reinterpret_cast<HudFn*>(base_ + found_.hud->at[i]) = own[i];
+}
+
+void Eyes::DrawHud() {
+    for (std::size_t i = 0; i < g_hudLeft.size(); ++i)
+        if (std::exchange(g_hudLeft[i], false)) (*reinterpret_cast<HudFn*>(base_ + found_.hud->at[i]))(*reinterpret_cast<const int*>(base_ + found_.hud->target));
+}
+
+// The engine looks once a frame for what is in sight, ahead of the drawing and for one camera, which has to see what both eyes do.
+void Eyes::SetSearch(void* manager, void* camera) {
+    const auto node = reinterpret_cast<std::uintptr_t>(camera);
+    const std::optional<Camera> own = in_ && !refused_ && node && node == view::Node() ? ReadCamera() : std::nullopt;
+    std::optional<std::array<Lens, 2>> eyes;
+    if (own && Up() && standing_) {
+        eyes = standing_->eyes;
+    } else if (own && !Up() && apart_ != 0) {
+        Lens eye{own->world, {}};
+        std::memcpy(eye.edges.data(), own->frustumRaw, sizeof eye.edges);
+        eyes = {eye, eye};
+        double right[3];
+        Axis(own->world.rot, o_, 2, right);
+        for (int k = 0; k < 3; ++k) (*eyes)[1].at.t[k] += right[k] * apart_;
+    }
+    if (!eyes) return searchOriginal(manager, camera);
+    const Lens cover = CoverOf(*eyes, o_);
+    const bool sees = view::WriteTransform(node + L_.world, cover.at, L_.storage) &&
+                      cameraunlock::memory::SafeWriteBytes(node + L_.frustum, cover.edges.data(), sizeof cover.edges);
+    searchOriginal(manager, camera);
+    if (!sees || !cameraunlock::memory::SafeWriteBytes(node + L_.world, own->worldRaw, L_.transformSize) ||
+        !cameraunlock::memory::SafeWriteBytes(node + L_.frustum, own->frustumRaw, sizeof cover.edges))
+        Refuse("the game's camera could not be put back");
 }
 
 void Eyes::ArmsBack() {

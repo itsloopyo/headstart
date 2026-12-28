@@ -84,6 +84,8 @@ struct Drawn {
     float camera, arms, sky;  // along the camera's right, which is Z here
     std::uint32_t lastFrames;
     int marker;
+    void* list = nullptr;
+    std::uint32_t count = 0;
 };
 std::vector<Drawn> g_drawn;
 
@@ -109,8 +111,40 @@ bool g_drawThrows = false;
 ComPtr<ID3D11Texture2D> g_own;
 ComPtr<ID3D11RenderTargetView> g_ownTarget;
 int g_finishes = 0;
+// Its search for what is in sight, its lists of that and the HUD it draws as it finishes.
+int g_lists[8];
+std::size_t g_made = 0, g_letGo = 0;
+void* g_list[3];
+std::uint32_t g_count[3];
+__declspec(noinline) void EngineBegin() {
+    for (void*& list : g_list) list = &g_lists[++g_made % 8];
+}
+__declspec(noinline) void EngineRelease() {
+    for (int i = 0; i < 3; ++i) g_letGo += g_list[i] != nullptr, g_list[i] = nullptr, g_count[i] = 0;
+}
+void (*volatile g_begin)() = &EngineBegin;
+void (*volatile g_release)() = &EngineRelease;
+std::vector<int> g_huds;
+template <int I>
+void EngineHud(int target) {
+    g_huds.push_back(I * 100 + target);
+}
+void (*g_hud[3])(int) = {&EngineHud<1>, &EngineHud<2>, &EngineHud<3>};
+int g_finalTarget = 42;
+struct Searched {
+    float at, left, right;
+};
+std::vector<Searched> g_searched;
+__declspec(noinline) void EngineSearch(void*, void* camera) {
+    Node& n = *static_cast<Node*>(camera);
+    g_searched.push_back({n.F(kWorld + kPlace + 8), n.F(kFrustum), n.F(kFrustum + 4)});
+}
+void (*volatile g_search)(void*, void*) = &EngineSearch;
+
 __declspec(noinline) void EngineFinish() {
     ++g_finishes;
+    g_hud[1](1);
+    g_hud[2](g_finalTarget);
     g_gpu->context->CopyResource(g_screen.Get(), g_own.Get());
 }
 void (*volatile g_finish)() = &EngineFinish;
@@ -118,7 +152,7 @@ void (*volatile g_finish)() = &EngineFinish;
 __declspec(noinline) void EngineDraw(void*, int marker) {
     g_signal(5);
     g_setFrustum(g_armsCamera, 1, 1, 100, 0, 0, 0, 0, 0);
-    g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_matrices[0], marker});
+    g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_matrices[0], marker, g_list[0], g_count[0]});
     g_matrices[0] = static_cast<std::uint32_t>(100 + g_drawn.size());
     const float colour[2][4] = {{1, 0, 0, 1}, {0, 0, 1, 1}};
     ID3D11RenderTargetView* const to = g_ownTarget ? g_ownTarget.Get() : g_target.Get();
@@ -197,7 +231,13 @@ struct Game {
         p.draw = Rva(reinterpret_cast<const void*>(&EngineDraw)), p.setFrustum = Rva(reinterpret_cast<const void*>(&EngineFrustum));
         found.signals.signal = Rva(reinterpret_cast<const void*>(&EngineSignal)), found.signals.safe = Rva(reinterpret_cast<const void*>(&EngineSafe));
         p.update = Rva(reinterpret_cast<const void*>(&EngineUpdate)), p.frame = Rva(reinterpret_cast<const void*>(&EngineFrame));
-        if (finishes) p.finish = Rva(reinterpret_cast<const void*>(&EngineFinish));
+        if (finishes) {
+            p.finish = Rva(reinterpret_cast<const void*>(&EngineFinish)), p.begin = Rva(reinterpret_cast<const void*>(&EngineBegin));
+            found.sight = code::SightLists{Rva(reinterpret_cast<const void*>(&EngineRelease)), {Rva(&g_list[0]), Rva(&g_list[1]), Rva(&g_list[2])},
+                                           {Rva(&g_count[0]), Rva(&g_count[1]), Rva(&g_count[2])}};
+            found.search = Rva(reinterpret_cast<const void*>(&EngineSearch));
+            found.hud = code::HudCalls{{Rva(&g_hud[0]), Rva(&g_hud[1]), Rva(&g_hud[2])}, Rva(&g_finalTarget)};
+        }
         p.armsEye = Rva(g_armsEye), p.armsCamera = Rva(&g_armsCamera), p.viewState = Rva(&g_views), p.viewBytes = 4;
         found.screen.frame = p.frame, found.screen.resize = Rva(reinterpret_cast<const void*>(&EngineResize));
         std::ofstream(file, std::ios::binary | std::ios::trunc) << settings;
@@ -209,7 +249,8 @@ struct Game {
         eyes->Look();
         // There is one of these in a game, whose hooks stay made.
         for (void* const at : {reinterpret_cast<void*>(&EngineDraw), reinterpret_cast<void*>(&EngineFrustum), reinterpret_cast<void*>(&EngineFrame),
-                               reinterpret_cast<void*>(&EngineSignal), reinterpret_cast<void*>(&EngineSafe), reinterpret_cast<void*>(&EngineFinish)})
+                               reinterpret_cast<void*>(&EngineSignal), reinterpret_cast<void*>(&EngineSafe), reinterpret_cast<void*>(&EngineFinish),
+                               reinterpret_cast<void*>(&EngineSearch)})
             cameraunlock::hooks::HookManager::Instance().RemoveHook(at);
         eyes::g = nullptr;
         eyes.reset();
@@ -226,8 +267,14 @@ struct Game {
         CHECK(g_frame(renderer, 0) == 7);
         g_drawn.clear(), g_told.clear();
         g_finishes = 0;
+        g_huds.clear(), g_searched.clear();
+        if (g_own) {
+            g_search(nullptr, g_camera.raw.data());
+            g_begin();
+            for (std::uint32_t& count : g_count) count = 9;
+        }
         g_draw(nullptr, 3);
-        if (g_own) g_finish();
+        if (g_own) g_finish(), g_release();
         const FLOAT green[4] = {0, 1, 0, 1};
         g_gpu->context->OMSetRenderTargets(1, g_target.GetAddressOf(), nullptr);
         ComPtr<ID3D11DeviceContext1> with;
@@ -324,6 +371,29 @@ void TestTheEnginesThreadsAreToldByTheSecondEye() {
     CHECK(g_drawn.size() == 1 && g_told.size() == 3);
 }
 
+// What is in sight was found once for the frame: the right eye draws from the same lists, none is lost, and the search saw
+// what both eyes do.
+void TestBothEyesDrawFromTheFramesOneSearch() {
+    g_made = g_letGo = 0;
+    Game game("Enabled=false\n", true);
+    game.eyes->Look();
+    game.Frame();
+    CHECK(g_searched.size() == 1 && g_searched[0].at == 0 && g_searched[0].left == -1 && g_searched[0].right == 1);
+    CHECK(g_huds == (std::vector<int>{201, 342}));
+    game.Set(k3D);
+    game.eyes->Look();
+    for (int i = 0; i < 4; ++i) game.Frame();
+    CHECK(g_drawn.size() == 2);
+    if (g_drawn.size() != 2) return;
+    CHECK(g_drawn[0].list && g_drawn[0].list == g_drawn[1].list && g_drawn[0].count == 9 && g_drawn[1].count == 9);
+    CHECK(g_made == g_letGo && g_made > 0);
+    CHECK(g_searched.size() == 1 && std::abs(g_searched[0].at - g_drawn[1].camera / 2) < 1e-4f && g_searched[0].left == -1);
+    CHECK(g_camera.F(kWorld + kPlace + 8) == 0);
+    // The HUD is left out of both eyes and drawn once, over them.
+    CHECK(g_huds == (std::vector<int>{242, 342}));
+    CHECK(g_hud[0] == &EngineHud<1> && g_hud[1] == &EngineHud<2> && g_hud[2] == &EngineHud<3>);
+}
+
 ULONG References(IUnknown* of) {
     of->AddRef();
     return of->Release();
@@ -363,6 +433,7 @@ int main() {
     test::Run("both eyes are drawn and everything is put back", TestBothEyesAreDrawnAndEverythingIsPutBack);
     test::Run("the engine's threads are told by the second eye", TestTheEnginesThreadsAreToldByTheSecondEye);
     test::Run("each eye is brought to the back buffer", TestEachEyeIsBroughtToTheBackBuffer);
+    test::Run("both eyes draw from the frame's one search", TestBothEyesDrawFromTheFramesOneSearch);
     test::Run("another size lets go of the last one's pictures", TestAnotherSizeLetsGoOfTheLastOnesPictures);
     g_screen.Reset(), g_target.Reset();
     return test::Tally();

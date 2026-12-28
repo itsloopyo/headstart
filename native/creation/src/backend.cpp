@@ -607,6 +607,27 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
               "RVA 0x%X, and the views are kept 0x%llX into RVA 0x%X, 0x%llX bytes each",
               e.draw, e.armsEye, e.setFrustum, e.update, static_cast<unsigned long long>(e.viewsAt), e.viewState, static_cast<unsigned long long>(e.viewBytes));
     if (e.finish) log::Line("3d: the picture is brought to the back buffer by RVA 0x%X", e.finish);
+    if (e.begin) {
+        std::string noLists, noSearch, noHud;
+        code::Fail listsFail(noLists), searchFail(noSearch), hudFail(noHud);
+        if (code::SightLists s; code::FindSightLists(img, an, e.begin, s, listsFail)) {
+            f.sight = s;
+            log::Line("3d: the lists of what is in sight are let go of by RVA 0x%X", s.release);
+        } else {
+            feature::Off("stereo", noLists);
+            return;
+        }
+        if (code::FindSearch(img, an, e.draw, d.layout.frustum, translateAt, f.search, searchFail))
+            log::Line("3d: the search for what is in sight is set going by RVA 0x%X", f.search);
+        else
+            log::Line("3d: what only one eye sees at the edge of its picture can be missing: %s", noSearch.c_str());
+        if (code::HudCalls h; code::FindHudCalls(img, an, e.finish, h, hudFail)) {
+            f.hud = h;
+            log::Line("3d: the HUD is drawn by what RVA 0x%X, 0x%X and 0x%X hold, on the target whose number is at RVA 0x%X", h.at[0], h.at[1], h.at[2], h.target);
+        } else {
+            log::Line("3d: the HUD is drawn into the eyes and not over them: %s", noHud.c_str());
+        }
+    }
     log::Line("3d: a frame starts in RVA 0x%X, the back buffers are resized by RVA 0x%X, and the size drawn at is at RVA 0x%X", f.screen.frame,
               f.screen.resize, f.screen.size);
     log::Line("3d: the drawing tells the game's other threads how far it is by RVA 0x%X, and is marked as over by RVA 0x%X (0 where it is not)",

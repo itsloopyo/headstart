@@ -3955,6 +3955,64 @@ void TestDrawSignals() {
     CHECK(!run(4) && why.find("found 0") != std::string::npos);
 }
 
+// FindSightLists, FindSearch and FindHudCalls on Fallout 4's shape. 0: so. 1: the lists are only handed out. 2: nothing else reads
+// the camera as the search does. 3: the HUD is called by two places only. 4: what reads the camera leaves its far plane out.
+void TestOneSearchForBothEyes() {
+    std::string why;
+    code::SightLists lists, wantLists;
+    code::HudCalls hud, wantHud;
+    std::uint32_t search = 0, wantSearch = 0;
+    enum Of { kLists, kSearch, kHud };
+    const auto run = [&](Of of, int shape) {
+        SynthImage s;
+        std::array<std::uint32_t, 3> list, count;
+        for (int i = 0; i < 3; ++i) list[i] = s.Data(), count[i] = s.Data();
+        const std::uint32_t other = s.Function(Asm{s.Next()}.Ret().out);
+        Asm makes{s.Next()}, frees{s.Next()};
+        for (const std::uint32_t g : list) makes.Bytes({0x48, 0x89, 0x3D}).Rel32(g);  // mov [rip + g], rdi
+        const std::uint32_t made = s.Function(makes.Ret().out);
+        frees.at = s.Next();
+        for (int i = 0; i < 3; ++i) {
+            frees.Bytes({0x89, 0x05}).Rel32(count[i]);                                 // mov [rip + count], eax
+            if (shape != 1) frees.Call(other);
+            frees.Bytes({0x48, 0x89, 0x1D}).Rel32(list[i]);                            // mov [rip + g], rbx
+        }
+        wantLists = {s.Function(frees.Ret().out), {list.begin(), list.end()}, {count.begin(), count.end()}};
+        const std::uint32_t begin = s.Function(Asm{s.Next()}.Call(other).Call(made).Ret().out);
+        Asm reads{s.Next()};
+        for (const int at : {0x170, 0x174, 0xA0, 0xA4, 0xA8}) reads.Bytes({0xF3, 0x0F, 0x10, 0x89, static_cast<std::uint8_t>(at), static_cast<std::uint8_t>(at >> 8), 0, 0});  // movss xmm1, [rcx + at]
+        if (shape == 4) reads.out[4] = 0x78;
+        const std::uint32_t reader = s.Function(reads.Bytes({0x0F, 0x10, 0x81, 0x60, 1, 0, 0}).Ret().out);  // movups xmm0, [rcx + 0x160]
+        const std::uint32_t searches = s.Function(Asm{s.Next()}.Call(reader).Ret().out);
+        const std::uint32_t draw = s.Function(Asm{s.Next()}.Call(searches).Ret().out);
+        wantSearch = s.Function(Asm{s.Next()}.Call(shape == 2 ? other : reader).Ret().out);
+        Asm finish{s.Next()};
+        wantHud = {{s.Data(), s.Data(), s.Data()}, s.Data()};
+        const auto calls = [&](std::uint32_t at) { finish.Bytes({0xFF, 0x15}).Rel32(at); };  // call [rip + at]
+        finish.Call(other);
+        calls(wantHud.at[0]);
+        finish.Bytes({0xB9, 1, 0, 0, 0});  // mov ecx, 1
+        calls(wantHud.at[1]);
+        finish.Bytes({0x8B, 0x0D}).Rel32(wantHud.target);  // mov ecx, [rip + target]
+        calls(wantHud.at[shape == 3 ? 0 : 2]);
+        finish.Bytes({0xB9, 1, 0, 0, 0});
+        calls(wantHud.at[1]);
+        const std::uint32_t finishes = s.Function(finish.Ret().out);
+        return Find(s, [&](auto& img, auto& an, auto& fail) {
+            return of == kLists    ? code::FindSightLists(img, an, begin, lists, fail)
+                   : of == kSearch ? code::FindSearch(img, an, draw, 0x160, 0xA0, search, fail)
+                                   : code::FindHudCalls(img, an, finishes, hud, fail);
+        }, why);
+    };
+    CHECK(run(kLists, 0) && lists.release == wantLists.release && lists.lists == wantLists.lists && lists.counts == wantLists.counts);
+    CHECK(!run(kLists, 1) && why.find("found 0") != std::string::npos);
+    CHECK(run(kSearch, 0) && search == wantSearch);
+    CHECK(!run(kSearch, 2) && why.find("found 0") != std::string::npos);
+    CHECK(!run(kSearch, 4) && why.find("found 0") != std::string::npos);
+    CHECK(run(kHud, 0) && hud.at == wantHud.at && hud.target == wantHud.target);
+    CHECK(!run(kHud, 3) && why.find("found 2") != std::string::npos);
+}
+
 // FindMovieViews on Skyrim's shape, and on Fallout 4's menu for shape 1. 2: no virtual copies the viewport out. 3: a menu calls
 // two of the movie's virtuals by themselves. 4: nothing refers to the movie's vtable. 5: two places take the pointer's bounds.
 void TestMovieViews() {
@@ -4612,6 +4670,17 @@ void InstalledGame(std::string entry) {
             read("the view state at", eyes.viewState, 0x3D871A0);
             read("its views at", eyes.viewsAt, 0x140);
             read("bytes a view", eyes.viewBytes, 0x250);
+            code::SightLists lists;
+            CHECK(step("the lists of what is in sight", [&] { return code::FindSightLists(img, an, eyes.begin, lists, fail); }));
+            read("the lists let go of by", lists.release, 0x21AE190);
+            CHECK((lists.lists == std::set<std::uint32_t>{0x3E5E658, 0x3E5E660, 0x3E5E668}) && (lists.counts == std::set<std::uint32_t>{0x3E5E688, 0x3E5E6A0, 0x3E5E6B8}));
+            std::uint32_t search = 0;
+            CHECK(step("what sets the search for it going", [&] { return code::FindSearch(img, an, eyes.draw, frustum, 0xA0, search, fail); }));
+            read("the search set going by", search, 0x21B1C00);
+            code::HudCalls hud;
+            CHECK(step("what draws the HUD", [&] { return code::FindHudCalls(img, an, eyes.finish, hud, fail); }));
+            CHECK((hud.at == std::vector<std::uint32_t>{0x3E62280, 0x3E62270, 0x3E62278}));
+            read("the number of the target the HUD goes on at", hud.target, 0x3E62240);
             code::ScreenSize screen;
             CHECK(step("how the window's size is taken on", [&] { return code::FindScreenSize(img, an, eyes.frame, screen, fail); }));
             read("a frame started at", screen.frame, 0x1818300);
@@ -5252,6 +5321,7 @@ int main() {
     Run("TestScreenSize", [] { TestScreenSize(); });
     Run("TestMovieViews", [] { TestMovieViews(); });
     Run("TestDrawSignals", [] { TestDrawSignals(); });
+    Run("TestOneSearchForBothEyes", [] { TestOneSearchForBothEyes(); });
     Run("TestWeaponPassFinder", [] { TestWeaponPassFinder(); });
     Run("TestWeaponPassMath", [] { TestWeaponPassMath(); });
     Run("TestLaserBeamFinder", [] { TestLaserBeamFinder(); });

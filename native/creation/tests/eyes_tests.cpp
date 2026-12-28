@@ -217,6 +217,40 @@ void TestTheDepthBufferIsTheOneOfTheScreensSize() {
 }
 
 // A direction through a frustum that is not centred, as the HUD's panel is seen from a head that has moved.
+// One camera behind two eyes has in view what either has, whichever way they face and however their edges differ.
+void TestOneCameraCoversBothEyes() {
+    for (const Orientation o : {Orientation::AxesInColumns, Orientation::AxesInRows}) {
+        std::array<Lens, 2> eyes;
+        const double turn = 0.6, cant = 0.1;
+        for (int i = 0; i < 2; ++i) {
+            const double yaw = turn + (i ? cant : 0);
+            for (auto& row : eyes[i].at.rot) std::fill(std::begin(row), std::end(row), 0.0);
+            SetAxis(eyes[i].at.rot, o, 0, {std::cos(yaw), std::sin(yaw), 0});
+            SetAxis(eyes[i].at.rot, o, 1, {0, 0, 1});
+            SetAxis(eyes[i].at.rot, o, 2, {std::sin(yaw), -std::cos(yaw), 0});
+            double right[3];
+            Axis(eyes[0].at.rot, o, 2, right);
+            for (int k = 0; k < 3; ++k) eyes[i].at.t[k] = 100 * k + (i ? 4 * right[k] : 0);
+        }
+        eyes[0].edges = {-1.3f, 0.9f, 1.1f, -1.2f}, eyes[1].edges = {-0.9f, 1.3f, 1.1f, -1.2f};
+        const Lens cover = CoverOf(eyes, o);
+        CHECK(cover.edges[1] < 1.8f && cover.edges[0] > -1.8f && cover.edges[2] < 1.4f);
+        for (const Lens& eye : eyes)
+            for (const int x : {0, 1})
+                for (const int y : {2, 3})
+                    for (const double off : {0.0, 10.0, 5000.0}) {
+                        const double corner[3] = {off, eye.edges[y] * off, eye.edges[x] * off};
+                        double at[3], seen[3];
+                        Rotate(eye.at.rot, o, corner, at);
+                        for (int k = 0; k < 3; ++k) at[k] += eye.at.t[k] - cover.at.t[k];
+                        RotateInverse(cover.at.rot, o, at, seen);
+                        constexpr double kSlack = 1e-3;
+                        CHECK(seen[0] > 0 && seen[2] >= cover.edges[0] * seen[0] - kSlack && seen[2] <= cover.edges[1] * seen[0] + kSlack &&
+                              seen[1] <= cover.edges[2] * seen[0] + kSlack && seen[1] >= cover.edges[3] * seen[0] - kSlack);
+                    }
+    }
+}
+
 void TestAMarkGoesThroughThePanel() {
     Transform camera{};
     for (int k = 0; k < 3; ++k) camera.rot[k][k] = 1;
@@ -673,6 +707,7 @@ int main() {
     test::Run("a view without counts has its own pictures", TestAViewWithoutCountsHasItsOwnPictures);
     test::Run("pictures that are refused leave the engine's", TestPicturesThatAreRefusedLeaveTheEngines);
     test::Run("the depth buffer is the one of the screen's size", TestTheDepthBufferIsTheOneOfTheScreensSize);
+    test::Run("one camera covers both eyes", TestOneCameraCoversBothEyes);
     test::Run("a mark goes through the panel", TestAMarkGoesThroughThePanel);
     test::Run("the menus fill the headset's picture in the window's shape", TestMenusFillTheHeadsetsPictureInTheWindowsShape);
     test::Run("the pictures the engine forgets are let go of", TestThePicturesTheEngineForgetsAreLetGoOf);

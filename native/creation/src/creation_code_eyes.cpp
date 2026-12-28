@@ -551,4 +551,87 @@ bool FindEyePasses(const Image& img, const Analysis& an, std::uint64_t frustumAt
     return true;
 }
 
+namespace {
+
+// The globals in .data that `body` stores a register into: `wide` ones of eight bytes, or of four.
+std::set<std::uint32_t> StoredGlobals(const Image& img, const Insns& body, bool wide) {
+    std::set<std::uint32_t> out;
+    for (const Insn& in : body)
+        if (in.map == 0 && in.opcode == 0x89 && in.IsRipRelative() && in.rex_w == wide && !in.opsize16 && img.Data().Contains(in.RipTarget(), wide ? 8 : 4))
+            out.insert(in.RipTarget());
+    return out;
+}
+
+// Whether `body` reads the frustum and the place of the camera it is handed in rcx.
+bool ReadsCamera(const Insns& body, std::uint64_t frustumAt, std::uint64_t translateAt) {
+    std::set<std::uint64_t> wants{frustumAt, frustumAt + 0x10, frustumAt + 0x14, translateAt, translateAt + 4, translateAt + 8};
+    for (const Insn& in : body) {
+        if (in.IsMem(kRcx) && in.map == 1 && in.opcode2 == 0x10) wants.erase(static_cast<std::uint64_t>(in.disp));
+        if (insn::Clobbers(in, kRcx)) break;
+    }
+    return wants.empty();
+}
+
+}  // namespace
+
+bool FindSightLists(const Image& img, const Analysis& an, std::uint32_t begin, SightLists& out, Fail& fail) {
+    std::set<std::uint32_t> releases;
+    SightLists s;
+    for (const std::uint32_t makes : Callees(img, an.Function(begin))) {
+        const std::set<std::uint32_t> lists = StoredGlobals(img, an.Function(makes), true);
+        if (lists.size() != 3) continue;
+        std::set<std::uint32_t> users;
+        for (const auto& ref : an.RipTo(*lists.begin()))
+            if (const std::uint32_t fn = an.PrimaryOf(ref.site); fn && fn != makes) users.insert(fn);
+        for (const std::uint32_t fn : users) {
+            const Insns& body = an.Function(fn);
+            const std::set<std::uint32_t> counts = StoredGlobals(img, body, false);
+            if (StoredGlobals(img, body, true) != lists || counts.size() != 3) continue;
+            // Another empties the same places and frees what the counts are of as well.
+            std::map<std::uint32_t, int> calls;
+            for (const Insn& in : body)
+                if (IsDirectCall(img, in)) ++calls[in.target];
+            if (calls.size() != 1 || calls.begin()->second != 3) continue;
+            releases.insert(fn);
+            s = {fn, lists, counts};
+        }
+    }
+    if (releases.size() != 1)
+        return fail("two eyes: expected one function that lets go of the three lists that %s makes, found %zu (%s)", Hex(begin).c_str(), releases.size(),
+                    List(releases).c_str());
+    out = s;
+    return true;
+}
+
+bool FindSearch(const Image& img, const Analysis& an, std::uint32_t draw, std::uint64_t frustumAt, std::uint64_t translateAt, std::uint32_t& out, Fail& fail) {
+    std::set<std::uint32_t> found;
+    for (const std::uint32_t search : Callees(img, an.Function(draw)))
+        for (const std::uint32_t reads : Callees(img, an.Function(search))) {
+            if (!ReadsCamera(an.Body(reads), frustumAt, translateAt)) continue;
+            for (const auto& ref : an.RelTo(reads))
+                if (const std::uint32_t fn = an.PrimaryOf(ref.site); fn && fn != search) found.insert(fn);
+        }
+    if (found.size() != 1) return fail("two eyes: expected one function that sets the search for what is in sight going, found %zu (%s)", found.size(), List(found).c_str());
+    out = *found.begin();
+    return true;
+}
+
+bool FindHudCalls(const Image& img, const Analysis& an, std::uint32_t finish, HudCalls& out, Fail& fail) {
+    HudCalls h;
+    std::set<std::uint32_t> targets;
+    const Insns& body = an.Function(finish);
+    for (std::size_t k = 1; k < body.size(); ++k) {
+        const Insn& in = body[k];
+        if (!IsIndirectCall(in) || !in.IsRipRelative() || !img.Data().Contains(in.RipTarget(), 8)) continue;
+        if (std::find(h.at.begin(), h.at.end(), in.RipTarget()) == h.at.end()) h.at.push_back(in.RipTarget());
+        const Insn& load = body[k - 1];  // mov ecx, [rip + target]
+        if (load.map == 0 && load.opcode == 0x8B && load.reg == kRcx && load.IsRipRelative() && img.Data().Contains(load.RipTarget(), 4)) targets.insert(load.RipTarget());
+    }
+    if (h.at.size() != 3 || targets.size() != 1)
+        return fail("two eyes: expected three places that %s calls the HUD by and one target it ends on, found %zu and %zu", Hex(finish).c_str(), h.at.size(), targets.size());
+    h.target = *targets.begin();
+    out = h;
+    return true;
+}
+
 }  // namespace uht::creation::code
