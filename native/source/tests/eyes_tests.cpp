@@ -455,6 +455,35 @@ void TestMotionBlur() {
     CHECK(!FindMotionBlur(none.Map(), why) && why.find("not one dev/motion_blur") != std::string::npos);
 }
 
+// Left 4 Dead 2's two, as its client has them.
+void TestDrawnThisFrame() {
+    std::printf("-- who the glow asks after\n");
+    std::string why;
+    Fake none;
+    CHECK(FindDrawnThisFrame(none.Map(), why).empty() && why.empty());
+
+    Fake f;
+    f.Text("glow_player");
+    CHECK(FindDrawnThisFrame(f.Map(), why).empty() && why.starts_with("0 functions"));
+#ifndef _WIN64
+    const auto globals = static_cast<std::uint32_t>(f.Data(Bytes(16))), engine = static_cast<std::uint32_t>(f.Data(Bytes(16)));
+    const auto asks = [&](std::uint32_t field, std::uint8_t sib, std::uint8_t of) {
+        Asm a{f.Next(), {}};
+        a({0x56, 0x8B, 0xF1, 0x8B, 0x0D}).Word(engine)({0x8B, 0x01, 0x8B, 0x90}).Word(0x1F8);  // push esi; mov esi, ecx; mov ecx, [engine]; mov eax, [ecx]; mov edx, [eax+0x1f8]
+        a({0xFF, 0xD2, 0x8B, 0x84, sib}).Word(field)({0x8B, 0x15}).Word(globals);               // call edx; mov eax, [esi+eax*4+field]; mov edx, [globals]
+        return f.Code(a({0x33, 0xC9, 0x3B, 0x42, of, 0x5E, 0x0F, 0x94, 0xC0, 0xC3}).b);          // xor ecx, ecx; cmp eax, [edx+of]; pop esi; sete al; ret
+    };
+    f.Code(Bytes(64, 0x90));  // neither is the first of the client's code
+    const Va survivor = asks(0x1BAC, 0x86, 4);
+    asks(0x1BAC, 0x86, 8), asks(0x1BAC, 0x06, 4);  // another field of the globals, and one that is not of a list
+    CHECK(FindDrawnThisFrame(f.Map(), why).empty() && why.starts_with("1 functions"));
+    const Va infected = asks(0x1304, 0x86, 4);
+    CHECK(FindDrawnThisFrame(f.Map(), why) == (std::vector<Va>{survivor, infected}));
+    asks(0x1404, 0x86, 4);
+    CHECK(FindDrawnThisFrame(f.Map(), why).empty() && why.starts_with("3 functions"));
+#endif
+}
+
 // The engine's client, whose state is where the globals are or behind one of them.
 void TestConnection() {
     std::printf("-- where the engine has its connection to a server\n");
@@ -617,6 +646,7 @@ void EyesTests() {
     TestVguiPaint();
     TestWorldLists();
     TestMotionBlur();
+    TestDrawnThisFrame();
     TestConnection();
     TestEyeParts();
     TestPutPart();

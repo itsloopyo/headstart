@@ -453,6 +453,94 @@ void TestInTheFrame() {
     }
 }
 
+__declspec(noinline) bool __fastcall SurvivorDrawn(UHT_THIS) {
+    g_ran = g_ran + 1;
+#ifndef _WIN64
+    (void)edx;
+#endif
+    return *static_cast<const bool*>(self);
+}
+
+__declspec(noinline) bool __fastcall InfectedDrawn(UHT_THIS) {
+    g_ran = g_ran + 10;
+#ifndef _WIN64
+    (void)edx;
+#endif
+    return *static_cast<const bool*>(self);
+}
+
+// Left 4 Dead 2's glow leaves out whoever was drawn this frame, which for the right eye would be the left one's.
+void* __fastcall Itself(UHT_THIS) {
+#ifndef _WIN64
+    (void)edx;
+#endif
+    return self;
+}
+void* __fastcall NoQueue(UHT_THIS) {
+    (void)self;
+#ifndef _WIN64
+    (void)edx;
+#endif
+    return nullptr;
+}
+
+void TestGlowMarks() {
+    std::printf("-- the glow of both eyes\n");
+    Rig r;
+    Connection c;
+    SettingsAt settings;
+    settings.Set(true, false);
+    EyesFound found;
+    found.fields = r.screen.eye, found.vguiPaint = Of(&GamePaint), found.connection = c.Fields();
+    // A material system that is its own context and draws at once.
+    const std::array<Va, 2> methods{Of(&Itself), Of(&NoQueue)};
+    Va materials = reinterpret_cast<Va>(methods.data());
+    found.materials = &materials, found.context.slot = 0, found.queue.slot = 1, found.queue.contexts = {materials};
+    found.drawnThisFrame = {Of(&SurvivorDrawn), Of(&InfectedDrawn)};
+    Eyes eyes(found, 100, "", "", r.eyes, settings.file.wstring());
+    EyesTests::Started(eyes);
+    eyes.Look();
+    CHECK(EyesTests::In(eyes));
+    bool(__fastcall* volatile survivor)(UHT_THIS_TYPES) = &SurvivorDrawn;
+    bool(__fastcall* volatile infected)(UHT_THIS_TYPES) = &InfectedDrawn;
+    std::uintptr_t(__fastcall* volatile paint)(UHT_THIS_TYPES, int) = &GamePaint;
+    bool yes = true, no = false;
+    const auto asGame = [&] {
+        const int had = g_ran;
+        const bool same = survivor(UHT_ON(&yes)) && infected(UHT_ON(&yes)) && !survivor(UHT_ON(&no)) && !infected(UHT_ON(&no));
+        return same && g_ran - had == 22;
+    };
+    CHECK(asGame());
+    const auto anew = [&] { return !survivor(UHT_ON(&yes)) && !infected(UHT_ON(&yes)) && !survivor(UHT_ON(&no)); };
+    for (const bool glass : {false, true})
+        for (const bool inside : {false, true}) {
+            // The first view of the world in a frame is drawn as the game does it, whichever it is.
+            if (glass) {
+                CHECK(asGame());
+                eyes.GlassDrawn();
+                CHECK(anew());
+            } else {
+                CHECK(asGame());
+            }
+            eyes.LeftDrawn();
+            CHECK(anew());
+            eyes.RightDraws(0, inside, 1);
+            CHECK(anew());
+            eyes.RightDrawn();
+            CHECK(asGame());
+        }
+    // A frame that is left half way.
+    eyes.LeftDrawn();
+    paint(UHT_ON(&r), 1);
+    CHECK(asGame());
+    eyes.LeftDrawn();
+    eyes.FrameBegins();
+    CHECK(asGame());
+    settings.Set(false, false);
+    CHECK(!eyes.FrameBegins() && !EyesTests::In(eyes) && asGame());
+    Unhook({Of(&GamePaint), Of(&SurvivorDrawn), Of(&InfectedDrawn)});
+}
+
 // What is hooked in a game with 3D and VR off is what was before they were: each call that hooks, in the backend's own code.
 void TestHooksOfOld() {
     std::printf("-- the hooks that go in as the backend starts\n");
@@ -490,5 +578,6 @@ void LateHooksTests() {
     uht::test::Run("TestLate", [] { TestLate(); });
     uht::test::Run("TestEyes", [] { TestEyes(); });
     uht::test::Run("TestInTheFrame", [] { TestInTheFrame(); });
+    uht::test::Run("TestGlowMarks", [] { TestGlowMarks(); });
     uht::test::Run("TestHooksOfOld", [] { TestHooksOfOld(); });
 }

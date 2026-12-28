@@ -418,6 +418,12 @@ void InstallEyes(const std::string& notDeep, const std::string& notInside, std::
                 f->blur = source::FindMotionBlur(*g_client, noBlur);
                 if (f->blur) log::Line("3d: the game's motion blur at client RVA 0x%x is to be left out while both eyes are drawn", Rva(*g_client, f->blur));
                 else log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", noBlur.c_str());
+                std::string noMarks;
+                f->drawnThisFrame = source::FindDrawnThisFrame(*g_client, noMarks);
+                if (!f->drawnThisFrame.empty())
+                    log::Line("3d: the glow asks at client RVA 0x%x and 0x%x who was drawn this frame, which is asked again for each view after the first",
+                              Rva(*g_client, f->drawnThisFrame[0]), Rva(*g_client, f->drawnThisFrame[1]));
+                else if (!noMarks.empty()) log::Line("3d: %s%s", source::kGlowFilled, noMarks.c_str());
                 source::InstallEyes(*f, notInside);
                 if (notDeep.empty()) feature::On("stereo");
                 else feature::Off("stereo", notDeep);

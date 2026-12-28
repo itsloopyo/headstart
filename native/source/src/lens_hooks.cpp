@@ -58,6 +58,15 @@ void __cdecl BlurDetour(Arg<0> a, Arg<1> b, Arg<2> c, Arg<3> d, Arg<4> e, Arg<5>
     if (!g_eyes->Twice()) g_blur(a, b, c, d, e, f, h, i);
 }
 
+std::function<bool()> g_again;
+using Drawn = bool(__fastcall*)(UHT_THIS_TYPES);
+std::array<Drawn, 2> g_drawn{};
+
+template <std::size_t N>
+bool __fastcall DrawnDetour(UHT_THIS) {
+    return !g_again() && g_drawn[N](UHT_PASS);
+}
+
 }  // namespace
 
 LateHook WorldListsHook(TwoEyes& eyes, const ListCalls& calls, std::function<void(const std::string&)> without) {
@@ -69,6 +78,14 @@ LateHook WorldListsHook(TwoEyes& eyes, const ListCalls& calls, std::function<voi
 LateHook NoBlurHook(TwoEyes& eyes, Va blur, std::function<void(const std::string&)> without) {
     g_eyes = &eyes;
     return {blur, reinterpret_cast<void*>(&BlurDetour), reinterpret_cast<void**>(&g_blur), "the client's motion blur", std::move(without)};
+}
+
+std::array<LateHook, 2> GlowMarkHooks(const std::array<Va, 2>& drawnThisFrame, std::function<bool()> again, const std::function<void(const std::string&)>& without) {
+    g_again = std::move(again);
+    const auto hook = [&](std::size_t i, Drawn detour) {
+        return LateHook{drawnThisFrame[i], reinterpret_cast<void*>(detour), reinterpret_cast<void**>(&g_drawn[i]), "the client's glow", without};
+    };
+    return {hook(0, &DrawnDetour<0>), hook(1, &DrawnDetour<1>)};
 }
 
 }  // namespace uht::source

@@ -97,6 +97,10 @@ Eyes::Eyes(const EyesFound& found, double screenUnits, const std::string& notDee
         hooks_.Add(WorldListsHook(frames, *found.lists, [this](const std::string& why) { headset_.CannotBe(kPartsMissing + why); }));
     if (found.blur)
         hooks_.Add(NoBlurHook(frames, found.blur, [](const std::string& why) { log::Line("3d: the game's motion blur stays on where it is, for the left eye alone: %s", why.c_str()); }));
+    if (found.drawnThisFrame.size() == 2)
+        for (LateHook& hook : GlowMarkHooks({found.drawnThisFrame[0], found.drawnThisFrame[1]}, [this] { return worldSeen_; },
+                                            [](const std::string& why) { log::Line("3d: %s%s", kGlowFilled, why.c_str()); }))
+            hooks_.Add(std::move(hook));
 }
 
 Eyes::~Eyes() { g_eyes = nullptr; }
@@ -111,6 +115,7 @@ void Eyes::Refuse(const std::string& why) {
 }
 
 bool Eyes::FrameBegins() {
+    worldSeen_ = false;
     worldDrawn_ = true;
     const bool in = hooks_.Check();
     const bool up = headset_.Begin(in && presenter_.VrOn());
@@ -222,7 +227,10 @@ void Eyes::GlassDraws() {
     Queue({.at = Step::At::GlassBegins});
 }
 
-void Eyes::GlassDrawn() { Queue({.at = Step::At::GlassDone, .width = glassSize_, .height = glassSize_}); }
+void Eyes::GlassDrawn() {
+    worldSeen_ = true;
+    Queue({.at = Step::At::GlassDone, .width = glassSize_, .height = glassSize_});
+}
 
 void Eyes::LeftDraws() {
     const vr::View* const view = headset_.Now();
@@ -237,11 +245,15 @@ void Eyes::LeftDraws() {
     Queue(step);
 }
 
-void Eyes::LeftDrawn() { Queue({}); }
+void Eyes::LeftDrawn() {
+    worldSeen_ = true;
+    Queue({});
+}
 
 void Eyes::RightDraws(int slot, bool inside, double shape) { right_ = Step{Step::At::RightDone, inside, slot, shape}; }
 
 void Eyes::RightDrawn() {
+    worldSeen_ = false;
     if (const std::optional<Step> step = std::exchange(right_, std::nullopt)) Queue(*step);
 }
 
@@ -255,6 +267,7 @@ std::uintptr_t __fastcall Eyes::OnPaint(void* self, void* edx, int mode) {
     if (mode & kPaintUi) {
         g_eyes->frames_.Abandon();
         g_eyes->right_.reset();
+        g_eyes->worldSeen_ = false;
         if (!std::exchange(g_eyes->worldDrawn_, false)) {
             g_eyes->FrameBegins();
             g_eyes->worldDrawn_ = false;

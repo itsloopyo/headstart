@@ -7,6 +7,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -503,6 +504,36 @@ Va FindMotionBlur(const Image& client, std::string& why) {
     if (found.size() == 1) return *found.begin();
     why = std::to_string(found.size()) + " functions of the client draw with dev/motion_blur, not one";
     return 0;
+}
+
+std::vector<Va> FindDrawnThisFrame(const Image& client, std::string& why) {
+    constexpr char kGlow[] = "glow_player";
+    if (client.FindAll(kGlow, sizeof kGlow).empty()) return {};
+    std::vector<Va> found;
+#ifndef _WIN64
+    constexpr std::array<std::uint8_t, 4> kEnd{0x0F, 0x94, 0xC0, 0xC3};  // sete al; ret
+    constexpr Va kLongest = 0x40;
+    for (const Va end : client.FindAll(kEnd.data(), kEnd.size())) {
+        if (!client.InCode(end) || !client.InCode(end - kLongest)) continue;
+        Va at = end & ~Va{15};
+        while (end - at < kLongest && !Starts(client, at)) at -= 16;
+        const std::vector<Op> ops = UpToReturn(client, at, kLongest);
+        if (ops.empty() || ops.back().next != end + kEnd.size()) continue;
+        // The frame it was last drawn in, of the screen's one player, against globals->framecount.
+        int kept = 0, compared = 0, calls = 0;
+        for (const Op& op : ops) {
+            const Decoded& h = op.h;
+            int base = 0;
+            if (h.opcode == 0x8B && h.modrm_mod == 2 && h.modrm_rm == 4 && h.sib_scale == 2) ++kept;
+            else if (h.opcode == 0x3B && kept && Field(h, base) == 4) ++compared;
+            else if (h.opcode == 0xE8 || (h.opcode == 0xFF && h.modrm_reg == 2)) ++calls;
+        }
+        if (kept == 1 && compared == 1 && calls == 1) found.push_back(at);
+    }
+#endif
+    if (found.size() == 2) return found;
+    why = std::to_string(found.size()) + " functions of the client answer whether something was drawn this frame, not two";
+    return {};
 }
 
 namespace {

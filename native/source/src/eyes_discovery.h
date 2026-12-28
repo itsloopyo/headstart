@@ -72,4 +72,10 @@ WorldLists FindWorldLists(const Image& engine, const std::vector<Va>& renderer, 
 // dev/motion_blur, which takes the view first and answers nothing. 0 with the reason in `why`.
 Va FindMotionBlur(const Image& client, std::string& why);
 
+// Left 4 Dead 2 leaves the figure of a survivor or an infected out of its glow by a mark in the stencil, which each writes
+// as it is drawn. The glow draws the ones that are not in the picture for the mark alone, and asks of each whether it was
+// drawn this frame. These are the two functions that answer. Empty in a client without that glow, and with the reason in
+// `why` where it has it and they are not found.
+std::vector<Va> FindDrawnThisFrame(const Image& client, std::string& why);
+
 }  // namespace uht::source

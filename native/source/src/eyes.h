@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "eyes_discovery.h"
 #include "eyes_math.h"
@@ -35,6 +36,7 @@ struct EyesFound {
     ConnectionFields connection;
     std::optional<ListCalls> lists;  // null where nobody can stand inside the game
     Va blur = 0;                     // or 0
+    std::vector<Va> drawnThisFrame;  // two, or none
 };
 
 class Eyes final : public TwoEyes::Screen {
@@ -116,6 +118,7 @@ private:
     bool started_ = false, checked_ = false;
     bool worldDrawn_ = false;  // since the engine last drew its menus
     UINT glassSize_ = 0;
+    bool worldSeen_ = false;  // a view of the world is drawn in this frame, and another is to come
     std::optional<Step> right_;  // what is to be said once the HUD begins
     static constexpr std::size_t kFunctors = 64;
     std::array<Functor, kFunctors> functors_;
