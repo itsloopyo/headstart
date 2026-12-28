@@ -36,6 +36,7 @@
 #include "shared_exposure.h"
 #include "stereo_engine.h"
 #include "scope_capture.h"
+#include "user_settings.h"
 #include "stereo_rules.h"
 
 // 3D on Unreal Engine 4 and 5: both eyes are drawn as two views of one view family, as the engine
@@ -365,6 +366,7 @@ private:
     bool saidMenu_ = false, saidPace_ = false;
     // The game's user settings say what its menu has vsync and the frame limit at.
     std::uintptr_t tellsMenu_ = 0;
+    std::optional<ue::UserSettings> menu_;  // the same, where the engine has no functions to ask them by
     // What an engine that does not say what its settings are has been told.
     ToldSettings told_;
     bool composes_ = false;

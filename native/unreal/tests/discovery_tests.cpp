@@ -63,6 +63,7 @@
 #include "stereo_engine.h"
 #include "third_person_while.h"
 #include "ue_path.h"
+#include "user_settings.h"
 #include "ue3_discovery.h"
 #include "ue_engine.h"
 #include <cameraunlock/memory/word_scan.h>
@@ -581,6 +582,13 @@ private:
         const std::uintptr_t game = NewObject("/Script/TestGame", package, 0);
         const std::uintptr_t aim = Struct("TestAim", game);
         Property(aim, 0, "Zoom", "FloatProperty", 4, 4);
+        // A game's engine object and the user settings it keeps. The older one's have no frame limit.
+        const std::uintptr_t userSettings = Cls("GameUserSettings", engine, object);
+        p = Property(userSettings, 0, "bUseVSync", "BoolProperty", 0x28, 1, BoolBits(0x02));
+        if (g_.pool) Property(userSettings, p, "FrameRateLimit", "FloatProperty", 0x2C, 4);
+        Property(Cls("Engine", engine, object), 0, "GameUserSettings", "ObjectProperty", 0x48, 8);
+        obj["userSettings"] = NewObject("TestSettings_0", Cls("TestSettings", game, userSettings), game, 0x100);
+        obj["gameEngine"] = NewObject("TestEngine_0", Cls("TestEngine", game, obj["Engine"]), game, 0x100);
         const std::uintptr_t weaponCls = Cls("TestWeapon", game, actor);
         Property(weaponCls, 0, "bAiming", "BoolProperty", 0x300, 1, BoolBits(0x01));
         const std::uintptr_t pawnCls = Cls("TestPawn", game, actor);
@@ -1989,6 +1997,34 @@ void TestLeftOut() {
     CHECK(put.Frame(me, {rim}).empty());
     list.clear();
     CHECK(put.Frame(me, {rim}).empty() && put.Ours() == 1 && put.Frame(me, {}).empty() && list.empty());
+}
+
+// Edith Finch has no function that says what its menu has vsync at, so VR left it on and waited for the monitor.
+void TestUserSettingsRead() {
+    std::printf("-- vsync and the frame limit out of the game's user settings\n");
+    for (const Generation& g : {kUE427, kUE5, kUE412, kUE49}) {
+        World w(g);
+        const DiscoveryResult r = Discover(w.arena, w.arena.module, w.arena);
+        CHECK(r.found.has_value());
+        if (!r.found) continue;
+        const Reflection refl(r.found->objects, r.found->layout);
+        ue::UserSettings settings(refl);
+        const std::uintptr_t engine = w.obj["gameEngine"], kept = w.obj["userSettings"];
+        w.arena.Put<std::uint64_t>(engine + 0x48, kept);
+        CHECK(!settings.Known() && !settings.At(L"r.VSync"));
+        settings.Of(engine);
+        CHECK(settings.Known());
+        w.arena.Put<std::uint64_t>(engine + 0x48, 0);
+        CHECK(!settings.At(L"r.VSync") && !settings.At(L"t.MaxFPS"));  // the engine has not made them yet
+        w.arena.Put<std::uint64_t>(engine + 0x48, kept);
+        w.arena.Put<std::uint8_t>(kept + 0x28, 0xFD);  // every bit but its own
+        CHECK(settings.At(L"r.VSync") == 0.f);
+        w.arena.Put<std::uint8_t>(kept + 0x28, 0x02);
+        CHECK(settings.At(L"r.VSync") == 1.f && settings.Has(L"r.VSync") && !settings.At(L"r.HZBOcclusion"));
+        w.arena.Put<float>(kept + 0x2C, 59.94f);
+        CHECK(settings.Has(L"t.MaxFPS") == g.pool);
+        CHECK(settings.At(L"t.MaxFPS") == (g.pool ? std::optional(59.94f) : std::nullopt));
+    }
 }
 
 // What 3D finds in the engine's own objects, each laid out by hand.
@@ -5008,6 +5044,7 @@ int main() {
     Run("TestHideWhileTurned", [] { TestHideWhileTurned(); });
     Run("TestAdsProfile", [] { TestAdsProfile(); });
     Run("TestStereoProfile", [] { TestStereoProfile(); });
+    Run("TestUserSettingsRead", [] { TestUserSettingsRead(); });
     Run("TestStereoEngine", [] { TestStereoEngine(); });
     Run("TestSharedExposure", [] { TestSharedExposure(); });
     Run("TestEffects", [] { TestEffects(); });

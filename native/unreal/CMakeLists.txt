@@ -49,6 +49,7 @@ add_library(uht_unreal_discovery STATIC
     src/ue3_speed_blur.cpp
     src/ue3_headset_effects.cpp
     src/shared_exposure.cpp
+    src/user_settings.cpp
 )
 # A 32-bit build reads x86 code with its own walker; the 64-bit code analysis
 # in ue3_discovery.cpp is compiled out of it.

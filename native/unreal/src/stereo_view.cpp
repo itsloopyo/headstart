@@ -244,7 +244,13 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
         limitIn_.Param("ReturnValue", 4);
         tellsMenu_ = d_.objects.FindPath("/Script/Engine.Default__GameUserSettings");
     } catch (const std::exception& e) {
-        log::Line("vr: what the game's menu has vsync and the frame limit at cannot be asked (%s)", e.what());
+        try {
+            menu_.emplace(refl);
+            log::Line("vr: vsync %s, and read out of the game's user settings, as this engine cannot be asked (%s)",
+                      menu_->Has(L"t.MaxFPS") ? "and the frame limit are held off" : "is held off, but not a frame limit", e.what());
+        } catch (const std::exception& unread) {
+            log::Line("vr: what the game's menu has vsync and the frame limit at cannot be asked (%s) or read (%s)", e.what(), unread.what());
+        }
     }
     spawns_ = rendering_ || d_.objects.FindPath("/Script/Engine.GameplayStatics:SpawnObject");
     if (spawns_) {
@@ -374,6 +380,7 @@ void Stereo::See(std::uintptr_t player) {
     constexpr const char* kName = "LocalPlayer's CalcSceneView";
     void* const detour = reinterpret_cast<void*>(CalcDetourAt(takes->detour));
     player_ = player;
+    if (menu_) menu_->Of(d_.objects.Outer(player));
     playerIndex_ = ReadAt<std::int32_t>(player + cu::kUObjectIndex);
     client_ = ReadAt<std::uintptr_t>(player + viewportClient_);
     clientIndex_ = client_ ? ReadAt<std::int32_t>(client_ + cu::kUObjectIndex) : -1;
@@ -767,6 +774,7 @@ std::wstring Stereo::Text(const wchar_t* name) {
 
 // The engine writes a warning to its log each time it is asked for one that it does not have.
 bool Stereo::Has(const wchar_t* name) {
+    if (!holds_ && menu_ && !menu_->Has(name)) return false;
     if (!tellsText_) return true;
     const auto [at, asked] = has_.try_emplace(name);
     if (asked) at->second = !Text(name).empty();
@@ -793,6 +801,7 @@ void Stereo::Set(const wchar_t* name, float value) {
 void Stereo::Unset(const wchar_t* name) { Command(std::wstring(L"unsetcvar ") + name); }
 
 std::optional<float> Stereo::Menu(const wchar_t* name) {
+    if (menu_) return menu_->At(name);
     if (!tellsMenu_) return std::nullopt;
     const bool vsync = std::wstring_view(name) == L"r.VSync";
     if (!vsync && std::wstring_view(name) != L"t.MaxFPS") return std::nullopt;
@@ -1011,7 +1020,8 @@ bool Stereo::Splits() {
 
 // The frame limit, the light shafts and the depth of field are the player's own again as soon as VR is down, though 3D may go on.
 void Stereo::HoldPace(bool headset) {
-    if (!holds_ && !tellsMenu_) return;
+    // The first Draw comes before the player, by whom the engine is known.
+    if (!holds_ && !tellsMenu_ && !(menu_ && menu_->Known())) return;
     if (!headset) {
         if (pace_.GiveBack() && plain_.GiveBack()) sincePace_ = 0;
     } else if (sincePace_++ % kSettingsEvery == 0) {

@@ -2236,6 +2236,20 @@ void TestMenuFollowed() {
     CHECK(silent.FakeConsole::Get(L"frames") == 30);
     pace.Hold();
     CHECK(silent.FakeConsole::Get(L"frames") == 0 && pace.GiveBack() && silent.FakeConsole::Get(L"frames") == 30);
+    // Edith Finch's says neither, and its user settings have vsync but no frame limit: vsync is held without it, given
+    // back, and the player's choice after that is followed.
+    constexpr eyes::HeldSetting kPace[] = {{L"limit", 1000}, {L"vsync", 0}};
+    Silent finch;
+    finch.older = true;
+    finch.without.insert(L"limit");
+    finch.Choose(L"vsync", 1);
+    eyes::HeldSettings both(finch, kPace);
+    both.Hold();
+    CHECK(finch.FakeConsole::Get(L"vsync") == 0 && !finch.values[L"limit"].console);
+    CHECK(both.GiveBack() && finch.FakeConsole::Get(L"vsync") == 1 && !finch.values[L"limit"].console);
+    finch.Choose(L"vsync", 0);
+    both.Follow();
+    CHECK(finch.FakeConsole::Get(L"vsync") == 0);
     // One that is at the held value already is not closed by this, and nothing of it is followed.
     FakeConsole c;
     c.older = true;
