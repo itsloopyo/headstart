@@ -76,8 +76,13 @@ const READINGS: usize = 2;
 const HITCHES: i64 = SECOND / 4;
 /// It loads or saves.
 const LOADS: i64 = SECOND;
-/// The engine makes its pictures anew after a change, and its histories fill again.
-const SETTLES: i64 = 2 * SECOND;
+/// The engine makes its pictures anew after a change, and its histories fill again. With what is judged after it, two changes are
+/// ten seconds apart at the least.
+const SETTLES: i64 = 7 * SECOND;
+/// An engine may be slow to give back what it drew into before a change, so there are only so many of them: `MANY` at first, and
+/// one more for each `ONE_MORE` that has gone by.
+const MANY: i64 = 12;
+const ONE_MORE: i64 = 600 * SECOND;
 /// How long a runtime that has the game draw every second frame only is given to see that it is fast enough now.
 const NOTICES: i64 = 12 * SECOND;
 /// The share of the headset's frames with a new picture that is as good as all.
@@ -176,6 +181,8 @@ pub struct Automatic {
     /// The last window, where the game did not keep up in it.
     held: Option<Seen>,
     trial: Option<Trial>,
+    /// Goes up by `ONE_MORE` with each change, and down with the time.
+    spent: i64,
     /// How long the card has to have room before a larger size is tried.
     calms: i64,
     /// How long no smaller size is tried, and how long that will be the next time.
@@ -205,7 +212,7 @@ pub struct Automatic {
 
 impl Default for Automatic {
     fn default() -> Automatic {
-        Automatic { at: 0, settles: 0, window: Window::default(), held: None, trial: None, calms: CALM, rest: 0, rests: RESTS, roomy: 0, smaller: None, reads: 0, unread: 0, watched: 0, each: 1, slower: 1, in_vain: 0, told: false, lapse: 0, lapses: AT_MOST }
+        Automatic { at: 0, settles: 0, window: Window::default(), held: None, trial: None, spent: 0, calms: CALM, rest: 0, rests: RESTS, roomy: 0, smaller: None, reads: 0, unread: 0, watched: 0, each: 1, slower: 1, in_vain: 0, told: false, lapse: 0, lapses: AT_MOST }
     }
 }
 
@@ -223,6 +230,7 @@ impl Automatic {
     pub fn next(&mut self, frame: Frame) -> Option<String> {
         self.rest = (self.rest - frame.step).max(0);
         self.told = frame.told;
+        self.spent = (self.spent - frame.step).max(0);
         if self.slower > 1 {
             self.lapse -= frame.step;
             if self.lapse <= 0 {
@@ -343,6 +351,8 @@ impl Automatic {
                 }
                 None
             }
+            // A size on trial may have to be taken back.
+            None if self.spent > (MANY - 2) * ONE_MORE => None,
             None => {
                 // Also where it is behind and the card is no longer why: small pictures would then be for nothing.
                 let larger = self.at.checked_sub(1).filter(|&to| seen.card * self.pixels_from(to) <= ROOM);
@@ -388,6 +398,7 @@ impl Automatic {
 
     fn go(&mut self, to: usize, why: &str) -> String {
         (self.at, self.settles) = (to, SETTLES);
+        self.spent += ONE_MORE;
         (self.roomy, self.unread) = (0, 0);
         self.away();
         why.into()
@@ -546,7 +557,7 @@ mod tests {
                 for seed in 1..=10 {
                     let p = uneven(Played::new(), game, by, every, 3600.0, seed * 7919);
                     // Where both hold it up as much, only trying shows which.
-                    let most = if name == "both" { 36 } else { 13 };
+                    let most = if name == "both" { 19 } else { 13 };
                     assert!(p.sizes.len() <= most, "{name} {by} {every} {seed}: {:?} {:?}", p.sizes, p.said);
                 }
             }
@@ -616,7 +627,7 @@ mod tests {
         assert!(sizes.iter().skip(1).step_by(2).all(|(_, s)| *s < 100) && sizes.iter().step_by(2).all(|(_, s)| *s == 100), "{sizes:?}");
         let tries: Vec<f64> = sizes.iter().skip(1).step_by(2).map(|(at, _)| *at).collect();
         let gaps: Vec<f64> = tries.windows(2).map(|t| t[1] - t[0]).collect();
-        assert!(gaps[0] > 60.0 && gaps[1] > 120.0 && gaps[2] > 240.0 && gaps[3] > 480.0 && gaps[4..].iter().all(|g| (600.0..640.0).contains(g)), "{gaps:?}");
+        assert!(gaps[0] > 60.0 && gaps[1] > 120.0 && gaps[2] > 240.0 && gaps[3] > 480.0 && gaps[4..].iter().all(|g| *g > 600.0), "{gaps:?}");
         // It is small for seconds of all that.
         let small: f64 = sizes[1..].chunks(2).filter(|c| c.len() == 2).map(|c| c[1].0 - c[0].0).sum();
         assert!(small < 0.02 * 7200.0, "{small}");
@@ -747,6 +758,21 @@ mod tests {
         }
         let gaps: Vec<i64> = tries.windows(2).map(|t| t[1] - t[0]).collect();
         assert!(gaps.len() > 5 && gaps.windows(2).all(|g| g[1] + 5 > g[0]) && *gaps.last().unwrap() >= 600, "{gaps:?}");
+    }
+
+    /// Whatever the game does, for an engine that is slow to give back what it drew into.
+    #[test]
+    fn changes_are_ten_seconds_apart_and_only_so_many() {
+        for heavy in [15.5, 18.0, 26.0] {
+            for seconds in [7.0, 15.0, 40.0, 100.0] {
+                let mut p = Played::new();
+                while p.at < 7200.0 {
+                    p.play(Game { processor: 12.0, ..HEAVY }.at_card(heavy), seconds).play(GAME, seconds);
+                }
+                assert!(p.sizes[1..].windows(2).all(|s| s[1].0 - s[0].0 >= 9.9), "{:?}", p.sizes);
+                assert!(p.sizes.iter().all(|(from, _)| p.sizes.iter().filter(|(at, _)| (*from..*from + 3600.0).contains(at)).count() <= 19), "{:?}", p.sizes);
+            }
+        }
     }
 
     #[test]
