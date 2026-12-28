@@ -3,6 +3,8 @@ schema = 1
 [game]
 name = "Portal 2"
 local_players = "split: the Steam store page lists Shared/Split Screen Co-op (app 620, read 2026-12-03); the engine's split screen (CSplitScreen) draws a view for each player"
+# Both eyes' pictures captured in play on 2026-12-28, in 3D and in VR.
+seen_in = ["3d", "vr"]
 engine = "source"
 mod = "portal2"
 steam = 620
