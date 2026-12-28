@@ -50,7 +50,6 @@ using BeginFn = void (*)();
 using DrawFn = void (*)(void* self, int marker);
 using FrustumFn = void (*)(void* camera, float fov, float nearPlane, float farPlane, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t,
                            std::uintptr_t);
-using UpdateFn = void (*)(void* node, float* time);
 using FinishFn = void (*)();
 using SearchFn = void (*)(void* manager, void* camera);
 using HudFn = void (*)(int target);
@@ -561,8 +560,7 @@ void Eyes::PutBack(const Camera& camera) {
         !cameraunlock::memory::SafeWriteBytes(camera.node + L_.world, camera.worldRaw, L_.transformSize) ||
         (inside_ && !cameraunlock::memory::SafeWriteBytes(camera.node + L_.frustum, camera.frustumRaw, sizeof camera.frustumRaw)))
         return Refuse("the game's camera could not be put back");
-    float time[2] = {};
-    update_(reinterpret_cast<void*>(camera.node), time);
+    UpdateNode(update_, camera.node);
 }
 
 void Eyes::TellHeld() {
@@ -614,8 +612,7 @@ double Eyes::AimedAt(const Camera& camera, const Transform& eye, const std::arra
 void Eyes::Place(std::uintptr_t node, const Transform& parent, const Transform& world) {
     if (!view::WriteTransform(node + L_.local, LocalFor(parent, world, o_), L_.storage) || !view::WriteTransform(node + L_.world, world, L_.storage))
         throw std::runtime_error("the camera could not be moved to an eye");
-    float time[2] = {};
-    update_(reinterpret_cast<void*>(node), time);
+    UpdateNode(update_, node);
 }
 
 std::uintptr_t Eyes::DrawHistory(void* effect, std::uintptr_t from, std::uintptr_t to) {
@@ -646,8 +643,7 @@ void Eyes::SetFrustum(void* camera) {
     const bool arms = camera == *armsCamera_;
     if (edges_ && (arms || node == node_)) {
         std::memcpy(reinterpret_cast<void*>(node + L_.frustum), edges_->data(), sizeof *edges_);
-        float time[2] = {};
-        update_(camera, time);
+        UpdateNode(update_, node);
     }
     if (arms) ArmsAside();
 }

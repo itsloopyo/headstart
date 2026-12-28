@@ -8,6 +8,7 @@
 #include <d3d11.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -647,6 +648,22 @@ void TestTheWindowsPictureIsFreeAsItsSizeChanges() {
     renderer.targets[18]->Release(), renderer.targets[20]->Release();
 }
 
+int g_updated = 0;
+
+// As Fallout 4's, which clears and marks what lies past the time.
+void FakeUpdate(void* node, void* time) {
+    auto* const bytes = static_cast<std::uint8_t*>(time);
+    CHECK(node == &g_updated && std::all_of(bytes, bytes + 0x20, [](std::uint8_t b) { return b == 0; }));
+    std::memset(bytes, 0xFF, 0x20);
+    ++g_updated;
+}
+
+void TestAnUpdateHasRoomForWhatTheEngineWrites() {
+    UpdateNode(&FakeUpdate, reinterpret_cast<std::uintptr_t>(&g_updated));
+    UpdateNode(&FakeUpdate, reinterpret_cast<std::uintptr_t>(&g_updated));
+    CHECK(g_updated == 2);
+}
+
 void TestEachEyeHasItsOwnVolumetricLight() {
     ComPtr<ID3D11Texture3D> texture;
     ComPtr<ID3D11UnorderedAccessView> write;
@@ -729,6 +746,7 @@ int main() {
     test::Run("depth buffers after a gap and cube maps are let go of as the size changes", TestDepthBuffersAfterAGapAreLetGoOf);
     test::Run("the window's picture and one that somebody has are left alone as the size changes", TestTheWindowsPictureIsFreeAsItsSizeChanges);
     test::Run("each eye has its own volumetric light", TestEachEyeHasItsOwnVolumetricLight);
+    test::Run("an update has room for what the engine writes", TestAnUpdateHasRoomForWhatTheEngineWrites);
     test::Run("the sky's root moves with the eye", TestTheSkysRootMovesWithTheEye);
     test::Run("the game draws at the headset's size", TestTheGameDrawsAtTheHeadsetsSize);
     return test::Tally();

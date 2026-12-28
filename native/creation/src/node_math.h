@@ -305,4 +305,12 @@ inline void FromShared(const Vec3& eye, const Rot& view, Orientation o, double u
     world.t[2] = eye.z * units;
 }
 
+// Has the engine work a node's world out from its local. What it reads the time from it also writes to: Fallout 4's takes
+// 0x20 bytes and keeps its own flags in them, Skyrim's takes 8.
+using UpdateFn = void (*)(void* node, void* time);
+inline void UpdateNode(UpdateFn update, std::uintptr_t node) {
+    alignas(16) std::array<std::uint8_t, 0x20> time{};
+    update(reinterpret_cast<void*>(node), time.data());
+}
+
 }  // namespace uht::creation

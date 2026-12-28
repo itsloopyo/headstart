@@ -716,7 +716,7 @@ bool FindFirstPersonPass(const Image& img, const Analysis& an, std::uint64_t fru
 // void(main, int) and draws all of the scene but no menu; `view`, its body, is the one function that queues "Clear Lists".
 // The first-person arms have a camera of their own, in the global `armsCamera`, which `view` puts where the three floats
 // at `armsEye` say. `setFrustum` gives a camera its frustum by the field of view each time a view is drawn, and hands it
-// to `update`, void(node, float time[2]), which works its world out from its local. The matrices of every view drawn, last
+// to `update`, void(node, void* time), which works its world out from its local. The matrices of every view drawn, last
 // frame's among them, are in the array (data, u32 room, u32 count at +0x10) `viewsAt` into the static at `viewState`.
 // Fallout 4's `frame`, which queues "CopyMainToMenuBG", calls `begin`, void(), which hands the view its camera and moves
 // what comes before the array in that static on by a frame, and then `draw`, void(bool). Skyrim has no `begin`, and its
