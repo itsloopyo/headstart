@@ -34,6 +34,11 @@ namespace cu = ::cameraunlock::unreal;
 
 inline constexpr const char* kModuleName = "unreal.the_ascent.steering";
 
+// Where the gun of the character at `pawn` would fire from. The game keeps the place and the rotation of the last shot (weapon
+// +0x9e0, +0x9d0), and takes the sideways distance from that place out of GetFireStartPoint's answer, `told`. Between shots
+// that rotation is not the aim's, so after a walk the answer was 4.8 m off. Its height is right.
+inline cu::FVector FiresFrom(const cu::FVector& pawn, const cu::FVector& told) { return {pawn.X, pawn.Y, told.Z}; }
+
 // How far a shot from `start`, whose line ends at `end`, is followed for a mark in the world. A player on the mouse aims at
 // `cursor`, the point under it at the height of the gun, and the game's own ring is there however far the shot goes on.
 inline cu::FVector ShotUpTo(const cu::FVector& start, const cu::FVector& end, const std::optional<cu::FVector>& cursor) {

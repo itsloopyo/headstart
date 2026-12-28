@@ -157,6 +157,8 @@ thread_local bool t_viewAim = false;
 thread_local Vec3f t_viewAimPoint{};
 // What the game itself last answered for where a weapon is aimed.
 thread_local std::optional<Vec3f> t_gameAim;
+// Where the character is while ShotOf asks the gun for its line.
+thread_local std::optional<cu::FVector> t_shotFrom;
 
 using MoveDirectionFn = Vec3f*(__fastcall*)(void* handler, Vec3f* out, const float* input, void* camera);
 using AimYawFn = float(__fastcall*)(void* handler, const float* input, void* pawnLocation, void* camera);
@@ -325,6 +327,7 @@ void* __fastcall AimPointQueryDetour(void* weapon, Vec3f* out, void* assist) {
 Vec3f* __fastcall FireStartPointDetour(void* weapon, Vec3f* out) {
     Vec3f* const result = g_fireStartPoint(weapon, out);
     const auto gun = reinterpret_cast<std::uintptr_t>(weapon);
+    if (result && t_shotFrom) *result = steering::ToFloats(FiresFrom(*t_shotFrom, {result->X, result->Y, result->Z}));
     if (result && WithActiveSeat([&](const Seat& s) { return s.weapon == gun; }, [&](const Seat& s) { *result = s.eye; }))
         FirstAnswer(kFireStart, "steering: the gun fires from the eye (%.0f %.0f %.0f)", result->X, result->Y, result->Z);
     return result;
@@ -760,7 +763,12 @@ std::optional<cu::FVector> g_shotFromAbove;
 
 // Where the shot of `gun` lands, as the game fires it: from the gun at a height of its own, along the way it answers for
 // the cursor or the stick, with what its aim assist picked.
-cu::FVector ShotOf(std::uintptr_t gun, bool gamepad, const Trace& trace) {
+cu::FVector ShotOf(std::uintptr_t pawn, std::uintptr_t gun, bool gamepad, const Trace& trace) {
+    const auto wide = [](const Vec3f& v) { return cu::FVector{v.X, v.Y, v.Z}; };
+    cu::ScriptFunction::Frame at(g_actorLocation);
+    at.Call(pawn);
+    // GetFireEndPoint asks for the start point again, to aim from.
+    t_shotFrom = wide(at.Get<Vec3f>("ReturnValue"));
     cu::ScriptFunction::Frame from(g_fireStart);
     from.Call(gun);
     const Vec3f start = from.Get<Vec3f>("ReturnValue");
@@ -768,8 +776,8 @@ cu::FVector ShotOf(std::uintptr_t gun, bool gamepad, const Trace& trace) {
     cu::ScriptFunction::Frame to(g_fireEnd);
     to.Set("StartPoint", start);
     to.Call(gun);
+    t_shotFrom.reset();
     const Vec3f end = to.Get<Vec3f>("ReturnValue");
-    const auto wide = [](const Vec3f& v) { return cu::FVector{v.X, v.Y, v.Z}; };
     const cu::FVector upTo = ShotUpTo(wide(start), wide(end), !gamepad && t_gameAim ? std::optional(wide(*t_gameAim)) : std::nullopt);
     const cu::FVector lands = trace(wide(start), upTo).value_or(upTo);
 #ifdef UHT_DEV_INPUT
@@ -807,7 +815,7 @@ void Released(const Frame& frame, Seat& seat, const Trace& trace, const std::fun
         const std::uintptr_t gun = plays && frame.pawn ? CarriedGun(frame.pawn) : 0;
         const FromAbove shows = ShowsFromAbove(plays, gun != 0, seat.gamepad, gun && seat.gamepad && pad_crosshair::Shown(frame.controller),
                                                seat.kept.yaw.has_value());
-        g_shotFromAbove = shows.mark ? std::optional(ShotOf(gun, seat.gamepad, trace)) : std::nullopt;
+        g_shotFromAbove = shows.mark ? std::optional(ShotOf(frame.pawn, gun, seat.gamepad, trace)) : std::nullopt;
         if (shows.ringAway) pointer::Update(frame.pawn, true);
         else pointer::Release();
         inside::Update(plays, shows.ringAway, seat.gamepad);
