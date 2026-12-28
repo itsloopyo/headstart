@@ -46,13 +46,15 @@ namespace UniversalHeadTracking.Unity
         // Lens, for URP's.
         private static readonly string[] LensInVolumes = { "LensDistortion", "PaniniProjection", "ChromaticAberration", "Vignette", "DepthOfField", "FilmGrain" };
 
-        // Scion's, which The Forest and Painscreek have. It draws them in one pass with the rest of its work.
+        // Scion's, which The Forest and Painscreek have. The same component does the exposure and the bloom, so it goes on.
         private static readonly string[,] LensOnCamera =
         {
             { "ScionEngine.ScionPostProcess", "vignette" },
             { "ScionEngine.ScionPostProcess", "chromaticAberration" },
+            { "ScionEngine.ScionPostProcess", "depthOfField" },
             { "ScionEngine.ScionPostProcessNoTonemap", "vignette" },
             { "ScionEngine.ScionPostProcessNoTonemap", "chromaticAberration" },
+            { "ScionEngine.ScionPostProcessNoTonemap", "depthOfField" },
         };
 
         private static readonly string[] DirtInVolumes = { "UnityEngine.Rendering.Universal.Bloom", "UnityEngine.Rendering.HighDefinition.Bloom" };
@@ -337,6 +339,9 @@ namespace UniversalHeadTracking.Unity
         private void Hold(Member m, UnityEngine.Object on)
         {
             if (on == null) return;
+            // One that is off draws nothing. Scion's, never yet on, throws when its depth of field is set: Painscreek's
+            // camera has two of them, both off until the player's settings turn one on.
+            if (on is Behaviour part && !part.enabled) return;
             object was = m.Get(on);
             if (!m.Temporal(was)) return;
             m.Set(on, m.Instead);

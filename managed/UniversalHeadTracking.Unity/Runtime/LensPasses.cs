@@ -8,8 +8,10 @@ using System.Reflection;
 namespace UniversalHeadTracking.Unity.Runtime
 {
     /// <summary>
-    /// Dark edges and coloured outlines that are a component of the camera's own and take one picture to another by
-    /// themselves. Both are laid out round the middle of the picture, which in a headset is not where the eye looks.
+    /// What a camera's lens and film do to a picture, as components of the camera's own that take one picture to
+    /// another by themselves. Dark edges and coloured outlines are laid out round the middle of the picture, which in a
+    /// headset is not where the eye looks. The player's own eyes focus, and film grain differs from eye to eye.
+    /// None of those here does the picture's tone mapping or sets anything for the game's other shaders.
     /// </summary>
     internal static class LensPasses
     {
@@ -23,6 +25,11 @@ namespace UniversalHeadTracking.Unity.Runtime
             { "VignetteAndChromaticAberration", "OnRenderImage" },
             // Tacoma draws it with a class of its own made from the first, whose drawing it has renamed.
             { "TacVignetteAndChromaticAberration", "OnRenderImage" },
+            { "UnityStandardAssets.ImageEffects.DepthOfField", "OnRenderImage" },
+            { "UnityStandardAssets.ImageEffects.DepthOfFieldDeprecated", "OnRenderImage" },
+            { "TacDepthOfField", "OnRenderImage" },
+            // Tacoma's TacNoiseAndGrain is not one: the grain comes and goes with its recordings, as part of the story.
+            { "UnityStandardAssets.ImageEffects.NoiseAndGrain", "OnRenderImage" },
         };
 
         /// <summary>The drawing methods of those that the game has.</summary>

@@ -59,9 +59,23 @@ namespace UniversalHeadTracking.Unity.Tests
             private void OnRenderImage(RenderTexture from, RenderTexture to) { }
         }
 
+        [Theory]
+        [InlineData("VignetteAndChromaticAberration")]
+        [InlineData("DepthOfField")]
+        public void Tacoma_draws_them_with_its_own_and_not_with_the_ones_they_are_made_from(string effect) =>
+            Assert.Equal(new[] { "Tacomas" }, Found(new Dictionary<string, Type> { { "UnityStandardAssets.ImageEffects." + effect, typeof(Renamed) }, { "Tac" + effect, typeof(Tacomas) } }));
+
         [Fact]
-        public void Tacoma_draws_it_with_its_own_and_not_with_the_one_it_is_made_from() =>
-            Assert.Equal(new[] { "Tacomas" }, Found(new Dictionary<string, Type> { { "UnityStandardAssets.ImageEffects.VignetteAndChromaticAberration", typeof(Renamed) }, { "TacVignetteAndChromaticAberration", typeof(Tacomas) } }));
+        public void The_grain_of_Tacomas_recordings_stays() =>
+            Assert.Empty(Found(new Dictionary<string, Type> { { "UnityStandardAssets.ImageEffects.NoiseAndGrain", typeof(Renamed) }, { "TacNoiseAndGrain", typeof(Tacomas) } }));
+
+        // Valheim, Pathologic 2 and Firewatch have the first, Green Hell the second, Firewatch the third.
+        [Theory]
+        [InlineData("DepthOfField")]
+        [InlineData("DepthOfFieldDeprecated")]
+        [InlineData("NoiseAndGrain")]
+        public void Focus_and_film_grain_are_found_by_their_class(string effect) =>
+            Assert.Equal(new[] { "Standard" }, Found(new Dictionary<string, Type> { { "UnityStandardAssets.ImageEffects." + effect, typeof(Standard) } }));
 
         // Patching the drawing that all of a game's effects share would take every one of them away.
         [Fact]

@@ -98,6 +98,12 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Contains("value is float strength ? strength > 0f :", Source("Seams/TemporalEffects.cs"));
         }
 
+        // Painscreek has two of Scion's on its camera, both off at first, and setting the depth of field of one that was
+        // never on throws. That ended VR for the run.
+        [Fact]
+        public void An_effect_that_is_off_is_left_alone() =>
+            Assert.Matches(@"if \(on is Behaviour part && !part\.enabled\) return;\s*object was = m\.Get\(on\);", Method("Seams/TemporalEffects.cs", "private void Hold(Member m, UnityEngine.Object on)"));
+
         [Fact]
         public void Dark_edges_and_coloured_outlines_are_off_in_a_headset_only()
         {
@@ -112,6 +118,7 @@ namespace UniversalHeadTracking.Unity.Tests
             {
                 Assert.Contains("{ \"ScionEngine." + scion + "\", \"vignette\" },", Source("Seams/TemporalEffects.cs"));
                 Assert.Contains("{ \"ScionEngine." + scion + "\", \"chromaticAberration\" },", Source("Seams/TemporalEffects.cs"));
+                Assert.Contains("{ \"ScionEngine." + scion + "\", \"depthOfField\" },", Source("Seams/TemporalEffects.cs"));
             }
         }
 
