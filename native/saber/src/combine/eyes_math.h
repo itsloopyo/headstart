@@ -63,7 +63,8 @@ inline Standing StandIn(const basis::Basis& clean, const vr::View& view) {
 // eyes are. One lens from the middle of the head that sees what both do, and a little more, as the head has moved on by the
 // time they are drawn.
 inline Wide LensOfBoth(const vr::View& view) {
-    constexpr float kMore = 0.1f, kMost = 1.4f;
+    // How far a quick head turns in a frame, about both axes at once: 4.5 and 3.5 degrees, some 300 a second at 72 frames.
+    constexpr float kYaw = 0.0785f, kPitch = 0.0611f, kMost = 1.4f;
     float across = 0, up = 0;
     for (const vr::Eye& eye : view.eyes) {
         const vr::Fov fov = LensOf(eye.fov).fov;
@@ -71,11 +72,15 @@ inline Wide LensOfBoth(const vr::View& view) {
         for (const float x : {-1.0f, 1.0f})
             for (const float y : {-1.0f, 1.0f}) {
                 const vr::Vec corner = vr::Turned({q[0], q[1], q[2], q[3]}, {x * std::tan(fov.right), y * std::tan(fov.up), -1});
-                const float ahead = std::max(-corner[2], 0.01f);
-                across = std::max(across, std::atan(std::fabs(corner[0]) / ahead)), up = std::max(up, std::atan(std::fabs(corner[1]) / ahead));
+                for (const float yaw : {-kYaw, 0.0f, kYaw})
+                    for (const float pitch : {-kPitch, 0.0f, kPitch}) {
+                        const vr::Vec at = vr::Turned({0, std::sin(yaw / 2), 0, std::cos(yaw / 2)}, vr::Turned({std::sin(pitch / 2), 0, 0, std::cos(pitch / 2)}, corner));
+                        const float ahead = std::max(-at[2], 0.01f);
+                        across = std::max(across, std::atan(std::fabs(at[0]) / ahead)), up = std::max(up, std::atan(std::fabs(at[1]) / ahead));
+                    }
             }
     }
-    across = std::min(across + kMore, kMost), up = std::min(up + kMore, kMost);
+    across = std::min(across, kMost), up = std::min(up, kMost);
     return {2 * up, std::tan(across) / std::tan(up)};
 }
 

@@ -22,7 +22,8 @@ struct SizeCode {
 // What the picture gets that belongs to a camera's lens, or comes from the frame before.
 struct EffectsCode {
     unsigned quality = 0;  // a global that points at the game's quality settings, which it reads as it draws
-    unsigned motionBlur = 0, post = 0;  // in them, four bytes each. Lens flares and dirt are drawn from `post` 2 on
+    unsigned motionBlur = 0, post = 0;  // in them, four bytes each. `post` 1 has the light of the sky on a lens with spots on it,
+                                        // and 2 flares as well
     unsigned depthOfField = 0, filmGrain = 0;  // the same, one byte each
     unsigned vignette = 0;  // a member of the renderer, a float: how strong it is
 };

@@ -261,9 +261,7 @@ public:
         if (!inside) return;
         Put(quality + e.depthOfField, 0, 1);
         Put(quality + e.filmGrain, 0, 1);
-        int post = 0;
-        std::memcpy(&post, quality + e.post, sizeof post);
-        Put(quality + e.post, std::min(post, 1), 4);
+        Put(quality + e.post, 0, 4);
         Put(static_cast<std::uint8_t*>(renderer) + e.vignette, 0, 4);
     }
     ~Without() {

@@ -71,8 +71,8 @@ void Both() {
     vr::View v = View();
     for (vr::Eye& eye : v.eyes) eye.fov = {-0.9f, 0.7f, 0.6f, -0.8f};
     auto wide = combine::eyes::LensOfBoth(v);
-    CheckClose(wide.vertical, 2 * 0.9f, "the lens for both reaches a tenth of a radian further than an eye's up and down");
-    CheckClose(wide.aspect, std::tan(1.0f) / std::tan(0.9f), "and as much further to the sides");
+    Check(wide.vertical > 2 * 0.86f && wide.vertical < 2 * 1.1f, "the lens for both reaches further than an eye's up and down");
+    Check(std::atan(std::tan(wide.vertical / 2) * wide.aspect) > 0.97f, "and to the sides");
     // Turned out by 0.2 to each side, as the displays of some headsets are.
     v.eyes[0].fromHead.turn[1] = std::sin(0.1f), v.eyes[0].fromHead.turn[3] = std::cos(0.1f);
     v.eyes[1].fromHead.turn[1] = -std::sin(0.1f), v.eyes[1].fromHead.turn[3] = std::cos(0.1f);
@@ -81,6 +81,42 @@ void Both() {
     for (vr::Eye& eye : v.eyes) eye.fov = {-1.5f, 1.5f, 1.5f, -1.5f};
     wide = combine::eyes::LensOfBoth(v);
     Check(wide.vertical > 0 && wide.vertical <= 2.8001f && wide.aspect > 0, "it is never one that sees behind itself");
+}
+
+// What the game got ready for where the head was a frame ago holds all that both eyes see now, wherever the head is turned.
+void Covers() {
+    constexpr float kDeg = 0.0174533f;
+    const auto look = [](float yaw, float pitch) {
+        vr::View v = View();
+        for (vr::Eye& eye : v.eyes) eye.fov = {-0.94f, 0.79f, 0.75f, -0.96f};
+        const float y = -yaw * kDeg / 2, p = pitch * kDeg / 2;
+        const float turn[4] = {std::cos(y) * std::sin(p), std::sin(y) * std::cos(p), -std::sin(y) * std::sin(p), std::cos(y) * std::cos(p)};
+        for (int k = 0; k < 4; ++k) v.head.turn[k] = turn[k];
+        return v;
+    };
+    for (const auto& [yaw, pitch] : {std::pair{0.0f, 0.0f}, {60.0f, 0.0f}, {-60.0f, 0.0f}, {60.0f, 45.0f}, {-60.0f, -45.0f}, {0.0f, 45.0f}, {0.0f, -45.0f}}) {
+        const vr::View before = look(yaw, pitch), now = look(yaw + 4, pitch + 3);
+        const auto wide = combine::eyes::LensOfBoth(before);
+        const auto head = combine::eyes::StandIn(Camera(0.3f), before).head;
+        const auto eyes = combine::eyes::StandIn(Camera(0.3f), now).eyes;
+        const float up = std::tan(wide.vertical / 2), across = up * wide.aspect;
+        bool all = true;
+        for (int i = 0; i < 2; ++i) {
+            const auto lens = combine::eyes::LensOf(now.eyes[i].fov).fov;
+            for (const float x : {-1.0f, 1.0f})
+                for (const float y : {-1.0f, 1.0f}) {
+                    float at[3]{};  // a corner of the eye's picture, 10 metres off, from the head
+                    for (int k = 0; k < 3; ++k) {
+                        const auto& e = eyes[i];
+                        const float d = e.eye[k] - head.eye[k] + 10 * (e.forward[k] + x * std::tan(lens.right) * e.right[k] + y * std::tan(lens.up) * e.up[k]);
+                        at[0] += d * head.right[k], at[1] += d * head.up[k], at[2] += d * head.forward[k];
+                    }
+                    all &= at[2] > 0 && std::fabs(at[0] / at[2]) < across && std::fabs(at[1] / at[2]) < up;
+                }
+        }
+        Check(all, "the lens holds both eyes at any turn of the head");
+        if (!all) std::printf("  yaw %.0f pitch %.0f\n", yaw, pitch);
+    }
 }
 
 // Where a camera with that projection has `point`, from -1 to 1 across and up.
@@ -125,6 +161,7 @@ int main() {
     saber_test::Run("turned", Turned);
     saber_test::Run("lens", Lens);
     saber_test::Run("lens of both", Both);
+    saber_test::Run("covers", Covers);
     saber_test::Run("panel", Panel);
     saber_test::Run("away", Away);
     return saber_test::Summary("eyes_math");

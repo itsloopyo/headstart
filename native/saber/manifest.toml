@@ -12,6 +12,7 @@ exe = ["MudRunner.exe"]
 label = "Saber (combine, Direct3D 11)"
 about = "the main camera's look-at and perspective setters, menus from the open dialogs"
 exe = ["SnowRunner.exe"]
+stereo = true
 
 [[game]]
 label = "Saber (gs)"
