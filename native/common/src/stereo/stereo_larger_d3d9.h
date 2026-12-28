@@ -31,8 +31,8 @@ public:
     // The game's own are bound again. What has been drawn is first put into the back buffer where `keep`.
     void End(bool keep);
     bool In() const { return in_; }
-    // Whatever size could not be had elsewhere for a scene this large.
-    void Refuse(const std::string& why);
+    // It could not be had elsewhere for a scene of this size. The game's own are bound again.
+    void CannotBe(const std::string& why);
 
     // The scene so far, with one sample for each pixel.
     IDirect3DSurface9* Picture();
@@ -46,6 +46,10 @@ private:
     struct Hooks;
     bool Make(IDirect3DDevice9* device, const D3DSURFACE_DESC& screen, UINT width, UINT height, IDirect3DSurface9* depth);
     HRESULT BindOurs();
+    void Refuse(const std::string& why);
+    void Free();
+    HRESULT Resolve();
+    HRESULT CopyIn(IDirect3DSurface9* from, const RECT* part, const RECT* there);
     // Mid-scene: the game does what cannot be followed.
     void GiveUp(const std::string& why);
     void ToScreen();

@@ -1619,6 +1619,8 @@ void TestLargerScene(D3DMULTISAMPLE_TYPE samples) {
         CHECK(SUCCEEDED(d->StretchRect(screen.Get(), &part, copy.Get(), nullptr, D3DTEXF_LINEAR)));
         const Image copied = g.gpu.Read(copy.Get());
         CHECK(Same(copied.At(2, 2), kNear) && Same(copied.At(13, 5), kNear));
+        const RECT where{64, 4, 72, 12};
+        CHECK(SUCCEEDED(d->ColorFill(copy.Get(), nullptr, 0xFFFFFF00)) && SUCCEEDED(d->StretchRect(copy.Get(), nullptr, screen.Get(), &where, D3DTEXF_LINEAR)));
         const auto other = g.gpu.Target(kW, kH, D3DFMT_A8R8G8B8, samples);
         d->SetRenderTarget(0, other.Get());
         CHECK(g.Bound() == other && g.Depth() == depth);
@@ -1637,7 +1639,11 @@ void TestLargerScene(D3DMULTISAMPLE_TYPE samples) {
 
         g.Scene(0xFF00FFFF);
         g.View(4, 4, 40, 30);
+        const RECT cut{2, 4, 6, 8};
+        d->SetScissorRect(&cut);
         g.turns.RightDone(d);
+        d->GetScissorRect(&said);
+        CHECK(said.left == 2 && said.top == 4 && said.right == 6 && said.bottom == 8);
         d->GetViewport(&v);
         CHECK(v.X == 4 && v.Width == 40 && v.Height == 30 && g.Depth() == depth);
         // The HUD, whose depth test meets nothing of the scene's.
@@ -1654,6 +1660,7 @@ void TestLargerScene(D3DMULTISAMPLE_TYPE samples) {
         CHECK(Same(eyes.At(32, 13), kFar) && Same(eyes.At(48, 22), kFar) && Same(eyes.At(52, 13), kLeftScene));
         CHECK(Same(eyes.At(52, 32), {0, 0, 255, 255}) && Same(eyes.At(98, 58), {0, 0, 255, 255}) && Same(eyes.At(48, 32), kLeftScene) && Same(eyes.At(52, 28), kLeftScene));
         CHECK(Same(eyes.At(8, 58), kNear) && Same(eyes.At(11, 58), kLeftScene) && Same(eyes.At(8, 28), kLeftScene));
+        CHECK(Same(eyes.At(82, 8), {255, 255, 0, 255}) && Same(eyes.At(88, 16), {255, 255, 0, 255}) && Same(eyes.At(78, 8), kLeftScene) && Same(eyes.At(82, 20), kLeftScene));
         CHECK(Same(hud.At(20, 12), kFar) && hud.At(40, 12).a == 0);
         // What a HUD that blurs what is behind it reads, and then the window.
         CHECK(Same(g.Read(screen.Get()).At(40, 30), kRightScene));
@@ -1682,7 +1689,16 @@ void TestLargerSceneGoes() {
     CHECK(width(g.Frame()) == 200);
     // A frame the game gives up on, and the one after.
     g.turns.LeftBegins(d, 100, 60);
-    CHECK(!g.turns.Presenting(d) && g.Bound() == g.Screen());
+    g.Scene(0xFF00FF00);
+    CHECK(!g.turns.Presenting(d) && g.Bound() == g.Screen() && Same(g.Read(g.Screen().Get()).At(40, 20), kNear));
+    // One that begins with another picture bound.
+    {
+        const auto other = g.gpu.Target(kW, kH);
+        d->SetRenderTarget(0, other.Get());
+        g.turns.LeftBegins(d, 100, 60);
+        CHECK(g.Bound() == other);
+        d->SetRenderTarget(0, g.Screen().Get());
+    }
     CHECK(width(g.Frame()) == 200);
     // The device is lost, is reset to another size, and the scene is larger again after.
     {
@@ -1736,7 +1752,12 @@ void TestLargerSceneGoes() {
         g.turns.ScreenSized();
         CHECK(width(g.Frame()) == 200);
     }
-    // A scene that no picture can be made for.
+    // A scene that can be drawn, with no room for both eyes side by side.
+    g.turns.LeftBegins(d, 9000, 16);
+    CHECK(g.Bound() == g.Screen() && g.Depth() == depth);
+    CHECK(width(g.Frame()) == 2 * kW);
+    g.turns.ScreenSized();
+    // One that no picture can be made for.
     g.turns.LeftBegins(d, 60000, 60000);
     CHECK(g.Bound() == g.Screen());
     CHECK(width(g.Frame()) == 2 * kW);

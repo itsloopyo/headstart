@@ -115,16 +115,9 @@ struct LargerD3D9::Hooks {
         RECT source{}, target{};
         if (out && part) source = l->Ours(*part), part = &source;
         if (in && there) target = l->Ours(*there), there = &target;
-        if (out) {
-            from = l->color_.Get();
-            // Direct3D 9 resolves a multisampled picture into one of its own size only.
-            if (l->whole_) {
-                if (const HRESULT resolved = g_stretch(device, from, nullptr, l->whole_.Get(), nullptr, D3DTEXF_NONE); FAILED(resolved)) return resolved;
-                from = l->whole_.Get();
-            }
-        }
-        if (in) to = l->color_.Get();
-        return g_stretch(device, from, part, to, there, D3DTEXF_LINEAR);
+        if (in) return l->CopyIn(from, part, there);
+        if (const HRESULT resolved = l->Resolve(); FAILED(resolved)) return resolved;
+        return g_stretch(device, l->whole_ ? l->whole_.Get() : l->color_.Get(), part, to, there, D3DTEXF_LINEAR);
     }
 };
 
@@ -137,6 +130,25 @@ LargerD3D9::~LargerD3D9() {
     Unhook();
     for (void* const h : hooks_) MH_RemoveHook(h);
     g_larger = nullptr;
+}
+
+void LargerD3D9::Free() { color_.Reset(), depth_.Reset(), whole_.Reset(), window_.Reset(); }
+
+void LargerD3D9::CannotBe(const std::string& why) {
+    End(false);
+    Free();
+    Refuse(why);
+}
+
+// Direct3D 9 resolves a multisampled picture into one of its own size only.
+HRESULT LargerD3D9::Resolve() { return whole_ ? g_stretch(device_, color_.Get(), nullptr, whole_.Get(), nullptr, D3DTEXF_NONE) : D3D_OK; }
+
+// And it does not stretch into a multisampled one.
+HRESULT LargerD3D9::CopyIn(IDirect3DSurface9* from, const RECT* part, const RECT* there) {
+    if (!whole_) return g_stretch(device_, from, part, color_.Get(), there, D3DTEXF_LINEAR);
+    if (const HRESULT resolved = Resolve(); FAILED(resolved)) return resolved;
+    if (const HRESULT copied = g_stretch(device_, from, part, whole_.Get(), there, D3DTEXF_LINEAR); FAILED(copied)) return copied;
+    return g_stretch(device_, whole_.Get(), nullptr, color_.Get(), nullptr, D3DTEXF_NONE);
 }
 
 void LargerD3D9::Refuse(const std::string& why) {
@@ -153,7 +165,7 @@ bool LargerD3D9::Make(IDirect3DDevice9* device, const D3DSURFACE_DESC& screen, U
                       screen.Format == screenDesc_.Format && screen.MultiSampleType == screenDesc_.MultiSampleType &&
                       screen.MultiSampleQuality == screenDesc_.MultiSampleQuality && d.Format == depthFormat_;
     if (same) return true;
-    color_.Reset(), depth_.Reset(), whole_.Reset(), window_.Reset();
+    Free();
     if (IsTexture(depth)) {
         Refuse("the game's depth buffer is a texture");
         return false;
@@ -197,7 +209,7 @@ bool LargerD3D9::Begin(IDirect3DDevice9* device, IDirect3DSurface9* screen, UINT
         g_setTarget = setTarget;
         Hook();
     } catch (const std::exception& e) {
-        color_.Reset(), depth_.Reset(), whole_.Reset(), window_.Reset();
+        Free();
         if (!d3d9::Lost(device)) Refuse(e.what());
         return false;
     }
@@ -242,9 +254,8 @@ HRESULT LargerD3D9::SetTarget(DWORD index, IDirect3DSurface9* target) {
 }
 
 IDirect3DSurface9* LargerD3D9::Picture() {
-    if (!whole_) return color_.Get();
-    Check(g_stretch(device_, color_.Get(), nullptr, whole_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (a larger scene, resolved)");
-    return whole_.Get();
+    Check(Resolve(), "StretchRect (a larger scene, resolved)");
+    return whole_ ? whole_.Get() : color_.Get();
 }
 
 void LargerD3D9::ToScreen() {
@@ -285,6 +296,7 @@ void LargerD3D9::GiveUp(const std::string& why) {
     } catch (const std::exception& e) {
         if (!d3d9::Lost(device_)) Refuse(e.what());
     }
+    Free();
 }
 
 RECT LargerD3D9::Ours(const RECT& r) const {
@@ -294,7 +306,8 @@ RECT LargerD3D9::Ours(const RECT& r) const {
 
 D3DVIEWPORT9 LargerD3D9::Ours(const D3DVIEWPORT9& v) const {
     const RECT r = Ours(RECT{static_cast<LONG>(v.X), static_cast<LONG>(v.Y), static_cast<LONG>(v.X + v.Width), static_cast<LONG>(v.Y + v.Height)});
-    return {static_cast<DWORD>(r.left), static_cast<DWORD>(r.top), static_cast<DWORD>(r.right - r.left), static_cast<DWORD>(r.bottom - r.top), v.MinZ, v.MaxZ};
+    const auto across = static_cast<DWORD>(r.right - r.left), down = static_cast<DWORD>(r.bottom - r.top);
+    return {static_cast<DWORD>(r.left), static_cast<DWORD>(r.top), std::max<DWORD>(across, 1), std::max<DWORD>(down, 1), v.MinZ, v.MaxZ};
 }
 
 HRESULT LargerD3D9::PutViewport(const D3DVIEWPORT9& theirs) {
@@ -314,7 +327,7 @@ HRESULT LargerD3D9::PutScissor(const RECT& theirs) {
 void LargerD3D9::LetGo() {
     End(false);
     Unhook();
-    color_.Reset(), depth_.Reset(), whole_.Reset(), window_.Reset();
+    Free();
     refused_ = false;
     unbound_ = 0;
     device_ = nullptr;

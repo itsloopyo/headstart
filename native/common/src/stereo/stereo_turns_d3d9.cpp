@@ -114,8 +114,8 @@ void TurnsD3D9::LeftBegins(IDirect3DDevice9* device, UINT width, UINT height) {
         MakeEyes(width, height);
         begun_ = true;
     } catch (const std::exception& e) {
-        larger_.End(false);
-        if (!d3d9::Lost(device)) larger_.Refuse(e.what());
+        if (d3d9::Lost(device)) larger_.End(false);
+        else larger_.CannotBe(e.what());
     }
 }
 
@@ -188,6 +188,8 @@ std::optional<TurnsD3D9::Pictures> TurnsD3D9::Presenting(IDirect3DDevice9* devic
     const bool whole = std::exchange(taken_, 0) == 2 && device == device_;
     hudOn_ = false;
     if (device != device_) return std::nullopt;
+    // A frame that the game has left half way is shown as far as it came.
+    if (larger_.In() && !d3d9::Lost(device)) larger_.End(true);
     Lift();
     if (!whole || d3d9::Lost(device)) return std::nullopt;
     if (hud_) Check(device->StretchRect(layer_.Get(), nullptr, hud_.Get(), nullptr, D3DTEXF_NONE), "StretchRect (the HUD, resolved)");
