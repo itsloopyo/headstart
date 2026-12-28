@@ -301,7 +301,7 @@ void TestEachEyeIsBroughtToTheBackBuffer() {
     CHECK(g_drawn.size() == 1 && g_finishes == 1);
 }
 
-void TestTheEnginesThreadsAreToldWhenBothEyesAreDrawn() {
+void TestTheEnginesThreadsAreToldByTheSecondEye() {
     Game game("Enabled=false\n");
     game.eyes->Look();
     game.Frame();
@@ -310,8 +310,9 @@ void TestTheEnginesThreadsAreToldWhenBothEyesAreDrawn() {
     game.eyes->Look();
     for (int i = 0; i < 4; ++i) game.Frame();
     CHECK(g_drawn.size() == 2 && g_drawn[1].camera > 0.1f);
-    // Everything, in its order, once the camera is the game's own again.
-    CHECK((g_told == std::vector<Told>{{5, 2, 0}, {7, 2, 0}, {kSafe, 2, 0}, {5, 2, 0}, {7, 2, 0}, {kSafe, 2, 0}}));
+    // Nothing while the left eye is drawn, and each once as the right eye is.
+    const float right = g_drawn.size() == 2 ? g_drawn[1].camera : 0;
+    CHECK((g_told == std::vector<Told>{{5, 1, right}, {7, 2, right}, {kSafe, 2, right}}));
     // Another thread's are not the drawing's, and the drawing's own are only held while it draws.
     g_told.clear();
     CHECK(g_signal(9) == 1 && g_safe(true) == 2 && g_told.size() == 2);
@@ -360,7 +361,7 @@ int main() {
     cameraunlock::hooks::InitializeHooksOrThrow();
     test::Run("nothing of the game is hooked until 3D is wanted", TestNothingIsHookedUntilItIsWanted);
     test::Run("both eyes are drawn and everything is put back", TestBothEyesAreDrawnAndEverythingIsPutBack);
-    test::Run("the engine's threads are told when both eyes are drawn", TestTheEnginesThreadsAreToldWhenBothEyesAreDrawn);
+    test::Run("the engine's threads are told by the second eye", TestTheEnginesThreadsAreToldByTheSecondEye);
     test::Run("each eye is brought to the back buffer", TestEachEyeIsBroughtToTheBackBuffer);
     test::Run("another size lets go of the last one's pictures", TestAnotherSizeLetsGoOfTheLastOnesPictures);
     g_screen.Reset(), g_target.Reset();

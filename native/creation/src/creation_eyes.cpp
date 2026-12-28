@@ -99,7 +99,7 @@ public:
     std::uintptr_t DrawHistory(void* effect, std::uintptr_t from, std::uintptr_t to);
     // Whether the picture that the engine is about to bring to the back buffer is there already, for each eye.
     bool Finished() { return std::exchange(finished_, false); }
-    // Whether what the drawing tells the engine's other threads is kept until both eyes are drawn.
+    // Whether what the drawing tells the engine's other threads is kept from them, as it is the first eye's.
     bool Holds(bool isSafe, std::uint32_t with) {
         if (GetCurrentThreadId() != holder_) return false;
         held_.push_back({isSafe, with});
@@ -149,10 +149,10 @@ private:
     // Around the drawing of both eyes, whether or not something is refused half way. The engine lets its other threads change
     // the world as soon as it is done with drawing it, by events that it sets on its way through: after the first eye, things
     // would be taken from one node and hung under another while the second eye is culled, and one that is met twice ends in a
-    // list of passes that has no end. So they are told when both eyes are drawn and the camera is the game's again.
+    // list of passes that has no end. So what the first eye tells them is kept, and the second eye tells them as it goes on.
     class Borrowed {
     public:
-        Borrowed(Eyes& eyes, const Camera& camera) : eyes_(eyes), camera_(camera) { eyes_.holder_ = GetCurrentThreadId(); }
+        Borrowed(Eyes& eyes, const Camera& camera) : eyes_(eyes), camera_(camera) {}
         ~Borrowed() {
             eyes_.PutBack(camera_);
             eyes_.TellHeld();
@@ -199,7 +199,7 @@ private:
     headset::Headset headset_;
     stereo::SplitD3D11 split_;
     std::atomic<bool> refused_{false}, in_{false};
-    std::atomic<DWORD> holder_{0};  // the thread that is drawing both eyes
+    std::atomic<DWORD> holder_{0};  // the thread that is drawing the first eye
     std::atomic<bool> gone_{false};  // the headset, in frames that draw no world, where nothing else finds it out
     std::mutex hold_;  // over a frame drawn twice, and over the hooks going out
     bool made_ = false, composes_ = false;
@@ -508,8 +508,12 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
         }
     }
     reached_ = true;
+    if (eye == 0) holder_ = GetCurrentThreadId();
     drawOriginal(self, marker);
     if (finishOriginal) finishOriginal();
+    holder_ = 0;
+    // The second has told them all of it by now.
+    if (eye == 1) held_.clear();
     if (lightGrids_) lightGrids_->After();
     if (own) histories_->After(nullptr, eye);
     KeepViews(eye);
