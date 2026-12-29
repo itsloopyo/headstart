@@ -39,6 +39,16 @@ struct EyesCode {
     unsigned toScreen = 0;
     // The seconds that everything drawn moves on by in a frame, a float.
     unsigned timeStep = 0;
+    // BeginNext(renderer, wait, aside): has the graphics card work out which instances the next frame shows, once a frame. A view
+    // asks for it at several places, and it is done at the first where the game has the next frame ready. It is not done in a
+    // view without the player's flag, nor while both bytes of nextHeld are set, nor again once the byte at nextBegun in the
+    // renderer is. Told to wait, it first calls AwaitNext(nextWaiter, nextReady, false).
+    unsigned beginNext = 0, nextBegun = 0, awaitNext = 0, nextWaiter = 0, nextReady = 0;
+    std::array<unsigned, 2> nextHeld{};
+    // Where CopiesAside(), the graphics card copies what moves for the next frame on a queue of its own, once the commands have
+    // been told that what is drawn from it is done: Tell(commands, {doneName, its length or -1}, doneMode), of which `tell` is
+    // the place in their virtual table and the mode how they are handed over. A view tells them so with the player's flag alone.
+    unsigned copiesAside = 0, doneName = 0, tell = 0, doneMode = 0;
     // Moves the bounced light on by a frame.
     unsigned stepLight = 0;
     // Whether what is simulated on the graphics card moves on, a bool.

@@ -7,6 +7,7 @@
 #include "gs/frame_tag.h"
 #include "gs/jitter.h"
 #include "gs/light_results.h"
+#include "gs/next_frame.h"
 #include "gs/sun.h"
 
 #include "test_support.h"
@@ -108,6 +109,24 @@ int main() {
         Check(SlotFor(tag, 4, 1) == 1 && SlotFor(Tag{}, 0, 1) == 1, "and so has each where there is no right eye");
         tag.right = 0;
         Check(SlotFor(tag, 3, 0) == 0 && SlotFor(tag, 3, 1) == 1, "or where it was not made");
+    });
+    saber_test::Run("the next frame", [] {
+        std::uint64_t right = 0x1000, seen = 0;
+        int begun = 0, awaited = 0;
+        const auto ask = [&](int eye, bool wait) { AskForNext(eye, right, wait, [&] { ++begun, seen = right; }, [&] { ++awaited; }); };
+        ask(0, false), Check(!begun && !awaited, "it is not begun in the left eye's view");
+        ask(0, true), Check(!begun && awaited == 1, "which waits for the game where the engine would");
+        ask(1, false), Check(!begun, "nor in the right eye's while there is more of it to draw");
+        ask(1, true), Check(begun == 1 && awaited == 1 && seen == (0x1000 | kPlayers), "but at the end of it, which has the player's flag for that long");
+        Check(right == 0x1000, "and no longer");
+        ask(-1, true), Check(begun == 2 && awaited == 1 && seen == 0x1000, "and in any other view as the engine does it");
+    });
+    saber_test::Run("the copy for the next frame", [] {
+        int told = 0;
+        const auto drawn = [&](int eye, bool aside) { LetTheCopyGo(eye, aside, [&] { ++told; }); };
+        drawn(0, true), Check(!told, "it is not let go again after the left eye");
+        drawn(1, true), Check(told == 1, "but once the right eye is drawn too");
+        drawn(1, false), Check(told == 1, "and not where there is none");
     });
     saber_test::Run("quiet", [] {
         Tag tag;

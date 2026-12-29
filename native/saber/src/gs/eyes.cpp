@@ -33,6 +33,7 @@
 #include "hook.h"
 #include "jitter.h"
 #include "light_results.h"
+#include "next_frame.h"
 #include "skip.h"
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_presenter.h"
@@ -48,7 +49,6 @@ constexpr DWORD kLookMs = 250;
 constexpr int kLeft = 0, kRight = 1;
 // What sits on the screen in 3D is this far off, in metres.
 constexpr double kScreenAway = 5;
-constexpr std::uint64_t kPlayers = 1u << 4;
 constexpr int kPlayersSlot = 0;
 constexpr unsigned kListed = 8;  // the first view, in the game's list
 constexpr int kMostViews = 64;
@@ -68,6 +68,9 @@ using GivePictureFn = void(__fastcall*)(std::uint8_t* pictures, void* picture);
 using ToScreenFn = void(__fastcall*)(std::uint8_t* picture, void* view, bool);
 using StepLightFn = void(__fastcall*)(void* light, void* context, void* view, float seconds);
 using SimulatesFn = bool(__fastcall*)();
+using BeginNextFn = void(__fastcall*)(std::uint8_t* renderer, bool wait, bool aside);
+using CopiesAsideFn = bool(__fastcall*)();
+using AwaitNextFn = void(__fastcall*)(void* waiter, void* ready, bool);
 using MeasureShadowsFn = void(__fastcall*)(std::uint8_t* shadows, void* view, void* depth);
 using ReadyLightsFn = void(__fastcall*)(std::uint8_t* shadows, int view, bool again, std::uint8_t player);
 using SmoothingFn = int(__fastcall*)(const void* settings);
@@ -78,6 +81,7 @@ struct Name {
     const char* text;
     unsigned length;
 };
+using TellFn = void(__fastcall*)(void* commands, const Name* name, unsigned mode);
 using CreateNamedFn = void*(__fastcall*)(void* all, const Name* name, std::uint64_t flags, bool, std::uint64_t);
 using SequenceFn = float(__fastcall*)(unsigned frame, int down);
 using OnScreenFn = bool(__fastcall*)(void* camera, const float* place, float* point);
@@ -107,6 +111,7 @@ public:
                  std::uint16_t f, std::uint16_t g, std::uint8_t h, std::uint32_t i);
     void DrawScene(std::uint8_t* renderer, unsigned options);
     void DrawView(std::uint8_t* renderer, std::uint64_t options, int index);
+    void InstancesDone(int eye) const;
     void ToScreen(std::uint8_t* picture, void* view, bool last);
     bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
     void Refuse(const std::string& why);
@@ -120,6 +125,7 @@ public:
     // The camera that the HUD is to place its marks by and find what is under them: `camera`, or in VR one in `own` that sees
     // the HUD's panel as the player does.
     void* ForHud(void* camera, std::vector<std::uint8_t>& own);
+    void BeginNext(std::uint8_t* renderer, bool wait, bool aside) const;
     void Follow(std::uint8_t* sight);
     // Whether this thread draws the right eye.
     bool DrawingEye() const { return drawing_ >= 0 && GetCurrentThreadId() == drawingOn_; }
@@ -132,6 +138,7 @@ public:
     ToScreenFn toScreen = nullptr;
     StepLightFn stepLight = nullptr;
     SimulatesFn simulates = nullptr;
+    BeginNextFn beginNext = nullptr;
     MeasureShadowsFn measureShadows = nullptr;
     ReadyLightsFn readyLights = nullptr;
     SmoothingFn smoothing = nullptr;
@@ -148,7 +155,7 @@ private:
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
     std::vector<unsigned> Hooked() const {
-        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.readyLights, code_.smoothing, code_.hudIsEarly, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
+        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.beginNext, code_.measureShadows, code_.readyLights, code_.smoothing, code_.hudIsEarly, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
         if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1], sight_.follow});
         return all;
     }
@@ -242,6 +249,7 @@ void __fastcall ToScreenDetour(std::uint8_t* picture, void* view, bool last) { g
 void __fastcall StepLightDetour(void* light, void* context, void* view, float seconds) {
     if (!g->DrawingRight()) g->stepLight(light, context, view, seconds);
 }
+void __fastcall BeginNextDetour(std::uint8_t* renderer, bool wait, bool aside) { g->BeginNext(renderer, wait, aside); }
 bool __fastcall SimulatesDetour() { return !g->DrawingRight() && g->simulates(); }
 void __fastcall MeasureShadowsDetour(std::uint8_t* shadows, void* view, void* depth) { g->MeasureShadows(shadows, view, depth); }
 void __fastcall ReadyLightsDetour(std::uint8_t* shadows, int view, bool again, std::uint8_t player) { g->ReadyLights(shadows, view, again, player); }
@@ -291,6 +299,7 @@ void Eyes::Make() {
     hooks::CreateHookOrThrow(At<void>(code_.drawView), reinterpret_cast<void*>(&DrawViewDetour), &drawView, "what draws a view");
     hooks::CreateHookOrThrow(At<void>(code_.toScreen), reinterpret_cast<void*>(&ToScreenDetour), &toScreen, "what puts a view on the screen");
     hooks::CreateHookOrThrow(At<void>(code_.stepLight), reinterpret_cast<void*>(&StepLightDetour), &stepLight, "the step of the bounced light");
+    hooks::CreateHookOrThrow(At<void>(code_.beginNext), reinterpret_cast<void*>(&BeginNextDetour), &beginNext, "what begins the next frame");
     hooks::CreateHookOrThrow(At<void>(code_.simulates), reinterpret_cast<void*>(&SimulatesDetour), &simulates, "the simulation on the graphics card");
     hooks::CreateHookOrThrow(At<void>(code_.measureShadows), reinterpret_cast<void*>(&MeasureShadowsDetour), &measureShadows, "what measures the shadows");
     hooks::CreateHookOrThrow(At<void>(code_.readyLights), reinterpret_cast<void*>(&ReadyLightsDetour), &readyLights, "what makes the lights of a view ready");
@@ -574,12 +583,21 @@ void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
     if (sized_) DrawSized(renderer, options, index);
     else drawView(renderer, options, index);
     if (eye == kRight) *step = seconds;
+    InstancesDone(eye);
     drawing_ = -1;
     if (HasOwnRow(eye, sized_)) kept_[eye].After(renderer);
     if (sized_) SwapRows(code_, base_, row);
     Write(pictures, code_.row, was);
     if (sized_) SizeTiles(renderer);
     Reached(eye == kLeft ? kDrawnLeft : kDrawnRight, eye == kLeft ? "the left eye is drawn" : "the right eye is drawn");
+}
+
+void Eyes::InstancesDone(int eye) const {
+    LetTheCopyGo(eye, reinterpret_cast<CopiesAsideFn>(base_ + code_.copiesAside)(), [&] {
+        void* const commands = *At<void*>(code_.context);
+        const Name name{At<const char>(code_.doneName), ~0u};
+        Read<TellFn>(Read<std::uint8_t*>(commands), code_.tell)(commands, &name, code_.doneMode);
+    });
 }
 
 // What the engine does around a view of another size than the game's picture. It has cells for one such size, which the small
@@ -666,6 +684,13 @@ std::uint64_t Eyes::FileResults(void* device) const {
     const std::uint64_t answer = fileResults(device);
     for (const LightResult& r : NotCounted(others, table, code_.resultMarks)) reinterpret_cast<AddResultFn>(base_ + code_.addResult)(table, r.lightAndView, r.count);
     return answer;
+}
+
+void Eyes::BeginNext(std::uint8_t* renderer, bool wait, bool aside) const {
+    const bool held = *At<bool>(code_.nextHeld[0]) && *At<bool>(code_.nextHeld[1]);
+    AskForNext(DrawingEye() ? drawing_.load() : -1, *reinterpret_cast<std::uint64_t*>(Global(code_.frame) + code_.views + code_.viewSize * kRight), wait && !held && !Read<bool>(renderer, code_.nextBegun),
+               [&] { beginNext(renderer, wait, aside); },
+               [&] { reinterpret_cast<AwaitNextFn>(base_ + code_.awaitNext)(At<void>(code_.nextWaiter), At<void>(code_.nextReady), false); });
 }
 
 // The sun's shadows are cut to what one view shows, measured on a buffer that a headset's picture does not fit. For two eyes

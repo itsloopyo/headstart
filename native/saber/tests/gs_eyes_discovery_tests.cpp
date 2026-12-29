@@ -36,6 +36,10 @@ struct Faults {
     bool twoEnds = false;        // two switches lead past the small pictures
     bool noEnlarging = false;    // every picture of a set is of its size
     bool noCells = false;        // nothing is sized for a view of another size
+    bool noNext = false;         // the next frame is not begun within a view
+    bool anyNext = false;        // or in any view
+    bool noAwait = false;        // or without waiting for it
+    bool noTelling = false;      // the copy for the next frame is never let go
     bool noTiles = false;        // nothing sizes the tiles that lights are sorted by
     bool noMeasure = false;      // the shadows' measure is read and never taken
     bool noSlots = false;        // the views are given slots that are not counted
@@ -173,6 +177,9 @@ struct Fixture {
         Emit({0xf3, 0x0f, 0x10, 0x0d}), To("other float");
         Emit({0x48, 0x8b, 0x0d}), To("light"), step(0x1d), Call("light step");  // mov rcx, [light]; movss xmm3, [step]
         Call("gate"), Call("own way");
+        for (int k = 0; k < 5; ++k) Call("next frame");
+        Call("copies aside"), Emit({0x84, 0xc0, 0x74, 0x1d, 0x48, 0x8b, 0x0d}), To("context"), Emit({0x48, 0x8d, 0x15}), To(f.noTelling ? "format" : "done");  // test al, al; je; mov rcx, [context]; lea rdx, [done]
+        Emit({0x41, 0xb8}), Dword(3), Emit({0x48, 0x8b, 0x01, 0xff, 0x90}), Dword(0x1b0 + f.shift);                      // mov r8d, 3; mov rax, [rcx]; call [rax + tell]
         Emit({0x48, 0x8b, 0x0d}), To("shadows"), Call("measure"), Emit({0x48, 0x8b, 0x0d}), To("shadows"), Call("read");
         Emit({0x48, 0x8b, 0x3d}), To("context"), Emit({0x48, 0x63, 0x4f, 0x40});  // mov rdi, [context]; movsxd rcx, dword [rdi + depth]
         Emit({0x48, 0xc1, 0xe9, 0x0e, 0xf6, 0xc1, 0x01});                          // shr rcx, 14; test cl, 1
@@ -207,6 +214,16 @@ struct Fixture {
         Emit({0x49, 0x83, 0xc6, f.noKept ? 0x60 : 0x58});                                   // add r14, next - last
         Emit({0x48, 0x81, 0xc6}), Dword(0xab0 + f.shift);                                   // add rsi, size
         End("draw scene");
+    }
+
+    void NextFrame(const Faults& f) {
+        Begin("next frame");
+        Emit({0x0f, 0xb6, 0x01, 0xc0, 0xe8, f.anyNext ? 0x05 : 0x04, 0xa8, 0x01, 0x74, 0x10});  // movzx eax, byte [rcx]; shr al, 4; test al, 1; je
+        Emit({0x80, 0x3d}), To("loading", 1), Emit({0x00, 0x74, 0x09, 0x80, 0x3d}), To("paused", 1), Emit({0x00, 0x75, 0x10});  // cmp byte [loading], 0; je; cmp byte [paused], 0; jne
+        Emit({0x80, 0xbf}), Dword(0x664 + f.shift), Emit({0x00, 0x75, 0x07});            // cmp byte [rdi + begun], 0; jne
+        if (!f.noAwait) Emit({0x48, 0x8d, 0x15}), To("ready"), Emit({0x48, 0x8d, 0x0d}), To("waiter"), Call("await");  // lea rdx, [ready]; lea rcx, [waiter]
+        Emit({0xc6, 0x87}), Dword((f.noNext ? 0x660 : 0x664) + f.shift), Emit({0x01});  // mov byte [rdi + begun], 1
+        End("next frame");
     }
 
     void SizeTiles() {
@@ -346,17 +363,18 @@ struct Fixture {
         }
         bytes[kUnwind] = 1;
         String("format", "Render View: Cam%d | %s | %dx%d");
+        String("done", "INST_DATA_WORK_FINISHED");
         String("name of a size", "%s %dx%d %d");
         String("full", "PIP camera cannot be created, because camList is full");
-        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds", "results", "all pictures"}) Global(name);
+        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds", "loading", "paused", "ready", "waiter", "results", "all pictures"}) Global(name);
         Leaves(f);
-        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "give picture", "sequence", "create named", "hud is early"}) Nothing(name);
+        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "give picture", "sequence", "create named", "hud is early", "await", "copies aside"}) Nothing(name);
         Begin("hud"), Emit({0x48, 0x8b, 0x0d}), To("settings"), Call("hud is early"), End("hud");
         Begin("read measure");
         Emit({0x4c, 0x8d, 0x43, 0x30, 0x49, 0x63, 0x80}), Dword(0x12c);  // lea r8, [rbx + 0x30]; movsxd rax, dword [r8 + X]
         Emit({0x33, 0xf6, 0x45, 0x89, 0x88}), Dword(0x12c);              // xor esi, esi; mov [r8 + X], r9d
         End("read measure");
-        AddRow(f), Commands(f), SizeTiles(), TakePicture(f), LightResults(f), Names(f);
+        AddRow(f), Commands(f), NextFrame(f), SizeTiles(), TakePicture(f), LightResults(f), Names(f);
         DrawView(f, "draw view");
         if (f.twoDrawers) DrawView(f, "draw view too");
         DrawScene(f), MakeView(f), Sun(f);
@@ -381,6 +399,9 @@ void Finds(unsigned shift) {
     Check(c.drawView == at("draw view") && c.drawScene == at("draw scene") && c.toScreen == at("to screen"), "what draws a view and puts it on the screen");
     Check(c.frame == at("frame") && c.views == 0x178 && c.viewCount == 0x2ad78 + shift && c.viewSize == 0xab0 + shift, "the frame's views");
     Check(c.timeStep == at("step") && c.stepLight == at("light step") && c.simulates == at("gate"), "what moves on by a frame");
+    Check(c.beginNext == at("next frame") && c.nextBegun == 0x664 + shift, "what begins the next frame");
+    Check(c.awaitNext == at("await") && c.nextWaiter == at("waiter") && c.nextReady == at("ready") && c.nextHeld[0] == at("loading") && c.nextHeld[1] == at("paused"),
+          "and what it waits for");
     Check(c.measureShadows == at("measure") && c.cascades == 0x204b0 + shift && c.measured == 0x2036c + shift, "how the shadows are measured");
     Check(c.readyLights == at("ready lights") && c.sun.count == 0x90 + shift && c.sun.first == 0xa0 + shift && c.sun.kind == 0xa4 + shift && c.sun.place == 0x80 + shift &&
               c.sun.lightSize == 0xfb0 + shift && c.sun.viewSize == 0x3ed0 + shift,
@@ -401,6 +422,7 @@ void Finds(unsigned shift) {
     Check(c.takePicture == at("take picture") && c.givePicture == at("give picture") && c.finishes == 0x128 + shift && c.finish == 0x37, "the picture a view is finished with");
     Check(c.table == 0x2aa8 + shift && c.entrySize == 0x4f8 + shift && c.held == 0x2e0 + shift, "where it is told which pictures are taken");
     Check(c.sequence == at("sequence") && c.moved == 0x6c0 + shift && c.drawnSize == 0x44 + shift % 0x20 && c.shownSize == 0x4c + shift % 0x20, "how a view is moved for smoothing");
+    Check(c.copiesAside == at("copies aside") && c.tell == 0x1b0 + shift && c.doneMode == 3 && c.doneName == at("done"), "how the copy for the next frame is let go");
     Check(c.context == at("context") && c.transition == at("transition") && c.commands == at("commands"), "the commands being recorded");
     Check(c.queues == 0x38 && c.queueDepth == 0x40 && c.barriers == 0x24e48 + shift && c.barrierContext == 0x24ed8 + shift, "their queue and barriers");
     Check(c.native == 0x2b8 + shift && c.device == at("device") && c.backBuffers == 0xa3960 + shift && c.backBuffer == 0xa3978 + shift, "and the back buffer");
@@ -439,6 +461,10 @@ int main() {
         Rejects({.noGate = true}, "the simulation on the graphics card was not found", "and one that never asks whether to simulate");
         Rejects({.noEnlarging = true}, "whether some pictures are of another size was not found", "and one that does not say how large its pictures are");
         Rejects({.noCells = true}, "what sizes the cells of a view's picture was not found", "and one with no buffers for a view of another size");
+        Rejects({.anyNext = true}, "what begins the next frame was not found", "or it is begun in every view");
+        Rejects({.noAwait = true}, "how the next frame is waited for was not found", "or it is not waited for");
+        Rejects({.noTelling = true}, "how the copy for the next frame is let go was not found", "or the copy for the next frame is never let go");
+        Rejects({.noNext = true}, "what begins the next frame was not found", "or nothing begins the next frame");
         Rejects({.noTiles = true}, "what sizes the tiles that lights are sorted by was not found", "or no tiles for its lights");
         Rejects({.noMeasure = true}, "what measures the shadows was not found", "and one whose shadows are measured somewhere else");
         Rejects({.noHud = true}, "when the HUD is drawn was not found", "and one whose HUD is only drawn early");

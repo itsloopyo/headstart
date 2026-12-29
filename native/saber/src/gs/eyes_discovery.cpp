@@ -409,6 +409,44 @@ void FindFrameSteps(const Image& image, EyesCode& out) {
     }
     out.stepLight = Only(lights, "the step of the bounced light");
 
+    // shr al, 4; test al, 1, of the view's flags ... cmp byte [renderer + begun], 0 ... mov byte [renderer + begun], 1, in what a
+    // view calls time and again
+    std::map<unsigned, int> called;
+    for (const auto& [at, i] : view)
+        if (i.Call() && image.text.Contains(Target(i), 16) && image.Root(Target(i)) == Target(i)) ++called[Target(i)];
+    std::set<std::pair<unsigned, unsigned>> begun;
+    for (const auto& [target, times] : called) {
+        if (times < 5) continue;
+        const Code& code = image.Code(target).code;
+        if (std::ranges::none_of(code, [](const auto& x) { return Is(x.second, 0xc0) && x.second.h.modrm_reg == 5 && 1u << x.second.h.imm.imm8 == kPlayers; })) continue;
+        for (const auto& [at, i] : code) {
+            if (!Is(i, 0x80) || i.h.modrm_reg != 7 || i.h.imm.imm8 != 0 || i.Base() < 0) continue;
+            if (std::ranges::any_of(code, [&](const auto& x) { return Is(x.second, 0xc6) && x.second.h.imm.imm8 == 1 && x.second.Base() == i.Base() && x.second.Disp() == i.Disp(); }))
+                begun.emplace(target, static_cast<unsigned>(i.Disp()));
+        }
+    }
+    if (begun.size() != 1) throw Rejected("what begins the next frame was not found");
+    std::tie(out.beginNext, out.nextBegun) = *begun.begin();
+    // Before that compare, two of bytes of its own; after it, lea rdx, [ready]; lea rcx, [waiter]; call
+    std::vector<unsigned> held;
+    std::set<std::tuple<unsigned, unsigned, unsigned>> waits;
+    const Code& asked = image.Code(out.beginNext).code;
+    bool past = false;
+    for (auto at = asked.begin(); at != asked.end(); ++at) {
+        const Instruction& i = at->second;
+        if (Is(i, 0x80) && i.h.modrm_reg == 7 && i.h.imm.imm8 == 0) {
+            if (i.Rip() && !past) held.push_back(Global(i));
+            past |= !i.Rip() && static_cast<unsigned>(i.Disp()) == out.nextBegun;
+        }
+        if (!i.Call()) continue;
+        const auto given = [&](unsigned reg) { return Before(asked, at, 3, [&](const Instruction& x) { return Is(x, 0x8d) && x.h.rex_w && x.Rip() && x.Reg() == reg; }); };
+        const auto waiter = given(kRcx), ready = given(kRdx);
+        if (waiter && ready) waits.emplace(Target(i), Global(*waiter), Global(*ready));
+    }
+    Require(held.size() == 2 && waits.size() == 1, "how the next frame is waited for was not found");
+    std::ranges::copy(held, out.nextHeld.begin());
+    std::tie(out.awaitNext, out.nextWaiter, out.nextReady) = *waits.begin();
+
     // mov eax, [settings]; bt eax, 13 ... ret, with no unwind entry
     std::set<unsigned> gates;
     for (const auto& [at, i] : view) {
@@ -587,6 +625,25 @@ void FindCommands(const Image& image, EyesCode& out) {
     }
     if (contexts.size() != 1) throw Rejected("the engine's commands were not found");
     out.context = contexts.begin()->first;
+
+    // call CopiesAside; test al, al; je ... mov rcx, [commands]; lea rdx, [name]; mov r8d, mode ... call [rax + tell]
+    const auto names = image.Strings("INST_DATA_WORK_FINISHED");
+    Require(names.size() == 1, "the name of what is drawn from the instances was not found");
+    std::set<std::tuple<unsigned, unsigned, unsigned>> told;
+    for (auto at = view.begin(); at != view.end(); ++at) {
+        const Instruction& i = at->second;
+        if (!(Is(i, 0x8d) && i.h.rex_w && i.Rip() && Global(i) == names.front())) continue;
+        const auto aside = Before(view, at, 8, [](const Instruction& x) { return x.Call(); });
+        std::optional<unsigned> mode;
+        auto to = std::next(at);
+        for (int k = 0; k < 10 && to != view.end() && !(Is(to->second, 0xff) && to->second.h.modrm_reg == 2); ++k, ++to)
+            if (SetsImmediate(to->second) && SetReg(to->second) == kR8) mode = to->second.h.imm.imm32;
+        if (aside && mode && to != view.end() && Is(to->second, 0xff) && to->second.h.modrm_reg == 2 && IsMemory(to->second))
+            told.emplace(Target(*aside), static_cast<unsigned>(to->second.Disp()), *mode);
+    }
+    Require(told.size() == 1, "how the copy for the next frame is let go was not found");
+    std::tie(out.copiesAside, out.tell, out.doneMode) = *told.begin();
+    out.doneName = names.front();
 }
 
 void FindTaken(const Image& image, EyesCode& out) {
