@@ -1205,6 +1205,15 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn cyberpunk_is_listed_as_seen_in_3d_and_vr() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/red");
+        let backend = parse("red", &folder.join(MANIFEST_NAME), &std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap()).unwrap();
+        assert!(backend.stereo);
+        let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
+        assert_eq!(set.iter().map(|p| p.seen_in.as_slice()).collect::<Vec<_>>(), [[SeenIn::Stereo, SeenIn::Vr]]);
+    }
+
+    #[test]
     fn both_truck_simulators_are_listed_as_seen_in_3d_and_vr() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/prism3d");
         let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();

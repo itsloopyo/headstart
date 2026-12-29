@@ -2,6 +2,7 @@ name = "red"
 label = "REDengine backend"
 about = "REDengine 4 for Cyberpunk 2077: finds the game's functions through the address list it ships with each patch and reads it through its own reflection"
 dll = "UniversalHeadTracking.Red.dll"
+stereo = true
 
 [[game]]
 label = "Cyberpunk 2077"
