@@ -54,6 +54,7 @@ using DrawViewFn = void(__fastcall*)(void* scene, std::uint64_t options, int ind
 using ToScreenFn = void(__fastcall*)(std::uint8_t* picture, void* view, bool);
 using StepLightFn = void(__fastcall*)(void* light, void* context, void* view, float seconds);
 using SimulatesFn = bool(__fastcall*)();
+using MeasureShadowsFn = void(__fastcall*)(std::uint8_t* shadows, void* view, void* depth);
 using SmoothingFn = int(__fastcall*)(const void* settings);
 using OnScreenFn = bool(__fastcall*)(void* camera, const float* place, float* point);
 using FromScreenFn = void(__fastcall*)(void* camera, float x, float y, float* place);
@@ -115,6 +116,7 @@ public:
     void Refuse(const std::string& why);
     std::optional<basis::Basis> HeadFrom(const basis::Basis& clean);
     int Smoothing(const void* from, const void* settings) const;
+    void MeasureShadows(std::uint8_t* shadows, void* view, void* depth);
     // The camera that the HUD is to place its marks by and find what is under them: `camera`, or in VR one in `own` that sees
     // the HUD's panel as the player does.
     void* ForHud(void* camera, std::vector<std::uint8_t>& own);
@@ -127,6 +129,7 @@ public:
     ToScreenFn toScreen = nullptr;
     StepLightFn stepLight = nullptr;
     SimulatesFn simulates = nullptr;
+    MeasureShadowsFn measureShadows = nullptr;
     SmoothingFn smoothing = nullptr;
     OnScreenFn onScreen = nullptr;
     std::array<FromScreenFn, 2> fromScreen{};
@@ -136,7 +139,7 @@ private:
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
     std::vector<unsigned> Hooked() const {
-        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.smoothing, code_.smallPictures};
+        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.smoothing, code_.smallPictures};
         if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1]});
         return all;
     }
@@ -211,6 +214,7 @@ void __fastcall StepLightDetour(void* light, void* context, void* view, float se
     if (!g->DrawingRight()) g->stepLight(light, context, view, seconds);
 }
 bool __fastcall SimulatesDetour() { return !g->DrawingRight() && g->simulates(); }
+void __fastcall MeasureShadowsDetour(std::uint8_t* shadows, void* view, void* depth) { g->MeasureShadows(shadows, view, depth); }
 int __fastcall SmoothingDetour(const void* settings) { return g->Smoothing(_ReturnAddress(), settings); }
 // The HUD's marks are placed on more than one thread.
 thread_local std::vector<std::uint8_t> t_forHud;
@@ -247,6 +251,7 @@ void Eyes::Make() {
     hooks::CreateHookOrThrow(At<void>(code_.toScreen), reinterpret_cast<void*>(&ToScreenDetour), &toScreen, "what puts a view on the screen");
     hooks::CreateHookOrThrow(At<void>(code_.stepLight), reinterpret_cast<void*>(&StepLightDetour), &stepLight, "the step of the bounced light");
     hooks::CreateHookOrThrow(At<void>(code_.simulates), reinterpret_cast<void*>(&SimulatesDetour), &simulates, "the simulation on the graphics card");
+    hooks::CreateHookOrThrow(At<void>(code_.measureShadows), reinterpret_cast<void*>(&MeasureShadowsDetour), &measureShadows, "what measures the shadows");
     hooks::CreateHookOrThrow(At<void>(code_.smoothing), reinterpret_cast<void*>(&SmoothingDetour), &smoothing, "how edges are smoothed");
     if (sight_.toScreen) {
         hooks::CreateHookOrThrow(At<void>(sight_.toScreen), reinterpret_cast<void*>(&OnScreenDetour), &onScreen, "what puts a place on the screen");
@@ -499,6 +504,16 @@ int Eyes::Smoothing(const void* from, const void* settings) const {
     const auto* const call = static_cast<const std::uint8_t*>(from) - 12;
     const bool drawing = call[0] == 0x48 && call[1] == 0x8b && call[2] == 0x0d && call + 7 + Read<int>(call, 3) == At<std::uint8_t>(code_.settings);
     return both_ && drawing ? 0 : smoothing(settings);
+}
+
+// The sun's shadows are cut to what one view shows, measured on a buffer that a headset's picture does not fit. For two eyes
+// they are left whole, as the engine has them before its first measure. The right eye's first view must not be measured at all:
+// the sun is put to a view a frame after its first, and until then the shader is told of four billion cascades, which hangs the
+// graphics card.
+void Eyes::MeasureShadows(std::uint8_t* shadows, void* view, void* depth) {
+    if (!both_) return measureShadows(shadows, view, depth);
+    Write(shadows, code_.cascades, std::uint8_t{0});
+    Write(shadows, code_.measured, 0);
 }
 
 void* Eyes::ForHud(void* camera, std::vector<std::uint8_t>& own) {

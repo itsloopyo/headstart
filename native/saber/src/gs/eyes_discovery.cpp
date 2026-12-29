@@ -279,6 +279,60 @@ void FindFrameSteps(const Image& image, EyesCode& out) {
     out.toScreen = Only(last, "the last step of the player's view");
 }
 
+// A function that checks a few things and then goes on in another with the part of its object that is `block` in.
+struct Stub {
+    unsigned block = 0, count = 0, inner = 0;
+};
+std::optional<Stub> StubAt(const Image& image, unsigned at) {
+    Stub s;
+    for (int left = 16; left-- > 0 && image.text.Contains(at, 16);) {
+        const Instruction i = image.Decode(at);
+        if (i.Call() || Is(i, 0xcc)) break;
+        if (Group1(i, 0) && i.h.rex_w && i.h.modrm_mod == 3 && i.Rm() == kRcx) s.block = static_cast<unsigned>(i.Immediate());
+        // cmp byte [rcx + count], 0
+        else if (Is(i, 0x80) && i.h.modrm_reg == 7 && i.Base() == static_cast<int>(kRcx) && s.block) s.count = static_cast<unsigned>(i.Disp());
+        else if (s.block && (Is(i, 0xe9) || (Is(i, 0x0f) && i.h.opcode2 == 0x84))) {
+            s.inner = Target(i);
+            return s;
+        }
+        at = i.next;
+    }
+    return std::nullopt;
+}
+
+void FindShadows(const Image& image, EyesCode& out) {
+    std::set<unsigned> measures, readers, counts;
+    unsigned block = 0, inner = 0;
+    std::map<unsigned, Stub> stubs;
+    for (const auto& [at, i] : Whole(image, out.drawView, "the function that draws a view")) {
+        if (!i.Call() || !image.text.Contains(Target(i), 16)) continue;
+        const Instruction first = image.Decode(Target(i));
+        const bool reads = Is(first, 0x80) && first.h.modrm_reg == 7 && first.Rip();
+        if (!reads && !(Loads64(first) && first.Rip())) continue;
+        const auto stub = StubAt(image, Target(i));
+        if (!stub) continue;
+        if (reads && stub->count) readers.insert(Target(i)), counts.insert(stub->block + stub->count), block = stub->block, inner = stub->inner;
+        else if (!reads && !stub->count) stubs.emplace(Target(i), *stub);
+    }
+    Only(readers, "what reads the measure of the shadows");
+    out.cascades = Only(counts, "how many cascades are measured");
+    for (const auto& [at, stub] : stubs)
+        if (stub.block == block) measures.insert(at);
+    out.measureShadows = Only(measures, "what measures the shadows");
+
+    // lea to, [block + list]; movsxd r, dword [to + size]; ... mov [to + size], r
+    const Code& reader = Whole(image, inner, "what reads the measure of the shadows");
+    std::set<unsigned> sizes;
+    for (auto at = reader.begin(); at != reader.end(); ++at) {
+        const auto had = std::next(at);
+        if (had == reader.end() || !Is(at->second, 0x8d) || at->second.Base() < 0 || !Is(had->second, 0x63) || had->second.Base() != static_cast<int>(at->second.Reg())) continue;
+        for (auto to = std::next(had); to != reader.end(); ++to)
+            if (Is(to->second, 0x89) && !to->second.h.rex_w && to->second.Base() == had->second.Base() && to->second.Disp() == had->second.Disp())
+                sizes.insert(static_cast<unsigned>(block + at->second.Disp() + had->second.Disp()));
+    }
+    out.measured = Only(sizes, "how many cascades were measured");
+}
+
 // The method that gets pictures ready for an upscaler's own commands: it transitions them all, records what is pending and
 // goes no further.
 void FindCommands(const Image& image, EyesCode& out) {
@@ -376,6 +430,7 @@ bool DiscoverEyes(ImageView view, EyesCode& result) {
         Require(out.viewCount - out.listCount == out.views - 8, "the frame's views are not the list that the game made");
         FindPictures(image, out);
         FindFrameSteps(image, out);
+        FindShadows(image, out);
         FindCommands(image, out);
         result = out;
         return true;

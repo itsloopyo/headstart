@@ -141,6 +141,7 @@ int main(int argc, char** argv) {
                 e.playerViewFlags, e.listCount);
     std::printf("draw scene 0x%X, draw view 0x%X, to screen 0x%X, step light 0x%X, time step 0x%X\n", e.drawScene, e.drawView, e.toScreen,
                 e.stepLight, e.timeStep);
+    std::printf("measure shadows 0x%X, cascades +0x%X, measured +0x%X\n", e.measureShadows, e.cascades, e.measured);
     std::printf("frame 0x%X, views +0x%X, count +0x%X, each 0x%X bytes\n", e.frame, e.views, e.viewCount, e.viewSize);
     std::printf("pictures 0x%X, rows +0x%X, count +0x%X, in use +0x%X, each 0x%X bytes, add 0x%X\n", e.pictures, e.rows, e.rowCount, e.row,
                 e.rowSize, e.addRow);

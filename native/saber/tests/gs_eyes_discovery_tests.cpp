@@ -34,6 +34,7 @@ struct Faults {
     bool noRemoving = false;     // no set of pictures is ever taken away
     bool noFlush = false;        // the pictures for an upscaler are transitioned, and no more
     bool twoEnds = false;        // two switches lead past the small pictures
+    bool noMeasure = false;      // the shadows' measure is read and never taken
     unsigned shift = 0;          // members that much further on
 };
 
@@ -79,6 +80,14 @@ struct Fixture {
         Emit({0x85, 0xc0, 0x0f, f.noSmoothing ? 0x95 : 0x94, 0xc0, 0x48, 0x83, 0xc4, 0x28, 0xc3});                                              // test eax, eax; sete al
         Begin("state");
         Emit({0x48, 0x83, 0xb9}), Dword(0x1e0 + f.shift), Emit({0x00, 0x75, 0x03, 0x32, 0xc0, 0xc3, 0xc3});  // cmp qword [rcx + X], 0; jne; xor al, al; ret; ret
+        Begin("measure");
+        Emit({0x48, 0x8b, 0x05}), To("shadows"), Emit({0x4c, 0x63, 0x90}), Dword(0x201b0);        // mov rax, [shadows]; movsxd r10, [rax + X]
+        Emit({0x74, 0x0c, 0x48, 0x81, 0xc1}), Dword((f.noMeasure ? 0x30210 : 0x20210) + f.shift);  // je; add rcx, block
+        Emit({0xe9}), To("take measure"), Emit({0xc3});
+        Begin("read");
+        Emit({0x80, 0x3d}), To("switch", 1), Emit({0x00, 0x74, 0x20, 0x0f, 0xb6, 0x02});             // cmp byte [X], 0; je; movzx eax, byte [rdx]
+        Emit({0x48, 0x81, 0xc1}), Dword(0x20210 + f.shift), Emit({0x80, 0xb9}), Dword(0x2a0), Emit({0x00, 0x7e, 0x0d});  // add rcx, block; cmp byte [rcx + count], 0; jle
+        Emit({0x80, 0x3d}), To("other float", 1), Emit({0x00, 0x0f, 0x84}), To("read measure"), Emit({0xc3});  // cmp byte [X], 0; je
         Begin("back buffer");
         Emit({0x48, 0x8b, 0x0d}), To("device");
         Emit({0x48, 0x63, 0x81}), Dword(0xa3978 + f.shift), Emit({0x48, 0x8b, 0x84, 0xc1}), Dword(0xa3960 + f.shift), Emit({0xc3});
@@ -129,6 +138,7 @@ struct Fixture {
         Emit({0xf3, 0x0f, 0x10, 0x0d}), To("other float");
         Emit({0x48, 0x8b, 0x0d}), To("light"), step(0x1d), Call("light step");  // mov rcx, [light]; movss xmm3, [step]
         Call("gate"), Call("own way");
+        Emit({0x48, 0x8b, 0x0d}), To("shadows"), Call("measure"), Emit({0x48, 0x8b, 0x0d}), To("shadows"), Call("read");
         Emit({0x48, 0x8b, 0x3d}), To("context"), Emit({0x48, 0x63, 0x4f, 0x40});  // mov rdi, [context]; movsxd rcx, dword [rdi + depth]
         Emit({0x48, 0xc1, 0xe9, 0x0e, 0xf6, 0xc1, 0x01});                          // shr rcx, 14; test cl, 1
         Call("name"), Emit({0x41, 0xb0, 0x01}), Call("to screen");                 // mov r8b, 1
@@ -188,9 +198,13 @@ struct Fixture {
         bytes[kUnwind] = 1;
         String("format", "Render View: Cam%d | %s | %dx%d");
         String("full", "PIP camera cannot be created, because camList is full");
-        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler"}) Global(name);
+        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows"}) Global(name);
         Leaves(f);
-        for (const char* name : {"light step", "name", "to screen", "smoothing"}) Nothing(name);
+        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure"}) Nothing(name);
+        Begin("read measure");
+        Emit({0x4c, 0x8d, 0x43, 0x30, 0x49, 0x63, 0x80}), Dword(0x12c);  // lea r8, [rbx + 0x30]; movsxd rax, dword [r8 + X]
+        Emit({0x33, 0xf6, 0x45, 0x89, 0x88}), Dword(0x12c);              // xor esi, esi; mov [r8 + X], r9d
+        End("read measure");
         AddRow(f), Commands(f);
         DrawView(f, "draw view");
         if (f.twoDrawers) DrawView(f, "draw view too");
@@ -215,6 +229,7 @@ void Finds(unsigned shift) {
     Check(c.drawView == at("draw view") && c.drawScene == at("draw scene") && c.toScreen == at("to screen"), "what draws a view and puts it on the screen");
     Check(c.frame == at("frame") && c.views == 0x178 && c.viewCount == 0x2ad78 + shift && c.viewSize == 0xab0 + shift, "the frame's views");
     Check(c.timeStep == at("step") && c.stepLight == at("light step") && c.simulates == at("gate"), "what moves on by a frame");
+    Check(c.measureShadows == at("measure") && c.cascades == 0x204b0 + shift && c.measured == 0x2036c + shift, "how the shadows are measured");
     Check(c.smoothing == at("smoothing") && c.settings == at("settings"), "how edges are smoothed");
     Check(c.pictures == at("pictures") && c.rows == 0x2a90 + shift && c.rowCount == 0x2a98 + shift && c.row == 0x2aa0 + shift && c.rowSize == 0x9a4 + shift &&
               c.addRow == at("add row") && c.removeRow == at("remove row"),
@@ -243,6 +258,7 @@ int main() {
         Rejects({.noRow = true}, "the function that picks a size of pictures was not found", "and one with no sets of pictures");
         Rejects({.noStep = true}, "the time step was not found", "and one with no time step");
         Rejects({.noGate = true}, "the simulation on the graphics card was not found", "and one that never asks whether to simulate");
+        Rejects({.noMeasure = true}, "what measures the shadows was not found", "and one whose shadows are measured somewhere else");
         Rejects({.noSmoothing = true}, "how edges are smoothed was not found", "and one that never asks how to smooth edges");
         Rejects({.noRemoving = true}, "the function that takes a size of pictures away was not found", "and one that never takes a set of pictures away");
         Rejects({.noFlush = true}, "the engine's command list was not found", "and one whose commands are not found");

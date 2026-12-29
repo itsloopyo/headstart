@@ -37,6 +37,11 @@ struct EyesCode {
     unsigned stepLight = 0;
     // Whether what is simulated on the graphics card moves on, a bool.
     unsigned simulates = 0;
+    // MeasureShadows(shadows, view, depth) has the graphics card measure how much of the sun's shadows the picture shows, and
+    // the next frame's are cut to it. It keeps one measure for all views, on a buffer of the game's own picture's size, for as
+    // many cascades as the view's sun has. A view that no sun was put to yet has -1 of them, which the shader counts up to.
+    unsigned measureShadows = 0;
+    unsigned cascades = 0, measured = 0;  // in the shadows: how many are being measured, a byte, and were, an int
 
     // Smoothing(settings): which of its ways of smoothing edges the engine uses, 0 for its own and the others each an
     // upscaler's. Drawing calls it with the global straight before the call.
