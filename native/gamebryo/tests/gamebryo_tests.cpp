@@ -318,6 +318,28 @@ void TestFrameStep() {
     inlined.Put(kWayB + 21, kWorld - (kWayB + 25));
     recompiled = discovered(inlined);
     CHECK(recompiled.layout.hudScope == 0 && recompiled.addr.renderFrame == inlined.base + kStep);
+    // Fallout 3's: each way draws the lists through a function of its own, one of them ends a texture's frame itself, and the
+    // HUD is tested for null before its flag is.
+    Fixture apart = tight;
+    apart.Code(kWayA, {0x55, 0x8B, 0xEC, 0xE8, 0, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0x5D, 0xC3});
+    apart.Put(kWayA + 4, kEnd - (kWayA + 8));
+    apart.Put(kWayA + 9, kOther - (kWayA + 13));
+    // mov eax, [kHud]; test eax, eax; je; cmp byte [eax+1CCh], 0; je; mov al, 1; ret; xor al, al; ret
+    apart.Code(kScope, {0xA1, 0, 0, 0, 0, 0x85, 0xC0, 0x74, 0x0C, 0x80, 0xB8, 0xCC, 1, 0, 0, 0, 0x74, 0x03, 0xB0, 1, 0xC3, 0x32, 0xC0, 0xC3});
+    apart.Pointer(kScope + 1, kHud);
+    recompiled = discovered(apart);
+    CHECK(recompiled.addr.renderFrame == apart.base + kStep && recompiled.addr.endFrame == apart.base + kEnd);
+    CHECK(recompiled.layout.hudScope == 0x1CC);
+    // A function on the way that does not decode is passed over.
+    Fixture odd = apart;
+    odd.Code(kEffects, {0xCC});
+    odd.Code(kWayA + 13, {0xE8, 0, 0, 0, 0, 0x5D, 0xC3});
+    odd.Put(kWayA + 14, kEffects - (kWayA + 18));
+    recompiled = discovered(odd);
+    CHECK(recompiled.addr.renderFrame == odd.base + kStep && recompiled.addr.endFrame == odd.base + kEnd && recompiled.layout.hudScope == 0x1CC);
+    // What is read through a register that no longer holds the HUD is not its flag.
+    apart.Code(kScope + 5, {0x8B, 0xC1, 0x90, 0x90});  // mov eax, ecx
+    CHECK(discovered(apart).layout.hudScope == 0);
     // Another object's.
     found.addr.gameMain = f.base + kMain + 4;
     Reject([&] { DiscoverFrame(image, found); });

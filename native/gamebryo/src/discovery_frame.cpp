@@ -9,30 +9,47 @@
 namespace uht::gamebryo::discovery {
 namespace {
 
-// `load` takes the HUD from its global, and `test` reads a byte of it: movzx r,[hud+F] (New Vegas), or mov r8,[hud+F] or
-// cmp byte [hud+F],0 where the compiler was let to. F, or 0.
-uint32_t HudByte(const Instruction& load, const Instruction& test, uint32_t hud) {
-    if ((load.Op() != 0xA1 && load.Op() != 0x8B) || load.Absolute() != hud) return 0;
-    const int into = load.Op() == 0xA1 ? 0 : load.decoded.modrm_reg;
-    const bool byte = (test.Op() == 0x0F && test.decoded.opcode2 == 0xB6) || test.Op() == 0x8A ||
-                      (test.Op() == 0x80 && test.decoded.modrm_reg == 7 && test.decoded.imm.imm8 == 0);
-    return byte && test.Base() == into && test.Index() == -1 && test.Disp() > 0 ? static_cast<uint32_t>(test.Disp()) : 0;
-}
-
-// The flag of the HUD's that a small function answers with, or 0.
-uint32_t HudFlag(Image& image, uint32_t function, uint32_t hud) {
-    constexpr std::size_t kSmall = 24;
-    const Code* code = &image.Function(function);
-    if (code->size() <= 6)
-        for (const Instruction& i : *code)
-            if (i.Call()) {
-                code = &image.Function(i.Target());
+// A byte of the HUD's that `code` reads: its global is loaded, and at most two instructions on (a null test, where there is
+// one) movzx r,[hud+F] (New Vegas), mov r8,[hud+F] or cmp byte [hud+F],0 (Fallout 3) follows. Every F is added to `flags`.
+void HudBytes(const Code& code, uint32_t hud, std::set<uint32_t>& flags) {
+    for (std::size_t n = 0; n < code.size(); ++n) {
+        const Instruction& load = code[n];
+        if ((load.Op() != 0xA1 && load.Op() != 0x8B) || load.Absolute() != hud) continue;
+        const int into = load.Op() == 0xA1 ? 0 : load.decoded.modrm_reg;
+        for (std::size_t k = n + 1; k < code.size() && k <= n + 3; ++k) {
+            const Instruction& test = code[k];
+            const bool byte = (test.Op() == 0x0F && test.decoded.opcode2 == 0xB6) || test.Op() == 0x8A ||
+                              (test.Op() == 0x80 && test.decoded.modrm_reg == 7 && test.decoded.imm.imm8 == 0);
+            if (byte && test.Base() == into && test.Index() == -1 && test.Disp() > 0) {
+                flags.insert(static_cast<uint32_t>(test.Disp()));
                 break;
             }
-    if (code->size() > kSmall) return 0;
-    for (std::size_t n = 1; n < code->size(); ++n)
-        if (const uint32_t flag = HudByte((*code)[n - 1], (*code)[n], hud)) return flag;
-    return 0;
+            if (test.Call() || Writes(test, into)) break;
+        }
+    }
+}
+
+// A function called from the drawing of a frame, or null for one that does not read as a whole (Fallout 3's calls some whose
+// instructions the decoder does not know). Neither the HUD's flag nor the end of a frame is in one of those.
+const Code* Called(Image& image, uint32_t function) {
+    try {
+        return &image.Function(function);
+    } catch (const std::runtime_error&) {
+        return nullptr;
+    }
+}
+
+// The flag of the HUD's that a small function answers with, added to `flags`.
+void HudFlag(Image& image, const Code& function, uint32_t hud, std::set<uint32_t>& flags) {
+    constexpr std::size_t kSmall = 24;
+    const Code* code = &function;
+    if (code->size() <= 6)
+        for (const Instruction& i : function)
+            if (i.Call()) {
+                code = Called(image, i.Target());
+                break;
+            }
+    if (code && code->size() <= kSmall) HudBytes(*code, hud, flags);
 }
 
 struct FrameEnd {
@@ -41,9 +58,8 @@ struct FrameEnd {
 };
 
 // A small function that ends the renderer's frame where its state is 2, for one drawn into a texture, and makes the state 0.
-std::optional<FrameEnd> EndsFrame(Image& image, uint32_t function) {
+std::optional<FrameEnd> EndsFrame(const Code& code, uint32_t function) {
     constexpr std::size_t kSmall = 24;
-    const Code& code = image.Function(function);
     if (code.size() > kSmall) return std::nullopt;
     FrameEnd end{function};
     int reg = -1, zero = -1;
@@ -71,9 +87,8 @@ std::optional<FrameEnd> EndsFrame(Image& image, uint32_t function) {
 }  // namespace
 
 // The game's main object draws a frame through a step that takes the texture to draw into (null for the screen) and two
-// flags. It picks one of two ways to draw the world, and both of those call the one function that draws the world's scene.
-// That function hands the accumulator two lists of what is left over at the end, and nothing else that does so twice is
-// called from two places which have a caller in common.
+// flags. It picks one of the ways to draw the world, and each of those calls a function that hands the accumulator its lists.
+// Nothing else that is the main object's and takes three arguments chooses between two of them.
 void DiscoverFrame(Image& image, Bindings& bindings) {
     const auto callers = [&image](uint32_t function) {
         std::set<uint32_t> found;
@@ -81,36 +96,33 @@ void DiscoverFrame(Image& image, Bindings& bindings) {
             for (const uint32_t entry : image.Enclosing(site)) found.insert(entry);
         return found;
     };
-    const auto render = static_cast<uint32_t>(bindings.addr.renderAccumulator);
+    const auto main = static_cast<uint32_t>(bindings.addr.gameMain), hud = static_cast<uint32_t>(bindings.addr.hudMainMenu);
+    std::map<uint32_t, std::set<uint32_t>> choosers;
+    for (const uint32_t draws : callers(static_cast<uint32_t>(bindings.addr.renderAccumulator)))
+        for (const uint32_t way : callers(draws))
+            for (const uint32_t chooser : callers(way)) choosers[chooser].insert(way);
     std::vector<uint32_t> steps;
+    for (const auto& [chooser, ways] : choosers)
+        if (ways.size() >= 2 && ReturnsPopping(image, chooser, 12) && GlobalReceiver(image, chooser, main, 4)) steps.push_back(chooser);
+    const uint32_t step = Unique(steps, "the step that draws a frame");
+
     std::set<uint32_t> scopes;
     std::set<FrameEnd> ends;
-    for (const uint32_t world : callers(render)) {
-        const auto calls = image.Calls(world);
-        if (std::count(calls.begin(), calls.end(), render) != 2) continue;
-        std::map<uint32_t, int> choosers;
-        for (const uint32_t way : callers(world))
-            for (const uint32_t chooser : callers(way)) ++choosers[chooser];
-        for (const auto& [chooser, ways] : choosers)
-            if (ways == 2) {
-                steps.push_back(chooser);
-                // One of the ways draws the world inside a scope alone, and asks the HUD whether one is up.
-                for (const uint32_t way : callers(world)) {
-                    const Code& code = image.Function(way);
-                    for (std::size_t n = 1; n < code.size(); ++n)
-                        if (const uint32_t flag = HudByte(code[n - 1], code[n], static_cast<uint32_t>(bindings.addr.hudMainMenu))) scopes.insert(flag);
-                    for (const uint32_t called : image.Calls(way)) {
-                        if (const uint32_t flag = HudFlag(image, called, static_cast<uint32_t>(bindings.addr.hudMainMenu))) scopes.insert(flag);
-                        for (const uint32_t inner : image.Calls(called))
-                            if (const auto end = EndsFrame(image, inner)) ends.insert(*end);
-                    }
-                }
+    for (const uint32_t way : choosers[step]) {
+        // One of the ways draws the world inside a scope alone, and asks the HUD whether one is up.
+        HudBytes(image.Function(way), hud, scopes);
+        for (const uint32_t called : image.Calls(way)) {
+            const Code* const code = Called(image, called);
+            if (!code) continue;
+            HudFlag(image, *code, hud, scopes);
+            if (const auto end = EndsFrame(*code, called)) ends.insert(*end);
+            for (const Instruction& i : *code) {
+                const Code* const inner = i.Call() ? Called(image, i.Target()) : nullptr;
+                if (!inner) continue;
+                if (const auto end = EndsFrame(*inner, i.Target())) ends.insert(*end);
             }
+        }
     }
-    const uint32_t step = Unique(steps, "the step that draws a frame");
-    Require(ReturnsPopping(image, step, 12), "the step that draws a frame takes other arguments than expected");
-    Require(GlobalReceiver(image, step, static_cast<uint32_t>(bindings.addr.gameMain), 4),
-            "the step that draws a frame is not the game's main object's");
     Require(ends.size() == 1, "the function that ends a frame drawn into a texture was not found alone");
     bindings.addr.endFrame = ends.begin()->function;
     bindings.addr.renderer = ends.begin()->renderer;
