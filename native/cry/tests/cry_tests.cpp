@@ -4889,6 +4889,14 @@ void ShippedProfileTests() {
     };
     CHECK(cry::profile::Load(dir, L"KingdomCome.exe", product("KCD")).name == "Kingdom Come: Deliverance");
     CHECK(cry::profile::Load(dir, L"kingdomcome.exe", product("KCD2")).name == "Kingdom Come: Deliverance II");
+    // A headset's left eye went by a depth picture from before it, and showed no room behind a door that was opened since.
+    {
+        using cry::profile::Eyes;
+        const cry::profile::Profile p = cry::profile::Load(dir, L"kingdomcome.exe", product("KCD2"));
+        const auto old = std::ranges::find(p.cvars, "e_CoverageBufferReproj", &cry::profile::CVarHold::name);
+        CHECK(old != p.cvars.end() && old->value == 0.0 && cry::profile::Holds(*old, true, 1, Eyes::Vr) && !cry::profile::Holds(*old, true, 1, Eyes::Stereo) &&
+              !cry::profile::Holds(*old, true, 1, Eyes::Flat));
+    }
     const cry::profile::Profile unknown = cry::profile::Load(dir, L"KingdomCome.exe", product("KCD3"));
     CHECK(unknown.source == "engine defaults");
     CHECK(unknown.gates.size() == 1 && unknown.gates[0].path == "multiplayer" &&
