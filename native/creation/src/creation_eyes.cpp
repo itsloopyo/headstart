@@ -227,6 +227,7 @@ private:
     std::array<float, 4> AsWideAsWindow(const std::array<float, 4>& edges) const;
     std::array<float, 4> AsInWindow(const std::array<float, 4>& edges) const;
     bool IsMenuCamera(std::uintptr_t node) const;
+    bool IsSheet(const void* menu) const;
     void WindowsWidth(std::uintptr_t node);
     void KeepLock(bool keep);
     void ArmsAside();
@@ -810,10 +811,18 @@ bool Eyes::IsMenuCamera(std::uintptr_t node) const {
     return cameraunlock::memory::PlausiblePtr(name) && std::ranges::any_of(code::kMenuCameras, [&](const char* is) { return AsciiIs(mem, name + L_.nameText, is); });
 }
 
+// The sheets that the backgrounds of the menus' text are drawn on: FlatScreenModel, HUDScreenModel and BackgroundScreenModel.
+bool Eyes::IsSheet(const void* menu) const {
+    const cameraunlock::memory::ProcessMemory mem;
+    const std::uintptr_t name = mem.Ptr(reinterpret_cast<std::uintptr_t>(menu) + found_.menuCameras->name);
+    return cameraunlock::memory::PlausiblePtr(name) && mem.Ascii(name + L_.nameText, 64).ends_with("ScreenModel");
+}
+
 // A menu with something solid in it is drawn over the whole picture by a camera of the shape that the picture had when the menu was
-// made. In the headset it is given the window's width, as a flat view is, which puts it where the movies are.
+// made. In the headset it is given the window's width, as a flat view is, which puts it where the movies are. A sheet stays as it is:
+// it fills the picture, and the game places what is on it by where the movies are.
 void Eyes::DrawMenu(MenuFn draw, void* menu, int target) {
-    if (!Up() || !Cropped()) return draw(menu, target);
+    if (!Up() || !Cropped() || IsSheet(menu)) return draw(menu, target);
     const auto give = [&](const MenuCamera& camera, const std::array<float, 4>& edges) {
         std::memcpy(reinterpret_cast<void*>(camera.node + L_.frustum), edges.data(), sizeof edges);
         UpdateNode(update_, camera.node);

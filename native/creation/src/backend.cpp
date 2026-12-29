@@ -647,8 +647,8 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
         if (!m.ray) camerasFail("what finds what the pointer is on was not found");
         if (code::MenuCameras c; e.begin && d.layout.nodeName && m.ray && code::FindMenuCameras(img, an, m.ray, c, camerasFail)) {
             f.menuCameras = c;
-            log::Line("vr: menus with something solid in them are drawn by RVA 0x%X and 0x%X, with the cameras they keep at +0x%llX and +0x%llX", c.draws[0], c.draws[1],
-                      static_cast<unsigned long long>(c.at[0]), static_cast<unsigned long long>(c.at[1]));
+            log::Line("vr: menus with something solid in them are drawn by RVA 0x%X and 0x%X, with the cameras they keep at +0x%llX and +0x%llX and their name at +0x%llX", c.draws[0], c.draws[1],
+                      static_cast<unsigned long long>(c.at[0]), static_cast<unsigned long long>(c.at[1]), static_cast<unsigned long long>(c.name));
         } else if (e.begin) {
             log::Line("vr: power armor's instruments and its Pip-Boy are drawn over all of the headset's picture, where the pointer does not lie on them: %s", noCameras.c_str());
         }

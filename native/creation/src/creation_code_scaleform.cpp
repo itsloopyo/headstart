@@ -416,6 +416,13 @@ bool FindMenuCameras(const Image& img, const Analysis& an, std::uint32_t ray, Me
     std::erase_if(by, [](const auto& calls) { return calls.second.size() != 2; });
     if (by.size() != 1) return fail("menu cameras: expected one function that calls the two that draw with them, found %zu", by.size());
     std::copy(by.begin()->second.begin(), by.begin()->second.end(), c.draws.begin());
+    // Both hand the place of its name on as the second of what they call with: lea rdx, [menu + name]
+    std::set<std::int64_t> names;
+    for (const std::uint32_t fn : c.draws)
+        for (const Insn& in : an.Function(fn))
+            if (insn::IsLea(in, kRdx) && !in.IsRipRelative() && in.index == Insn::kNone && in.base >= 0 && in.base != kRsp && in.base != kRbp && in.disp > 0) names.insert(in.disp);
+    if (names.size() != 1) return fail("menu cameras: expected one place where what draws with them keeps its name, found %zu", names.size());
+    c.name = static_cast<std::uint64_t>(*names.begin());
     out = c;
     return true;
 }

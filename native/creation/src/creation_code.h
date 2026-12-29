@@ -851,6 +851,7 @@ bool FindMovieViews(const Image& img, const Analysis& an, MovieViews& out, Fail&
 inline constexpr std::array<const char*, 2> kMenuCameras{"UI Camera (Native)", "UI Camera (Native/Far)"};
 struct MenuCameras {
     std::array<std::uint64_t, 2> at{};
+    std::uint64_t name = 0;  // where what draws such a menu keeps its own name
     std::array<std::uint32_t, 2> draws{};
 };
 bool FindMenuCameras(const Image& img, const Analysis& an, std::uint32_t ray, MenuCameras& out, Fail& fail);

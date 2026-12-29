@@ -246,8 +246,9 @@ struct NameEntry {
     char text[32];
 };
 const NameEntry g_near{1, "UI Camera (Native)"}, g_far{1, "UI Camera (Native/Far)"}, g_wrist{1, "UI Camera (Pipboy)"};
+const NameEntry g_dashboard{1, "PowerArmorRenderer"}, g_sheet{1, "HUDScreenModel"};
 struct FakeMenu {
-    int other = 0;
+    const NameEntry* name = &g_dashboard;
     std::array<Node*, 2> cameras{};
 };
 struct DrawnMenu {
@@ -346,7 +347,7 @@ struct Game {
             m.shown = Rva(reinterpret_cast<const void*>(&EngineMovie)), m.get = Rva(reinterpret_cast<const void*>(&GetView)), m.set = Rva(reinterpret_cast<const void*>(&SetView));
             m.tells = Rva(reinterpret_cast<const void*>(&EnginePointer)), m.ray = Rva(reinterpret_cast<const void*>(&EngineRay)), m.pointer = Rva(&g_pointerAt);
             m.shade = Rva(&g_shadeTable), m.shadeShown = Rva(reinterpret_cast<const void*>(&EngineShows));
-            found.menuCameras = code::MenuCameras{{offsetof(FakeMenu, cameras), offsetof(FakeMenu, cameras) + sizeof(Node*)},
+            found.menuCameras = code::MenuCameras{{offsetof(FakeMenu, cameras), offsetof(FakeMenu, cameras) + sizeof(Node*)}, offsetof(FakeMenu, name),
                                                   {Rva(reinterpret_cast<const void*>(&EngineMenu<1>)), Rva(reinterpret_cast<const void*>(&EngineMenu<2>))}};
         }
         p.armsEye = Rva(g_armsEye), p.armsCamera = Rva(&g_armsCamera), p.viewState = Rva(&g_views), p.viewBytes = 4;
@@ -693,7 +694,7 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     const std::array<Node, 2> made = own;
     // What stands at three quarters across and at the top is placed there before the menu is first drawn.
     CHECK(g_ray(own[0].raw.data(), kW * 3 / 4, 0, from, way, kW, kH) && way[0] == 0.5f && way[1] == 0.25f);
-    FakeMenu menu{0, {&own[0], &own[1]}};
+    FakeMenu menu{&g_dashboard, {&own[0], &own[1]}};
     g_menus.clear(), g_updates.clear();
     g_menu[0](&menu, 7), g_menu[1](&menu, 8);
     CHECK(g_menus.size() == 2 && g_menus[0].by == 1 && g_menus[0].target == 7 && g_menus[1].by == 2 && g_menus[1].target == 8);
@@ -710,9 +711,13 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     pointed(own[1], kW, 0);
     CHECK(way[0] == 0.5f);
     named(own[1], g_far);
-    menu.cameras = {};
+    // The sheet that the backgrounds of the text are on fills the picture as the game draws it.
+    menu.name = &g_sheet;
     g_menu[0](&menu, 7);
-    CHECK(g_menus.size() == 3);
+    CHECK(g_menus.size() == 3 && g_menus[2].edges[0] == (std::array{-1.0f, 1.0f, 0.25f, -0.25f}) && g_menus[2].edges[1] == (std::array{-0.5f, 0.5f, 0.25f, -0.25f}));
+    menu = {&g_dashboard, {}};
+    g_menu[0](&menu, 7);
+    CHECK(g_menus.size() == 4);
     // Any other camera is drawn as it is, and one that is not set yet stays as it is.
     g_arms.F(kFrustum) = -1, g_arms.F(kFrustum + 4) = 1;
     CHECK(g_ray(g_arms.raw.data(), 128, 0, from, way, 128, 32) && way[0] == 1);
@@ -750,7 +755,7 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     CHECK(g_ray(g_camera.raw.data(), 128, 0, from, way, 128, 32) && way[0] == 1);
     menu.cameras = {nullptr, &own[1]};
     g_menu[1](&menu, 8);
-    CHECK(g_menus.size() == 4 && g_menus[3].edges[1] == (std::array{-0.5f, 0.5f, 0.25f, -0.25f}));
+    CHECK(g_menus.size() == 5 && g_menus[4].edges[1] == (std::array{-0.5f, 0.5f, 0.25f, -0.25f}));
     CHECK(g_ray(own[1].raw.data(), 128, 0, from, way, 128, 32) && way[0] == 0.5f);
     g_backBuffer = kW;
     SetWindowPos(g_window, nullptr, 0, 0, kW, kH, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);

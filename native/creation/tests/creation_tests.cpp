@@ -4107,7 +4107,7 @@ void TestMovieViews() {
 }
 
 // FindMenuCameras on Fallout 4's shape. 1: a third function that is called there draws with one of the two cameras. 2: the two that draw are called by
-// a function each. 3: the far camera has no name.
+// a function each. 3: the far camera has no name. 4: the two that draw hand on another place each.
 void TestMenuCameras() {
     std::string why;
     code::MenuCameras found;
@@ -4120,10 +4120,13 @@ void TestMenuCameras() {
         makes.Bytes({0x48, 0x8B, 0x9D, 0xB8, 1, 0, 0, 0x48, 0x8D, 0x15}).Rel32(namedFar);              // mov rbx, [rbp + 0x1B8]; lea rdx, [rip + far]
         s.Function(makes.Ret().out);
         const std::uint32_t ray = s.Function(Asm{s.Next()}.Bytes({0x33, 0xD2}).Ret().out);
+        int picked = 0;
         const auto picks = [&](bool looks) {
             Asm a{s.Next()};
             a.Bytes({0xB9, 0xB0, 1, 0, 0, 0xB8, 0xB8, 1, 0, 0, 0x0F, 0x44, 0xC1});                // mov ecx, 0x1B0; mov eax, 0x1B8; cmove eax, ecx
             if (looks) a.Call(ray);
+            // lea rdx, [rcx + 0x208], beside lea rdx, [rsp + 0x40]
+            else a.Bytes({0x48, 0x8D, 0x91, static_cast<std::uint8_t>(shape == 4 && ++picked == 2 ? 0x18 : 0x08), 2, 0, 0, 0x48, 0x8D, 0x54, 0x24, 0x40});
             return s.Function(a.Ret().out);
         };
         picks(true);
@@ -4142,10 +4145,11 @@ void TestMenuCameras() {
         return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindMenuCameras(img, an, ray, found, fail); }, why);
     };
     CHECK(run(0));
-    CHECK((found.at == std::array<std::uint64_t, 2>{0x1B0, 0x1B8}) && found.draws == want);
+    CHECK((found.at == std::array<std::uint64_t, 2>{0x1B0, 0x1B8}) && found.draws == want && found.name == 0x208);
     CHECK(!run(1) && why.find("that draw with them, found 0") != std::string::npos);
     CHECK(!run(2) && why.find("that draw with them, found 0") != std::string::npos);
     CHECK(!run(3) && why.find("(Native/Far)\" is kept, found 0") != std::string::npos);
+    CHECK(!run(4) && why.find("keeps its name, found 2") != std::string::npos);
 }
 
 // Starfield's render passes: a SceneSetupRenderPass virtual reads the
@@ -4791,7 +4795,7 @@ void InstalledGame(std::string entry) {
             read("the shade shown by", movies.shadeShown, 0x1B19490);
             code::MenuCameras cameras;
             CHECK(step("the cameras of the menus with something solid in them", [&] { return code::FindMenuCameras(img, an, movies.ray, cameras, fail); }));
-            CHECK((cameras.at == std::array<std::uint64_t, 2>{0x1B0, 0x1B8}) && (cameras.draws == std::array<std::uint32_t, 2>{0xA3CE30, 0xA3D450}));
+            CHECK((cameras.at == std::array<std::uint64_t, 2>{0x1B0, 0x1B8}) && (cameras.draws == std::array<std::uint32_t, 2>{0xA3CE30, 0xA3D450}) && cameras.name == 0x208);
             code::History kept;
             CHECK(step("the pictures kept from frame to frame", [&] { return code::FindKeptPictures(img, an, eyes.draw, kept, fail); }));
             CHECK((kept.targets == std::set<std::uint32_t>{0x3A, 0x3B}) && kept.flips.empty() && !kept.draw);
