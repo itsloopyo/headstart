@@ -142,3 +142,8 @@ im2d_textures = ["T_siteM16_BC", "T_SNIPERcrosshair_BC", "T_siterocket_BC"]
 # s6).
 [ads]
 aiming = "pawn.head.bOwnerNoSee"
+
+# The sniper scope magnifies only inside a round glass in VR, and the game says it is up as [ads] reads. It comes up
+# at 70 degrees, which is no zoom, so the glass comes with the first of its zoom (down to 12, seen on 2026-12-29).
+[vr]
+glass = ["pawn.head.bOwnerNoSee"]

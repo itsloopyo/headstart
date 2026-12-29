@@ -1806,6 +1806,8 @@ void TestStereoProfile() {
     const auto glass = profile::Parse("schema = 1\n[vr]\nglass = [\"pawn.bScoped\", \"game_state.bA\"]\n", "glass").vr.glass;
     CHECK(glass.size() == 2 && glass[0].text == "pawn.bScoped");
     const std::string scoped = "schema = 1\n[vr]\nglass = [\"pawn.bScoped\"]\n";
+    // The zoom of San Andreas's sniper scope belongs in the glass, not in the whole view.
+    CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"SanAndreas.exe").vr.glass.at(0).text == "pawn.head.bOwnerNoSee");
     CHECK(profile::Parse(scoped, "cross").vr.glassCross && !profile::Parse(scoped + "glass_cross = false\n", "no cross").vr.glassCross);
     CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\nglass_cross = false\n", "cross of no glass"); }));
     CHECK(profile::Parse(scoped, "least").vr.glassLeast == vr::Zoom::kGoes && profile::Parse(scoped + "glass_least = 1.14\n", "own least").vr.glassLeast == 1.14);
