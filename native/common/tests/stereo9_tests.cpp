@@ -2227,6 +2227,20 @@ void TestBridge() {
         CHECK(!bridge.Shares());
         CheckCarried(bridge, gpu.device.Get());
     }
+    {
+        // A screen with no alpha, whatever is in its place: Direct3D 11 reads it as 1.
+        Gpu9 gpu;
+        BridgeD3D9 bridge(gpu.device.Get(), D3D_DRIVER_TYPE_WARP, BridgeD3D9::Order::Theirs, BridgeD3D9::Way::Shared);
+        Image seen(16, 8);
+        for (int y = 0; y < seen.h; ++y)
+            for (int x = 0; x < seen.w; ++x) seen.Set(x, y, {10, 120, 230, 0});
+        const auto screen = gpu.Surface(seen, D3DFMT_X8R8G8B8);
+        for (int frame = 0; frame < 2; ++frame) bridge.Carry({screen.Get()});
+        CHECK(Same(Brought(bridge, 0).At(5, 5), {10, 120, 230}));
+        D3D11_TEXTURE2D_DESC desc;
+        bridge.Picture(0)->GetDesc(&desc);
+        CHECK(desc.Format == DXGI_FORMAT_B8G8R8X8_UNORM && RawFormat(desc.Format) == DXGI_FORMAT_B8G8R8X8_UNORM);
+    }
     GameEx game;
     if (!game.Made()) return NoCard();
     {

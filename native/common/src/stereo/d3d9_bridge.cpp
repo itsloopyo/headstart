@@ -21,6 +21,10 @@ using Microsoft::WRL::ComPtr;
 DXGI_FORMAT FormatOf(D3DFORMAT format, BridgeD3D9::Order order) {
     switch (format) {
         case D3DFMT_A8R8G8B8: return order == BridgeD3D9::Order::RedLast ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+        // Direct3D 11 reads what it has for alpha as 1.
+        case D3DFMT_X8R8G8B8:
+            if (order == BridgeD3D9::Order::Theirs) return DXGI_FORMAT_B8G8R8X8_UNORM;
+            [[fallthrough]];
         default: throw std::runtime_error("3D: no picture of D3DFORMAT " + std::to_string(format) + " is carried to Direct3D 11");
     }
 }
