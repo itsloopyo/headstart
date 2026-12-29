@@ -107,6 +107,18 @@ void TestLent() {
     CHECK(!o.right && !o.huds);
 }
 
+void TestTakeSettings() {
+    std::array<std::uint8_t, 0xd0> game, right{};
+    game.fill(0xff);
+    eyes::TakeSettings(right.data(), game.data());
+    const auto taken = [&](std::size_t at, std::size_t size) { return std::all_of(right.begin() + at, right.begin() + at + size, [](std::uint8_t b) { return b == 0xff; }); };
+    // Which meshes an eye leaves out: only the left one left out the head in first person.
+    CHECK(taken(0xa0, 4));
+    // Its object, its region, its target and its layers are its own, and so are the engine's lists.
+    for (const eyes::Span own : {eyes::Span{0x10, 8}, eyes::Span{0x48, 0x10}, eyes::Span{0x70, 0x20}, eyes::Span{0xb0, 0x20}})
+        CHECK(std::all_of(right.begin() + own.at, right.begin() + own.at + own.size, [](std::uint8_t b) { return b == 0; }));
+}
+
 void TestSteady() {
     eyes::Steady s;
     std::uint64_t now = 10000;
@@ -233,6 +245,7 @@ void RunEyesTests() {
     TestMeasured();
     TestLent();
     TestSteady();
+    TestTakeSettings();
     TestMeshIntoEachHud();
     TestBody();
     TestMarks();

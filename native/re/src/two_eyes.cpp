@@ -44,12 +44,6 @@ constexpr std::size_t kAreaBytes = 0x10;
 // Where a RenderOutput of type database 70 keeps what the stage reads (Resident Evil 7, whose code that fills in a scene
 // layer from it was read). What the setters write is checked against these before they are used.
 constexpr std::size_t kObject = 0x10, kRegion = 0x48, kTarget = 0xb0, kLayers = 0xb8, kLayerCount = 0xc0;
-// The settings a scene layer takes from it besides those: colour and quality, the screen's scale and the flags a camera
-// cut and a cutscene set, upscaling, and the clip plane.
-struct Span {
-    std::size_t at, size;
-};
-constexpr Span kSettings[] = {{0x30, 0x18}, {0x58, 7}, {0x60, 2}, {0x64, 8}, {0x90, 0x10}, {0xa4, 4}, {0xac, 4}};
 constexpr std::size_t kOutputBytes = 0xd0;
 // A camera's turn on the screen, of which the engine takes the highest for its main camera (exe+242f8e0 in Resident Evil
 // 7). The stage writes it: twice the count of frames for a camera that is drawn on the screen, and -1 for another.
@@ -825,7 +819,7 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
     if (lent.huds)
         for (const Extra* const hud : {&hud_, &hudOnWhite_})
             if (hud->output) Write(static_cast<std::uint8_t*>(hud->output) + kObject, &shot.object, sizeof(void*));
-    for (const Span& s : kSettings) std::memcpy(right + s.at, main + s.at, s.size);
+    eyes::TakeSettings(right, main);
     const float all[4] = {0, 0, 1, 1};
     Write(right + kRegion, all, sizeof all);
     Write(right + kTarget, &targets_[1], sizeof(void*));

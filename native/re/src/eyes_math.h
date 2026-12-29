@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <utility>
@@ -52,6 +53,17 @@ void SetEdges(Mat4& projection, const vr::Edges& edges);
 // Whether the automatic exposure takes in the picture of `owner`: 1 for the left eye, 2 for the right, 0 and 3 for the HUD's
 // two and -1 for a layer of the game's. A resize only makes its buffers anew, for every one.
 constexpr bool Measured(int owner, bool resized) { return resized || owner < 0 || owner == 1; }
+
+// The settings that a scene layer takes from its RenderOutput (type database 70) besides its camera, region and target:
+// colour and quality, the screen's scale and the flags a camera cut and a cutscene set, upscaling, which meshes it leaves
+// out (RenderOutputID at a0, by which first person hides the player's head), and the clip plane.
+struct Span {
+    std::size_t at, size;
+};
+inline constexpr Span kOutputSettings[] = {{0x30, 0x18}, {0x58, 7}, {0x60, 2}, {0x64, 8}, {0x90, 0x18}, {0xac, 4}};
+inline void TakeSettings(std::uint8_t* to, const std::uint8_t* from) {
+    for (const Span& s : kOutputSettings) std::memcpy(to + s.at, from + s.at, s.size);
+}
 
 // Whether the player stands inside the picture, from whether its frames are followed to the headset. It changes only once
 // they have been otherwise for `kFor` ms, so that a frame or two does not throw the player out of the game and back. A gap
