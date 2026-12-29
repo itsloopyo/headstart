@@ -456,10 +456,18 @@ struct HudPictures {
     UINT height = 0;
     PathTo path;
     ScreenLevels levels;  // the eyes' as well
-    bool saidNone = false;
+    int withNone = 0;  // the clears before any texture was found
 };
 HudPictures g_huds;
 void (*g_clear)(void* list, void* target, const float* colour, bool whole) = nullptr;
+
+// Said once, after enough of the HUD's clears that its texture has had time to be made.
+void SayNoHud() {
+    constexpr int kClears = 600;
+    const std::lock_guard<std::mutex> hold(g_huds.lock);
+    if ((g_huds.now[0] && g_huds.now[1]) || g_huds.withNone > kClears || ++g_huds.withNone <= kClears) return;
+    log::Line("3d: no target the HUD's layers cleared is one of theirs with a texture of the kind that is known, so the HUD is not seen");
+}
 
 void OnClear(void* list, void* target, const float* colour, bool whole) {
     bool white = false;
@@ -474,10 +482,9 @@ void OnClear(void* list, void* target, const float* colour, bool whole) {
                 white = onWhite;
                 ComPtr<ID3D12Resource>& now = g_huds.now[white];
                 if (now.Get() != picture) now = picture;
-            } else if (!std::exchange(g_huds.saidNone, true)) {
-                log::Line("3d: the HUD's target has no texture of the kind that is known, so the HUD is not seen");
             }
         }
+        if (layer) SayNoHud();
     }
     static constexpr float kWhite[4] = {1, 1, 1, 1};
     g_clear(list, target, white ? kWhite : colour, whole);
