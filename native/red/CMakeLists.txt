@@ -39,7 +39,7 @@ set(HDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../cameraunlock-core/vendor/minhook/s
 
 # What the backend finds in the exe and its address file, apart from the game,
 # so red_scan and the tests run it offline.
-add_library(uht_red_discovery STATIC src/image.cpp src/addresses.cpp src/discover.cpp src/kind_switch.cpp)
+add_library(uht_red_discovery STATIC src/image.cpp src/addresses.cpp src/discover.cpp src/kind_switch.cpp src/stereo_sites.cpp)
 target_include_directories(uht_red_discovery PUBLIC src ${HDE_DIR})
 target_link_libraries(uht_red_discovery PUBLIC minhook)
 
@@ -63,10 +63,11 @@ add_library(UniversalHeadTracking.Red SHARED
     src/aim.cpp
     src/crosshair.cpp
     src/weapon.cpp
+    src/eyes.cpp
 )
 uht_backend_entry(UniversalHeadTracking.Red uht::red)
 target_include_directories(UniversalHeadTracking.Red PRIVATE src)
-target_link_libraries(UniversalHeadTracking.Red PRIVATE uht_red_discovery uht_red_aim_stub uht_red_profile uht_common cameraunlock cameraunlock_hooks minhook ws2_32)
+target_link_libraries(UniversalHeadTracking.Red PRIVATE uht_red_discovery uht_red_aim_stub uht_red_profile uht_common uht_common_marker uht_common_stereo cameraunlock cameraunlock_hooks minhook ws2_32)
 if(UHT_DEV_INPUT)
     target_link_libraries(UniversalHeadTracking.Red PRIVATE uht_common_dev_input)
 endif()

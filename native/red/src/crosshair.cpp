@@ -19,6 +19,7 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "crosshair_place.h"
+#include "eyes.h"
 #include "game.h"
 #include "red_frame.h"
 #include "rtti.h"
@@ -944,6 +945,39 @@ bool MarkersKnown() {
     return any;
 }
 
+// Where the shot goes: along the clean view from the clean eye, to what it meets. False between sessions.
+bool AimPoint(const view::Last& v, float (&point)[3]) {
+    float fwd[3];
+    frame::Forward(v.clean, fwd);
+    const float from[3] = {static_cast<float>(v.cleanEye[0]), static_cast<float>(v.cleanEye[1]), static_cast<float>(v.cleanEye[2])};
+    const float to[3] = {from[0] + fwd[0] * kReachM, from[1] + fwd[1] * kReachM, from[2] + fwd[2] * kReachM};
+    const game::Cast cast = game::Raycast(from, to, game::Against::Shot, point);
+    if (cast == game::Cast::Miss) std::copy(to, to + 3, point);
+    return cast != game::Cast::Unavailable;
+}
+
+// What sits under the crosshair's roots and marks something else in the world.
+void Riders(const view::Last& v, const std::vector<rtti::Handle>& live, const std::vector<rtti::Handle>& roots, std::uint64_t now) {
+    Part(
+        g_smartOn, kSmartPart,
+        [&] {
+            ResolveSmart();
+            SmartBrackets(roots, now);
+        },
+        SmartBack);
+    Part(
+        g_mountedOn, kMountedPart,
+        [&] {
+            ResolvePlacement();
+            float forward[3];
+            frame::Forward(v.drawn, forward);
+            MountedMarkers(live, roots, forward);
+        },
+        MarkersBack);
+}
+
+double Away(const double (&eye)[3], const float (&point)[3]) { return std::hypot(point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]); }
+
 }  // namespace
 
 std::string Install(std::uintptr_t base, const discover::Found& found) {
@@ -967,6 +1001,8 @@ void Tick() {
     Prune(roots);
     if (snap == view::Snapshot::Clean) {
         ResetAll();
+        float point[3];
+        if (eyes::InDepth() && !roots.empty() && AimPoint(v, point)) eyes::CrosshairAt(0.5f, 0.5f, Away(v.cleanEye, point));
         return;
     }
     const double fov = game::Fov();
@@ -977,22 +1013,19 @@ void Tick() {
     if (scale <= 0) return;  // no UI system yet
     const bool markers = g_hitOn.load(std::memory_order_relaxed) && MarkersKnown();
     if (roots.empty() && !markers) return;  // nothing on screen to place
-
-    // Where the shot goes: along the clean view from the clean eye, to what it meets.
-    float fwd[3];
-    frame::Forward(v.clean, fwd);
-    const float from[3] = {static_cast<float>(v.cleanEye[0]), static_cast<float>(v.cleanEye[1]), static_cast<float>(v.cleanEye[2])};
-    const float to[3] = {from[0] + fwd[0] * kReachM, from[1] + fwd[1] * kReachM, from[2] + fwd[2] * kReachM};
-    float point[3];
-    switch (game::Raycast(from, to, game::Against::Shot, point)) {
-        case game::Cast::Hit:
-            break;
-        case game::Cast::Miss:
-            std::copy(to, to + 3, point);
-            break;
-        case game::Cast::Unavailable:
-            return;  // between sessions
+    if (eyes::Inside()) {
+        // Our own mark is where the shot lands, in the world. The game's stays off its HUD.
+        constexpr float kAway = -20000;
+        if (!roots.empty()) Write(roots, kAway, kAway, GetTickCount64());
+        g_last[0] = g_last[1] = kAway;
+        if (g_bracketsMoved) Part(g_bracketsOn, kBracketsPart, BracketsBack, Nothing);
+        Part(g_hitOn, kHitPart, HitMarkersBack, Nothing);
+        if (!roots.empty()) Riders(v, live, roots, GetTickCount64());
+        return;
     }
+
+    float point[3];
+    if (!AimPoint(v, point)) return;  // between sessions
 
     float left, top;
     const bool onView = place::MarginFor(v.drawn, v.drawnEye, point, fov, rc.right, rc.bottom, scale, left, top);
@@ -1011,27 +1044,14 @@ void Tick() {
     const std::uint64_t now = GetTickCount64();
     Write(roots, left, top, now);
     g_last[0] = left, g_last[1] = top;
+    if (onView && eyes::InDepth())
+        eyes::CrosshairAt(0.5f + place::MarginToPixels(left, scale) / rc.right, 0.5f + place::MarginToPixels(top, scale) / rc.bottom, Away(v.drawnEye, point));
     g_moved.fetch_add(1, std::memory_order_relaxed);
 
     // In a car, its chase camera included, as the fleet mod takes it
     // (Game.GetMountedVehicle, cyberpunk-2077-headtracking init.lua:641).
     Part(g_bracketsOn, kBracketsPart, [&] { Brackets(game::Mounted(), left, top, now); }, BracketsBack);
-    Part(
-        g_smartOn, kSmartPart,
-        [&] {
-            ResolveSmart();
-            SmartBrackets(roots, now);
-        },
-        SmartBack);
-    Part(
-        g_mountedOn, kMountedPart,
-        [&] {
-            ResolvePlacement();
-            float forward[3];
-            frame::Forward(v.drawn, forward);
-            MountedMarkers(live, roots, forward);
-        },
-        MarkersBack);
+    Riders(v, live, roots, now);
     Part(g_hitOn, kHitPart, [&] { HitMarkers(aim); }, HitMarkersBack);
 }
 

@@ -14,6 +14,7 @@
 
 #include <cameraunlock/logging/file_log.h>
 
+#include "eyes.h"
 #include "game.h"
 #include "rtti.h"
 #include "view.h"
@@ -262,7 +263,7 @@ void Tick() {
     const game::Zoom zoom = game::CameraZoom();
     if (!zoom.missing.empty()) throw std::runtime_error(std::string(zoom.missing));
     const double ratio = zoom.world > 0 ? zoom.weapon / zoom.world : 1.0;
-    if (view::TickView(v) != view::Snapshot::Posed || std::fabs(ratio - 1.0) < kSameRatio || game::Seated()) {
+    if (view::TickView(v) != view::Snapshot::Posed || std::fabs(ratio - 1.0) < kSameRatio || game::Seated() || eyes::Inside()) {
         ReleaseFromPlayer();
         return;
     }

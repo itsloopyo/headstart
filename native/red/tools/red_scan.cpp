@@ -21,6 +21,7 @@
 #include "addresses.h"
 #include "discover.h"
 #include "image.h"
+#include "stereo_sites.h"
 
 using namespace uht::red;
 
@@ -82,6 +83,12 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("aim:\n");
         Show("fire direction", f.fireDirection);
         Show("hitscan direction", f.hitscanDirection);
+        const stereo_sites::Sites s = stereo_sites::Find(image);
+        std::printf("both eyes: the switch +0x%X and +0x%X, asked at +0x%X to +0x%X and +0x%X to +0x%X, frame generation +0x%X to +0x%X and +0x%X to +0x%X, handed on unless +0x%X; renderer +0x%X, "
+                    "view bits +0x%X, eye pair +0x%X, update +0x%X, place +0x%X; HUD +0x%X to +0x%X, done +0x%X; textures +0x%X, "
+                    "output size +0x%X, window size +0x%X to +0x%X, held +0x%X, on the picture +0x%X and +0x%X\n",
+                    s.overridden, s.stereo, s.asksScreen, s.screenYes, s.asksEyes, s.eyesTold, s.frames[0].at, s.frames[0].no, s.frames[1].at, s.frames[1].no, s.keepsFrame, s.renderer, s.viewBits, s.eyePair,
+                    s.update, s.place, s.hudAsks, s.hudOnce, s.hudDone, s.textures, s.outputSize, s.windowAsks, s.windowTold, s.heldLens, s.onScreen, s.onScreenOfEye);
         return 0;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "red_scan: %s\n", e.what());

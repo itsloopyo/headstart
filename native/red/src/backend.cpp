@@ -16,6 +16,7 @@
 #include "config.h"
 #include "crosshair.h"
 #include "discover.h"
+#include "eyes.h"
 #include "feature_log.h"
 #include "game.h"
 #include "hotkeys.h"
@@ -112,6 +113,11 @@ void Work() {
     // crosshair, which is placed for this pose.
     view::Tick();
     lean::Cast();
+    try {
+        eyes::Aim();
+    } catch (const std::exception& e) {
+        uht::hold::HoldBriefly("crosshair", std::string("the cast for the mark in the headset failed: ") + e.what());
+    }
     if (g_weaponOn && g_shotsOnAim.load(std::memory_order_relaxed)) {
         try {
             weapon::Tick();
@@ -157,11 +163,13 @@ void LogCounts() {
 }
 
 std::uintptr_t Tick(void* self, void* app) {
+    eyes::Tick();
     if (g_readsStopped) {
         view::Tick();
     } else {
         Work();
     }
+    eyes::Settle();
     LogCounts();
     return g_tick(self, app);
 }
@@ -265,6 +273,8 @@ void RunBackend(HMODULE self) {
     uht::dev::StartIsolatedInputIfAsked(dir);
 #endif
     hotkeys::Register(config, *g_trackers, gameProfile.ads.has_value());
+
+    eyes::Install(base, image, self);
 
     LogProfileFeatures(gameProfile);
     if (aimOff.empty()) InstallCrosshair(base, found, g_crosshairWanted);

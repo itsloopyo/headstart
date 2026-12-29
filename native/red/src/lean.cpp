@@ -51,6 +51,8 @@ LeanObstruction Asked(void* context, const cameraunlock::math::Vec3& start, cons
     return o;
 }
 
+double g_asideCm = 0;
+
 }  // namespace
 
 uht::view::LeanQuery Query(const profile::Profile& profile) {
@@ -58,6 +60,8 @@ uht::view::LeanQuery Query(const profile::Profile& profile) {
     g_context.radiusCm = profile.collision.radiusCm;
     return {&Asked, &g_context};
 }
+
+void SetAside(double cm) { g_asideCm = cm; }
 
 void Cast() {
     AcquireSRWLockExclusive(&g_lock);
@@ -74,7 +78,7 @@ void Cast() {
             const double d = std::sqrt((hit[0] - ask.from[0]) * (hit[0] - ask.from[0]) + (hit[1] - ask.from[1]) * (hit[1] - ask.from[1]) +
                                        (hit[2] - ask.from[2]) * (hit[2] - ask.from[2])) * 100.0;
             o.blocked = true;
-            o.distance = static_cast<float>(std::fmax(0.0, d - g_context.radiusCm));
+            o.distance = static_cast<float>(std::fmax(0.0, d - g_context.radiusCm - g_asideCm));
         }
     } catch (const std::exception& e) {
         g_failed = true;

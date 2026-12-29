@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -16,6 +17,8 @@
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/memory/safe_memory.h>
 
+#include "eye_lens.h"
+#include "eyes.h"
 #include "game.h"
 #include "red_frame.h"
 
@@ -89,7 +92,7 @@ void Store(const Pose& clean, const Pose* drawn) {
     g_seq.store(s + 2, std::memory_order_release);
 }
 
-std::string HeldBy() { return game::Held(); }
+std::string HeldBy() { return eyes::HeldBy(game::Held()); }
 bool Aiming() { return game::Aiming(); }
 
 void LogNow(void* self) {
@@ -111,6 +114,9 @@ Published g_published;
 
 // The view the frame tick computed, main thread only.
 Last g_tickView{};
+// The head of a player who stands inside the game in the next frame, for the publish.
+SRWLOCK g_standingLock = SRWLOCK_INIT;
+std::optional<eyes::Standing> g_standing;
 bool g_tickPosed = false;
 
 // When the frame tick last computed the pose (GetTickCount64). The tick runs
@@ -119,6 +125,15 @@ bool g_tickPosed = false;
 // toggle, a lost tracker and the gates all act in the tick).
 std::atomic<std::uint64_t> g_computedAt{0};
 constexpr std::uint64_t kStaleMs = 1000;
+
+std::uintptr_t Draw(void* self, void* a, void* b, void* c, std::uint8_t* at, const Pose& clean, const Pose& drawn) {
+    WritePose(at, drawn);
+    const std::uintptr_t r = g_original(self, a, b, c);
+    // Put the clean pose back unless the builder replaced ours with its own.
+    Pose now;
+    if (ReadPose(at, now) && std::memcmp(&now, &drawn, sizeof now) == 0) WritePose(at, clean);
+    return r;
+}
 
 std::uintptr_t Publish(void* self, void* a, void* b, void* c) {
     // Other code calls the builder through the camera's vtable; only the
@@ -145,6 +160,20 @@ std::uintptr_t Publish(void* self, void* a, void* b, void* c) {
         if (stale) log::Line("view: no frame tick for %llu ms, so the camera is drawn without the pose until one comes", kStaleMs);
         else log::Line("view: the frame tick is back, and the pose with it");
     }
+    AcquireSRWLockShared(&g_standingLock);
+    const std::optional<eyes::Standing> standing = g_standing;
+    ReleaseSRWLockShared(&g_standingLock);
+    if (standing && computedAt && !stale) {
+        double lean[3];
+        frame::ToRed({standing->lean.X, standing->lean.Y, standing->lean.Z}, lean);
+        Pose drawn = clean;
+        frame::QuatToRed(standing->turn, drawn.q);
+        for (int i = 0; i < 3; ++i) drawn.fixed[i] += static_cast<std::int32_t>(std::llround(lean[i] * frame::kFixedPerMetre));
+        drawn.fixed[0] = lens::Marked(drawn.fixed[0], standing->slot);
+        Store(clean, &drawn);
+        eyes::Placed(drawn.fixed, drawn.q, standing->slot);
+        return Draw(self, a, b, c, at, clean, drawn);
+    }
     if (!g_applier->Last(applied) || !computedAt || stale) {
         Store(clean, nullptr);
         return g_original(self, a, b, c);
@@ -162,12 +191,7 @@ std::uintptr_t Publish(void* self, void* a, void* b, void* c) {
         drawn.fixed[i] = clean.fixed[i] + static_cast<std::int32_t>(std::llround((posed[i] - m[i]) * frame::kFixedPerMetre));
     Store(clean, &drawn);
     g_posed.fetch_add(1, std::memory_order_relaxed);
-    WritePose(at, drawn);
-    const std::uintptr_t r = g_original(self, a, b, c);
-    // Put the clean pose back unless the builder replaced ours with its own.
-    Pose now;
-    if (ReadPose(at, now) && std::memcmp(&now, &drawn, sizeof now) == 0) WritePose(at, clean);
-    return r;
+    return Draw(self, a, b, c, at, clean, drawn);
 }
 
 }  // namespace
@@ -211,6 +235,19 @@ void Tick() {
     EyeMetres(p.clean, m);
     Vec3 location = frame::FromRed(m);
     Rot rotation = frame::RotFromRed(p.clean.q);
+    std::optional<eyes::Standing> standing = eyes::Stand(location, rotation, game::Held().empty(), *g_applier, g_lean);
+    AcquireSRWLockExclusive(&g_standingLock);
+    g_standing = standing;
+    ReleaseSRWLockExclusive(&g_standingLock);
+    if (standing) {
+        g_computedAt.store(GetTickCount64(), std::memory_order_relaxed);
+        g_tickPosed = true;
+        std::memcpy(g_tickView.clean, p.clean.q, sizeof g_tickView.clean);
+        std::memcpy(g_tickView.cleanEye, m, sizeof m);
+        frame::QuatToRed(standing->turn, g_tickView.drawn);
+        frame::ToRed({location.x + standing->lean.X, location.y + standing->lean.Y, location.z + standing->lean.Z}, g_tickView.drawnEye);
+        return;
+    }
     g_applier->Compute(reinterpret_cast<std::uintptr_t>(p.self), location, rotation, game::Fov(), HeldBy, g_lean, Aiming);
     g_computedAt.store(GetTickCount64(), std::memory_order_relaxed);
     uht::pose::HeadPose applied;

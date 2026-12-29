@@ -20,4 +20,7 @@ uht::view::LeanQuery Query(const profile::Profile& profile);
 // cast that fails the lean is no longer kept out of walls. Main thread.
 void Cast();
 
+// How far an eye is to the side of what leans, which is kept out of walls as well. Main thread.
+void SetAside(double cm);
+
 }  // namespace uht::red::lean

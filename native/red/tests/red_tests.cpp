@@ -19,6 +19,8 @@
 #include "addresses.h"
 #include "aim_stub.h"
 #include "discover.h"
+#include "eye_lens.h"
+#include "eye_stubs.h"
 #include "image.h"
 #include "check.h"
 #include "crosshair_place.h"
@@ -27,6 +29,7 @@
 #include "red_path.h"
 #include "red_value.h"
 #include "rtti.h"
+#include "stereo_sites.h"
 #include "weapon_view.h"
 
 namespace uht::red::profile_tests {
@@ -124,6 +127,7 @@ void PathsParse() {
 }
 
 namespace wv = weapon_view;
+namespace vr = uht::vr;
 
 wv::Q AboutUp(double deg) {
     const double h = deg * 3.14159265358979323846 / 360.0;
@@ -1126,7 +1130,235 @@ void TheAimHookRunsThroughMinHook() {
 
 }  // namespace
 
+void AnEyesLensEndsWhereTheHeadsetsDoes() {
+    const float turn = 3.14159265f / 180;
+    for (const vr::Fov sides : {vr::Fov{-54 * turn, 40 * turn, 44 * turn, -55 * turn}, vr::Fov{-45 * turn, 45 * turn, 45 * turn, -45 * turn}}) {
+        for (const bool right : {false, true}) {
+            const vr::Fov f = lens::Drawn(right ? vr::Fov{-sides.right, -sides.left, sides.up, sides.down} : sides);
+            CHECK(f.up == -f.down && f.up >= sides.up && f.down <= sides.down);
+            const lens::Eye e = lens::Of(f, right);
+            CHECK(std::fabs(e.camera.fov - 2 * f.up / turn) < 1e-3f);
+            // As the engine works the sides out.
+            std::vector<std::uint8_t> eye(0x3E0);
+            lens::Give(eye.data(), e);
+            const auto at = [&](std::size_t o) { float v; std::memcpy(&v, eye.data() + o, sizeof v); return v; };
+            CHECK(at(0x2C) == 1);
+            const float t = std::tan(at(0x20) * turn / 2) * at(0x28), x = (right ? 0.5f : -0.5f) * at(0x3C0);
+            CHECK(std::fabs(-t - x / at(0x3C4) - std::tan(f.left)) < 1e-4f);
+            CHECK(std::fabs(t - x / at(0x3C4) - std::tan(f.right)) < 1e-4f);
+            // What the engine widens its choice of things to draw by.
+            CHECK(std::fabs(e.apart) < 0.065f && e.ahead > 0);
+        }
+    }
+    const vr::Fov left = lens::Drawn({-54 * turn, 40 * turn, 44 * turn, -55 * turn}), right = lens::Drawn({-40 * turn, 54 * turn, 44 * turn, -55 * turn});
+    const lens::Camera all = lens::Around({left, right});
+    CHECK(std::fabs(all.fov - 110) < 1e-3f);
+    CHECK(std::fabs(std::tan(all.fov * turn / 2) * all.aspect - std::tan(54 * turn)) < 1e-4f);
+}
+
+void AMarkIsOnThePanelWhereItsPlaceIsSeenThroughIt() {
+    // The panel is 2 m ahead of where the player stands, 1.4 m to either side and 0.7875 m up and down.
+    for (const vr::Vec head : {vr::Vec{0, 0, 0}, vr::Vec{0.25f, 0.1f, 0}, vr::Vec{-0.25f, 0, 0.2f}}) {
+        const vr::Edges e = vr::EdgesOfHud(head, 16.0f / 9);
+        // Through half way to the right and a quarter down, from the head to a place five times as far.
+        const std::array<float, 3> panel{2 - head[2], 0.7f - head[0], -0.196875f - head[1]};
+        const auto at = lens::Through(e, {5 * panel[0], 5 * panel[1], 5 * panel[2]});
+        CHECK(std::fabs(at[0] - 0.5f) < 1e-5f && std::fabs(at[1] + 0.25f) < 1e-5f);
+    }
+    const auto behind = lens::Through(vr::EdgesOfHud({0, 0, 0}, 16.0f / 9), {-3, -1, 1});
+    CHECK((behind == std::array<float, 2>{-1, 1}));
+}
+
+void EyesOfAHeadsetWithAngledScreensAreTurnedApart() {
+    const auto turned = [](float degrees) { return std::array<float, 4>{0, 0, std::sin(degrees * 3.14159265f / 360), std::cos(degrees * 3.14159265f / 360)}; };
+    CHECK(!lens::TurnedApart(turned(30), turned(30)));
+    CHECK(!lens::TurnedApart(turned(0.05f), turned(0)));
+    CHECK(lens::TurnedApart(turned(2.86f), turned(-2.86f)));
+    CHECK(lens::TurnedApart(turned(180), turned(180.5f)));
+}
+
+// `stub`, with a jump to `on` as eyes.cpp adds it.
+std::uint64_t Runs(std::function<stubs::Code(std::uint64_t to)> stub, const std::vector<std::uint8_t>& to,
+                   const std::vector<std::uint8_t>& on) {
+    auto* page = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    if (!page) throw std::runtime_error("no memory for the stub");
+    const auto address = [&](std::size_t at) { return reinterpret_cast<std::uint64_t>(page + at); };
+    std::copy(to.begin(), to.end(), page + 0x200);
+    std::copy(on.begin(), on.end(), page + 0x300);
+    stubs::Code code = stub(address(0x200));
+    code.Jump(address(0x300));
+    std::copy(code.All().begin(), code.All().end(), page);
+    DWORD old;
+    VirtualProtect(page, 0x1000, PAGE_EXECUTE_READ, &old);
+    const std::uint64_t out = reinterpret_cast<std::uint64_t (*)()>(page)();
+    VirtualFree(page, 0, MEM_RELEASE);
+    return out;
+}
+
+void AnEyeStubGoesWhereItIsSent() {
+    const std::vector<std::uint8_t> one{0xB8, 1, 0, 0, 0, 0xC3}, two{0xB8, 2, 0, 0, 0, 0xC3};  // mov eax, n; ret
+    for (const std::uint8_t drawing : {std::uint8_t{0}, std::uint8_t{1}})
+        CHECK(Runs([&](std::uint64_t to) { return stubs::Skips(&drawing, to); }, two, one) == (drawing ? 2u : 1u));
+}
+
+void TheWindowKeepsItsSizeWhileThePictureHasOurs() {
+    // lea eax, [r11 * 2 + r10], which a window 1280 wide and 720 tall makes 3280.
+    const std::vector<std::uint8_t> sum{0x43, 0x8D, 0x04, 0x5A, 0xC3};
+    std::vector<std::uint8_t> asks{0x41, 0xBB, 1, 0, 0, 0, 0x41, 0xBA, 5, 0, 0, 0};  // mov r11d, 1; mov r10d, 5
+    asks.insert(asks.end(), sum.begin(), sum.end());
+    std::uint32_t window[2]{1280, 720};
+    CHECK(Runs([&](std::uint64_t to) { return stubs::Sizes(&window, to); }, sum, asks) == 3280);
+    window[0] = 0;
+    CHECK(Runs([&](std::uint64_t to) { return stubs::Sizes(&window, to); }, sum, asks) == 7);
+}
+
+void AFramesCameraIsTheNearestPlacedOne() {
+    const std::array<float, 4> q{0, 0, 0, 1}, turned{0, 0, 0.002f, 1};
+    const std::array<std::int32_t, 3> still{lens::Marked(-80001, 2), 500, 9}, next{lens::Marked(-80001, 3), 500, 9};
+    CHECK(still != next && std::abs(still[0] + 80001) < 8 && std::abs(next[0] + 80001) < 8);
+    CHECK(lens::Apart(still, q, still, q) == 0.0);
+    // A head that is still, and one that moved a millimetre: the frame's own is nearer than the one after it.
+    CHECK(lens::Apart(still, q, next, q).value() > 0);
+    CHECK(lens::Apart(still, q, {still[0] + 131, 500, 9}, q).value() > lens::Apart(still, q, next, q).value());
+    CHECK(!lens::Apart(still, q, {still[0] + 2000, 500, 9}, q));
+    CHECK(!lens::Apart(still, q, still, turned));
+}
+
+void TheEnginesOwnModeIsGivenBackOnlyOnceItIsOff() {
+    using Step = lens::Asking::Step;
+    lens::Asking asking;
+    const auto after = [&](bool on, int ticks) {
+        Step last = Step::None;
+        int steps = 0;
+        for (int i = 0; i < ticks; ++i)
+            if (const Step s = asking.Tick(on); s != Step::None) last = s, ++steps;
+        CHECK(steps <= 1);
+        return last;
+    };
+    CHECK(after(false, 20) == Step::None);
+    CHECK(after(true, 1) == Step::Take);
+    CHECK(after(true, 8) == Step::None);
+    CHECK(after(true, 20) == Step::Draw);
+    CHECK(after(false, 1) == Step::Stop);
+    // A menu that was up for a moment: the player's own setting is not read again while ours is in its place.
+    CHECK(after(false, 4) == Step::None);
+    CHECK(after(true, 9) == Step::None);
+    CHECK(after(true, 1) == Step::Draw);
+    CHECK(after(false, 1) == Step::Stop);
+    CHECK(after(false, 20) == Step::GiveBack);
+    CHECK(after(false, 20) == Step::None);
+    CHECK(after(true, 1) == Step::Take);
+}
+
+void TheEnginesAnswersGoWhereItReadsThem() {
+    // What reads one: the last float of xmm10, the second of xmm11, or the second at rbp + 0x910.
+    const stubs::Told told{{1, 2, 3, 4}, {5, 6, 7, 8}, {9, 10}};
+    std::vector<std::uint8_t> frame(0xA00);
+    const auto asks = [&](std::vector<std::uint8_t> read) {
+        std::vector<std::uint8_t> to = std::move(read);
+        to.insert(to.end(), {0x5D, 0xC3});  // pop rbp; ret
+        return Runs(
+            [&](std::uint64_t on) {
+                stubs::Code c;
+                c.Bytes({0x55, 0x48, 0xBD}), c.U64(reinterpret_cast<std::uint64_t>(frame.data()));  // push rbp; mov rbp, frame
+                const stubs::Code tells = stubs::Tells(&told, on);
+                for (const std::uint8_t b : tells.All()) c.Bytes({b});
+                return c;
+            },
+            to, {0xCC});
+    };
+    const auto bits = [](float f) { std::uint32_t u; std::memcpy(&u, &f, 4); return u; };
+    CHECK(static_cast<std::uint32_t>(asks({0x45, 0x0F, 0xC6, 0xD2, 0xFF, 0x66, 0x44, 0x0F, 0x7E, 0xD0})) == bits(4));  // shufps xmm10, xmm10, 0xFF; movd eax, xmm10
+    CHECK(static_cast<std::uint32_t>(asks({0x45, 0x0F, 0xC6, 0xDB, 0x55, 0x66, 0x44, 0x0F, 0x7E, 0xD8})) == bits(6));  // shufps xmm11, xmm11, 0x55; movd eax, xmm11
+    float panel[2];
+    std::memcpy(panel, frame.data() + 0x910, sizeof panel);
+    CHECK(panel[0] == 9 && panel[1] == 10);
+}
+
+std::uint32_t g_drawnId = 0;
+const std::uint8_t* g_drawnNode = nullptr;
+
+void TheHudsStepIsToldWithItsTextureAndItself() {
+    std::uint32_t id = 77;
+    std::uint8_t node = 0;
+    const std::uint64_t out = Runs(
+        [&](std::uint64_t) {
+            stubs::Code c;
+            c.Bytes({0x55, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28});                    // push rbp; push r14; sub rsp, 0x28
+            c.Bytes({0x48, 0xBD}), c.U64(reinterpret_cast<std::uint64_t>(&id));     // mov rbp, &id
+            c.Bytes({0x49, 0xBE}), c.U64(reinterpret_cast<std::uint64_t>(&node));   // mov r14, &node
+            const stubs::Code calls = stubs::Calls([](std::uint32_t i, const std::uint8_t* n) { g_drawnId = i, g_drawnNode = n; });
+            for (const std::uint8_t b : calls.All()) c.Bytes({b});
+            return c;
+        },
+        {}, {0x48, 0x83, 0xC4, 0x28, 0x41, 0x5E, 0x5D, 0xB8, 3, 0, 0, 0, 0xC3});    // add rsp, 0x28; pop r14; pop rbp; mov eax, 3; ret
+    CHECK(out == 3 && g_drawnId == 77 && g_drawnNode == &node);
+}
+
+// 0 where it is refused.
+std::uint32_t Alone(FakeImage fake, const char* shape) {
+    fake.Chunk(0x1000, 0x1010);
+    const image::Image made = fake.Make();
+    try {
+        return stereo_sites::Only(made, shape, "it");
+    } catch (const std::runtime_error&) {
+        return 0;
+    }
+}
+
+void AShapeIsFoundOnlyWhereItIsAlone() {
+    const std::vector<std::uint8_t> code{0x0F, 0xB6, 0x11, 0x05, 0x90};
+    FakeImage one;
+    one.Code(0x1200, code);
+    CHECK(Alone(one, "0F B6 ? 05") == 0x1200);
+    CHECK(Alone(one, "0F B6 ? 06") == 0);
+    FakeImage two;
+    two.Code(0x1200, code);
+    two.Code(0x1201 + 8, code);
+    CHECK(Alone(two, "0F B6 ? 05") == 0);
+    // Cut off by the end of the code.
+    FakeImage cut;
+    cut.Code(FakeImage::kText + FakeImage::kTextSize - 3, {0x0F, 0xB6, 0x11, 0x05});
+    CHECK(Alone(cut, "0F B6 ? 05") == 0);
+}
+
+void EffectsForAFlatPictureAreLeftOutInAHeadset() {
+    const std::uint64_t all = ~0ull;
+    CHECK(lens::Effects(all, false, false) == all);
+    CHECK(lens::Effects(all, true, false) == (all & ~0x400A00A4ull));
+    CHECK(lens::Effects(all, false, true) == (all & ~0x1000000ull));
+    CHECK(lens::Effects(all, true, true) == (all & ~0x410A00A4ull));
+}
+
+void FrameGenerationGoesOnWhereItIsNotToRun() {
+    FakeImage fake;
+    fake.Chunk(0x1000, 0x1010);
+    fake.Code(0x1200, {0x44, 0x38, 0xB3, 0x0C, 0x04, 0, 0, 0x74, 0x40, 0x44, 0x38, 0xB3, 0xF2, 0x01, 0, 0, 0x74, 0x37, 0x0F, 0xB6, 0x83, 0x0E, 0x04, 0, 0});
+    fake.Code(0x12C0, {0x80, 0xB8, 0x61, 0x0F, 0, 0, 0, 0x75, 0x05, 0x40, 0xB6, 0x01, 0xEB, 0x03, 0x40, 0x32, 0xF6});
+    const auto found = stereo_sites::FrameGeneration(fake.Make());
+    CHECK(found[0].at == 0x1200 && found[0].no == 0x1249);
+    CHECK(found[1].at == 0x12C0 && found[1].no == 0x12CE);  // xor sil, sil
+}
+
+void AmdsFrameGenerationIsNotAskedFor() {
+    CHECK(lens::WithoutAmds(0) == 0 && lens::WithoutAmds(1) == 1 && lens::WithoutAmds(4) == 4);
+    CHECK(lens::WithoutAmds(2) == 0 && lens::WithoutAmds(3) == 0);
+}
+
 int main() {
+    uht::test::Run("AmdsFrameGenerationIsNotAskedFor", [] { AmdsFrameGenerationIsNotAskedFor(); });
+    uht::test::Run("EffectsForAFlatPictureAreLeftOutInAHeadset", [] { EffectsForAFlatPictureAreLeftOutInAHeadset(); });
+    uht::test::Run("FrameGenerationGoesOnWhereItIsNotToRun", [] { FrameGenerationGoesOnWhereItIsNotToRun(); });
+    uht::test::Run("AMarkIsOnThePanelWhereItsPlaceIsSeenThroughIt", [] { AMarkIsOnThePanelWhereItsPlaceIsSeenThroughIt(); });
+    uht::test::Run("EyesOfAHeadsetWithAngledScreensAreTurnedApart", [] { EyesOfAHeadsetWithAngledScreensAreTurnedApart(); });
+    uht::test::Run("AnEyeStubGoesWhereItIsSent", [] { AnEyeStubGoesWhereItIsSent(); });
+    uht::test::Run("TheWindowKeepsItsSizeWhileThePictureHasOurs", [] { TheWindowKeepsItsSizeWhileThePictureHasOurs(); });
+    uht::test::Run("AFramesCameraIsTheNearestPlacedOne", [] { AFramesCameraIsTheNearestPlacedOne(); });
+    uht::test::Run("AnEyesLensEndsWhereTheHeadsetsDoes", [] { AnEyesLensEndsWhereTheHeadsetsDoes(); });
+    uht::test::Run("TheEnginesOwnModeIsGivenBackOnlyOnceItIsOff", [] { TheEnginesOwnModeIsGivenBackOnlyOnceItIsOff(); });
+    uht::test::Run("TheEnginesAnswersGoWhereItReadsThem", [] { TheEnginesAnswersGoWhereItReadsThem(); });
+    uht::test::Run("TheHudsStepIsToldWithItsTextureAndItself", [] { TheHudsStepIsToldWithItsTextureAndItself(); });
+    uht::test::Run("AShapeIsFoundOnlyWhereItIsAlone", [] { AShapeIsFoundOnlyWhereItIsAlone(); });
     uht::test::Run("TheAddressFileIsReadByHashAndSymbol", [] { TheAddressFileIsReadByHashAndSymbol(); });
     uht::test::Run("NamesHashAsTheGameDoes", [] { NamesHashAsTheGameDoes(); });
     uht::test::Run("TheCameraFrameConvertsBothWays", [] { TheCameraFrameConvertsBothWays(); });
