@@ -5123,6 +5123,13 @@ vr::AimDepth g_vrDepth;
 vr::Zoom g_vrZoom;
 vr::GlassDepth g_vrGlassDepth;
 double g_gameFovDeg = 0;  // the game's own camera's, which an eye is not drawn at
+// How many times what the player looks at through glass is magnified, or 1. Asked in flat play too: a headset put on with a
+// zoom held would otherwise never have seen the view it zooms from.
+double TimesThroughGlass(const Roots& roots) {
+    const bool aiming = g.profile.ads && AnyTruthy(g.profile.ads->aiming, roots);
+    return g_vrZoom.Update(g_gameFovDeg, AllTruthy(g.profile.vr.glass, roots), aiming, NowMs(), 0, g.profile.vr.glassLeast, g.profile.vr.glassFrom);
+}
+bool ReadGameFov(std::uintptr_t controller);
 void LookThroughGlass(const Roots& roots, const Vec3& clean, const cu::FRotator& faces, double cmPerMetre);
 
 // The view asked for by the CalcSceneView of a frame that is drawn for the eyes of a player inside the game: each eye's
@@ -5255,6 +5262,10 @@ void TakeViewPoint(std::uintptr_t controller, float* outLocation, std::int32_t* 
     const double fov = g_tanV > 0 ? 2.0 * std::atan(g_tanV) * 180.0 / 3.14159265358979323846 : 0.0;
     std::optional<std::string> held;
     if (player == 0 && !g_ownFovs.empty()) HoldOwnFovs(roots, false);
+    if (player == 0 && !g.profile.vr.glass.empty()) {
+        held = HeldBy(roots);
+        if (held->empty() && ReadGameFov(controller)) TimesThroughGlass(roots);
+    }
     // With VR up the frame is flat, and shown in the headset, which has the head already.
     if (player == 0 && g_stereo && g_stereo->HeadsetUp()) {
         held = HeldBy(roots);
@@ -5800,15 +5811,14 @@ std::optional<ue3::Stereo::Seen> SeenBy(void* view) {
     return ue3::Stereo::Seen{tanH, tanV, r[0], r[1], r[2], r[3], reinterpret_cast<float*>(static_cast<std::uint8_t*>(view) + *at)};
 }
 
-// The fields of the camera of `player`, a LocalPlayer, that its CalcSceneView takes the FOV and the picture's shape from.
+// The fields of `controller`'s camera that its player's CalcSceneView takes the FOV and the picture's shape from.
 struct EyeCamera {
     float *fov = nullptr, *defaultFov = nullptr;
     std::uint32_t* constrained = nullptr;
     std::uint32_t constrainedBit = 0;
 };
-std::optional<EyeCamera> EyeCameraOf(std::uintptr_t player, std::string& why) {
+std::optional<EyeCamera> EyeCameraOf(std::uintptr_t controller, std::string& why) {
     const auto& mem = g.refl->Mem();
-    const std::uintptr_t controller = ObjectAt(player, "Actor");
     if (!controller) {
         why = "the local player has no controller";
         return std::nullopt;
@@ -5838,9 +5848,16 @@ std::optional<EyeCamera> EyeCameraOf(std::uintptr_t player, std::string& why) {
     return out;
 }
 
+bool ReadGameFov(std::uintptr_t controller) {
+    std::string why;
+    const std::optional<EyeCamera> camera = EyeCameraOf(controller, why);
+    if (camera) g_gameFovDeg = *camera->fov;
+    return camera.has_value();
+}
+
 void* EyeView(std::uintptr_t player, const ue3::Stereo::Calc& calc, float* location, std::int32_t* rotation, double tanH) {
     std::string why;
-    const std::optional<EyeCamera> camera = EyeCameraOf(player, why);
+    const std::optional<EyeCamera> camera = EyeCameraOf(ObjectAt(player, "Actor"), why);
     if (!camera) {
         g_stereo->CannotBeInside(why);
         return nullptr;
@@ -5872,8 +5889,7 @@ void* EyeView(std::uintptr_t player, const ue3::Stereo::Calc& calc, float* locat
 // What the player looks through in the frame that is being drawn: a glass over what the game is aimed at, with the clean
 // camera's own view in it. The head never steers that.
 void LookThroughGlass(const Roots& roots, const Vec3& clean, const cu::FRotator& faces, double cmPerMetre) {
-    const bool aiming = g.profile.ads && AnyTruthy(g.profile.ads->aiming, roots);
-    const double times = g_vrZoom.Update(g_gameFovDeg, AllTruthy(g.profile.vr.glass, roots), aiming, NowMs(), 0, g.profile.vr.glassLeast, g.profile.vr.glassFrom);
+    const double times = TimesThroughGlass(roots);
     if (!g_stereo->KeepsGlass(times > 1)) return;
     const double reach = vr::kFarAimMetres * cmPerMetre;
     auto* const trace = g_vrAimTrace ? &*g_vrAimTrace : g_lean ? &*g_lean : nullptr;

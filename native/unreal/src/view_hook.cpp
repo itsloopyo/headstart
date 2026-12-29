@@ -1454,12 +1454,18 @@ std::optional<AimedInside> AimInside(std::uintptr_t controller, const cu::FVecto
     return MetInside(clean, rays->shot, reach);
 }
 
+// How many times what the player looks at through glass is magnified, or 1. Asked in flat play too: a headset put on with a
+// scope up would otherwise never have seen the view it zooms from.
+double TimesThroughGlass(const Roots& roots, double fov, double zoomBase) {
+    const bool aiming = g.profile.ads && g_scene->AnyTruthy(g.profile.ads->aiming, roots);
+    return g_vrZoom.Update(fov, g_scene->AllTruthy(g.profile.vr.glass, roots), aiming, NowMs(), zoomBase, g.profile.vr.glassLeast, g.profile.vr.glassFrom);
+}
+
 // Whether both eyes see what the player looks at through glass. Game thread, in the left eye's.
 bool LooksThroughGlass(const Roots& roots, const vr::View& view, const std::array<headset::Place, 2>& eyes, const headset::Place& head,
                        const cu::FVector& clean, const cu::FRotator& facing, const AimedInside& shot, double fov, double cmPerMetre, std::uintptr_t viewInfo) {
     const bool ready = g_stereo->ReadyScope(roots.pawn, vr::GlassPixels(view));
-    const bool aiming = g.profile.ads && g_scene->AnyTruthy(g.profile.ads->aiming, roots);
-    const double times = g_vrZoom.Update(fov, g_scene->AllTruthy(g.profile.vr.glass, roots), aiming, NowMs(), ZoomBase(roots), g.profile.vr.glassLeast, g.profile.vr.glassFrom);
+    const double times = TimesThroughGlass(roots, fov, ZoomBase(roots));
     if (!g_headset->KeepsGlass(times > 1 && ready)) return false;
     const double depth = g_glassDepth.Update(static_cast<float>(shot.along / cmPerMetre), NowMs()) * cmPerMetre;
     const cu::FVector aimed{clean.X + shot.dir.X * depth, clean.Y + shot.dir.Y * depth, clean.Z + shot.dir.Z * depth};
@@ -1655,6 +1661,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
     };
     if (player == 0 && g_stereo && g_stereo->Wanted() && !g.profile.stereo.flatWhile.empty()) g_stereo->OnePicture(g_scene->AllTruthy(g.profile.stereo.flatWhile, roots));
     if (player == 0 && g_stereo && g_stereo->AwaitsPlay(controller) && heldBy().empty()) g_stereo->PlayBegan(controller);
+    if (player == 0 && !g.profile.vr.glass.empty() && heldBy().empty()) TimesThroughGlass(roots, gameFov, zoomBase);
     bool flatPlay = false;
     // With VR up the frame is flat, and shown in the headset, which has the head already.
     if (player == 0 && g_headset->Up()) {

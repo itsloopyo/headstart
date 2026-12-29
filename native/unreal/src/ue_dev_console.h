@@ -24,7 +24,7 @@
 //   exec <console command>               KismetSystemLibrary::ExecuteConsoleCommand
 //   call <target> <Function> [Param=v]   any reflected function, its parameters logged after
 //   props <target> [substring]           the object's fields and their values
-//   set <target> <Field> <value>         a field that is a float or a bool, written
+//   set <target> <Field> <value>         a field that is a float, a bool or a byte, written
 //   funcs <target> [substring]           the functions its class chain declares
 //   tree <target>                        a widget and everything under it: visibility,
 //                                        render translation, slot layout

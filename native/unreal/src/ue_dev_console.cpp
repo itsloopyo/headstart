@@ -256,6 +256,8 @@ void Set(std::uintptr_t object, const std::string& name, const std::string& text
                 first_person::Flag bit;
                 if (!g_refl->BoolBit(f, bit.byte, bit.mask)) throw std::invalid_argument(name + ": its bit does not read");
                 bit.Set(object, text == "1" || IEq(text, "true"));
+            } else if ((f.type == "ByteProperty" || f.type == "EnumProperty") && f.size == 1) {
+                *reinterpret_cast<std::uint8_t*>(at) = static_cast<std::uint8_t>(std::stoul(text));
             } else {
                 throw std::invalid_argument(name + " is a " + f.type + ", which set does not write");
             }
@@ -477,6 +479,12 @@ void Show(std::uintptr_t type, std::uintptr_t base, const std::string& prefix, i
                         log::Line("show: %s%s[%d] = %s", prefix.c_str(), f.name.c_str(), i, v.c_str());
                     }
                 }
+                continue;
+            }
+            // What a camera's picture is finished with lies this deep in it.
+            if (constexpr std::array kInto{"CameraCacheEntry", "TViewTarget", "MinimalViewInfo", "PostProcessSettings", "WeightedBlendables"};
+                f.type == "StructProperty" && std::ranges::count(kInto, g_d->objects.Name(g_refl->PropertyStruct(f)))) {
+                Show(g_refl->PropertyStruct(f), base + static_cast<std::uintptr_t>(f.offset), prefix + f.name + ".", depth);
                 continue;
             }
             const std::string v = ShownValue(f, base);

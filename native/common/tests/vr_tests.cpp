@@ -1162,6 +1162,11 @@ void TestZoom() {
     CHECK(frame(82, true, true) > 1.1 && frame(86, true, true) == 1 && frame(82, true, true) == 1);
     CHECK(frame(120, true, true) == 1 && frame(0, true, true) == 1 && frame(40, false, true) == 1);
 
+    // A headset put on with the scope up: the hip was seen in flat play, and VR's first frame comes seconds after the last.
+    uht::vr::Zoom putOn;
+    for (int i = 0; i < 200; ++i) putOn.Update(90, false, false, i * 16);
+    CHECK(putOn.Update(40, true, true, 9000) > 2.7);
+
     // The game's setting is taken at once, whatever was seen before, and from the first frame.
     CHECK(std::fabs(zoom.Update(40, true, true, now += 16, 100) - std::tan(50 * 3.14159265 / 180) / std::tan(20 * 3.14159265 / 180)) < 1e-3);
     CHECK(uht::vr::Zoom{}.Update(40, true, true, 5, 90) > 2.7);
