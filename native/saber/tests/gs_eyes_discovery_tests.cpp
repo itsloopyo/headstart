@@ -36,6 +36,7 @@ struct Faults {
     bool twoEnds = false;        // two switches lead past the small pictures
     bool noEnlarging = false;    // every picture of a set is of its size
     bool noCells = false;        // nothing is sized for a view of another size
+    bool noTiles = false;        // nothing sizes the tiles that lights are sorted by
     bool noMeasure = false;      // the shadows' measure is read and never taken
     bool noSlots = false;        // the views are given slots that are not counted
     bool noName = false;         // or no name to know them by
@@ -116,6 +117,9 @@ struct Fixture {
         Begin("size cells");
         Emit({0x44, 0x8b, 0xca, 0xc6, 0x81}), Dword(0x200 + f.shift), Emit({f.noCells ? 2 : 1});  // mov r9d, edx; mov byte [rcx + X], 1
         Emit({0x48, 0x8d, 0x91}), Dword(0x1c8 + f.shift), Emit({0xc3});                           // lea rdx, [rcx + size]
+        Begin("size of pictures");
+        Emit({0x48, 0x63, 0x81}), Dword(0x2aa0 + f.shift), Emit({0x48, 0x69, 0xc0}), Dword(0x9a4 + f.shift);  // movsxd rax, dword [rcx + row]; imul rax, rax, rowSize
+        Emit({0x48, 0x03, 0x81}), Dword(0x2a90 + f.shift), Emit({0xc3});                                       // add rax, [rcx + rows]
         Begin("own cells");
         Emit({0xc6, 0x81}), Dword(0x200 + f.shift), Emit({0x00, 0xc3});  // mov byte [rcx + X], 0
         for (int k = 0; k < 24; ++k) Emit({0xcc});
@@ -183,11 +187,13 @@ struct Fixture {
         Begin("draw scene");
         Emit({0x48, 0x8b, 0x0d}), To("pictures"), Call("pick");
         Emit({0x48, 0x8d, 0x0d}), To("cells"), Call("size cells");                          // lea rcx, [cells]
+        if (!f.noTiles) Emit({0x48, 0x8b, 0xcb}), Call("size tiles");                       // mov rcx, rbx
         const auto take = [&](int which) { Emit({0x48, 0x8b, 0x0d}), To("pictures"), Emit({0x45, 0x33, 0xc0, 0x41, 0x8d, 0x50, which}), Call("take picture"); };  // xor r8d, r8d; lea edx, [r8 + X]
         take(0x36), Emit({0x48, 0x89, 0x83}), Dword(0x128 + f.shift);                       // mov [rbx + finishes], rax
         Emit({0x48, 0x8b, 0x93}), Dword(0x128 + f.shift);                                   // mov rdx, [rbx + finishes]
         Emit({0x48, 0x85, 0xd2, 0x74, 0x0c, 0x48, 0x8b, 0x0d}), To("pictures"), Call("give picture");  // test rdx, rdx; je
         Emit({0x48, 0x8d, 0x0d}), To("cells"), Call("own cells");
+        if (!f.noTiles) Emit({0x48, 0x8b, 0xcb}), Call("size tiles");
         take(0x37), Emit({0x4c, 0x8b, 0xe8});                                               // mov r13, rax
         Emit({0x33, 0xf6, 0x48, 0x8b, 0x0d}), To("frame");                                  // xor esi, esi; mov rcx, [frame]
         Emit({0x39, 0xb1}), Dword(0x2ad78 + f.shift + (f.otherCount ? 8 : 0));              // cmp [rcx + count], esi
@@ -201,6 +207,12 @@ struct Fixture {
         Emit({0x49, 0x83, 0xc6, f.noKept ? 0x60 : 0x58});                                   // add r14, next - last
         Emit({0x48, 0x81, 0xc6}), Dword(0xab0 + f.shift);                                   // add rsi, size
         End("draw scene");
+    }
+
+    void SizeTiles() {
+        Begin("size tiles");
+        Call("size of pictures"), Emit({0x48, 0x8b, 0x10}), Call("size of pictures"), Emit({0x48, 0x8b, 0x10});  // mov rdx, [rax]
+        End("size tiles");
     }
 
     void TakePicture(const Faults& f) {
@@ -344,7 +356,7 @@ struct Fixture {
         Emit({0x4c, 0x8d, 0x43, 0x30, 0x49, 0x63, 0x80}), Dword(0x12c);  // lea r8, [rbx + 0x30]; movsxd rax, dword [r8 + X]
         Emit({0x33, 0xf6, 0x45, 0x89, 0x88}), Dword(0x12c);              // xor esi, esi; mov [r8 + X], r9d
         End("read measure");
-        AddRow(f), Commands(f), TakePicture(f), LightResults(f), Names(f);
+        AddRow(f), Commands(f), SizeTiles(), TakePicture(f), LightResults(f), Names(f);
         DrawView(f, "draw view");
         if (f.twoDrawers) DrawView(f, "draw view too");
         DrawScene(f), MakeView(f), Sun(f);
@@ -383,6 +395,7 @@ void Finds(unsigned shift) {
     Check(c.enlarges == 0x118 + shift, "whether some of a set are of another size");
     Check(c.cells == at("cells") && c.sizeCells == at("size cells") && c.ownCells == at("own cells") && c.cellSize == 0x1c8 + shift && c.cellsOn == 0x200 + shift,
           "the buffers for a view of another size");
+    Check(c.sizeTiles == at("size tiles"), "and the tiles that lights are sorted by");
     Check(c.clouds == at("clouds") && c.cloudsFrom == 0x20 && c.cloudsTo == 0x64, "what is kept of the last view's clouds");
     Check(c.last == 0x178 + shift && c.next == 0x1d0 + shift, "and of the rest of a view");
     Check(c.takePicture == at("take picture") && c.givePicture == at("give picture") && c.finishes == 0x128 + shift && c.finish == 0x37, "the picture a view is finished with");
@@ -426,6 +439,7 @@ int main() {
         Rejects({.noGate = true}, "the simulation on the graphics card was not found", "and one that never asks whether to simulate");
         Rejects({.noEnlarging = true}, "whether some pictures are of another size was not found", "and one that does not say how large its pictures are");
         Rejects({.noCells = true}, "what sizes the cells of a view's picture was not found", "and one with no buffers for a view of another size");
+        Rejects({.noTiles = true}, "what sizes the tiles that lights are sorted by was not found", "or no tiles for its lights");
         Rejects({.noMeasure = true}, "what measures the shadows was not found", "and one whose shadows are measured somewhere else");
         Rejects({.noHud = true}, "when the HUD is drawn was not found", "and one whose HUD is only drawn early");
         Rejects({.noCaster = true}, "what casts the shadows was not found", "and one whose lights' views are made somewhere else");

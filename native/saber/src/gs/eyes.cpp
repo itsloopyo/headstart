@@ -168,6 +168,7 @@ private:
     std::uint8_t* TagIn(std::uint8_t* list, unsigned views) const { return list + views + code_.viewSize * (kMostViews - 1); }
     int Row(int eye) const;
     void DrawOn(std::pair<int, int> size, bool sized);
+    void SizeTiles(std::uint8_t* renderer) const { reinterpret_cast<void(__fastcall*)(std::uint8_t*)>(base_ + code_.sizeTiles)(renderer); }
     void DrawSized(std::uint8_t* renderer, std::uint64_t options, int index);
     // Each stage that a frame of both eyes comes to is said the first time.
     enum Stage { kPlanned, kWorkedOut, kDrawnLeft, kDrawnRight, kWhole, kPresented, kShown, kMarked, kStages };
@@ -564,7 +565,7 @@ void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
     // An eye on a row of its own is drawn as the game's picture would be if it were of that size.
     const int was = Read<int>(pictures, code_.row);
     Write(pictures, code_.row, sized_ ? 0 : row);
-    if (sized_) SwapRows(code_, base_, row);
+    if (sized_) SwapRows(code_, base_, row), SizeTiles(renderer);
     if (HasOwnRow(eye, sized_)) kept_[eye].Before(renderer);
     drawingOn_ = GetCurrentThreadId(), drawing_ = eye;
     float* const step = At<float>(code_.timeStep);
@@ -577,6 +578,7 @@ void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
     if (HasOwnRow(eye, sized_)) kept_[eye].After(renderer);
     if (sized_) SwapRows(code_, base_, row);
     Write(pictures, code_.row, was);
+    if (sized_) SizeTiles(renderer);
     Reached(eye == kLeft ? kDrawnLeft : kDrawnRight, eye == kLeft ? "the left eye is drawn" : "the right eye is drawn");
 }
 

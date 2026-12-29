@@ -288,6 +288,23 @@ void FindSmallViews(const Image& image, EyesCode& out) {
     out.cellSize = Only(sizes, "the size that the cells are for");
     out.cellsOn = Only(switches, "which cells are in use");
     Require(out.cellsOn > out.cellSize && out.cellsOn - out.cellSize < 0x100, "the cells for a view of another size were not found");
+    // mov rcx, renderer; call, which asks twice how large the pictures in use are
+    const auto asksSize = [&](unsigned at) {
+        // movsxd rax, dword [rcx + row]; imul rax, rax, rowSize; add rax, [rcx + rows]; ret
+        const auto* const b = image.Bytes() + at;
+        return image.text.Contains(at, 22) && b[0] == 0x48 && b[1] == 0x63 && b[2] == 0x81 && image.Read<unsigned>(at + 3) == out.row && b[7] == 0x48 && b[8] == 0x69 &&
+               image.Read<unsigned>(at + 10) == out.rowSize && b[14] == 0x48 && b[15] == 0x03 && b[16] == 0x81 && image.Read<unsigned>(at + 17) == out.rows && b[21] == 0xc3;
+    };
+    std::set<unsigned> tiles;
+    for (auto at = scene.begin(); at != scene.end(); ++at) {
+        const Instruction& i = at->second;
+        if (!i.Call() || !image.text.Contains(Target(i), 24) || image.Root(Target(i)) != Target(i) ||
+            !Before(scene, at, 1, [](const Instruction& x) { return Is(x, 0x8b) && x.h.rex_w && x.h.modrm_mod == 3 && x.Reg() == kRcx; }))
+            continue;
+        const Code& sizer = image.Code(Target(i)).code;
+        if (sizer.size() < 80 && std::ranges::count_if(sizer, [&](const auto& x) { return x.second.Call() && asksSize(Target(x.second)); }) == 2) tiles.insert(Target(i));
+    }
+    out.sizeTiles = Only(tiles, "what sizes the tiles that lights are sorted by");
     out.takePicture = Only(takers, "what takes a picture of a size");
     out.finishes = Only(places, "the picture that a view is finished with");
     out.finish = Only(finishes, "which picture the player's view is finished with");

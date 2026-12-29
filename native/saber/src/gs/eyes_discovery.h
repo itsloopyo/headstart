@@ -87,6 +87,8 @@ struct EyesCode {
     // for a view of another, which SizeCells(cells, width, height) switches to and OwnCells(cells) back from. Those for another
     // size are what `cells` has from cellSize to cellsOn, where the size comes first and the switch last.
     unsigned cells = 0, sizeCells = 0, ownCells = 0, cellSize = 0, cellsOn = 0;
+    // Has the renderer use the tiles, by which it sorts the lights, of the size that the pictures in use now are of.
+    unsigned sizeTiles = 0;
     // What a view is finished with is one of its row's pictures: TakePicture(pictures, finish, 0) goes into `finishes` in the
     // renderer, and GivePicture(pictures, picture) takes it back.
     unsigned takePicture = 0, givePicture = 0, finishes = 0, finish = 0;

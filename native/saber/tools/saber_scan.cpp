@@ -141,8 +141,8 @@ int main(int argc, char** argv) {
                 e.playerViewFlags, e.listCount, e.listSlots, e.viewName);
     std::printf("draw scene 0x%X, draw view 0x%X, to screen 0x%X, step light 0x%X, time step 0x%X\n", e.drawScene, e.drawView, e.toScreen,
                 e.stepLight, e.timeStep);
-    std::printf("enlarges +0x%X; cells 0x%X, size 0x%X, own 0x%X, +0x%X to +0x%X; take 0x%X, give 0x%X, finish 0x%X at +0x%X\n", e.enlarges, e.cells, e.sizeCells, e.ownCells,
-                e.cellSize, e.cellsOn, e.takePicture, e.givePicture, e.finish, e.finishes);
+    std::printf("enlarges +0x%X; cells 0x%X, size 0x%X, own 0x%X, +0x%X to +0x%X; tiles 0x%X; take 0x%X, give 0x%X, finish 0x%X at +0x%X\n", e.enlarges, e.cells, e.sizeCells, e.ownCells,
+                e.cellSize, e.cellsOn, e.sizeTiles, e.takePicture, e.givePicture, e.finish, e.finishes);
     std::printf("clouds 0x%X, +0x%X to +0x%X; a view's last +0x%X, next +0x%X\n", e.clouds, e.cloudsFrom, e.cloudsTo, e.last, e.next);
     std::printf("pictures' table +0x%X, entries of 0x%X, held from +0x%X; sequence 0x%X, moved +0x%X, drawn size +0x%X, shown size +0x%X\n", e.table, e.entrySize, e.held, e.sequence,
                 e.moved, e.drawnSize, e.shownSize);
