@@ -21,6 +21,7 @@
 #include "feature_log.h"
 #include "live.h"
 #include "stereo/d3d9_check.h"
+#include "stereo/stereo_pointer.h"
 #include "stereo/stereo_presenter_d3d9.h"
 #include "stereo/stereo_turns_d3d9.h"
 #include "view_camera.h"
@@ -330,7 +331,11 @@ bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, 
 
 }  // namespace
 
-void Install(std::wstring settingsFile) { g_eyes = new Eyes(std::move(settingsFile)); }
+void Install(std::wstring settingsFile) {
+    // Its menus have a pointer of their own. Windows' is over the window all the same, as whatever it was at the start.
+    stereo::GameDrawsPointer();
+    g_eyes = new Eyes(std::move(settingsFile));
+}
 
 bool HeadsetUp() {
     const Eyes* const eyes = g_eyes.load();
