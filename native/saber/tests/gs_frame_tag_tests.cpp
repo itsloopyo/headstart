@@ -25,6 +25,14 @@ int main() {
         Check(HowToDraw(tag, 3, true, 2) == Draw::NotAtAll && HowToDraw(tag, 3, true, 1) == Draw::AsTheGame, "wherever it came to be in the list");
         Check(HowToDraw(tag, 4, true, 2) == Draw::AsTheGame, "what is left of a list from before is nothing");
     });
+    saber_test::Run("upscaled", [] {
+        Tag monitor, headset;
+        monitor.Upscaled(1920, 1080);
+        Check(monitor.width == 1920 && monitor.height == 1080 && !monitor.inside, "an eye fills the picture that an upscaler would have filled");
+        headset.inside = true, headset.width = 2064, headset.height = 2208;
+        headset.Upscaled(1920, 1080);
+        Check(headset.width == 2064 && headset.height == 2208, "and one in a headset is of the headset's size");
+    });
     saber_test::Run("quiet", [] {
         Tag tag;
         tag.mark = Tag::kMark, tag.run = 3;

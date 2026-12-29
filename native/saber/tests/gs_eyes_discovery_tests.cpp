@@ -37,6 +37,8 @@ struct Faults {
     bool noEnlarging = false;    // every picture of a set is of its size
     bool noCells = false;        // nothing is sized for a view of another size
     bool noMeasure = false;      // the shadows' measure is read and never taken
+    bool noClouds = false;       // nothing is kept of the last view's clouds
+    bool otherClouds = false;    // they are kept in some other way
     unsigned shift = 0;          // members that much further on
 };
 
@@ -93,6 +95,11 @@ struct Fixture {
         Begin("enlarges");
         Emit({0x48, 0x8b, 0x91}), Dword(0x2a90 + f.shift), Emit({0x80, 0xba}), Dword(0x118 + f.shift), Emit({0x00, 0x74, 0x08});  // mov rdx, [rcx + rows]; cmp byte [rdx + X], 0; je
         Emit({0x48, 0x8d, 0x82}), Dword((f.noEnlarging ? 0x120 : 0x11c) + f.shift), Emit({0xc3});                                // lea rax, [rdx + X + 4]; ret
+        if (!f.noClouds) {
+            Begin("asks for clouds");
+            Emit({0x48, 0x8b, 0x91}), Dword(0x2a90 + f.shift);                                     // mov rdx, [rcx + rows]
+            Emit({0x48, 0x63, 0x42, 0x0c, 0x48, 0x83, 0xc0, 0x02, 0x48, 0x8d, 0x04, 0xc2, 0xc3});  // movsxd rax, dword [rdx + 12]; add rax, 2; lea rax, [rdx + rax * 8]
+        }
         Begin("size cells");
         Emit({0x44, 0x8b, 0xca, 0xc6, 0x81}), Dword(0x200 + f.shift), Emit({f.noCells ? 2 : 1});  // mov r9d, edx; mov byte [rcx + X], 1
         Emit({0x48, 0x8d, 0x91}), Dword(0x1c8 + f.shift), Emit({0xc3});                           // lea rdx, [rcx + size]
@@ -175,6 +182,20 @@ struct Fixture {
         End("draw scene");
     }
 
+    void Clouds(const Faults& f) {
+        Begin("begin clouds");
+        Emit({0x48, 0x8b, 0x0d}), To("pictures"), Call("asks for clouds");
+        Emit({0x8b, 0x4b, 0x60, 0x48, 0x8b, 0x00, 0x48, 0x89, 0x44, 0xcb, 0x40});  // mov ecx, [rbx + 0x60]; mov rax, [rax]; mov [rbx + rcx * 8 + 0x40], rax
+        for (const int pictures : {0x20, f.otherClouds ? 0x38 : 0x30}) {
+            Emit({0x48, 0x8b, 0x54, 0xc3, pictures, 0x48, 0x8b, 0x0d}), To("pictures");  // mov rdx, [rbx + rax * 8 + X]; mov rcx, [pictures]
+            Call("give picture");
+        }
+        End("begin clouds");
+        Begin("a view's clouds");
+        Emit({0x48, 0x8b, 0xd3, 0x48, 0x8d, 0x0d}), To("clouds"), Call("begin clouds");  // mov rdx, rbx; lea rcx, [clouds]
+        End("a view's clouds");
+    }
+
     void MakeView(const Faults& f) {
         Begin("make view");
         Emit({0x48, 0x8d, 0x05}), To("full");
@@ -216,7 +237,7 @@ struct Fixture {
         bytes[kUnwind] = 1;
         String("format", "Render View: Cam%d | %s | %dx%d");
         String("full", "PIP camera cannot be created, because camList is full");
-        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells"}) Global(name);
+        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds"}) Global(name);
         Leaves(f);
         for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "take picture", "give picture"}) Nothing(name);
         Begin("read measure");
@@ -227,6 +248,7 @@ struct Fixture {
         DrawView(f, "draw view");
         if (f.twoDrawers) DrawView(f, "draw view too");
         DrawScene(f), MakeView(f);
+        if (!f.noClouds) Clouds(f);
         for (const auto& [where, target] : fixups) Put(where, labels.at(target.second) - target.first);
         unsigned record = kFunctions;
         for (const auto& [begin, end] : functions) Put(record, begin), Put(record + 4, end), Put(record + 8, kUnwind), record += 12;
@@ -255,6 +277,7 @@ void Finds(unsigned shift) {
     Check(c.enlarges == 0x118 + shift, "whether some of a set are of another size");
     Check(c.cells == at("cells") && c.sizeCells == at("size cells") && c.ownCells == at("own cells") && c.cellSize == 0x1c8 + shift && c.cellsOn == 0x200 + shift,
           "the buffers for a view of another size");
+    Check(c.clouds == at("clouds") && c.cloudsFrom == 0x20 && c.cloudsTo == 0x64, "what is kept of the last view's clouds");
     Check(c.takePicture == at("take picture") && c.givePicture == at("give picture") && c.finishes == 0x128 + shift && c.finish == 0x37, "the picture a view is finished with");
     Check(c.context == at("context") && c.transition == at("transition") && c.commands == at("commands"), "the commands being recorded");
     Check(c.queues == 0x38 && c.queueDepth == 0x40 && c.barriers == 0x24e48 + shift && c.barrierContext == 0x24ed8 + shift, "their queue and barriers");
@@ -273,7 +296,13 @@ void Rejects(const Faults& faults, const char* why, const char* what) {
 int main() {
     saber_test::Run("found", [] { Finds(0); });
     saber_test::Run("found with other members", [] { Finds(0x48); });
+    saber_test::Run("found without clouds", [] {
+        const Fixture f({.noClouds = true});
+        gs::EyesCode c;
+        Check(gs::DiscoverEyes(f.View(), c) && !c.clouds && c.cloudsFrom == c.cloudsTo, "an engine that keeps no clouds has the rest");
+    });
     saber_test::Run("refused", [] {
+        Rejects({.otherClouds = true}, "the clouds' pictures were not found", "clouds that are kept in some other way are refused");
         Rejects({.twoDrawers = true}, "the function that draws a view is ambiguous", "two functions that draw views are refused");
         Rejects({.otherCount = true}, "the frame's views are not the list that the game made", "so is a frame that is not the list");
         Rejects({.noPlayersView = true}, "the call that makes the player's view was not found", "and a game that makes no view for the player");

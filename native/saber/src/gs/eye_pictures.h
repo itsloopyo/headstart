@@ -11,6 +11,7 @@
 #include <deque>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 #include "eyes_discovery.h"
 
@@ -31,8 +32,28 @@ void Write(void* at, std::size_t offset, const T& value) {
 // the game's. One that is missing is added by the engine, with the larger ones among its pictures where the game's own set of that
 // size has them. Throws where it adds none.
 int RowFor(const EyesCode& code, std::uintptr_t base, int width, int height, int which);
+// The same, or -1 where there is none.
+int FindRow(const EyesCode& code, std::uintptr_t base, int width, int height, int which);
 // Takes away those that RowFor added, but for the ones of this size.
 void DropRows(const EyesCode& code, std::uintptr_t base, int width, int height);
+// Puts a row in the place of the game's own, which much of the engine takes the size of a view from, and with the same again back.
+void SwapRows(const EyesCode& code, std::uintptr_t base, int row);
+
+// What the engine keeps of an eye's clouds between frames, which is neither the other eye's nor the game's. The pictures among it
+// go with their row.
+class Clouds {
+public:
+    Clouds(const EyesCode& code, std::uintptr_t base) : code_(code), base_(base), kept_(code.cloudsTo - code.cloudsFrom) {}
+    // Around an eye's view, before and after.
+    void Swap();
+    // The engine has its pictures back on the row that they are of, or -1 where that is gone, and the next view starts afresh.
+    void LetGo(int row);
+
+private:
+    const EyesCode code_;
+    const std::uintptr_t base_;
+    std::vector<std::uint8_t> kept_;
+};
 
 // Copies what the engine draws, among its own Direct3D 12 commands. Throws std::runtime_error for what cannot be copied.
 class EyePictures {

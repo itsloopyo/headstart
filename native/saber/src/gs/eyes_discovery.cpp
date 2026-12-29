@@ -262,6 +262,50 @@ void FindSmallViews(const Image& image, EyesCode& out) {
     out.givePicture = Only(givers, "what gives a picture back");
 }
 
+// The one function that asks how large the game's own row is for this has the clouds begin a view: it notes the size with the
+// rest of what it keeps, and gives back the pictures that are of no more use.
+void FindClouds(const Image& image, EyesCode& out) {
+    std::set<unsigned> askers;
+    for (unsigned at = image.text.begin; image.text.Contains(at, 20); ++at) {
+        // mov rdx, [rcx + rows]; movsxd rax, dword [rdx + 12]; add rax, 2; lea rax, [rdx + rax * 8]; ret
+        constexpr unsigned char kAsks[] = {0x48, 0x63, 0x42, 0x0c, 0x48, 0x83, 0xc0, 0x02, 0x48, 0x8d, 0x04, 0xc2, 0xc3};
+        const auto* b = image.Bytes() + at;
+        if (b[0] == 0x48 && b[1] == 0x8b && b[2] == 0x91 && image.Read<unsigned>(at + 3) == out.rows && std::equal(std::begin(kAsks), std::end(kAsks), b + 7)) askers.insert(at);
+    }
+    if (askers.empty()) return;
+    const unsigned begins = Only(image.Referencing(Only(askers, "how large the clouds are")), "what begins the clouds of a view");
+    const Code& code = Whole(image, begins, "what begins the clouds of a view");
+    std::set<unsigned> pictures, last;
+    for (auto at = code.begin(); at != code.end(); ++at) {
+        const Instruction& i = at->second;
+        if (!i.Call()) continue;
+        if (Target(i) == out.givePicture) {
+            // mov rdx, [clouds + which * 8 + pictures]
+            const auto given = Before(code, at, 5, [](const Instruction& x) { return Loads64(x) && x.Reg() == kRdx && !x.Rip(); });
+            if (given) pictures.insert(static_cast<unsigned>(given->Disp()));
+        } else if (askers.contains(Target(i))) {
+            // mov ecx, [clouds + which]
+            const auto which = std::next(at);
+            if (which != code.end() && Is(which->second, 0x8b) && !which->second.h.rex_w && which->second.Base() >= 0) last.insert(static_cast<unsigned>(which->second.Disp()));
+        }
+    }
+    const unsigned which = Only(last, "which of the clouds' pictures are the last view's");
+    Require(pictures.size() == 2 && *pictures.rbegin() == *pictures.begin() + 2 * sizeof(void*) && which > *pictures.rbegin() && which < *pictures.begin() + 0x80,
+            "the clouds' pictures were not found");
+
+    std::set<unsigned> owners;
+    for (const unsigned caller : image.Referencing(begins)) {
+        const Code& calls = image.Code(caller).code;
+        for (auto at = calls.begin(); at != calls.end(); ++at) {
+            if (!at->second.Call() || Target(at->second) != begins) continue;
+            const auto of = Before(calls, at, 4, [](const Instruction& x) { return Is(x, 0x8d) && x.h.rex_w && x.Rip() && x.Reg() == kRcx; });
+            if (of) owners.insert(Global(*of));
+        }
+    }
+    out.clouds = Only(owners, "the clouds");
+    out.cloudsFrom = *pictures.begin(), out.cloudsTo = which + sizeof(int);
+}
+
 void FindFrameSteps(const Image& image, EyesCode& out) {
     const Code& view = Whole(image, out.drawView, "the function that draws a view");
 
@@ -482,6 +526,7 @@ bool DiscoverEyes(ImageView view, EyesCode& result) {
         Require(out.viewCount - out.listCount == out.views - 8, "the frame's views are not the list that the game made");
         FindPictures(image, out);
         FindSmallViews(image, out);
+        FindClouds(image, out);
         FindFrameSteps(image, out);
         FindShadows(image, out);
         FindCommands(image, out);

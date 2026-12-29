@@ -78,7 +78,7 @@ std::uint8_t g_noSmallPictures = 0;
 class Eyes {
 public:
     Eyes(const DiscoveryResult& camera, const EyesCode& code, const SightCode& sight, std::uintptr_t base, const std::wstring& settingsFile)
-        : camera_(camera), code_(code), sight_(sight), base_(base), presenter_(settingsFile, {false, false}, &view::PresentOurOwn), presenter12_(presenter_), pictures_(code, base) {
+        : camera_(camera), code_(code), sight_(sight), base_(base), presenter_(settingsFile, {false, false}, &view::PresentOurOwn), presenter12_(presenter_), pictures_(code, base), clouds_{Clouds(code, base), Clouds(code, base)} {
         cameras_[kLeft].resize(camera.camera_size), cameras_[kRight].resize(camera.camera_size);
         keptRight_.resize(code.hasKept - code.kept + 1);
         list_.resize(kListed + code.viewSize * kMostViews + kListRoom);
@@ -137,7 +137,8 @@ private:
     void Second(std::uint8_t* scene, std::uint8_t* list);
     void* CameraOf(int eye, const void* game);
     std::uint8_t* TagIn(std::uint8_t* list, unsigned views) const { return list + views + code_.viewSize * (kMostViews - 1); }
-    int Row(std::uint8_t* pictures, int eye, const Tag& tag);
+    int Row(int eye) const;
+    void DrawOn(std::pair<int, int> size, bool sized);
     void DrawSized(std::uint8_t* renderer, std::uint64_t options, int index);
     // Each stage that a frame of both eyes comes to is said the first time.
     enum Stage { kPlanned, kWorkedOut, kDrawnLeft, kDrawnRight, kWhole, kPresented, kShown, kMarked, kStages };
@@ -181,9 +182,11 @@ private:
     Tag tag_;            // and what goes with it
     std::vector<std::uint8_t> cells_;  // the engine's for a view of another size, for an eye's
     EyePictures pictures_;
+    std::array<Clouds, 2> clouds_;
     std::mutex wholeLock_;
     std::optional<Tag> whole_;  // both eyes were drawn since the last Present
     std::pair<int, int> drawnAt_{0, 0};  // the size of an eye
+    bool sized_ = false;                 // whether both eyes have rows of their own, and not the left one the game's
     bool saidDrawn_ = false, saidApart_ = false;
     std::atomic<bool> begun_{false};
     std::array<std::atomic<bool>, kStages> reached_{};
@@ -428,11 +431,19 @@ void Eyes::Second(std::uint8_t* scene, std::uint8_t* list) {
     Reached(kWorkedOut, "the right eye's view is worked out");
 }
 
-int Eyes::Row(std::uint8_t* pictures, int eye, const Tag& tag) {
-    const auto* const own = Read<std::uint8_t*>(pictures, code_.rows);
-    const int width = Read<int>(own), height = Read<int>(own, 4);
-    if (tag.width && (tag.width != width || tag.height != height)) return RowFor(code_, base_, tag.width, tag.height, eye);
-    return eye == kLeft ? 0 : RowFor(code_, base_, width, height, 0);
+int Eyes::Row(int eye) const {
+    if (!sized_ && eye == kLeft) return 0;
+    return RowFor(code_, base_, drawnAt_.first, drawnAt_.second, sized_ ? eye : 0);
+}
+
+// Before anything of a frame is drawn. The rows that the eyes were on go where they are of another size, and what is kept of
+// them first: the engine would come back to pictures that are no more.
+void Eyes::DrawOn(std::pair<int, int> size, bool sized) {
+    if (drawnAt_ == size && sized_ == sized) return;
+    for (const int eye : {kLeft, kRight})
+        clouds_[eye].LetGo(!sized_ && eye == kLeft ? 0 : FindRow(code_, base_, drawnAt_.first, drawnAt_.second, sized_ ? eye : 0));
+    drawnAt_ = size, sized_ = sized;
+    DropRows(code_, base_, size.first, size.second);
 }
 
 void Eyes::DrawScene(std::uint8_t* renderer, unsigned options) {
@@ -440,13 +451,12 @@ void Eyes::DrawScene(std::uint8_t* renderer, unsigned options) {
     tag_ = Read<int>(frame, code_.viewCount) < kMostViews ? Read<Tag>(TagIn(frame, code_.views)) : Tag{};
     both_ = tag_.Of(run_) && tag_.both && !refused_;
     try {
-        // Before anything of the frame: the sets of pictures that eyes were drawn on and are not any more.
         const auto* const own = Read<std::uint8_t*>(Global(code_.pictures), code_.rows);
         if (both_) {
-            const std::pair<int, int> size = tag_.width ? std::pair(tag_.width, tag_.height) : std::pair(Read<int>(own), Read<int>(own, 4));
-            if (std::exchange(drawnAt_, size) != size) DropRows(code_, base_, size.first, size.second);
-        } else if ((!in_ || refused_) && std::exchange(drawnAt_, std::pair(0, 0)).first) {
-            DropRows(code_, base_, 0, 0);
+            if (Read<bool>(own, code_.enlarges)) tag_.Upscaled(Read<int>(own, code_.enlarges + 4), Read<int>(own, code_.enlarges + 8));
+            DrawOn(tag_.width ? std::pair(tag_.width, tag_.height) : std::pair(Read<int>(own), Read<int>(own, 4)), tag_.width != 0);
+        } else if (!in_ || refused_) {
+            DrawOn({0, 0}, false);
         }
     } catch (const std::exception& e) {
         Refuse(e.what());
@@ -461,22 +471,29 @@ void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
     if (how == Draw::NotAtAll) return;
     const int eye = index == kLeft ? kLeft : kRight;
     std::uint8_t* const pictures = Global(code_.pictures);
-    const int was = Read<int>(pictures, code_.row);
+    int row = 0;
     try {
-        Write(pictures, code_.row, Row(pictures, eye, tag_));
+        row = Row(eye);
     } catch (const std::exception& e) {
         Refuse(e.what());
         if (eye == kLeft) drawView(renderer, options, index);
         return;
     }
+    // An eye on a row of its own is drawn as the game's picture would be if it were of that size.
+    const int was = Read<int>(pictures, code_.row);
+    Write(pictures, code_.row, sized_ ? 0 : row);
+    if (sized_) SwapRows(code_, base_, row);
+    clouds_[eye].Swap();
     drawingOn_ = GetCurrentThreadId(), drawing_ = eye;
     float* const step = At<float>(code_.timeStep);
     const float seconds = *step;
     if (eye == kRight) *step = 0;
-    if (tag_.width) DrawSized(renderer, options, index);
+    if (sized_) DrawSized(renderer, options, index);
     else drawView(renderer, options, index);
     if (eye == kRight) *step = seconds;
     drawing_ = -1;
+    clouds_[eye].Swap();
+    if (sized_) SwapRows(code_, base_, row);
     Write(pictures, code_.row, was);
     Reached(eye == kLeft ? kDrawnLeft : kDrawnRight, eye == kLeft ? "the left eye is drawn" : "the right eye is drawn");
 }
@@ -486,7 +503,7 @@ void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
 void Eyes::DrawSized(std::uint8_t* renderer, std::uint64_t options, int index) {
     std::uint8_t *const pictures = Global(code_.pictures), *const cells = At<std::uint8_t>(code_.cells), *const sized = cells + code_.cellSize;
     std::swap_ranges(cells_.begin(), cells_.end(), sized);
-    reinterpret_cast<SizeCellsFn>(base_ + code_.sizeCells)(cells, tag_.width, tag_.height);
+    reinterpret_cast<SizeCellsFn>(base_ + code_.sizeCells)(cells, drawnAt_.first, drawnAt_.second);
     void* const games = Read<void*>(renderer, code_.finishes);
     void* const finish = reinterpret_cast<TakePictureFn>(base_ + code_.takePicture)(pictures, static_cast<int>(code_.finish), 0);
     Write(renderer, code_.finishes, finish);
@@ -501,7 +518,7 @@ void Eyes::ToScreen(std::uint8_t* picture, void* view, bool last) {
     const int eye = GetCurrentThreadId() == drawingOn_ ? drawing_.load() : -1;
     if (eye < 0 || refused_) return toScreen(picture, view, last);
     // A picture of the headset's own size does not fit the back buffer.
-    const bool own = tag_.width != 0;
+    const bool own = tag_.inside;
     if (!own) toScreen(picture, view, last);
     try {
         // A frame that was not presented yet is drawn over.

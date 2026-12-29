@@ -10,6 +10,7 @@
 #include "test_support.h"
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 using namespace uht::saber;
@@ -203,11 +204,14 @@ void Rows() {
     g_pictures.all = {{1920, 1080, 1, 1, {2880, 1620}}, {480, 240, 2, 0, {0, 0}}};
     g_pictures.rows = g_pictures.all.data(), g_pictures.count = 2;
     Check(gs::eyes::RowFor(c, Base(), 1920, 1080, 0) == 2, "the other eye has a set of the game's own size");
-    Check(g_pictures.rows[2].enlarges == 1 && g_pictures.rows[2].large[0] == 2880 && g_pictures.rows[2].large[1] == 1620, "with the same larger pictures as the game's");
     Check(g_pictures.rows[0].width == 1920 && g_pictures.rows[0].tag == 1, "and the game keeps its own");
     Check(gs::eyes::RowFor(c, Base(), 1920, 1080, 0) == 2 && g_pictures.count == 3, "it is made once");
     Check(gs::eyes::RowFor(c, Base(), 2000, 2040, 1) == 4 && gs::eyes::RowFor(c, Base(), 2000, 2040, 0) == 3 && g_pictures.count == 5, "each eye has one of a headset's size");
-    Check(!g_pictures.rows[3].enlarges && !g_pictures.rows[4].enlarges, "which has none that are larger");
+    Check(!g_pictures.rows[2].enlarges && !g_pictures.rows[3].enlarges && !g_pictures.rows[4].enlarges, "and none has pictures of another size");
+    gs::eyes::SwapRows(c, Base(), 3);
+    Check(g_pictures.rows[0].width == 2000 && !g_pictures.rows[0].enlarges && g_pictures.rows[3].tag == 1, "an eye's takes the place of the game's own");
+    gs::eyes::SwapRows(c, Base(), 3);
+    Check(g_pictures.rows[0].width == 1920 && g_pictures.rows[0].tag == 1 && g_pictures.rows[0].large[0] == 2880 && g_pictures.rows[3].width == 2000, "and gives it back");
     g_pictures.rows[1] = g_pictures.rows[4], --g_pictures.count, g_pictures.all.pop_back();
     Check(gs::eyes::RowFor(c, Base(), 2000, 2040, 0) == 1 && gs::eyes::RowFor(c, Base(), 2000, 2040, 1) == 3, "they are found where the engine moves them to");
     gs::eyes::DropRows(c, Base(), 2000, 2040);
@@ -236,6 +240,48 @@ void Rows() {
     Check(refused, "an engine that adds none is refused");
 }
 
+// The engine keeps two pictures of the last view and which they are, among other things.
+struct EngineClouds {
+    int before = 7;
+    void* pictures[4]{};
+    int frame = 0, which = 0;
+    int after = 8;
+};
+EngineClouds g_clouds;
+std::vector<std::pair<int, void*>> g_given;  // on which row, and what
+void __fastcall GivePicture(std::uint8_t* pictures, void* picture) { g_given.emplace_back(reinterpret_cast<Pictures*>(pictures)->row, picture); }
+
+void KeepsClouds() {
+    gs::EyesCode c = Found();
+    c.clouds = Rva(&g_clouds), c.cloudsFrom = offsetof(EngineClouds, pictures), c.cloudsTo = offsetof(EngineClouds, after), c.givePicture = Rva(&GivePicture);
+    int games = 0, lefts[2]{}, rights = 0;
+    g_pictures.row = 5;
+    g_clouds = {}, g_clouds.pictures[0] = &games, g_clouds.frame = 41;
+    gs::eyes::Clouds left(c, Base()), right(c, Base());
+    left.Swap();
+    Check(!g_clouds.pictures[0] && !g_clouds.frame && g_clouds.before == 7 && g_clouds.after == 8, "an eye's first view has no clouds from before");
+    g_clouds.pictures[1] = &lefts[0], g_clouds.pictures[3] = &lefts[1], g_clouds.frame = 42;
+    left.Swap(), right.Swap();
+    Check(!g_clouds.pictures[1] && !g_clouds.frame, "and the other eye's are its own");
+    g_clouds.pictures[1] = &rights;
+    right.Swap();
+    Check(g_clouds.pictures[0] == &games && !g_clouds.pictures[1] && g_clouds.frame == 41, "the game keeps what it had");
+    left.Swap();
+    Check(g_clouds.pictures[1] == &lefts[0] && g_clouds.frame == 42, "an eye's next view goes on from its last");
+    left.Swap();
+    left.LetGo(3);
+    Check(g_given == std::vector<std::pair<int, void*>>{{3, &lefts[0]}, {3, &lefts[1]}} && g_pictures.row == 5, "the engine has its pictures back on the row they are of");
+    left.Swap();
+    Check(!g_clouds.pictures[1] && !g_clouds.pictures[3] && !g_clouds.frame, "and no view comes back to them");
+    left.Swap();
+    right.LetGo(-1);
+    Check(g_given.size() == 2, "a row that is gone took its pictures with it");
+    c.cloudsFrom = c.cloudsTo = c.clouds = 0;
+    gs::eyes::Clouds none(c, Base());
+    none.Swap(), none.LetGo(3);
+    Check(g_given.size() == 2 && g_clouds.pictures[0] == &games, "and an engine that keeps none is left alone");
+}
+
 }  // namespace
 
 int main() {
@@ -244,5 +290,6 @@ int main() {
     saber_test::Run("another size", AnotherSize);
     saber_test::Run("another queue", OtherQueue);
     saber_test::Run("sets of pictures", Rows);
+    saber_test::Run("clouds", KeepsClouds);
     return saber_test::Summary("gs_eye_pictures");
 }

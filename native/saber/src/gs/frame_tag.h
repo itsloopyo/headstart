@@ -18,6 +18,11 @@ struct Tag {
     bool inside = false;
     int width = 0, height = 0;  // of an eye, or 0 for the game's own
 
+    // Only an upscaler has the game draw its world smaller than the picture it shows, and with two eyes there is none.
+    void Upscaled(int toWidth, int toHeight) {
+        if (!width) width = toWidth, height = toHeight;
+    }
+
     bool Of(unsigned current) const { return mark == kMark && run == current; }
 };
 

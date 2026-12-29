@@ -62,6 +62,11 @@ struct EyesCode {
     // renderer, and GivePicture(pictures, picture) takes it back.
     unsigned takePicture = 0, givePicture = 0, finishes = 0, finish = 0;
 
+    // Where the engine draws clouds and fog a part at a time, a global object keeps the pictures of the last view for the next, each
+    // from the row that its view was drawn on: four pointers at cloudsFrom, and which are which and of what frame up to cloudsTo.
+    // 0 in an engine without them.
+    unsigned clouds = 0, cloudsFrom = 0, cloudsTo = 0;
+
     // The Direct3D 12 commands being recorded.
     unsigned context = 0;     // global, a pointer
     unsigned transition = 0;  // Transition(picture, context, state, -1, -1, -1, true, true)

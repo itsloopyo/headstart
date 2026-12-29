@@ -3,6 +3,7 @@
 
 #include "eye_pictures.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -22,6 +23,7 @@ std::vector<std::pair<int, int>> g_added;  // their sizes
 
 using RowsFn = void(__fastcall*)(std::uint8_t* pictures, int width, int height);
 using TransitionFn = void(__fastcall*)(std::uint8_t* picture, void* context, unsigned state, int, int, int, bool, bool);
+using GivePictureFn = void(__fastcall*)(std::uint8_t* pictures, void* picture);
 using CommandsFn = std::uint8_t*(__fastcall*)(void* context, int queue);
 
 // What Commands answers: a list for each of two uses, which of them it is, and whether something was recorded.
@@ -33,14 +35,23 @@ void Check(HRESULT hr, const char* what) {
 
 }  // namespace
 
+int FindRow(const EyesCode& code, std::uintptr_t base, int width, int height, int which) {
+    const auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base + code.pictures));
+    const auto* row = Read<std::uint8_t*>(pictures, code.rows);
+    for (int k = 1, seen = 0; k < Read<int>(pictures, code.rowCount); ++k) {
+        row += code.rowSize;
+        if (Read<int>(row) == width && Read<int>(row, 4) == height && seen++ == which) return k;
+    }
+    return -1;
+}
+
 int RowFor(const EyesCode& code, std::uintptr_t base, int width, int height, int which) {
     auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base + code.pictures));
     const auto row = [&](int k) { return Read<std::uint8_t*>(pictures, code.rows) + static_cast<std::size_t>(k) * code.rowSize; };
     const auto is = [&](int k) { return Read<int>(row(k)) == width && Read<int>(row(k), 4) == height; };
     const auto count = [&] { return Read<int>(pictures, code.rowCount); };
     for (;;) {
-        for (int k = 1, seen = 0; k < count(); ++k)
-            if (is(k) && seen++ == which) return k;
+        if (const int k = FindRow(code, base, width, height, which); k > 0) return k;
         if (g_added.size() == kMostAdded) throw std::runtime_error("the eyes would need more sets of pictures than there is to be memory for");
         // The engine adds none for a size that it has.
         std::vector<int> hidden;
@@ -50,9 +61,6 @@ int RowFor(const EyesCode& code, std::uintptr_t base, int width, int height, int
         reinterpret_cast<RowsFn>(base + code.addRow)(pictures, width, height);
         for (const int k : hidden) Write(row(k), 0, width);
         if (count() != had + 1) throw std::runtime_error("the engine made no pictures for the other eye");
-        // Nothing was drawn on it yet, and each picture is made as it is first asked for.
-        constexpr std::size_t kEnlarging = 4 + 2 * sizeof(int);
-        if (is(0)) std::memcpy(row(had) + code.enlarges, row(0) + code.enlarges, kEnlarging);
         g_added.emplace_back(width, height);
         cameraunlock::logging::Line("3d: a set of %d x %d pictures was added for an eye, and the game has %d now", width, height, count());
     }
@@ -83,6 +91,27 @@ void DropRows(const EyesCode& code, std::uintptr_t base, int width, int height) 
         cameraunlock::logging::Line("3d: a set of %d x %d pictures was taken away, and the game has %d now", w, h, count());
     }
     g_added = std::move(stay);
+}
+
+void SwapRows(const EyesCode& code, std::uintptr_t base, int row) {
+    std::uint8_t* const games = Read<std::uint8_t*>(Read<std::uint8_t*>(reinterpret_cast<const void*>(base + code.pictures)), code.rows);
+    std::swap_ranges(games, games + code.rowSize, games + static_cast<std::size_t>(row) * code.rowSize);
+}
+
+void Clouds::Swap() {
+    std::swap_ranges(kept_.begin(), kept_.end(), reinterpret_cast<std::uint8_t*>(base_ + code_.clouds + code_.cloudsFrom));
+}
+
+void Clouds::LetGo(int row) {
+    auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base_ + code_.pictures));
+    const int was = Read<int>(pictures, code_.row);
+    if (row >= 0 && !kept_.empty()) {
+        Write(pictures, code_.row, row);
+        for (int k = 0; k < 4; ++k)
+            if (void* const picture = Read<void*>(kept_.data(), sizeof(void*) * k)) reinterpret_cast<GivePictureFn>(base_ + code_.givePicture)(pictures, picture);
+        Write(pictures, code_.row, was);
+    }
+    std::fill(kept_.begin(), kept_.end(), std::uint8_t{0});
 }
 
 std::uint8_t* EyePictures::BackBuffer() const {
