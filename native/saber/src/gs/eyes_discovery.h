@@ -2,6 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 #pragma once
 
+#include <array>
 #include <string>
 
 #include "x64/image.h"
@@ -47,6 +48,11 @@ struct EyesCode {
     // are in use are last, and has AddResult(table, light and view, count) put in what the graphics card has counted for this one.
     unsigned fileResults = 0, addResult = 0;
     unsigned results = 0, resultMarks = 0;  // global, a pointer
+
+    // CreateNamed(all, {name, its length}, ...) answers the picture that has the name already, or makes it. The pictures of a set are
+    // named for what they are and their size, by the two calls that return to namedReturns.
+    unsigned createNamed = 0;
+    std::array<unsigned, 2> namedReturns{};
 
     // Smoothing(settings): which of its ways of smoothing edges the engine uses, 0 for its own and the others each an
     // upscaler's. Drawing calls it with the global straight before the call.

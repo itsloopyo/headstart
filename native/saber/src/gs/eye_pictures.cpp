@@ -4,6 +4,7 @@
 #include "eye_pictures.h"
 
 #include <algorithm>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -17,6 +18,7 @@ namespace uht::saber::gs::eyes {
 namespace {
 
 constexpr int kKeptPresents = 8;
+constexpr std::size_t kCloudPictures = 4;
 // Each takes as much memory as the game's own.
 constexpr std::size_t kMostAdded = 4;
 std::vector<std::pair<int, int>> g_added;  // their sizes
@@ -34,6 +36,13 @@ void Check(HRESULT hr, const char* what) {
 }
 
 }  // namespace
+
+std::string NameForEye(std::string_view name, int eye) {
+    static const std::regex kOfASize(R"(.* \d+x\d+ \d+( NoUAV)?)");
+    std::string own(name);
+    if (std::regex_match(own, kOfASize)) own += eye == 0 ? " left" : " right";
+    return own;
+}
 
 int FindRow(const EyesCode& code, std::uintptr_t base, int width, int height, int which) {
     const auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base + code.pictures));
@@ -119,33 +128,41 @@ void Kept::Before(std::uint8_t* renderer) {
 void Kept::After(std::uint8_t* renderer) {
     SwapClouds();
     std::swap_ranges(view_.begin(), view_.end(), reinterpret_cast<void**>(renderer + code_.next));
+    std::vector<void*> kept = view_;
+    for (std::size_t k = 0; k < kCloudPictures; ++k) kept.push_back(Read<void*>(clouds_.data(), sizeof(void*) * k));
+    held_ = Taken(kept);
+}
+
+std::vector<void*> Kept::Taken(const std::vector<void*>& of) const {
+    std::vector<void*> taken;
+    if (std::all_of(of.begin(), of.end(), [](void* picture) { return !picture; })) return taken;
+    const auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base_ + code_.pictures));
+    const std::uint8_t* entry = Read<std::uint8_t*>(pictures, code_.table);
+    for (int k = Read<int>(pictures, code_.table + sizeof(void*)); k-- > 0; entry += code_.entrySize) {
+        if (!Read<bool>(entry)) continue;
+        for (std::size_t at = code_.held; at + sizeof(void*) <= code_.entrySize; at += sizeof(void*)) {
+            void* const picture = Read<void*>(entry, at);
+            if (picture && std::find(of.begin(), of.end(), picture) != of.end() && std::find(taken.begin(), taken.end(), picture) == taken.end()) taken.push_back(picture);
+        }
+    }
+    return taken;
 }
 
 void Kept::LetGo(int row) {
     if (row >= 0) {
         auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base_ + code_.pictures));
-        const auto* const table = Read<std::uint8_t*>(pictures, code_.table);
-        const int entries = Read<int>(pictures, code_.table + sizeof(void*));
-        const auto taken = [&](void* picture) {
-            for (int k = 0; k < entries; ++k) {
-                const std::uint8_t* const entry = table + static_cast<std::size_t>(k) * code_.entrySize;
-                if (!Read<bool>(entry)) continue;
-                for (std::size_t at = code_.held; at + sizeof(void*) <= code_.entrySize; at += sizeof(void*))
-                    if (Read<void*>(entry, at) == picture) return true;
-            }
-            return false;
-        };
         const auto give = [&](void* picture) {
-            if (picture && taken(picture)) reinterpret_cast<GivePictureFn>(base_ + code_.givePicture)(pictures, picture);
+            if (!Taken({picture}).empty()) reinterpret_cast<GivePictureFn>(base_ + code_.givePicture)(pictures, picture);
         };
         const int was = Read<int>(pictures, code_.row);
         Write(pictures, code_.row, row);
-        for (std::size_t k = 0; k < 4; ++k) give(Read<void*>(clouds_.data(), sizeof(void*) * k));
+        for (std::size_t k = 0; k < kCloudPictures; ++k) give(Read<void*>(clouds_.data(), sizeof(void*) * k));
         for (void* const picture : view_) give(picture);
         Write(pictures, code_.row, was);
     }
     std::fill(clouds_.begin(), clouds_.end(), std::uint8_t{0});
     std::fill(view_.begin(), view_.end(), nullptr);
+    held_.clear();
 }
 
 std::uint8_t* EyePictures::BackBuffer() const {

@@ -146,6 +146,7 @@ int main(int argc, char** argv) {
     std::printf("clouds 0x%X, +0x%X to +0x%X; a view's last +0x%X, next +0x%X\n", e.clouds, e.cloudsFrom, e.cloudsTo, e.last, e.next);
     std::printf("pictures' table +0x%X, entries of 0x%X, held from +0x%X; sequence 0x%X, moved +0x%X, drawn size +0x%X, shown size +0x%X\n", e.table, e.entrySize, e.held, e.sequence,
                 e.moved, e.drawnSize, e.shownSize);
+    std::printf("pictures are made by name at 0x%X, for a set to 0x%X and 0x%X\n", e.createNamed, e.namedReturns[0], e.namedReturns[1]);
     std::printf("lights seen: filed by 0x%X, noted by 0x%X, table 0x%X, marks +0x%X\n", e.fileResults, e.addResult, e.results, e.resultMarks);
     std::printf("measure shadows 0x%X, cascades +0x%X, measured +0x%X\n", e.measureShadows, e.cascades, e.measured);
     std::printf("frame 0x%X, views +0x%X, count +0x%X, each 0x%X bytes\n", e.frame, e.views, e.viewCount, e.viewSize);

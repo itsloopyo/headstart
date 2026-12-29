@@ -8,6 +8,10 @@ namespace uht::saber::gs::eyes {
 // a pixel to be one of the size that the game draws its world at, and its smoothing takes the move to be in pixels of the picture
 // that it smooths, which is an eye's.
 struct Jitter {
+    struct Size {
+        int width = 0, height = 0;
+    };
+
     float across = 1, down = 1;  // an eye's pixel, in the game's
 
     static Jitter For(int gameWidth, int gameHeight, int eyeWidth, int eyeHeight) {

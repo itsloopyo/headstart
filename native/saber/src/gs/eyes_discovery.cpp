@@ -553,6 +553,19 @@ void FindTaken(const Image& image, EyesCode& out) {
     Require(marks && out.held < out.entrySize, "whether a picture is taken was not found");
 }
 
+void FindNames(const Image& image, EyesCode& out) {
+    const Code& code = Whole(image, Only(image.Named("%s %dx%d %d"), "what names the pictures of a set"), "what names the pictures of a set");
+    std::map<unsigned, std::vector<unsigned>> makes;
+    for (auto at = code.begin(); at != code.end(); ++at) {
+        // mov rcx, [all]; mov r9b, 1; call
+        if (!at->second.Call() || !Before(code, at, 9, [](const Instruction& i) { return LoadsGlobal(i, kRcx); })) continue;
+        if (Before(code, at, 9, [](const Instruction& i) { return Is(i, 0xb1) && i.h.rex_b && i.h.imm.imm8 == 1; })) makes[Target(at->second)].push_back(at->second.next);
+    }
+    Require(makes.size() == 1 && makes.begin()->second.size() == 2, "what makes a picture by its name was not found");
+    out.createNamed = makes.begin()->first;
+    out.namedReturns = {makes.begin()->second[0], makes.begin()->second[1]};
+}
+
 void FindJitter(const Image& image, EyesCode& out) {
     const Code& build = Whole(image, out.buildFrame, "the function that makes the player's view");
     // cvtsi2ss xmm, dword [device + drawnSize], and of the one after it; mov [list + moved], r
@@ -649,6 +662,7 @@ bool DiscoverEyes(ImageView view, EyesCode& result) {
         FindShadows(image, out);
         FindCommands(image, out);
         FindTaken(image, out);
+        FindNames(image, out);
         FindJitter(image, out);
         FindLightResults(image, out);
         result = out;

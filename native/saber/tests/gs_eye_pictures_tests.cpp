@@ -315,6 +315,52 @@ void Keeps() {
     draw(right, 1, &rights, &rights, cloud, had);
     right.LetGo(-1);
     Check(g_given.size() == 4 && table[4].taken && draw(right, 1, nullptr, nullptr, cloud, had) && !cloud && !had, "a row that is gone took its pictures with it");
+
+    // The engine makes its pictures anew where they were: no set goes, but none of them is handed out any more.
+    table[2].taken = table[4].taken = true;
+    draw(left, 0, &clouds[1], &view[0], cloud, had), draw(right, 1, &rights, &rights, cloud, had);
+    Check(!left.MadeAnew() && !right.MadeAnew(), "from one frame to the next an eye's pictures stay handed out");
+    table[2].taken = false;
+    Check(left.MadeAnew() && !right.MadeAnew(), "once they are made anew they are not");
+    left.LetGo(-1);
+    Check(g_given.size() == 4 && !left.MadeAnew() && draw(left, 0, nullptr, nullptr, cloud, had) && !cloud && !had, "and the eye starts afresh");
+}
+
+// Of each kind a set has two pictures, a frame's and the one before's, and one mark for whether it is handed out.
+void OnTheGamesOwn() {
+    gs::EyesCode c = Found();
+    c.clouds = Rva(&g_clouds), c.cloudsFrom = offsetof(EngineClouds, pictures), c.cloudsTo = offsetof(EngineClouds, after), c.givePicture = Rva(&GivePicture);
+    c.last = offsetof(Renderer, last), c.next = offsetof(Renderer, next);
+    c.table = offsetof(Pictures, table), c.entrySize = sizeof(Entry), c.held = offsetof(Entry, held);
+    int kinds[2][2][1]{};
+    g_clouds = {}, g_given.clear();
+    Renderer renderer;
+    auto* const at = reinterpret_cast<std::uint8_t*>(&renderer);
+    void* place = nullptr;
+    // Two kinds take turns, so that a frame's outlasts it: the last is given back once the next is drawn.
+    const auto play = [&](bool sized) {
+        Entry table[] = {{false, {kinds[0][0]}}, {false, {kinds[1][0]}}};
+        g_pictures.table = table, g_pictures.entries = 2, place = nullptr;
+        bool twice = false;
+        gs::eyes::Kept left(c, Base());
+        const auto frame = [&](int number, bool eye) {
+            renderer.last[0] = place, renderer.next[0] = nullptr;
+            if (eye && gs::eyes::HasOwnRow(0, sized)) left.Before(at);
+            table[number % 2].taken = true, renderer.next[0] = kinds[number % 2][0];
+            if (renderer.last[0]) {
+                Entry& had = table[renderer.last[0] == kinds[0][0] ? 0 : 1];
+                twice |= !had.taken, had.taken = false;
+            }
+            if (eye && gs::eyes::HasOwnRow(0, sized)) left.After(at);
+            place = renderer.next[0];
+        };
+        for (int k = 0; k < 4; ++k) frame(k, false);
+        for (int k = 4; k < 9; ++k) frame(k, true);
+        for (int k = 9; k < 13; ++k) frame(k, false);
+        return !twice;
+    };
+    Check(play(false), "an eye on the game's own pictures leaves none for the game to give back twice");
+    Check(!gs::eyes::HasOwnRow(0, false) && gs::eyes::HasOwnRow(1, false) && gs::eyes::HasOwnRow(0, true) && gs::eyes::HasOwnRow(1, true), "only the left one, at the game's size, is on them");
 }
 
 void MadeAnew() {
@@ -337,12 +383,20 @@ void MadeAnew() {
 }  // namespace
 
 int main() {
+    saber_test::Run("names", [] {
+        using gs::eyes::NameForEye;
+        const std::string left = NameForEye("TAA_HISTORY_0 1920x1080 0", 0), right = NameForEye("TAA_HISTORY_0 1920x1080 0", 1);
+        Check(left != right && left != "TAA_HISTORY_0 1920x1080 0" && right != "TAA_HISTORY_0 1920x1080 0", "each eye's picture of a size has a name that no other has");
+        Check(NameForEye("DEPTH 2064x2208 1 NoUAV", 0) != NameForEye("DEPTH 2064x2208 1 NoUAV", 1), "and so has the second of a pair");
+        Check(NameForEye("CLOUD_NOISE", 1) == "CLOUD_NOISE" && NameForEye("CLOUD_NOISE NoUAV", 1) == "CLOUD_NOISE NoUAV" && NameForEye("SMALL 3", 0) == "SMALL 3", "one that is not of a set's size keeps its name");
+    });
     saber_test::Run("taken", [] { Takes(0); });
     saber_test::Run("taken on the other list", [] { Takes(2); });
     saber_test::Run("another size", AnotherSize);
     saber_test::Run("another queue", OtherQueue);
     saber_test::Run("sets of pictures", Rows);
     saber_test::Run("kept for the next frame", Keeps);
+    saber_test::Run("on the game's own", OnTheGamesOwn);
     saber_test::Run("made anew", MadeAnew);
     return saber_test::Summary("gs_eye_pictures");
 }

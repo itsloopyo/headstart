@@ -43,6 +43,7 @@ struct Faults {
     bool noMark = false;         // it is not noted that a picture is taken
     bool noMoving = false;       // a view is not moved for smoothing
     bool oneWay = false;         // or by one number for both ways
+    bool oneName = false;        // only one picture of a set is made by its name
     bool noLights = false;       // nothing is filed of the lights that a view shows
     bool otherLights = false;    // or in a table of another kind
     unsigned shift = 0;          // members that much further on
@@ -217,6 +218,15 @@ struct Fixture {
         Emit({0x49, 0x89, 0xbd}), Dword(0x6c0 + f.shift);                                                 // mov [r13 + moved], rdi
     }
 
+    void Names(const Faults& f) {
+        const auto make = [&] { Emit({0x48, 0x8b, 0x0d}), To("all pictures"), Emit({0x41, 0xb1, 0x01}), Call("create named"); };  // mov rcx, [all]; mov r9b, 1
+        Begin("names");
+        Emit({0x48, 0x8d, 0x15}), To("name of a size"), Call("name");  // lea rdx, [format]
+        make(), Label("named");
+        if (!f.oneName) make(), Label("named again");
+        End("names");
+    }
+
     void LightResults(const Faults& f) {
         const unsigned marked = 0x2010 + f.shift;
         Begin("add result");
@@ -286,15 +296,16 @@ struct Fixture {
         }
         bytes[kUnwind] = 1;
         String("format", "Render View: Cam%d | %s | %dx%d");
+        String("name of a size", "%s %dx%d %d");
         String("full", "PIP camera cannot be created, because camList is full");
-        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds", "results"}) Global(name);
+        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds", "results", "all pictures"}) Global(name);
         Leaves(f);
-        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "give picture", "sequence"}) Nothing(name);
+        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "give picture", "sequence", "create named"}) Nothing(name);
         Begin("read measure");
         Emit({0x4c, 0x8d, 0x43, 0x30, 0x49, 0x63, 0x80}), Dword(0x12c);  // lea r8, [rbx + 0x30]; movsxd rax, dword [r8 + X]
         Emit({0x33, 0xf6, 0x45, 0x89, 0x88}), Dword(0x12c);              // xor esi, esi; mov [r8 + X], r9d
         End("read measure");
-        AddRow(f), Commands(f), TakePicture(f), LightResults(f);
+        AddRow(f), Commands(f), TakePicture(f), LightResults(f), Names(f);
         DrawView(f, "draw view");
         if (f.twoDrawers) DrawView(f, "draw view too");
         DrawScene(f), MakeView(f);
@@ -320,6 +331,7 @@ void Finds(unsigned shift) {
     Check(c.frame == at("frame") && c.views == 0x178 && c.viewCount == 0x2ad78 + shift && c.viewSize == 0xab0 + shift, "the frame's views");
     Check(c.timeStep == at("step") && c.stepLight == at("light step") && c.simulates == at("gate"), "what moves on by a frame");
     Check(c.measureShadows == at("measure") && c.cascades == 0x204b0 + shift && c.measured == 0x2036c + shift, "how the shadows are measured");
+    Check(c.createNamed == at("create named") && c.namedReturns[0] == at("named") && c.namedReturns[1] == at("named again"), "how the pictures of a set are named");
     Check(c.fileResults == at("file results") && c.addResult == at("add result") && c.results == at("results") && c.resultMarks == (0x2010 + shift) * 8 * 0x28, "how much of each light a view shows");
     Check(c.smoothing == at("smoothing") && c.settings == at("settings"), "how edges are smoothed");
     Check(c.pictures == at("pictures") && c.rows == 0x2a90 + shift && c.rowCount == 0x2a98 + shift && c.row == 0x2aa0 + shift && c.rowSize == 0x9a4 + shift &&
@@ -352,6 +364,7 @@ int main() {
     saber_test::Run("found with other members", [] { Finds(0x48); });
     saber_test::Run("refused", [] {
         Rejects({.noClouds = true}, "how large the clouds are was not found", "an engine whose clouds are not found is refused");
+        Rejects({.oneName = true}, "what makes a picture by its name was not found", "and one that names the pictures of a set in some other way");
         Rejects({.noLights = true}, "what files how much of a light is seen was not found", "and one that files nothing of the lights that a view shows");
         Rejects({.otherLights = true}, "how much of each light is seen was not found", "or in some other way");
         Rejects({.noMark = true}, "whether a picture is taken was not found", "and one that does not tell which pictures are taken");

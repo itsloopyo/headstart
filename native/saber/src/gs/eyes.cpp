@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <intrin.h>
 #include <cmath>
 #include <cstring>
 #include <exception>
@@ -68,6 +69,11 @@ using MeasureShadowsFn = void(__fastcall*)(std::uint8_t* shadows, void* view, vo
 using SmoothingFn = int(__fastcall*)(const void* settings);
 using FileResultsFn = std::uint64_t(__fastcall*)(void* device);
 using AddResultFn = void(__fastcall*)(std::uint8_t* table, std::uint64_t lightAndView, int count);
+struct Name {
+    const char* text;
+    unsigned length;
+};
+using CreateNamedFn = void*(__fastcall*)(void* all, const Name* name, std::uint64_t flags, bool, std::uint64_t);
 using SequenceFn = float(__fastcall*)(unsigned frame, int down);
 using OnScreenFn = bool(__fastcall*)(void* camera, const float* place, float* point);
 using FromScreenFn = void(__fastcall*)(void* camera, float x, float y, float* place);
@@ -103,6 +109,7 @@ public:
     int Smoothing(const void* from, const void* settings) const;
     float Sequence(unsigned frame, int down) const;
     std::uint64_t FileResults(void* device) const;
+    void* CreateNamed(const void* from, void* all, const Name* name, std::uint64_t flags, bool a, std::uint64_t b) const;
     void MeasureShadows(std::uint8_t* shadows, void* view, void* depth);
     // The camera that the HUD is to place its marks by and find what is under them: `camera`, or in VR one in `own` that sees
     // the HUD's panel as the player does.
@@ -121,6 +128,7 @@ public:
     SmoothingFn smoothing = nullptr;
     SequenceFn sequence = nullptr;
     FileResultsFn fileResults = nullptr;
+    CreateNamedFn createNamed = nullptr;
     OnScreenFn onScreen = nullptr;
     std::array<FromScreenFn, 2> fromScreen{};
 
@@ -129,7 +137,7 @@ private:
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
     std::vector<unsigned> Hooked() const {
-        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.smoothing, code_.sequence, code_.fileResults, code_.smallPictures};
+        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.smoothing, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
         if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1]});
         return all;
     }
@@ -182,6 +190,7 @@ private:
     bool insideBefore_ = false;
     bool building_ = false;
     Jitter jitter_;
+    std::atomic<Jitter::Size> eyesSize_{};  // what the last frame's eyes were drawn at
     std::atomic<DWORD> moving_{0};  // the thread, while it works out the eyes' views
     std::array<std::uint8_t, kPlaced> gameCamera_{};
     std::string alone_;  // why one eye is drawn
@@ -222,6 +231,9 @@ void __fastcall MeasureShadowsDetour(std::uint8_t* shadows, void* view, void* de
 int __fastcall SmoothingDetour(const void* settings) { return g->Smoothing(_ReturnAddress(), settings); }
 float __fastcall SequenceDetour(unsigned frame, int down) { return g->Sequence(frame, down); }
 std::uint64_t __fastcall FileResultsDetour(void* device) { return g->FileResults(device); }
+void* __fastcall CreateNamedDetour(void* all, const Name* name, std::uint64_t flags, bool a, std::uint64_t b) {
+    return g->CreateNamed(_ReturnAddress(), all, name, flags, a, b);
+}
 // The HUD's marks are placed on more than one thread.
 thread_local std::vector<std::uint8_t> t_forHud;
 bool __fastcall OnScreenDetour(void* camera, const float* place, float* point) { return g->onScreen(g->ForHud(camera, t_forHud), place, point); }
@@ -263,6 +275,7 @@ void Eyes::Make() {
     hooks::CreateHookOrThrow(At<void>(code_.smoothing), reinterpret_cast<void*>(&SmoothingDetour), &smoothing, "how edges are smoothed");
     hooks::CreateHookOrThrow(At<void>(code_.sequence), reinterpret_cast<void*>(&SequenceDetour), &sequence, "what moves a view for smoothing");
     hooks::CreateHookOrThrow(At<void>(code_.fileResults), reinterpret_cast<void*>(&FileResultsDetour), &fileResults, "what files how much of a light is seen");
+    hooks::CreateHookOrThrow(At<void>(code_.createNamed), reinterpret_cast<void*>(&CreateNamedDetour), &createNamed, "what makes a picture by its name");
     if (sight_.toScreen) {
         hooks::CreateHookOrThrow(At<void>(sight_.toScreen), reinterpret_cast<void*>(&OnScreenDetour), &onScreen, "what puts a place on the screen");
         hooks::CreateHookOrThrow(At<void>(sight_.fromScreen[0]), reinterpret_cast<void*>(&FromScreenDetour<0>), &fromScreen[0], "what finds a place under the screen");
@@ -424,7 +437,10 @@ int Eyes::MakeView(const void* from, std::uint8_t* list, void* camera, std::uint
     }
     const auto* const device = Global(code_.device);
     const auto drawn = Read<std::array<int, 2>>(device, code_.drawnSize), shown = Read<std::array<int, 2>>(device, code_.shownSize);
-    jitter_ = Jitter::For(drawn[0], drawn[1], next_->width ? next_->width : shown[0], next_->width ? next_->height : shown[1]);
+    // Before the first is drawn, an eye that asks for no size is taken to be as large as the screen.
+    Jitter::Size size = next_->width ? Jitter::Size{next_->width, next_->height} : eyesSize_.load();
+    if (!size.width) size = {shown[0], shown[1]};
+    jitter_ = Jitter::For(drawn[0], drawn[1], size.width, size.height);
     moving_ = GetCurrentThreadId();
     const int left = pass(CameraOf(kLeft, camera), flags);
     right_ = pass(CameraOf(kRight, camera), flags & ~kPlayers);
@@ -454,18 +470,21 @@ void Eyes::Second(std::uint8_t* scene, std::uint8_t* list) {
 }
 
 int Eyes::Row(int eye) const {
-    if (!sized_ && eye == kLeft) return 0;
+    if (!HasOwnRow(eye, sized_)) return 0;
     return RowFor(code_, base_, drawnAt_.first, drawnAt_.second, sized_ ? eye : 0);
 }
 
 // Before anything of a frame is drawn. The rows that the eyes were on go where they are of another size, and what is kept of
 // them first: the engine would come back to pictures that are no more.
 void Eyes::DrawOn(std::pair<int, int> size, bool sized) {
-    if (RowsGone(code_, base_)) kept_[kLeft].LetGo(-1), kept_[kRight].LetGo(-1);
+    const bool gone = RowsGone(code_, base_);
+    for (Kept& kept : kept_)
+        if (gone || kept.MadeAnew()) kept.LetGo(-1), Once("an eye starts afresh, as the engine made its pictures anew");
     if (drawnAt_ == size && sized_ == sized) return;
     for (const int eye : {kLeft, kRight})
-        kept_[eye].LetGo(!sized_ && eye == kLeft ? 0 : FindRow(code_, base_, drawnAt_.first, drawnAt_.second, sized_ ? eye : 0));
+        if (HasOwnRow(eye, sized_)) kept_[eye].LetGo(FindRow(code_, base_, drawnAt_.first, drawnAt_.second, sized_ ? eye : 0));
     drawnAt_ = size, sized_ = sized;
+    eyesSize_ = Jitter::Size{size.first, size.second};
     DropRows(code_, base_, size.first, size.second);
 }
 
@@ -506,7 +525,7 @@ void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
     const int was = Read<int>(pictures, code_.row);
     Write(pictures, code_.row, sized_ ? 0 : row);
     if (sized_) SwapRows(code_, base_, row);
-    kept_[eye].Before(renderer);
+    if (HasOwnRow(eye, sized_)) kept_[eye].Before(renderer);
     drawingOn_ = GetCurrentThreadId(), drawing_ = eye;
     float* const step = At<float>(code_.timeStep);
     const float seconds = *step;
@@ -515,7 +534,7 @@ void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
     else drawView(renderer, options, index);
     if (eye == kRight) *step = seconds;
     drawing_ = -1;
-    kept_[eye].After(renderer);
+    if (HasOwnRow(eye, sized_)) kept_[eye].After(renderer);
     if (sized_) SwapRows(code_, base_, row);
     Write(pictures, code_.row, was);
     Reached(eye == kLeft ? kDrawnLeft : kDrawnRight, eye == kLeft ? "the left eye is drawn" : "the right eye is drawn");
@@ -587,6 +606,14 @@ void Eyes::MovedInEyesPixels(std::uint8_t* list) const {
     std::memcpy(moved, list + code_.moved, sizeof moved);
     jitter_.InEyesPixels(moved);
     std::memcpy(list + code_.moved, moved, sizeof moved);
+}
+
+void* Eyes::CreateNamed(const void* from, void* all, const Name* name, std::uint64_t flags, bool a, std::uint64_t b) const {
+    const bool ofASet = from == At<void>(code_.namedReturns[0]) || from == At<void>(code_.namedReturns[1]);
+    if (!ofASet || drawing_ < 0 || drawingOn_ != GetCurrentThreadId() || !HasOwnRow(drawing_, sized_)) return createNamed(all, name, flags, a, b);
+    const std::string own = NameForEye({name->text, name->length}, drawing_);
+    const Name with{own.c_str(), static_cast<unsigned>(own.size())};
+    return createNamed(all, &with, flags, a, b);
 }
 
 // The engine empties the table for each view it draws in full, and then only the last one drawn would have shadows of the sun.
