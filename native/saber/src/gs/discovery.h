@@ -39,6 +39,9 @@ struct DiscoveryResult {
     Offsets offsets{};
     unsigned camera_size = 0;
     unsigned camera_aspect = 0;
+    // SetHorizontalFov(camera, degrees): the vertical one goes with it by the aspect, and the window on the near plane that
+    // the frustum's planes and corners are made from. SetTransform makes them anew from that window.
+    unsigned camera_set_fov = 0;
     unsigned camera_component_vtable = 0;
     unsigned camera_component_member = 0;
     std::string error;

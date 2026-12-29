@@ -97,6 +97,21 @@ void FindPlayersView(const Image& image, EyesCode& out) {
     }
     out.makeView = Only(makers, "the function that makes a view");
     out.listCount = Only(counts, "the count in the list of views");
+    // Asked for the slot -1, it takes the next one: mov slot, [list + slots]; ...; mov [list + slots], one more
+    std::set<unsigned> slots;
+    const Code& maker = image.Code(out.makeView).code;
+    for (auto at = maker.begin(); at != maker.end(); ++at) {
+        if (!Group1(at->second, 7) || at->second.h.modrm_mod != 3 || at->second.Immediate() != -1) continue;
+        unsigned taken = 0;
+        int steps = 0;
+        for (auto next = std::next(at); next != maker.end() && steps < 8; ++next, ++steps) {
+            const Instruction& i = next->second;
+            if (i.h.rex_w || !IsMemory(i) || i.Disp() <= static_cast<int>(out.listCount)) continue;
+            if (Is(i, 0x8b)) taken = static_cast<unsigned>(i.Disp());
+            if (Is(i, 0x89) && taken == static_cast<unsigned>(i.Disp())) slots.insert(taken);
+        }
+    }
+    out.listSlots = Only(slots, "the count of the views' slots");
     for (const unsigned caller : image.Referencing(out.makeView)) {
         const Code& code = Whole(image, caller, "a caller of the function that makes a view");
         for (auto at = code.begin(); at != code.end(); ++at) {

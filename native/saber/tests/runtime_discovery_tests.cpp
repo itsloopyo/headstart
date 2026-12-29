@@ -31,6 +31,7 @@ void CheckOffsets(const DiscoveryFixture& fixture, const DiscoveryResult& r) {
         r.offsets.camera_system_return_b_rva == fixture.labels.at("return_b"), "both presentation branches resolve");
     Check(r.offsets.camera_horizontal_fov == fixture.horizontal && r.offsets.camera_vertical_fov == fixture.vertical,
         "typed FOV fields follow the setter operands");
+    Check(r.camera_set_fov == fixture.labels.at("horizontal_fov"), "a lens is set by the setter that the vertical angle follows");
     Check(r.offsets.loading_screen_global_rva == fixture.labels.at("loading_global"), "loading singleton follows ownership");
     Check(r.camera_component_vtable == fixture.labels.at("component_vtable") &&
         r.camera_component_member == fixture.camera_member, "presentation and FOV share the constructed owner");

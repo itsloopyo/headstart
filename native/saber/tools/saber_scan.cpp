@@ -122,8 +122,8 @@ int main(int argc, char** argv) {
     }
     const auto& o = r.offsets;
     std::printf("gs discovery in %lld ms\n", ms());
-    std::printf("set_transform 0x%X returns 0x%X 0x%X fov +0x%X +0x%X aspect +0x%X camera 0x%X bytes\n",
-                o.camera_set_transform_rva, o.camera_system_return_a_rva, o.camera_system_return_b_rva,
+    std::printf("set_transform 0x%X set_fov 0x%X returns 0x%X 0x%X fov +0x%X +0x%X aspect +0x%X camera 0x%X bytes\n",
+                o.camera_set_transform_rva, r.camera_set_fov, o.camera_system_return_a_rva, o.camera_system_return_b_rva,
                 o.camera_horizontal_fov, o.camera_vertical_fov, r.camera_aspect, r.camera_size);
     std::printf("loading screen global 0x%X\n", o.loading_screen_global_rva);
     uht::saber::gs::SightCode s;
@@ -137,8 +137,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("eyes in %lld ms\n", ms());
-    std::printf("make view 0x%X, the player's returns to 0x%X with flags 0x%X, count +0x%X in the list\n", e.makeView, e.playerViewReturn,
-                e.playerViewFlags, e.listCount);
+    std::printf("make view 0x%X, the player's returns to 0x%X with flags 0x%X, count +0x%X and slots +0x%X in the list\n", e.makeView, e.playerViewReturn,
+                e.playerViewFlags, e.listCount, e.listSlots);
     std::printf("draw scene 0x%X, draw view 0x%X, to screen 0x%X, step light 0x%X, time step 0x%X\n", e.drawScene, e.drawView, e.toScreen,
                 e.stepLight, e.timeStep);
     std::printf("enlarges +0x%X; cells 0x%X, size 0x%X, own 0x%X, +0x%X to +0x%X; take 0x%X, give 0x%X, finish 0x%X at +0x%X\n", e.enlarges, e.cells, e.sizeCells, e.ownCells,

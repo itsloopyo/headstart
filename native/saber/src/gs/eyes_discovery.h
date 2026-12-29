@@ -18,6 +18,8 @@ struct EyesCode {
     // call that returns here. Views begin 8 bytes into the list.
     unsigned makeView = 0, playerViewReturn = 0, playerViewFlags = 0;
     unsigned listCount = 0;  // in the list
+    // How many slots its views were given. A slot is a view's place among what is made ready for the game's full views.
+    unsigned listSlots = 0;
     // BuildFrame(scene, list) makes the player's view with that call, and has the first in the list go on from what it keeps of
     // the last frame's in the scene, from `kept` to the byte `hasKept` that says it does.
     unsigned buildFrame = 0;

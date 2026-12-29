@@ -48,12 +48,14 @@ constexpr int kLeft = 0, kRight = 1;
 // What sits on the screen in 3D is this far off, in metres.
 constexpr double kScreenAway = 5;
 constexpr std::uint64_t kPlayers = 1u << 4;
+constexpr int kPlayersSlot = 0;
 constexpr unsigned kListed = 8;  // the first view, in the game's list
 constexpr int kMostViews = 64;
 constexpr std::size_t kListRoom = 0x40000;
 constexpr std::size_t kPlaced = 0x40;  // of a camera: its three axes and its place
 
 using BuildFn = void(__fastcall*)(std::uint8_t* scene, std::uint8_t* list);
+using SetFovFn = void(__fastcall*)(void* camera, float degrees);
 using MakeViewFn = int(__fastcall*)(std::uint8_t* list, void* camera, std::uint64_t flags, int slot, float, float, const void*, const void*, std::uint16_t, std::uint16_t,
                                     std::uint16_t, std::uint8_t, std::uint32_t);
 using DrawSceneFn = void(__fastcall*)(std::uint8_t* renderer, unsigned options);
@@ -398,9 +400,8 @@ void* Eyes::CameraOf(int eye, const void* game) {
     if (const auto& lens = eyesOf_[eye].lens) {
         const float vertical = lens->vertical, across = 2 * std::atan(std::tan(vertical / 2) * lens->aspect);
         constexpr float kDegrees = 57.2957795f;
-        Write(own.data(), camera_.offsets.camera_horizontal_fov, across * kDegrees);
-        Write(own.data(), camera_.offsets.camera_vertical_fov, vertical * kDegrees);
         Write(own.data(), camera_.camera_aspect, 1 / lens->aspect);
+        reinterpret_cast<SetFovFn>(base_ + camera_.camera_set_fov)(own.data(), across * kDegrees);
     }
     Place(own.data(), eyesOf_[eye].at);
     return own.data();
@@ -423,7 +424,8 @@ void Eyes::Build(std::uint8_t* scene, std::uint8_t* list) {
 
 int Eyes::MakeView(const void* from, std::uint8_t* list, void* camera, std::uint64_t flags, int slot, float a, float b, const void* c, const void* d, std::uint16_t e,
                    std::uint16_t f, std::uint16_t h, std::uint8_t i, std::uint32_t j) {
-    const auto pass = [&](void* with, std::uint64_t as) { return makeView(list, with, as, slot, a, b, c, d, e, f, h, i, j); };
+    const auto passAt = [&](void* with, std::uint64_t as, int at) { return makeView(list, with, as, at, a, b, c, d, e, f, h, i, j); };
+    const auto pass = [&](void* with, std::uint64_t as) { return passAt(with, as, slot); };
     // The right eye's view is in there.
     if (second_ && list == list_.data()) return 0;
     if (from != At<void>(code_.playerViewReturn) || !building_ || !in_ || refused_) return pass(camera, flags);
@@ -445,7 +447,11 @@ int Eyes::MakeView(const void* from, std::uint8_t* list, void* camera, std::uint
     jitter_ = Jitter::For(drawn[0], drawn[1], size.width, size.height);
     moving_ = GetCurrentThreadId();
     const int left = pass(CameraOf(kLeft, camera), flags);
-    right_ = pass(CameraOf(kRight, camera), flags & ~kPlayers);
+    // Asked for none, the engine would give it a slot of its own, and the cab from inside and what casts the sun's shadows are
+    // there for the player's alone. The lights are found for the first views of the list, as many as there are slots, so the
+    // right eye's has to be counted for the sun to shine in it.
+    right_ = passAt(CameraOf(kRight, camera), flags & ~kPlayers, kPlayersSlot);
+    if (right_ == kRight) Write(list, code_.listSlots, std::max(Read<int>(list, code_.listSlots), kRight + 1));
     return left;
 }
 

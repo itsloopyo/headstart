@@ -223,6 +223,7 @@ void FindCamera(const Image& image, DiscoveryResult& out) {
     const FovContract& fov = setters.fov;
     out.camera_size = AllocationSize(image, owner.constructor, owner.cameraConstructor);
     out.camera_aspect = fov.aspect;
+    out.camera_set_fov = setters.horizontal;
     RequireField(fov.input, 4, out.camera_size);
     RequireField(fov.output, 4, out.camera_size);
     RequireField(fov.aspect, 4, out.camera_size);

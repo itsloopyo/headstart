@@ -37,6 +37,7 @@ struct Faults {
     bool noEnlarging = false;    // every picture of a set is of its size
     bool noCells = false;        // nothing is sized for a view of another size
     bool noMeasure = false;      // the shadows' measure is read and never taken
+    bool noSlots = false;        // the views are given slots that are not counted
     bool noClouds = false;       // nothing is kept of the last view's clouds
     bool noKept = false;         // nor of anything else of a view
     bool otherClouds = false;    // they are kept in some other way
@@ -259,6 +260,9 @@ struct Fixture {
         Begin("make view");
         Emit({0x48, 0x8d, 0x05}), To("full");
         Emit({0x83, 0xb9}), Dword(0x2ac08 + f.shift), Emit({0x40});  // cmp dword [rcx + count], 64
+        Emit({0x83, 0xff, 0xff, 0x75, 0x0f});                                 // cmp edi, -1; jne
+        Emit({0x8b, 0xb9}), Dword(0x2af18 + f.shift), Emit({0x8d, 0x47, 0x01});  // mov edi, [rcx + slots]; lea eax, [rdi + 1]
+        Emit({0x89, 0x81}), Dword(0x2af18 + f.shift + (f.noSlots ? 4 : 0));     // mov [rcx + slots], eax
         End("make view");
         Begin("small picture");
         Emit({0x48, 0x8d, 0x05}), To("full");
@@ -325,7 +329,7 @@ void Finds(unsigned shift) {
     if (!Check(gs::DiscoverEyes(f.View(), c), "everything is found")) return void(std::printf("  %s\n", c.error.c_str()));
     Check(c.makeView == at("make view") && c.buildFrame == at("build") && c.playerViewReturn == at("made") && c.playerViewFlags == 0x3f7c013,
           "the call that makes the player's view, and not the one for a small picture");
-    Check(c.listCount == 0x2ac08 + shift && c.kept == 0x408 + shift && c.hasKept == 0x654 + shift, "the list, and what is kept of the last frame's");
+    Check(c.listCount == 0x2ac08 + shift && c.listSlots == 0x2af18 + shift && c.kept == 0x408 + shift && c.hasKept == 0x654 + shift, "the list, and what is kept of the last frame's");
     Check(c.cameraCallbacks == at("callbacks") && c.smallPictures == at("small") && c.noSmallPictures == at("none"), "where the small pictures are left out");
     Check(c.drawView == at("draw view") && c.drawScene == at("draw scene") && c.toScreen == at("to screen"), "what draws a view and puts it on the screen");
     Check(c.frame == at("frame") && c.views == 0x178 && c.viewCount == 0x2ad78 + shift && c.viewSize == 0xab0 + shift, "the frame's views");
@@ -363,6 +367,7 @@ int main() {
     saber_test::Run("found", [] { Finds(0); });
     saber_test::Run("found with other members", [] { Finds(0x48); });
     saber_test::Run("refused", [] {
+        Rejects({.noSlots = true}, "the count of the views' slots was not found", "an engine that does not count the slots of its views is refused");
         Rejects({.noClouds = true}, "how large the clouds are was not found", "an engine whose clouds are not found is refused");
         Rejects({.oneName = true}, "what makes a picture by its name was not found", "and one that names the pictures of a set in some other way");
         Rejects({.noLights = true}, "what files how much of a light is seen was not found", "and one that files nothing of the lights that a view shows");
