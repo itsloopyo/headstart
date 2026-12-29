@@ -3760,14 +3760,15 @@ void TestEyePassesInTwo() {
     CHECK(run(0) && found.finish == want.finish);
 }
 
-// FindKeptPictures on Fallout 4's shape. 0: so. 1: the pictures it reads are no pair. 2: it looks up no target.
+// FindKeptPictures on Fallout 4's shape. 0: so. 1: the pictures it reads are no pair. 2: it looks up no target. 3: nor the place
+// of one.
 void TestKeptPictures() {
     std::string why;
     code::History found;
-    std::uint32_t targets = 0;
+    std::uint32_t targets = 0, renderer = 0;
     const auto run = [&](int shape) {
         SynthImage s;
-        targets = s.Data();
+        targets = s.Data(), renderer = s.Data();
         const std::uint32_t vtable = s.Class("ImageSpaceEffectTemporalAA");
         s.String("room for the fourth slot");
         const std::uint32_t takes = s.Function(Asm{s.Next()}.Bytes({0x89, 0x51, 0x10}).Ret().out);  // mov [rcx + 0x10], edx
@@ -3776,8 +3777,9 @@ void TestKeptPictures() {
         for (const int id : {0x3A, shape == 1 ? 0x40 : 0x3B, 0x1E}) setup.Bytes({0xBA, static_cast<std::uint8_t>(id), 0, 0, 0}).Call(takes);  // mov edx, id
         setup.Bytes({0xBA, 0x1F, 0, 0, 0}).Call(none);
         const std::uint32_t sets = s.Function(setup.Ret().out);
+        const std::uint32_t place = s.Function(Asm{s.Next()}.Bytes({0x48, 0x63, 0xC2, 0x8B, 0x84, 0x81, 0xF4, 0x0D, 0, 0}).Ret().out);  // movsxd rax, edx; mov eax, [rcx + rax*4 + 0xDF4]
         Asm draws{s.Next()};
-        draws.LeaRcx(targets);
+        draws.LeaRcx(renderer).Call(shape == 3 ? none : place).LeaRcx(targets);
         if (shape != 2) draws.Bytes({0x48, 0x8B, 0x0C, 0xC1});  // mov rcx, [rcx + rax*8]
         const std::uint32_t effect = s.Function(draws.Ret().out);
         for (const int slot : {0, 1, 2}) s.Slot(vtable, slot, slot == 1 ? effect : none);
@@ -3788,9 +3790,10 @@ void TestKeptPictures() {
     };
     CHECK(run(0));
     CHECK((found.targets == std::set<std::uint32_t>{0x3A, 0x3B}) && found.flips.empty() && !found.draw);
-    CHECK(found.table == targets && found.readAt == 8 && !found.depthBytes);
+    CHECK(found.table == targets && found.readAt == 8 && !found.depthBytes && found.places == renderer + 0xDF4);
     CHECK(!run(1) && why.find("one pair of targets") != std::string::npos);
     CHECK(!run(2) && why.find("look one target up") != std::string::npos);
+    CHECK(!run(3) && why.find("look one target's place up") != std::string::npos);
 }
 
 // FindHistory on Skyrim's shape: what swaps two pairs, by the dword at 0x34 or 0x38. 0: so. 1: nothing turns. 2: two
@@ -4736,6 +4739,7 @@ void InstalledGame(std::string entry) {
             CHECK((kept.targets == std::set<std::uint32_t>{0x3A, 0x3B}) && kept.flips.empty() && !kept.draw);
             read("the renderer's targets at", kept.table, 0x3A26778);
             read("the first target to read at", kept.readAt, 8);
+            read("the targets' places at", kept.places, 0x2F4E544);
             read("the depth buffers to read at", kept.table + kept.depthAt, 0x3A27AE0);
             read("bytes a depth buffer", kept.depthBytes, 0x98);
         }

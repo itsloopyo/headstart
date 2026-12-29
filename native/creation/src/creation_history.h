@@ -53,6 +53,7 @@ private:
     };
     static_assert(sizeof(Entry) == 0x30);
     struct Twin {
+        Entry* at = nullptr;  // the engine's entry, for as long as `own` is in it
         Entry of{};  // for the addresses alone
         Entry own{};
         Microsoft::WRL::ComPtr<ID3D11Texture2D> held;  // the engine's, so that no new one of its has the same address
@@ -61,7 +62,8 @@ private:
         Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> read, readCopy;
         Microsoft::WRL::ComPtr<ID3D11UnorderedAccessView> write;
     };
-    Entry& At(std::uint32_t target) const;
+    // The entry of one of the pictures; null where the engine has not made it.
+    Entry* At(std::uint32_t target) const;
     static void Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11DeviceContext* context);
 
     const code::History found_;

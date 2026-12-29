@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <set>
 #include <vector>
 
 #include "check.h"
@@ -199,6 +200,45 @@ void TestAViewWithoutCountsHasItsOwnPictures() {
     CHECK(t.slots[6] != engines[6] && t.slots[12] != engines[12]);
     h.After(nullptr, 1);
     CHECK(t.slots == engines);
+}
+
+// Fallout 4's table has a target where the engine put it, and elsewhere once it has made it anew.
+void TestAViewsPicturesAreFoundByTheirNumber() {
+    Table t;
+    std::array<std::int32_t, 60> places;
+    places.fill(-1);
+    places[58] = 2, places[59] = 0;
+    code::History found = t.Found();
+    found.flips.clear();
+    found.targets = {58, 59};
+    // Both are said from the start of the game's image.
+    found.table = 0x1000, found.places = static_cast<std::uint32_t>(found.table + sizeof t.slots);
+    std::vector<std::uint8_t> image(found.places + sizeof places);
+    auto* const slots = reinterpret_cast<void**>(image.data() + found.table);
+    auto* const numbers = reinterpret_cast<std::int32_t*>(image.data() + found.places);
+    std::copy(t.slots.begin(), t.slots.end(), slots);
+    std::copy(places.begin(), places.end(), numbers);
+    Histories h(found, reinterpret_cast<std::uintptr_t>(image.data()));
+    const auto others = [&](const std::set<std::size_t>& want) {
+        h.Before(nullptr, 1, g_device.Get(), g_context.Get());
+        std::set<std::size_t> other;
+        for (std::size_t i = 0; i < t.made.size(); ++i)
+            if (slots[i * 6] != t.slots[i * 6]) other.insert(i);
+        h.After(nullptr, 1);
+        return other == want && std::equal(t.slots.begin(), t.slots.end(), slots);
+    };
+    CHECK(others({0, 2}));
+    numbers[58] = 1;
+    CHECK(others({0, 1}));
+    // The engine's own go back where they were, whatever it has done since.
+    h.Before(nullptr, 1, g_device.Get(), g_context.Get());
+    numbers[58] = -1, numbers[59] = 2;
+    h.After(nullptr, 1);
+    CHECK(std::equal(t.slots.begin(), t.slots.end(), slots));
+    numbers[58] = 1, numbers[59] = 0;
+    // One that the engine has not made is nobody's.
+    numbers[59] = -1;
+    CHECK(others({1}));
 }
 
 void TestPicturesThatAreRefusedLeaveTheEngines() {
@@ -904,6 +944,7 @@ int main() {
     test::Run("the aim meets what is drawn", TestAimMeetsWhatIsDrawn);
     test::Run("each eye has its own last picture", TestEachEyeHasItsOwnLastPicture);
     test::Run("a view without counts has its own pictures", TestAViewWithoutCountsHasItsOwnPictures);
+    test::Run("a view's pictures are found by their number", TestAViewsPicturesAreFoundByTheirNumber);
     test::Run("pictures that are refused leave the engine's", TestPicturesThatAreRefusedLeaveTheEngines);
     test::Run("the depth buffer is the one of the screen's size", TestTheDepthBufferIsTheOneOfTheScreensSize);
     test::Run("one camera covers both eyes", TestOneCameraCoversBothEyes);

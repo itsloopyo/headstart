@@ -410,6 +410,19 @@ bool FindKeptPictures(const Image& img, const Analysis& an, std::uint32_t draw, 
     h.table = *tables.begin();
     // It is the views to draw into that are looked up there.
     h.readAt = 8;
+    // movsxd rax, edx; mov eax, [rcx + rax*4 + at]; ret, called with the renderer in rcx.
+    std::set<std::uint32_t> places;
+    for (const auto& [k, site] : Calls(body)) {
+        if (!IsDirectCall(img, body[k])) continue;
+        const Insns& leaf = an.Body(body[k].target);
+        if (leaf.size() != 3 || leaf[0].map != 0 || leaf[0].opcode != 0x63 || leaf[0].reg != kRax || leaf[0].HasMemory() || leaf[0].rm != kRdx) continue;
+        const Insn& load = leaf[1];
+        if (load.map != 0 || load.opcode != 0x8B || load.reg != kRax || !load.HasMemory() || load.base != kRcx || load.index != kRax || load.scale != 4) continue;
+        const std::uint32_t renderer = StaticArgs(site).first;
+        if (renderer && img.Data().Contains(renderer)) places.insert(renderer + static_cast<std::uint32_t>(load.disp));
+    }
+    if (places.size() != 1) return fail("two eyes: expected temporal anti-aliasing to look one target's place up, found %zu", places.size());
+    h.places = *places.begin();
 
     // mov or lea r9, [a depth buffer's view]; imul rax, rcx, bytes; in a leaf that what `draw` calls calls.
     std::set<std::pair<std::uint32_t, std::uint64_t>> depths;

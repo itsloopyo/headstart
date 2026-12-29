@@ -42,8 +42,13 @@ ComPtr<ID3D11Texture2D> Like(ID3D11Texture2D* of, ID3D11Device* device, ID3D11De
 
 }  // namespace
 
-Histories::Entry& Histories::At(std::uint32_t target) const {
-    return *reinterpret_cast<Entry*>(table_ + found_.readAt - kReadInEntry + target * sizeof(Entry));
+Histories::Entry* Histories::At(std::uint32_t target) const {
+    if (found_.places) {
+        const std::int32_t place = reinterpret_cast<const std::int32_t*>(table_ - found_.table + found_.places)[target];
+        if (place < 0) return nullptr;
+        target = static_cast<std::uint32_t>(place);
+    }
+    return reinterpret_cast<Entry*>(table_ + found_.readAt - kReadInEntry + target * sizeof(Entry));
 }
 
 void Histories::Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11DeviceContext* context) {
@@ -78,10 +83,16 @@ void Histories::Before(void* effect, std::size_t eye, ID3D11Device* device, ID3D
     if (eye > 0) {
         auto& twins = twins_[eye - 1];
         for (const std::uint32_t target : found_.targets) {
+            Entry* const engines = At(target);
+            if (!engines) {
+                twins.erase(target);
+                continue;
+            }
             // The engine has made its own anew since, at another size.
-            if (std::memcmp(&twins[target].of, &At(target), sizeof(Entry)) != 0) Make(twins[target], At(target), device, context);
+            if (std::memcmp(&twins[target].of, engines, sizeof(Entry)) != 0) Make(twins[target], *engines, device, context);
+            twins[target].at = engines;
         }
-        for (auto& [target, twin] : twins) At(target) = twin.own;
+        for (auto& [target, twin] : twins) *twin.at = twin.own;
         swapped_ = eye - 1;
         if (flips_[eye])
             for (const auto& [at, value] : *flips_[eye]) Flip(effect, at) = value;
@@ -99,7 +110,7 @@ void Histories::After(void* effect, std::size_t eye) {
 
 void Histories::PutBack() {
     if (const auto whose = std::exchange(swapped_, std::nullopt))
-        for (auto& [target, twin] : twins_[*whose]) At(target) = twin.of;
+        for (auto& [target, twin] : twins_[*whose]) *twin.at = twin.of;
 }
 
 void Histories::LetGo() {
