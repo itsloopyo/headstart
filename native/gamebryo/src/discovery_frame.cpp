@@ -9,7 +9,17 @@
 namespace uht::gamebryo::discovery {
 namespace {
 
-// The flag of the HUD's that a small function answers with, by loading the HUD and a byte of it, or 0.
+// `load` takes the HUD from its global, and `test` reads a byte of it: movzx r,[hud+F] (New Vegas), or mov r8,[hud+F] or
+// cmp byte [hud+F],0 where the compiler was let to. F, or 0.
+uint32_t HudByte(const Instruction& load, const Instruction& test, uint32_t hud) {
+    if ((load.Op() != 0xA1 && load.Op() != 0x8B) || load.Absolute() != hud) return 0;
+    const int into = load.Op() == 0xA1 ? 0 : load.decoded.modrm_reg;
+    const bool byte = (test.Op() == 0x0F && test.decoded.opcode2 == 0xB6) || test.Op() == 0x8A ||
+                      (test.Op() == 0x80 && test.decoded.modrm_reg == 7 && test.decoded.imm.imm8 == 0);
+    return byte && test.Base() == into && test.Index() == -1 && test.Disp() > 0 ? static_cast<uint32_t>(test.Disp()) : 0;
+}
+
+// The flag of the HUD's that a small function answers with, or 0.
 uint32_t HudFlag(Image& image, uint32_t function, uint32_t hud) {
     constexpr std::size_t kSmall = 24;
     const Code* code = &image.Function(function);
@@ -20,13 +30,8 @@ uint32_t HudFlag(Image& image, uint32_t function, uint32_t hud) {
                 break;
             }
     if (code->size() > kSmall) return 0;
-    for (std::size_t n = 1; n < code->size(); ++n) {
-        const Instruction &load = (*code)[n - 1], &test = (*code)[n];
-        const bool loads = (load.Op() == 0xA1 || load.Op() == 0x8B) && load.Absolute() == hud;
-        const int into = load.Op() == 0xA1 ? 0 : load.decoded.modrm_reg;
-        const bool byte = test.decoded.opcode == 0x0F && test.decoded.opcode2 == 0xB6;
-        if (loads && byte && test.Base() == into && test.Index() == -1 && test.Disp() > 0) return static_cast<uint32_t>(test.Disp());
-    }
+    for (std::size_t n = 1; n < code->size(); ++n)
+        if (const uint32_t flag = HudByte((*code)[n - 1], (*code)[n], hud)) return flag;
     return 0;
 }
 
@@ -41,16 +46,23 @@ std::optional<FrameEnd> EndsFrame(Image& image, uint32_t function) {
     const Code& code = image.Function(function);
     if (code.size() > kSmall) return std::nullopt;
     FrameEnd end{function};
-    int reg = -1;
+    int reg = -1, zero = -1;
     bool compared = false;
     for (const Instruction& i : code) {
+        const bool clears = (i.Op() == 0x33 || i.Op() == 0x31) && i.decoded.modrm_mod == 3 && i.decoded.modrm_reg == i.decoded.modrm_rm;
         const auto field = [&] { return reg != -1 && i.Base() == reg && i.Index() == -1; };
-        if (i.Op() == 0x8B && i.Absolute() && reg == -1) {
-            end.renderer = i.Absolute(), reg = i.decoded.modrm_reg;
+        if ((i.Op() == 0x8B || i.Op() == 0xA1) && i.Absolute() && reg == -1) {
+            end.renderer = i.Absolute(), reg = i.Op() == 0xA1 ? 0 : i.decoded.modrm_reg;
         } else if (i.Op() == 0x83 && i.decoded.modrm_reg == 7 && i.decoded.imm.imm8 == 2 && field() && !compared) {
             end.state = static_cast<uint32_t>(i.Disp()), compared = true;
         } else if (compared && i.Op() == 0xC7 && field() && static_cast<uint32_t>(i.Disp()) == end.state) {
             return i.decoded.imm.imm32 == 0 ? std::optional(end) : std::nullopt;
+        } else if (compared && i.Op() == 0x89 && field() && static_cast<uint32_t>(i.Disp()) == end.state) {
+            return i.decoded.modrm_reg == zero ? std::optional(end) : std::nullopt;
+        } else if (clears && i.decoded.modrm_reg != reg) {
+            zero = i.decoded.modrm_reg;
+        } else if (zero != -1 && Writes(i, zero)) {
+            zero = -1;
         }
     }
     return std::nullopt;
@@ -83,12 +95,16 @@ void DiscoverFrame(Image& image, Bindings& bindings) {
             if (ways == 2) {
                 steps.push_back(chooser);
                 // One of the ways draws the world inside a scope alone, and asks the HUD whether one is up.
-                for (const uint32_t way : callers(world))
+                for (const uint32_t way : callers(world)) {
+                    const Code& code = image.Function(way);
+                    for (std::size_t n = 1; n < code.size(); ++n)
+                        if (const uint32_t flag = HudByte(code[n - 1], code[n], static_cast<uint32_t>(bindings.addr.hudMainMenu))) scopes.insert(flag);
                     for (const uint32_t called : image.Calls(way)) {
                         if (const uint32_t flag = HudFlag(image, called, static_cast<uint32_t>(bindings.addr.hudMainMenu))) scopes.insert(flag);
                         for (const uint32_t inner : image.Calls(called))
                             if (const auto end = EndsFrame(image, inner)) ends.insert(*end);
                     }
+                }
             }
     }
     const uint32_t step = Unique(steps, "the step that draws a frame");

@@ -278,6 +278,46 @@ void TestFrameStep() {
     bare.addr.hudMainMenu = f.base + kHud + 4;
     DiscoverFrame(image, bare);
     CHECK(bare.addr.renderFrame == f.base + kStep && bare.layout.hudScope == 0);
+    // The same out of an optimising compiler: the globals go through eax, a flag is compared where it lies, and the
+    // state is made 0 from a register.
+    const auto discovered = [&](Fixture& of) {
+        Bindings b;
+        b.addr.renderAccumulator = of.base + kRender;
+        b.addr.gameMain = of.base + kMain;
+        b.addr.hudMainMenu = of.base + kHud;
+        auto opened = of.Open();
+        DiscoverFrame(opened, b);
+        return b;
+    };
+    Fixture tight = make(false);
+    // mov eax, [kRenderer]; cmp dword [eax+200h], 2; jne; xor ecx, ecx; mov [eax+200h], ecx; ret
+    tight.Code(kEnd, {0xA1, 0, 0, 0, 0, 0x83, 0xB8, 0, 2, 0, 0, 2, 0x75, 0x08, 0x33, 0xC9, 0x89, 0x88, 0, 2, 0, 0, 0xC3});
+    tight.Pointer(kEnd + 1, kRenderer);
+    // mov eax, [kHud]; cmp byte [eax+1FCh], 0; setne al; ret
+    tight.Code(kScope, {0xA1, 0, 0, 0, 0, 0x80, 0xB8, 0xFC, 1, 0, 0, 0, 0x0F, 0x95, 0xC0, 0xC3});
+    tight.Pointer(kScope + 1, kHud);
+    Bindings recompiled = discovered(tight);
+    CHECK(recompiled.addr.endFrame == tight.base + kEnd && recompiled.addr.renderer == tight.base + kRenderer);
+    CHECK(recompiled.layout.rendererFrame == 0x200 && recompiled.layout.hudScope == 0x1FC);
+    // A state that is written from a register holding something else is not the end of a frame.
+    Fixture kept = tight;
+    kept.Code(kEnd + 14, {0x8B, 0xCA});  // mov ecx, edx
+    Reject([&] { discovered(kept); });
+    // With no function of its own the way that draws the scope asks for the flag itself.
+    Fixture inlined = tight;
+    inlined.Code(kScope, {0x33, 0xC0, 0xC3});
+    inlined.Code(kWayB, {0x55, 0x8B, 0xEC, 0xA1, 0, 0, 0, 0, 0x80, 0xB8, 0xFC, 1, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0x5D, 0xC3});
+    inlined.Pointer(kWayB + 4, kHud);
+    inlined.Put(kWayB + 16, kWorld - (kWayB + 20));
+    CHECK(discovered(inlined).layout.hudScope == 0x1FC);
+    // Two flags asked for leave it unsaid which is the scope's, and the frame's step is found all the same.
+    inlined.Code(kScope, {0xA1, 0, 0, 0, 0, 0x8A, 0x80, 0xF0, 1, 0, 0, 0xC3});  // mov eax, [kHud]; mov al, [eax+1F0h]; ret
+    inlined.Pointer(kScope + 1, kHud);
+    inlined.Code(kWayB + 15, {0xE8, 0, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0x5D, 0xC3});
+    inlined.Put(kWayB + 16, kAsks - (kWayB + 20));
+    inlined.Put(kWayB + 21, kWorld - (kWayB + 25));
+    recompiled = discovered(inlined);
+    CHECK(recompiled.layout.hudScope == 0 && recompiled.addr.renderFrame == inlined.base + kStep);
     // Another object's.
     found.addr.gameMain = f.base + kMain + 4;
     Reject([&] { DiscoverFrame(image, found); });
