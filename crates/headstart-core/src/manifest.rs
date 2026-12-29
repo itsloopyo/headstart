@@ -1226,6 +1226,24 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn of_the_cryengine_games_only_kingdom_come_deliverance_2_has_3d_and_vr() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/cry");
+        let file = folder.join(MANIFEST_NAME);
+        let text = std::fs::read_to_string(&file).unwrap();
+        let backend = parse(text.parse::<toml::Table>().unwrap()["name"].as_str().unwrap(), &file, &text).unwrap();
+        for g in &backend.games {
+            assert_eq!(g.stereo.unwrap_or(backend.stereo), g.modules.iter().any(|m| m == "WHGame.dll"), "{:?}", g.modules);
+        }
+        let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
+        for p in &set {
+            let is_2 = p.name == "Kingdom Come: Deliverance II";
+            assert_eq!(p.stereo_off, !is_2, "{}", p.name);
+            assert_eq!(p.seen_in, if is_2 { vec![SeenIn::Stereo, SeenIn::Vr] } else { vec![] }, "{}", p.name);
+        }
+        assert!(set.iter().any(|p| p.name == "Kingdom Come: Deliverance II"));
+    }
+
+    #[test]
     fn of_the_re_engine_games_only_resident_evil_7_and_3_have_3d_and_vr() {
         const SEEN: [&str; 2] = ["Resident Evil 7 biohazard", "Resident Evil 3"];
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/re");

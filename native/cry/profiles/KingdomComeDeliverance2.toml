@@ -7,6 +7,7 @@ exe = "KingdomCome.exe"
 product = "KCD2"
 engine = "cryengine"
 steam = 1771300
+seen_in = ["3d", "vr"]
 gog = 1076704248
 # The Game Pass package, from appxmanifest.xml beside its KingdomCome.exe, which
 # other processes cannot open, so Headstart reads the ProductName from
