@@ -83,6 +83,8 @@ occlusion_prep = true
 [hud_cursor]
 elements = ["CursorCross", "CombatCursorCross"]
 modes = [1, 2]
+# The dot in the middle, in a fight (0x89b994) and out of one (0x7f44eb). CombatCursorCross shows the fight as well.
+dots = ["CursorCross"]
 
 # The speech shown over a speaker's head is placed by the HUD's bubble update
 # (vtable +0x8 of C_UIHudBubbles on the Steam build) through the renderer's

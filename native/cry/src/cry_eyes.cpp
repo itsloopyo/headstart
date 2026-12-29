@@ -33,6 +33,7 @@
 #include "cry_screen_stub.h"
 #include "cry_eyes_switch.h"
 #include "cry_lean.h"
+#include "cry_near_numbers.h"
 #include "feature_log.h"
 #include "paths.h"
 #include "stereo/d3d12_bridge.h"
@@ -179,6 +180,8 @@ struct State {
     std::atomic<Side*> making{nullptr};
     std::recursive_mutex sizing;  // guards what the detour of the screen answers with
     cry::ScreenDetour screen;
+    int* lightSize = nullptr;  // across and down, for the engine's code
+    bool lightNamed = false;   // that code was told to read them. The renderer's thread
     std::atomic<bool> hdr{false};
 
     std::mutex lock;  // guards the three below
@@ -405,14 +408,27 @@ void __fastcall MakeEffects(void* stage) {
     side->splitEffects = true;
 }
 
+// The light bounced off the world goes by the engine's one size for the world and not by its pipeline's. With the window's it left
+// a line across what is held near in the headset, at the window's height. The game's HUD, on another thread, goes by that size
+// too, so it is not changed while an eye is drawn. The light is given one of its own, that is the world's but for an eye's drawing.
+void LightAsTheWorld(bool forAnEye) {
+    g->lightSize[0] = *At<int>(g->sites.drawnWidth), g->lightSize[1] = *At<int>(g->sites.drawnHeight);
+    if (!forAnEye || std::exchange(g->lightNamed, true)) return;
+    try {
+        for (const auto& reads : g->sites.lightReads)
+            for (std::size_t i = 0; i < reads.size(); ++i) cry::near_numbers::Name(At<void>(reads[i]), &g->lightSize[i]);
+    } catch (const std::exception& e) {
+        Refuse(std::string("3D: the bounced light cannot be given an eye's size: ") + e.what());
+    }
+}
+
 // The renderer's own thread.
 void __fastcall DrawView(void* renderer, void* view) {
     void* const output = Get<void*>(view, kViewOutput);
     const int eye = EyeOf(output);
+    LightAsTheWorld(eye >= 0);
     if (eye < 0) return g_drawView(renderer, view);
-    // The light bounced off the world goes by the engine's one size for the world and not by its pipeline's. With the window's it
-    // left a line across what is held near in the headset, at the window's height.
-    const eyes::SizeHeld drawn(*At<int>(g->sites.drawnWidth), *At<int>(g->sites.drawnHeight), DrawnInto(output));
+    const eyes::SizeHeld drawn(g->lightSize[0], g->lightSize[1], DrawnInto(output));
     if (eye == 0) return g_drawView(renderer, view);
     // The light bounced off the world is worked out once a frame, in the pipeline that comes first. Ours has to have it too.
     *At<int>(g->sites.lightDone) = -1;
@@ -761,6 +777,8 @@ void Hook() {
     const Sites& s = g->sites;
     cameraunlock::hooks::InitializeHooksOrThrow();
     g->screen = cry::ScreenDetour::Make();
+    const auto [first, last] = std::ranges::minmax(s.lightReads, {}, [](const auto& reads) { return reads[0]; });
+    g->lightSize = static_cast<int*>(cry::near_numbers::Page(first[0], last[1] - first[0]));
     const struct { std::uintptr_t at; void* with; void** was; const char* what; } all[] = {
         {s.step, reinterpret_cast<void*>(&Step), reinterpret_cast<void**>(&g_step), "the renderer's step to the next frame"},
         {s.keepDrawn, reinterpret_cast<void*>(&KeepDrawn), reinterpret_cast<void**>(&g_keepDrawn), "how long the 3D engine keeps what was drawn"},

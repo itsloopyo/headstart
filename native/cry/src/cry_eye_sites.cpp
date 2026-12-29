@@ -182,6 +182,15 @@ Sites Find(const Module& m) {
     s.drawnWidth = Named(m, size + 2);
     s.drawnHeight = Named(m, size + 14);
     if (Named(m, size + 48) != s.drawnWidth || Named(m, size + 56) != s.drawnHeight) Fail("how large the world is drawn is not kept where it is compared");
+    const struct { const char* shape; std::uintptr_t across, down; } reads[] = {
+        {"8B 3D ? ? ? ? 41 BB 01 00 00 00 44 8B 81 C4 16 00 00 41 8B C7 44 8B 91 CC 16 00 00 99 44 8B 25 ? ? ? ?", 2, 33},
+        {"8B 3D ? ? ? ? 44 8B 35 ? ? ? ? 4A 8B 1C E0 41 BC 18 00 00 00 41 8B 04 1C 39 05", 2, 9},
+        {"8B 3D ? ? ? ? 8B 35 ? ? ? ? ? ? ? C8 41 8B C6 8B 04 18 39 05", 2, 8}};
+    for (std::size_t i = 0; i < s.lightReads.size(); ++i) {
+        const std::uintptr_t at = Only(m, reads[i].shape, "where the bounced light takes how large the world is drawn");
+        s.lightReads[i] = {at + reads[i].across, at + reads[i].down};
+        if (Named(m, s.lightReads[i][0]) != s.drawnWidth || Named(m, s.lightReads[i][1]) != s.drawnHeight) Fail("the bounced light goes by another size than the world's");
+    }
     s.lightDone = Named(m, light + 8);
     if (Named(m, light + 20) != s.lightDone) Fail("the frame of the bounced light is not kept where it is read");
 

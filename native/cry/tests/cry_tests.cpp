@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -29,6 +30,7 @@
 #include "cry_eye_lens.h"
 #include "cry_eye_sites.h"
 #include "cry_eyes_math.h"
+#include "cry_near_numbers.h"
 #include "cry_eyes_switch.h"
 #include "cry_screen_stub.h"
 #include "cry_frame.h"
@@ -1433,13 +1435,14 @@ void ProfileTests() {
                   "names a value the engine gives"));
     {
         const cry::profile::Profile p = cry::profile::Parse(
-            "schema = 1\n[hud_cursor]\nelements = [\"CursorCross\", \"CombatCursorCross\"]\nmodes = [1, 2]\n", "kcd.toml");
+            "schema = 1\n[hud_cursor]\nelements = [\"CursorCross\", \"CombatCursorCross\"]\nmodes = [1, 2]\ndots = [\"CursorCross\"]\n", "kcd.toml");
         CHECK((p.hudCursor && p.hudCursor->elements == std::vector<std::string>{"CursorCross", "CombatCursorCross"} &&
-               p.hudCursor->modes == std::vector<std::uint32_t>{1, 2}));
+               p.hudCursor->modes == std::vector<std::uint32_t>{1, 2} && p.hudCursor->dots == std::vector<std::string>{"CursorCross"}));
         CHECK(!cry::profile::Parse("schema = 1\n", "empty.toml").hudCursor);
     }
     CHECK(refuses("schema = 1\n[hud_cursor]\nelements = []\nmodes = [1]\n", "[hud_cursor] needs elements"));
     CHECK(refuses("schema = 1\n[hud_cursor]\nelements = [\"\"]\nmodes = [1]\n", "and one is empty"));
+    CHECK(refuses("schema = 1\n[hud_cursor]\nelements = [\"CursorCross\"]\nmodes = [1]\ndots = [\"Dot\"]\n", "[hud_cursor] dots names Dot"));
     CHECK(refuses("schema = 1\n[hud_cursor]\nelements = [\"CursorCross\"]\n", "[hud_cursor] needs modes"));
     CHECK(refuses("schema = 1\n[hud_cursor]\nelements = [\"CursorCross\"]\nmodes = []\n", "[hud_cursor] needs modes"));
     {
@@ -3015,7 +3018,7 @@ void WalkTests() {
 
 cry::profile::Profile GameProfile() {
     cry::profile::Profile p;
-    p.hudCursor = cry::profile::HudCursorRecipe{{"CursorCross", "CombatCursorCross"}, {1, 2}};
+    p.hudCursor = cry::profile::HudCursorRecipe{{"CursorCross", "CombatCursorCross"}, {1, 2}, {"CursorCross"}};
     p.recipes["aiming"] = {"C_Exp@ns", "C_Aiming@ns"};
     p.recipes["reloading"] = {"C_Exp@ns", "C_Reloading@ns"};
     return p;
@@ -3057,6 +3060,7 @@ void GameDiscoveryTests() {
             CHECK(g.hudCursor->setter == s.setter - Image::kBase);
             CHECK(g.hudCursor->returns.size() == 2 && g.hudCursor->returns[0] == s.returns[0] - Image::kBase &&
                   g.hudCursor->returns[1] == s.returns[1] - Image::kBase);
+            CHECK(g.hudCursor->dots == std::vector<std::uint32_t>{static_cast<std::uint32_t>(s.returns[0] - Image::kBase)});
             CHECK(g.hudCursor->renderer == s.renderer - Image::kBase && g.hudCursor->widthSlot == 0x238 &&
                   g.hudCursor->heightSlot == 0x230);
         } else {
@@ -4736,7 +4740,7 @@ std::vector<InstalledBuild> InstalledBuilds() {
          0x210,
          cry::LookIk{cry::value::Chain{0x5497F70, {vcall(0x210), vcall(0x328, 0), vcall(0x30), read(0xD0)}}, 0x4BCC40, 0xC4F088,
                      0x20, 0x48},
-         cry::HudCursor{0x9A85D4, {0x7F44F0, 0x89B715, 0x89B998}, 0x492D908, 0x238, 0x230},
+         cry::HudCursor{0x9A85D4, {0x7F44F0, 0x89B715, 0x89B998}, 0x492D908, 0x238, 0x230, {0x7F44F0, 0x89B998}},
          {{"paused", {0x5497F70, {vcall(0x78)}}},
           {"cutscene", {0x5497F70, {vcall(0xE8), vcall(0x98)}}},
           {"dead", {0x5497F70, {vcall(0x200), vcall(0x130)}}},
@@ -4755,7 +4759,7 @@ std::vector<InstalledBuild> InstalledBuilds() {
          0x210,
          cry::LookIk{cry::value::Chain{0x55567C0, {vcall(0x210), vcall(0x328, 0), vcall(0x30), read(0xD0)}}, 0x4950F0, 0x9832C8,
                      0x20, 0x48},
-         cry::HudCursor{0x907154, {0x8A3D8C, 0xCA0F05, 0xCA1188}, 0x49D7008, 0x238, 0x230},
+         cry::HudCursor{0x907154, {0x8A3D8C, 0xCA0F05, 0xCA1188}, 0x49D7008, 0x238, 0x230, {0x8A3D8C, 0xCA1188}},
          {{"paused", {0x55567C0, {vcall(0x78)}}},
           {"cutscene", {0x55567C0, {vcall(0xE8), vcall(0x98)}}},
           {"dead", {0x55567C0, {vcall(0x200), vcall(0x130)}}},
@@ -4823,7 +4827,7 @@ void InstalledGame(const std::string& path) {
     CHECK(g.lookIk == b->look);
     CHECK(g.hudCursor.has_value() == b->hud.has_value());
     if (g.hudCursor && b->hud)
-        CHECK(g.hudCursor->setter == b->hud->setter && g.hudCursor->returns == b->hud->returns &&
+        CHECK(g.hudCursor->setter == b->hud->setter && g.hudCursor->returns == b->hud->returns && g.hudCursor->dots == b->hud->dots &&
               g.hudCursor->renderer == b->hud->renderer && g.hudCursor->widthSlot == b->hud->widthSlot &&
               g.hudCursor->heightSlot == b->hud->heightSlot);
     CHECK(g.values == b->values);
@@ -4847,7 +4851,7 @@ void InstalledGame(const std::string& path) {
             CHECK(s.drawWorld - base == 0x43EBC8 && s.makePass - base == 0x43E940 && s.giveOutput - base == 0x864A30 && s.copyShared - base == 0x39AE88 &&
                   s.lookAtOutput - base == 0xC1931C && s.sizeView - base == 0xC19470 && s.viewport - base == 0x4E88F8 && s.drawView - base == 0x864728 &&
                   s.step - base == 0x749774 && s.askScreen - base == 0x8968C8 && s.makeEffects - base == 0x747590 && s.effectsOwner - base == 0x547DB60 &&
-                  s.culls - base == 0x42F5C4 && s.screenOf - base == 0x4E8BB0 && s.askedToWait - base == 0x4E6115 && s.jobs - base == 0x492D928 && s.objects - base == 0x5496FB0 && s.resize - base == 0xC1A0B4 && s.upscales - base == 0xC18E74 && s.drawnWidth - base == 0x547DB50 && s.drawnHeight - base == 0x547DB54 && s.keepDrawn - base == 0x43FEA4 && s.beginPipeline - base == 0xC17A1C && s.lightDone - base == 0x491D2E8 && s.copyCamera - base == 0x4FC660 && s.assignCamera - base == 0x426E80 && s.makeTexture - base == 0x89135C &&
+                  s.culls - base == 0x42F5C4 && s.askedToWait - base == 0x4E6115 && s.jobs - base == 0x492D928 && s.objects - base == 0x5496FB0 && s.screenOf - base == 0x4E8BB0 && s.lightReads[0][0] - base == 0x57829D && s.lightReads[1][1] - base == 0x57A927 && s.lightReads[2][1] - base == 0x57C22B && s.resize - base == 0xC1A0B4 && s.upscales - base == 0xC18E74 && s.drawnWidth - base == 0x547DB50 && s.drawnHeight - base == 0x547DB54 && s.keepDrawn - base == 0x43FEA4 && s.beginPipeline - base == 0xC17A1C && s.lightDone - base == 0x491D2E8 && s.copyCamera - base == 0x4FC660 && s.assignCamera - base == 0x426E80 && s.makeTexture - base == 0x89135C &&
                   s.makeOutput - base == 0x1DEFB30 && s.newPipeline == 0x118 && s.sizePipeline == 0x120 && s.pipelineOf == 0x140);
     } catch (const std::runtime_error& e) {
         eyes = e.what();
@@ -4921,6 +4925,64 @@ void ScreenStubTests() {
     detour.data->thread = 0;
     CHECK(ask(&theirs, nullptr, nullptr, 0x1122334455667788) == &theirs);
     VirtualFree(at, 0, MEM_RELEASE);
+}
+
+// With the head turned and leant, each eye's mark is where that eye sees the point the clean aim goes to.
+void AimMarkTests() {
+    namespace cu = ::cameraunlock::unreal;
+    vr::View v;
+    v.id = 1;
+    const double half = 25 * std::numbers::pi / 360;
+    v.head.turn[1] = static_cast<float>(std::sin(half)), v.head.turn[3] = static_cast<float>(std::cos(half));
+    v.head.at[0] = -0.25f;
+    v.eyes[0].fromHead.turn[3] = v.eyes[1].fromHead.turn[3] = 1;
+    v.eyes[0].fromHead.at[0] = -0.032f, v.eyes[1].fromHead.at[0] = 0.032f;
+    const cu::FVector from{100, 200, 300};
+    for (const double metres : {1.5, 20.0}) {
+        const headset::Place head = headset::Head(v, {0, 0, 0, 1}, from, headset::Lean(v, {0, 0, 0, 1}, 100));
+        const std::array eyes{headset::EyeOf(v, 0, head, 100), headset::EyeOf(v, 1, head, 100)};
+        CHECK(std::fabs(head.at.Y - from.Y + 25) < 0.01);
+        vr::AimDepth depth;
+        const auto marks = headset::AimMarks(eyes, from, {1, 0, 0}, 100, metres * 100, depth, 1000);
+        for (std::size_t i = 0; i < 2; ++i) {
+            const cu::FVector there = cu::QuatRotateVec(eyes[i].turn, {1, marks[i].right, marks[i].up});
+            const double times = (from.X + metres * 100 - eyes[i].at.X) / there.X;
+            CHECK(marks[i].shown && marks[i].right > 0.3f && std::fabs(eyes[i].at.Y + there.Y * times - from.Y) < 0.05 &&
+                  std::fabs(eyes[i].at.Z + there.Z * times - from.Z) < 0.05);
+        }
+    }
+
+    using cry::hud::OnThePanel;
+    CHECK((OnThePanel(true, 0.5f, 0.5f, 640, 360, 8) == std::array{-640.0f, -360.0f}));
+    CHECK((OnThePanel(false, 0.25f, 0.5f, 640, 360, 8) == std::array{160.0f, 180.0f}));
+    CHECK((OnThePanel(false, -3, 7, 640, 360, 8) == std::array{8.0f, 352.0f}));
+}
+
+// mov eax, [number]; ret: it reads another number once it is told to.
+void NearNumbersTests() {
+    auto* const code = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    const std::uint8_t reads[] = {0x8B, 0x05, 0xFA, 0x07, 0, 0, 0xC3};
+    std::memcpy(code, reads, sizeof reads);
+    const int theirs = 1280;
+    std::memcpy(code + 0x800, &theirs, 4);
+    DWORD old = 0;
+    CHECK(VirtualProtect(code, 0x1000, PAGE_EXECUTE_READ, &old));
+    const auto read = reinterpret_cast<int (*)()>(code);
+    CHECK(read() == 1280);
+    auto* const ours = static_cast<int*>(cry::near_numbers::Page(reinterpret_cast<std::uintptr_t>(code), 0x1000));
+    ours[1] = 2064;
+    cry::near_numbers::Name(code + 2, &ours[1]);
+    CHECK(read() == 2064);
+    MEMORY_BASIC_INFORMATION is{};
+    CHECK(VirtualQuery(code, &is, sizeof is) && is.Protect == PAGE_EXECUTE_READ);
+    CHECK(!std::memcmp(code + 0x800, &theirs, 4));
+    bool refused = false;
+    try {
+        cry::near_numbers::Name(code + 2, code + 0x100000000);
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    CHECK(refused && read() == 2064);
 }
 
 void EyesMathTests() {
@@ -5012,6 +5074,8 @@ int main() {
     run("EyesSwitchTests", EyesSwitchTests);
     run("ScreenStubTests", ScreenStubTests);
     run("EyesMathTests", EyesMathTests);
+    run("AimMarkTests", AimMarkTests);
+    run("NearNumbersTests", NearNumbersTests);
     run("EyeSitesTests", EyeSitesTests);
     run("BodyTests", BodyTests);
     run("LightTests", LightTests);

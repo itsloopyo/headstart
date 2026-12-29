@@ -127,8 +127,10 @@ void __fastcall SetCursorDetour(void* self, void* element, const float* pixels, 
             hold::HoldBriefly("crosshair", why, kFreshMs);
             return g_setCursor(self, element, pixels, mode);
         }
-        const float on[2] = {std::clamp(x * width, kEdgeMargin, std::max(kEdgeMargin, width - kEdgeMargin)), std::clamp(y * height, kEdgeMargin, std::max(kEdgeMargin, height - kEdgeMargin))};
-        return g_setCursor(self, element, on, mode);
+        const bool dot = std::ranges::find(g_cursor.dots, static_cast<std::uint32_t>(from)) != g_cursor.dots.end();
+        static std::atomic<bool> said{false};
+        if (dot && !said.exchange(true)) log::Line("hud: the crosshair is put away inside the headset, where a mark in each eye is on the aim");
+        return g_setCursor(self, element, cry::hud::OnThePanel(dot, x, y, width, height, kEdgeMargin).data(), mode);
     }
     if (!pixels || !PlacesACrosshair(from) || !(g_ratio.load(std::memory_order_relaxed) > 0))
         return g_setCursor(self, element, pixels, mode);

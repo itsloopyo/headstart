@@ -33,6 +33,8 @@ struct Sites {
     std::uintptr_t makeEffects = 0;   // (stage): adds a pipeline's post effects to the one list there is
     std::uintptr_t effectsOwner = 0;  // global: a pointer to what has that list
     std::uintptr_t culls = 0;         // (3D engine): whether what stands behind something is left out
+    // Where the code of the bounced light names those two, in pairs. The last four bytes of an instruction each.
+    std::array<std::array<std::uintptr_t, 2>, 3> lightReads{};
     std::uintptr_t askedToWait = 0;  // where the scene's drawing goes on from asking `culls`, to wait for its jobs if it does
     std::uintptr_t jobs = 0;         // global: a pointer to the job manager, which waits for a state at +0x18
     std::uintptr_t objects = 0;      // global: a pointer to what has the state of the jobs that draw characters, at +0xAC0

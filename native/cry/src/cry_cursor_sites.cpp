@@ -19,6 +19,7 @@ struct CursorSite {
     std::uintptr_t setter = 0;
     std::uintptr_t returnTo = 0;
     std::optional<std::uint32_t> mode;  // the constant handed in r9d, when it is one
+    std::string element;                // empty where more than one is handed in
 };
 
 bool IndirectJump(const hde64s& h) { return OneByte(h, 0xFF) && (h.modrm_reg == 4 || h.modrm_reg == 5); }
@@ -54,7 +55,9 @@ std::optional<std::vector<CursorSite>> CursorSites(const Module& m, const std::v
         }
     };
     std::set<std::uintptr_t> names;
-    for (const auto& [name, found] : Strings(m.mem, m.module, elements)) names.insert(found.begin(), found.end());
+    std::map<std::uintptr_t, std::string> called;
+    for (const auto& [name, found] : Strings(m.mem, m.module, elements))
+        for (const std::uintptr_t at : found) names.insert(at), called[at] = name;
     std::map<std::uintptr_t, CursorSite> sites;
     for (const auto& [name, refs] : LeasOf(m.code, names))
         for (const std::uintptr_t ref : refs) {
@@ -124,8 +127,9 @@ std::optional<std::vector<CursorSite>> CursorSites(const Module& m, const std::v
                                 }
                                 if (IndirectJump(other.h) || (to && *to > s.modeAt && *to <= at)) mode.reset();
                             }
-                            const auto [site, first] = sites.try_emplace(at, CursorSite{ref, at, RelTarget(insn), next, mode});
+                            const auto [site, first] = sites.try_emplace(at, CursorSite{ref, at, RelTarget(insn), next, mode, called.at(name)});
                             if (!first && site->second.mode != mode) site->second.mode.reset();
+                            if (site->second.element != called.at(name)) site->second.element.clear();
                             continue;
                         }
                         s.mode.reset();
@@ -383,6 +387,8 @@ std::optional<HudCursor> FindHudCursor(const Module& m, const profile::HudCursor
     for (const CursorSite& s : crosshairs) c.returns.push_back(static_cast<std::uint32_t>(s.returnTo - m.base()));
     std::sort(c.returns.begin(), c.returns.end());
     c.returns.erase(std::unique(c.returns.begin(), c.returns.end()), c.returns.end());
+    for (const CursorSite& s : crosshairs)
+        if (std::find(recipe.dots.begin(), recipe.dots.end(), s.element) != recipe.dots.end()) c.dots.push_back(static_cast<std::uint32_t>(s.returnTo - m.base()));
     c.renderer = static_cast<std::uint32_t>(spaces.begin()->renderer - m.base());
     c.widthSlot = spaces.begin()->width;
     c.heightSlot = spaces.begin()->height;

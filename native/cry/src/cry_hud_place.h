@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 
@@ -41,6 +42,14 @@ inline aim::Offset CursorOffset(const float clean[12], const float tracked[12], 
     out.dy = std::clamp(static_cast<float>(at.y) - halfH, -(halfH - margin), halfH - margin);
     out.inFront = true;
     return out;
+}
+
+// Where a crosshair of the game's goes inside a VR headset, in the HUD's own units. The aim is at `x` and `y` of the HUD's panel,
+// 0 to 1 from its top left. The mark in each eye is there in a `dot`'s place, as far away as what is aimed at: on the panel a dot
+// would be one more, to one side of that in each eye. So it goes out of the picture. The others are held `margin` inside it.
+inline std::array<float, 2> OnThePanel(bool dot, float x, float y, float width, float height, float margin) {
+    if (dot) return {-width, -height};
+    return {std::clamp(x * width, margin, std::max(margin, width - margin)), std::clamp(y * height, margin, std::max(margin, height - margin))};
 }
 
 // A point of a Flash stage, fractions of its width across and of its height down.

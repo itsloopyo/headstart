@@ -210,6 +210,9 @@ HudCursorRecipe ReadHudCursor(Reader& r, const toml::table& t) {
     const toml::array* list = modes ? modes->as_array() : nullptr;
     if (!list || list->empty()) r.Fail("[hud_cursor] needs modes, the placement modes the calls that place a crosshair pass");
     for (const toml::node& n : *list) h.modes.push_back(U32(r, &n, "[hud_cursor] modes"));
+    h.dots = r.Strings(t, "dots");
+    for (const std::string& d : h.dots)
+        if (std::ranges::find(h.elements, d) == h.elements.end()) r.Fail("[hud_cursor] dots names " + d + ", which elements does not");
     return h;
 }
 

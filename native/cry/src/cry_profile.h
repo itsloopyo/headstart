@@ -50,6 +50,9 @@ bool HoldsAt(const Gate& g, double v);
 struct HudCursorRecipe {
     std::vector<std::string> elements;
     std::vector<std::uint32_t> modes;
+    // Of the elements, the ones that say no more than where the aim is. Inside a VR headset the aim mark in each eye says that, at the
+    // distance of what is aimed at, and these are put away.
+    std::vector<std::string> dots;
 };
 
 // [values.<name>] with recipe = "expansion_state": whether the player's actor

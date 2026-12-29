@@ -51,6 +51,7 @@ struct HudCursor {
     std::uint32_t renderer = 0;
     std::uint32_t widthSlot = 0;
     std::uint32_t heightSlot = 0;
+    std::vector<std::uint32_t> dots;  // of `returns`, the ones for an element of [hud_cursor] dots
 };
 
 // The renderer's ProjectToScreen as [hud_projection]'s classes call it, all
