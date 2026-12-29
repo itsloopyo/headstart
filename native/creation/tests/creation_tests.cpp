@@ -4076,6 +4076,7 @@ void TestMovieViews() {
             Asm looks{s.Next()};
             looks.Bytes({0x48, 0x8B, 0x05}).Rel32(want.cursor);
             s.Function(looks.Bytes({0x44, 0x8B, 0x40, 0x28, 0x8B, 0x50, 0x24}).Call(want.ray).Ret().out);  // mov r8d, [rax + 0x28]; mov edx, [rax + 0x24]
+            want.pointer = want.cursor, want.pointerAt = 0x24;
             // Two numbers that are not side by side are none of the pointer's.
             Asm apart{s.Next()};
             apart.Bytes({0x48, 0x8B, 0x05}).Rel32(want.cursor);
@@ -4091,10 +4092,53 @@ void TestMovieViews() {
         CHECK(run(shape));
         CHECK(found.shown == want.shown && found.get == want.get && found.set == want.set);
         CHECK(found.cursor == want.cursor && found.cursorAt == want.cursorAt && found.tells == want.tells && found.ray == want.ray);
+        CHECK(found.pointer == want.pointer && found.pointerAt == want.pointerAt);
     }
     CHECK(!run(2) && why.find("copies a movie's viewport out, found 0") != std::string::npos);
     CHECK(!run(3) && why.find("by itself, found 2") != std::string::npos);
     CHECK(!run(4) && why.find("begins was not found") != std::string::npos);
+}
+
+// FindMenuCameras on Fallout 4's shape. 1: a third function that is called there draws with one of the two cameras. 2: the two that draw are called by
+// a function each. 3: the far camera has no name.
+void TestMenuCameras() {
+    std::string why;
+    code::MenuCameras found;
+    std::array<std::uint32_t, 2> want{};
+    const auto run = [&](int shape) {
+        SynthImage s;
+        const std::uint32_t named = s.String("UI Camera (Native)"), namedFar = s.String(shape == 3 ? "UI Camera" : "UI Camera (Native/Far)");
+        Asm makes{s.Next()};
+        makes.Bytes({0x48, 0x8B, 0x9D, 0xB0, 1, 0, 0, 0x48, 0x8D, 0x15}).Rel32(named);             // mov rbx, [rbp + 0x1B0]; lea rdx, [rip + near]
+        makes.Bytes({0x48, 0x8B, 0x9D, 0xB8, 1, 0, 0, 0x48, 0x8D, 0x15}).Rel32(namedFar);              // mov rbx, [rbp + 0x1B8]; lea rdx, [rip + far]
+        s.Function(makes.Ret().out);
+        const std::uint32_t ray = s.Function(Asm{s.Next()}.Bytes({0x33, 0xD2}).Ret().out);
+        const auto picks = [&](bool looks) {
+            Asm a{s.Next()};
+            a.Bytes({0xB9, 0xB0, 1, 0, 0, 0xB8, 0xB8, 1, 0, 0, 0x0F, 0x44, 0xC1});                // mov ecx, 0x1B0; mov eax, 0x1B8; cmove eax, ecx
+            if (looks) a.Call(ray);
+            return s.Function(a.Ret().out);
+        };
+        picks(true);
+        want = {picks(false), picks(false)};
+        const std::uint32_t third = picks(false);  // which nobody calls
+        // Another that has but one of the numbers.
+        const std::uint32_t one = s.Function(Asm{s.Next()}.Bytes({0xB9, 0xB0, 1, 0, 0}).Ret().out);
+        if (shape == 2) {
+            for (const std::uint32_t fn : want) s.Function(Asm{s.Next()}.Call(fn).Ret().out);
+        } else {
+            Asm both{s.Next()};
+            both.Call(want[0]).Call(shape == 1 ? third : one);
+            s.Function(both.Call(want[1]).Ret().out);
+        }
+        found = {};
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindMenuCameras(img, an, ray, found, fail); }, why);
+    };
+    CHECK(run(0));
+    CHECK((found.at == std::array<std::uint64_t, 2>{0x1B0, 0x1B8}) && found.draws == want);
+    CHECK(!run(1) && why.find("that draw with them, found 0") != std::string::npos);
+    CHECK(!run(2) && why.find("that draw with them, found 0") != std::string::npos);
+    CHECK(!run(3) && why.find("(Native/Far)\" is kept, found 0") != std::string::npos);
 }
 
 // Starfield's render passes: a SceneSetupRenderPass virtual reads the
@@ -4734,6 +4778,11 @@ void InstalledGame(std::string entry) {
             CHECK(movies.cursor == 0);
             read("the menus told of the pointer by", movies.tells, 0x1B1E1E0);
             read("what it is over looked along by", movies.ray, 0x16D11C0);
+            read("the pointer there at", movies.pointer, 0x327A568);
+            read("its place at", movies.pointerAt, 0x24);
+            code::MenuCameras cameras;
+            CHECK(step("the cameras of the menus with something solid in them", [&] { return code::FindMenuCameras(img, an, movies.ray, cameras, fail); }));
+            CHECK((cameras.at == std::array<std::uint64_t, 2>{0x1B0, 0x1B8}) && (cameras.draws == std::array<std::uint32_t, 2>{0xA3CE30, 0xA3D450}));
             code::History kept;
             CHECK(step("the pictures kept from frame to frame", [&] { return code::FindKeptPictures(img, an, eyes.draw, kept, fail); }));
             CHECK((kept.targets == std::set<std::uint32_t>{0x3A, 0x3B}) && kept.flips.empty() && !kept.draw);
@@ -5356,6 +5405,7 @@ int main() {
     Run("TestLightGrids", [] { TestLightGrids(); });
     Run("TestScreenSize", [] { TestScreenSize(); });
     Run("TestMovieViews", [] { TestMovieViews(); });
+    Run("TestMenuCameras", [] { TestMenuCameras(); });
     Run("TestDrawSignals", [] { TestDrawSignals(); });
     Run("TestOneSearchForBothEyes", [] { TestOneSearchForBothEyes(); });
     Run("TestWeaponPassFinder", [] { TestWeaponPassFinder(); });

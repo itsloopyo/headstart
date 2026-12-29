@@ -60,6 +60,7 @@ using SafeFn = std::uintptr_t (*)(bool drawing);
 using MovieFn = float (*)(void* movie, float seconds, std::uint32_t catchUp, bool capture);
 using PointerFn = void* (*)(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key);
 using RayFn = bool (*)(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height);
+using MenuFn = void (*)(void* menu, int target);
 using HistoryFn = std::uintptr_t (*)(void* effect, std::uintptr_t from, std::uintptr_t to);
 
 // Nothing nearer than this along the aim is what it lands on: it is the player's own hands.
@@ -133,6 +134,7 @@ public:
     }
     void MovieShown(void* movie) { movies_->Shown(movie); }
     std::array<std::int32_t, 2> Pointer(std::int32_t x, std::int32_t y) { return movies_->Pointer(x, y); }
+    void DrawMenu(MenuFn draw, void* menu, int target);
     bool PointerRay(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height);
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
 
@@ -159,6 +161,7 @@ public:
     MovieFn movieOriginal = nullptr;
     PointerFn pointerOriginal = nullptr;
     RayFn rayOriginal = nullptr;
+    std::array<MenuFn, 2> menuOriginal{};
 
 private:
     bool Up() const { return headset_.Up() && !gone_; }
@@ -215,7 +218,7 @@ private:
     bool Cropped() const { return begin_ && movies_ && movies_->Shape() > Shape(); }
     std::array<float, 4> AsWideAsWindow(const std::array<float, 4>& edges) const;
     std::array<float, 4> AsInWindow(const std::array<float, 4>& edges) const;
-    bool FlatInHeadset() const { return Up() && !Inside() && Cropped(); }
+    bool IsMenuCamera(std::uintptr_t node) const;
     void WindowsWidth(std::uintptr_t node);
     void KeepLock(bool keep);
     void ArmsAside();
@@ -272,6 +275,13 @@ private:
     };
     std::vector<Told> held_, before_;  // of the views so far, and of the left eye while the scope's is drawn
     std::optional<Movies> movies_;
+    // The menus' own cameras while they are drawn, and the edges the game gave them, for who asks where the pointer is meanwhile.
+    struct MenuCamera {
+        std::uintptr_t node;
+        std::array<float, 4> edges;
+    };
+    std::vector<MenuCamera> menuCameras_;
+    std::mutex menuLock_;
     bool movieStays_ = false;  // its hook is in while 3D and VR are off
     Screen size_;
     ComPtr<ID3D11Texture2D> notShown_;  // the picture in place of the window's that could not be brought there
@@ -331,6 +341,11 @@ void* PointerDetour(void* queue, std::int32_t type, std::int32_t button, std::in
     return g->pointerOriginal(queue, type, button, at[0], at[1], wheel, key);
 }
 
+template <std::size_t I>
+void MenuDetour(void* menu, int target) {
+    g->DrawMenu(g->menuOriginal[I], menu, target);
+}
+
 bool RayDetour(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height) {
     return g->PointerRay(camera, x, y, from, way, width, height);
 }
@@ -380,6 +395,10 @@ void Eyes::PutIn() {
             if (movies_) make(found_.movies->shown, &MovieDetour, &movieOriginal, "what shows a menu's movie");
             if (movies_ && found_.movies->tells) make(found_.movies->tells, &PointerDetour, &pointerOriginal, "what tells the menus of the pointer");
             if (movies_ && found_.movies->ray) make(found_.movies->ray, &RayDetour, &rayOriginal, "what finds what the pointer is on");
+            if (movies_ && found_.menuCameras) {
+                make(found_.menuCameras->draws[0], &MenuDetour<0>, &menuOriginal[0], "what draws a menu with something solid in it");
+                make(found_.menuCameras->draws[1], &MenuDetour<1>, &menuOriginal[1], "what draws a menu with something solid in it");
+            }
             made_ = true;
         }
         for (const std::uintptr_t at : hooked_) {
@@ -771,18 +790,66 @@ void Eyes::WindowsWidth(std::uintptr_t node) {
     std::memcpy(reinterpret_cast<void*>(node + L_.frustum), edges.data(), sizeof edges);
 }
 
-// What the pointer is over in a flat view is seen through the edges that the window's own picture would have.
+// Of the cameras that a menu with something solid in it is drawn with, those that draw it over the whole picture.
+bool Eyes::IsMenuCamera(std::uintptr_t node) const {
+    if (!found_.menuCameras) return false;
+    const cameraunlock::memory::ProcessMemory mem;
+    const std::uintptr_t name = mem.Ptr(node + L_.nodeName);
+    return cameraunlock::memory::PlausiblePtr(name) && std::ranges::any_of(code::kMenuCameras, [&](const char* is) { return AsciiIs(mem, name + L_.nameText, is); });
+}
+
+// A menu with something solid in it is drawn over the whole picture by a camera of the shape that the picture had when the menu was
+// made. In the headset it is given the window's width, as a flat view is, which puts it where the movies are.
+void Eyes::DrawMenu(MenuFn draw, void* menu, int target) {
+    if (!Up() || !Cropped()) return draw(menu, target);
+    const auto give = [&](const MenuCamera& camera, const std::array<float, 4>& edges) {
+        std::memcpy(reinterpret_cast<void*>(camera.node + L_.frustum), edges.data(), sizeof edges);
+        UpdateNode(update_, camera.node);
+    };
+    {
+        const std::lock_guard<std::mutex> hold(menuLock_);
+        for (const std::uint64_t at : found_.menuCameras->at) {
+            MenuCamera camera{*reinterpret_cast<const std::uintptr_t*>(static_cast<const std::uint8_t*>(menu) + at), {}};
+            if (!camera.node) continue;
+            std::memcpy(camera.edges.data(), reinterpret_cast<const void*>(camera.node + L_.frustum), sizeof camera.edges);
+            give(camera, AsWideAsWindow(camera.edges));
+            menuCameras_.push_back(camera);
+        }
+    }
+    draw(menu, target);
+    const std::lock_guard<std::mutex> hold(menuLock_);
+    for (const MenuCamera& camera : menuCameras_) give(camera, camera.edges);
+    menuCameras_.clear();
+}
+
+// What is under a point of a flat view, or where in a menu something solid belongs, is seen through the edges that the window's own
+// picture would have.
 bool Eyes::PointerRay(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height) {
-    // Those of the menus' own cameras are drawn as they are.
-    if (reinterpret_cast<std::uintptr_t>(camera) != view::Node() || !FlatInHeadset()) return rayOriginal(camera, x, y, from, way, width, height);
-    // The game asks with the pointer in its window's pixels and the size of its back buffer, which is the headset's here. Without a
-    // pointer it asks for the middle of the back buffer.
-    if (x != static_cast<std::int32_t>(width) / 2 || y != static_cast<std::int32_t>(height) / 2) std::tie(width, height) = movies_->Window();
-    std::vector<std::uint8_t> seen(static_cast<const std::uint8_t*>(camera), static_cast<const std::uint8_t*>(camera) + L_.frustum + 0x40);
+    const auto node = reinterpret_cast<std::uintptr_t>(camera);
+    if (!Up() || !Cropped() || (node == view::Node() ? Inside() : !IsMenuCamera(node))) return rayOriginal(camera, x, y, from, way, width, height);
+    std::vector<std::uint8_t> seen;
     std::array<float, 4> edges;
-    std::memcpy(edges.data(), seen.data() + L_.frustum, sizeof edges);
+    {
+        const std::lock_guard<std::mutex> hold(menuLock_);
+        seen.assign(static_cast<const std::uint8_t*>(camera), static_cast<const std::uint8_t*>(camera) + L_.frustum + 0x40);
+        std::memcpy(edges.data(), seen.data() + L_.frustum, sizeof edges);
+        for (const MenuCamera& drawn : menuCameras_)
+            if (drawn.node == node) edges = drawn.edges;
+    }
     edges = AsInWindow(edges);
     std::memcpy(seen.data() + L_.frustum, edges.data(), sizeof edges);
+    // The size that the game asks with is its back buffer's, the headset's here. The pointer is in the window's pixels. In a view of
+    // the world it is asked about as the event that moved it has it, which may be before it is kept, and what else is asked about
+    // there is the middle of the back buffer. A menu asks where it is kept, and of its other points in the back buffer's pixels.
+    bool pointer = false;
+    if (node == view::Node()) {
+        pointer = x != static_cast<std::int32_t>(width) / 2 || y != static_cast<std::int32_t>(height) / 2;
+    } else if (const auto* const kept = *reinterpret_cast<const std::uint8_t* const*>(base_ + found_.movies->pointer)) {
+        std::array<std::int32_t, 2> at;
+        std::memcpy(at.data(), kept + found_.movies->pointerAt, sizeof at);
+        pointer = at == std::array{x, y};
+    }
+    if (pointer) std::tie(width, height) = movies_->Window();
     return rayOriginal(seen.data(), x, y, from, way, width, height);
 }
 

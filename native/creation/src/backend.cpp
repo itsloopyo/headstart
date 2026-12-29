@@ -639,6 +639,17 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
         log::Line("vr: a menu's movie is shown by RVA 0x%X, its part of the picture is read by RVA 0x%X and set by RVA 0x%X, and the menus' pointer is at RVA 0x%X, or told of by RVA 0x%X and "
                   "looked along by RVA 0x%X",
                   m.shown, m.get, m.set, m.cursor, m.tells, m.ray);
+        std::string noCameras;
+        code::Fail camerasFail(noCameras);
+        if (!d.layout.nodeName) camerasFail("the name of a node was not found");
+        if (!m.ray) camerasFail("what finds what the pointer is on was not found");
+        if (code::MenuCameras c; e.begin && d.layout.nodeName && m.ray && code::FindMenuCameras(img, an, m.ray, c, camerasFail)) {
+            f.menuCameras = c;
+            log::Line("vr: menus with something solid in them are drawn by RVA 0x%X and 0x%X, with the cameras they keep at +0x%llX and +0x%llX", c.draws[0], c.draws[1],
+                      static_cast<unsigned long long>(c.at[0]), static_cast<unsigned long long>(c.at[1]));
+        } else if (e.begin) {
+            log::Line("vr: power armor's instruments and its Pip-Boy are drawn over all of the headset's picture, where the pointer does not lie on them: %s", noCameras.c_str());
+        }
     } else {
         log::Line("vr: the menus and the HUD keep the window's size in a corner of the headset's picture: %s", noMovies.c_str());
     }

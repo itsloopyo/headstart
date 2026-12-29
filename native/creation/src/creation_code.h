@@ -837,7 +837,19 @@ struct MovieViews {
     std::uint32_t cursor = 0;
     std::uint64_t cursorAt = 0;
     std::uint32_t tells = 0, ray = 0;
+    std::uint32_t pointer = 0;    // what `ray` is asked about in most places: two whole numbers side by side, across and down,
+    std::uint64_t pointerAt = 0;  // this far into what `pointer` points at
 };
 bool FindMovieViews(const Image& img, const Analysis& an, MovieViews& out, Fail& fail);
+
+// The cameras that Fallout 4's menus with something solid in them are drawn with, power armor's instruments and its Pip-Boy
+// among them: where what draws such a menu keeps its two over the whole picture, and the two functions of (it, target) that draw
+// it. `ray` is MovieViews' own.
+inline constexpr std::array<const char*, 2> kMenuCameras{"UI Camera (Native)", "UI Camera (Native/Far)"};
+struct MenuCameras {
+    std::array<std::uint64_t, 2> at{};
+    std::array<std::uint32_t, 2> draws{};
+};
+bool FindMenuCameras(const Image& img, const Analysis& an, std::uint32_t ray, MenuCameras& out, Fail& fail);
 
 }  // namespace uht::creation::code

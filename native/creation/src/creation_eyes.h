@@ -61,6 +61,7 @@ struct Found {
     std::optional<code::LightShafts> lightShafts;            // Fallout 4's
     code::ScreenSize screen;
     std::optional<code::MovieViews> movies;
+    std::optional<code::MenuCameras> menuCameras;  // Fallout 4's
     std::uint32_t frameLock = 0;  // 0 where the game has none
 };
 

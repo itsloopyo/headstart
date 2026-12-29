@@ -59,7 +59,7 @@ struct Node {
     std::uintptr_t At(std::size_t offset = 0) const { return reinterpret_cast<std::uintptr_t>(raw.data()) + offset; }
     float& F(std::size_t offset) { return *reinterpret_cast<float*>(raw.data() + offset); }
 };
-constexpr std::size_t kLocal = 0x10, kWorld = 0x50, kParent = 0xA0, kFrustum = 0xB0, kPlace = 0x24;
+constexpr std::size_t kLocal = 0x10, kWorld = 0x50, kParent = 0xA0, kFrustum = 0xB0, kPlace = 0x24, kName = 0xE0;
 
 struct Views {
     std::uint8_t* data;
@@ -99,7 +99,8 @@ struct Drawn {
 std::vector<Drawn> g_drawn;
 
 const void* g_updated = nullptr;
-__declspec(noinline) void EngineUpdate(void* node, float*) { g_updated = node; }
+std::vector<const void*> g_updates;
+__declspec(noinline) void EngineUpdate(void* node, float*) { g_updates.push_back(g_updated = node); }
 __declspec(noinline) void EngineFrustum(void* camera, float fov, float, float, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t) {
     const float edges[4] = {-fov, fov, fov / 2, -fov / 2};
     std::memcpy(static_cast<Node*>(camera)->raw.data() + kFrustum, edges, sizeof edges);
@@ -226,6 +227,37 @@ __declspec(noinline) bool EngineRay(const void* camera, std::int32_t x, std::int
 }
 bool (*volatile g_ray)(const void*, std::int32_t, std::int32_t, float*, float*, float, float) = &EngineRay;
 
+// A menu with something solid in it: what draws it, its two cameras, and the edges each was drawn with.
+std::array<std::int32_t, 2> g_pointerIs{-1, -1};
+std::array<std::int32_t, 2>* g_pointerAt = &g_pointerIs;
+struct NameEntry {
+    std::uint64_t references = 1;
+    char text[32];
+};
+const NameEntry g_near{1, "UI Camera (Native)"}, g_far{1, "UI Camera (Native/Far)"}, g_wrist{1, "UI Camera (Pipboy)"};
+struct FakeMenu {
+    int other = 0;
+    std::array<Node*, 2> cameras{};
+};
+struct DrawnMenu {
+    int by, target;
+    std::array<std::array<float, 4>, 2> edges;
+};
+std::vector<DrawnMenu> g_menus;
+template <int I>
+__declspec(noinline) void EngineMenu(void* menu, int target) {
+    DrawnMenu d{I, target, {}};
+    const auto& cameras = static_cast<const FakeMenu*>(menu)->cameras;
+    for (std::size_t i = 0; i < 2; ++i)
+        if (cameras[i]) std::memcpy(d.edges[i].data(), cameras[i]->raw.data() + kFrustum, sizeof d.edges[i]);
+    // Asked while the menu is drawn, on another thread in the game.
+    float from[3], way[3];
+    g_pointerIs = {128, 0};
+    if (cameras[0]) CHECK(g_ray(cameras[0]->raw.data(), 128, 0, from, way, kW, kH) && way[0] == 1 && way[1] == 0.25f);
+    g_menus.push_back(d);
+}
+void (*volatile g_menu[2])(void*, int) = {&EngineMenu<1>, &EngineMenu<2>};
+
 struct FakeSwap {
     void** methods;
     std::array<void*, 41> own{};
@@ -285,6 +317,7 @@ struct Game {
         layout.unitsPerMetre = 70, layout.storage = Storage::Packed, layout.transformSize = 0x34;
         layout.local = kLocal, layout.world = kWorld, layout.parent = kParent;
         layout.frustum = kFrustum, layout.frustumRight = kFrustum + 4, layout.frustumTop = kFrustum + 8, layout.frustumNear = kFrustum + 16;
+        layout.nodeName = kName, layout.nameText = offsetof(NameEntry, text);
         eyes::Found found;
         code::EyePasses& p = found.passes;
         p.draw = Rva(reinterpret_cast<const void*>(&EngineDraw)), p.setFrustum = Rva(reinterpret_cast<const void*>(&EngineFrustum));
@@ -300,7 +333,9 @@ struct Game {
         if (menus) {
             code::MovieViews& m = found.movies.emplace();
             m.shown = Rva(reinterpret_cast<const void*>(&EngineMovie)), m.get = Rva(reinterpret_cast<const void*>(&GetView)), m.set = Rva(reinterpret_cast<const void*>(&SetView));
-            m.tells = Rva(reinterpret_cast<const void*>(&EnginePointer)), m.ray = Rva(reinterpret_cast<const void*>(&EngineRay));
+            m.tells = Rva(reinterpret_cast<const void*>(&EnginePointer)), m.ray = Rva(reinterpret_cast<const void*>(&EngineRay)), m.pointer = Rva(&g_pointerAt);
+            found.menuCameras = code::MenuCameras{{offsetof(FakeMenu, cameras), offsetof(FakeMenu, cameras) + sizeof(Node*)},
+                                                  {Rva(reinterpret_cast<const void*>(&EngineMenu<1>)), Rva(reinterpret_cast<const void*>(&EngineMenu<2>))}};
         }
         p.armsEye = Rva(g_armsEye), p.armsCamera = Rva(&g_armsCamera), p.viewState = Rva(&g_views), p.viewBytes = 4;
         found.screen.size = Rva(g_size), found.screen.windowAt = sizeof(void*), found.screen.frame = p.frame, found.screen.resize = Rva(reinterpret_cast<const void*>(&EngineResize));
@@ -315,7 +350,7 @@ struct Game {
         for (void* const at : {reinterpret_cast<void*>(&EngineDraw), reinterpret_cast<void*>(&EngineFrustum), reinterpret_cast<void*>(&EngineFrame),
                                reinterpret_cast<void*>(&EngineSignal), reinterpret_cast<void*>(&EngineSafe), reinterpret_cast<void*>(&EngineFinish),
                                reinterpret_cast<void*>(&EngineSearch), reinterpret_cast<void*>(&EngineMovie), reinterpret_cast<void*>(&EnginePointer),
-                               reinterpret_cast<void*>(&EngineRay)})
+                               reinterpret_cast<void*>(&EngineRay), reinterpret_cast<void*>(&EngineMenu<1>), reinterpret_cast<void*>(&EngineMenu<2>)})
             cameraunlock::hooks::HookManager::Instance().RemoveHook(at);
         eyes::g = nullptr;
         eyes.reset();
@@ -609,11 +644,50 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     // Without its time a menu stands still: no page of the Pip-Boy, and nothing that is pressed does anything.
     CHECK(g_movie(&queue, 0.25f, 2, true) == 0.25f);
     float from[3], way[3]{};
-    // The pointer in the window's pixels with the size of the back buffer, and the middle of that where there is no pointer.
-    CHECK(g_ray(g_camera.raw.data(), 128, 0, from, way, kW, kH) && way[0] == 2 && way[1] == 0.5f && g_camera.raw == camera.raw);
-    CHECK(g_ray(g_camera.raw.data(), 64, 8, from, way, kW, kH) && way[0] == 0 && way[1] == 0.25f);
+    // The pointer in the window's pixels with the size of the back buffer, and any other point in the back buffer's.
+    const auto pointed = [&](const Node& n, std::int32_t x, std::int32_t y) {
+        g_pointerIs = {x, y};
+        CHECK(g_ray(n.raw.data(), x, y, from, way, kW, kH));
+        g_pointerIs = {-1, -1};
+    };
+    // VATS hands on where the event has the pointer, whether or not it is kept there yet.
+    CHECK(g_ray(g_camera.raw.data(), 128, 0, from, way, kW, kH) && way[0] == 2);
+    pointed(g_camera, 128, 0);
+    CHECK(way[0] == 2 && way[1] == 0.5f && g_camera.raw == camera.raw);
+    pointed(g_camera, 64, 8);
+    CHECK(way[0] == 0 && way[1] == 0.25f);
     CHECK(g_ray(g_camera.raw.data(), kW / 2, kH / 2, from, way, kW, kH) && way[0] == 0 && way[1] == 0);
-    // A menu's own camera is drawn as it is, and one that is not set yet stays as it is.
+    // A menu with something solid in it has the window's width too, whatever shape its cameras were made for, and the pointer lies on
+    // what it is drawn over: the window's corner is the corner of what the window would show.
+    std::array<Node, 2> own{};
+    for (Node& n : own) n.F(kFrustum + 8) = 0.25f, n.F(kFrustum + 12) = -0.25f;
+    own[0].F(kFrustum) = -1, own[0].F(kFrustum + 4) = 1, own[1].F(kFrustum) = -0.5f, own[1].F(kFrustum + 4) = 0.5f;
+    const auto named = [](Node& n, const NameEntry& name) { *reinterpret_cast<const NameEntry**>(n.raw.data() + kName) = &name; };
+    named(own[0], g_near), named(own[1], g_far);
+    const std::array<Node, 2> made = own;
+    // What stands at three quarters across and at the top is placed there before the menu is first drawn.
+    CHECK(g_ray(own[0].raw.data(), kW * 3 / 4, 0, from, way, kW, kH) && way[0] == 0.5f && way[1] == 0.25f);
+    FakeMenu menu{0, {&own[0], &own[1]}};
+    g_menus.clear(), g_updates.clear();
+    g_menu[0](&menu, 7), g_menu[1](&menu, 8);
+    CHECK(g_menus.size() == 2 && g_menus[0].by == 1 && g_menus[0].target == 7 && g_menus[1].by == 2 && g_menus[1].target == 8);
+    for (const DrawnMenu& m : g_menus) CHECK(m.edges[0] == (std::array{-1.0f, 1.0f, 0.5f, -0.5f}) && m.edges[1] == m.edges[0]);
+    // Each is worked out anew as it gets its edges and as it has its own back.
+    const void* const both[] = {own[0].raw.data(), own[1].raw.data()};
+    CHECK(g_updates == (std::vector{both[0], both[1], both[0], both[1], both[0], both[1], both[0], both[1]}));
+    for (std::size_t i = 0; i < 2; ++i) CHECK(own[i].raw == made[i].raw);
+    pointed(own[1], 64, 32);
+    CHECK(way[0] == 0 && way[1] == -0.25f);
+    CHECK(g_ray(own[1].raw.data(), kW * 3 / 4, 0, from, way, kW, kH) && way[0] == 0.5f && way[1] == 0.25f);
+    // The one that draws on the Pip-Boy's own screen is that screen's shape.
+    named(own[1], g_wrist);
+    pointed(own[1], kW, 0);
+    CHECK(way[0] == 0.5f);
+    named(own[1], g_far);
+    menu.cameras = {};
+    g_menu[0](&menu, 7);
+    CHECK(g_menus.size() == 3);
+    // Any other camera is drawn as it is, and one that is not set yet stays as it is.
     g_arms.F(kFrustum) = -1, g_arms.F(kFrustum + 4) = 1;
     CHECK(g_ray(g_arms.raw.data(), 128, 0, from, way, 128, 32) && way[0] == 1);
     const std::optional<std::array<float, 4>> marks = eyes::WindowsEdges({-1, 1, 0.5f, -0.5f}), unset = eyes::WindowsEdges({0, 0, 0, 0});
@@ -648,6 +722,10 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     CHECK(g_drawn.size() == 1 && g_drawn[0].edge == 1 && g_drawn[0].armsEdge == 1);
     CHECK((pointer(128, 32) == std::array{128, 32}) && !eyes::WindowsEdges({-1, 1, 0.5f, -0.5f}));
     CHECK(g_ray(g_camera.raw.data(), 128, 0, from, way, 128, 32) && way[0] == 1);
+    menu.cameras = {nullptr, &own[1]};
+    g_menu[1](&menu, 8);
+    CHECK(g_menus.size() == 4 && g_menus[3].edges[1] == (std::array{-0.5f, 0.5f, 0.25f, -0.25f}));
+    CHECK(g_ray(own[1].raw.data(), 128, 0, from, way, 128, 32) && way[0] == 0.5f);
     g_backBuffer = kW;
     SetWindowPos(g_window, nullptr, 0, 0, kW, kH, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }

@@ -3,6 +3,7 @@
 
 #include "creation_code_internal.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <map>
@@ -262,6 +263,7 @@ int OnlyMovieSlot(const Insns& body) {
 struct Handed {
     std::uint32_t to = 0;
     bool tells = false;  // as the fourth and fifth of what it is handed; else as the second and third
+    std::int64_t at = 0;  // the first of them in there
 };
 std::optional<Handed> HandedOn(const Insns& body, std::size_t load) {
     const int held = body[load].reg;
@@ -272,8 +274,8 @@ std::optional<Handed> HandedOn(const Insns& body, std::size_t load) {
         if (insn::IsCall(in)) {
             if (!in.relative) return std::nullopt;
             const auto beside = [](const auto& x, const auto& y) { return x && y && *y == *x + 4; };
-            if (beside(number[kR9], fifth)) return Handed{in.target, true};
-            if (beside(number[kRdx], number[kR8])) return Handed{in.target, false};
+            if (beside(number[kR9], fifth)) return Handed{in.target, true, *number[kR9]};
+            if (beside(number[kRdx], number[kR8])) return Handed{in.target, false, *number[kRdx]};
             return std::nullopt;
         }
         const bool plain = in.map == 0 && !in.rex_w && !in.opsize16 && in.HasMemory() && in.index == Insn::kNone;
@@ -289,6 +291,7 @@ std::optional<Handed> HandedOn(const Insns& body, std::size_t load) {
 
 void ReadPointer(const Analysis& an, const std::set<std::uint32_t>& globals, MovieViews& out) {
     std::set<std::uint32_t> tells, rays;
+    std::set<std::pair<std::uint32_t, std::int64_t>> pointers;
     for (const std::uint32_t global : globals)
         for (const auto& ref : an.RipTo(global)) {
             const std::uint32_t fn = an.PrimaryOf(ref.site);
@@ -296,10 +299,13 @@ void ReadPointer(const Analysis& an, const std::set<std::uint32_t>& globals, Mov
             const Insns& body = an.Function(fn);
             for (std::size_t i = 0; i < body.size(); ++i)
                 if (insn::IsMovRegFromMem(body[i], body[i].reg) && body[i].IsRipRelative() && body[i].RipTarget() == global)
-                    if (const auto handed = HandedOn(body, i)) (handed->tells ? tells : rays).insert(handed->to);
+                    if (const auto handed = HandedOn(body, i)) {
+                        (handed->tells ? tells : rays).insert(handed->to);
+                        if (!handed->tells) pointers.insert({global, handed->at});
+                    }
         }
     if (tells.size() == 1) out.tells = *tells.begin();
-    if (rays.size() == 1) out.ray = *rays.begin();
+    if (rays.size() == 1 && pointers.size() == 1) out.ray = *rays.begin(), std::tie(out.pointer, out.pointerAt) = *pointers.begin();
 }
 
 // The pointer the game keeps its menus' cursor in: CursorMenu reads it, and what centres the cursor writes four floats in a
@@ -366,6 +372,45 @@ bool FindMovieViews(const Image& img, const Analysis& an, MovieViews& out, Fail&
     v.set = virtuals[set], v.shown = virtuals[shown];
     ReadCursor(img, an, v);
     out = v;
+    return true;
+}
+
+bool FindMenuCameras(const Image& img, const Analysis& an, std::uint32_t ray, MenuCameras& out, Fail& fail) {
+    MenuCameras c;
+    std::array<std::set<std::uint32_t>, 2> having;
+    for (std::size_t i = 0; i < kMenuCameras.size(); ++i) {
+        std::set<std::uint64_t> places;
+        for (const std::uint32_t text : Strings(img, kMenuCameras[i]))
+            for (const auto& ref : an.RipTo(text)) {
+                const std::uint32_t fn = an.PrimaryOf(ref.site);
+                if (!fn) continue;
+                // mov r, [menu + place]; lea rdx, [rip + name]
+                const Insns& body = an.Function(fn);
+                for (std::size_t k = 1; k < body.size(); ++k)
+                    if (const Insn& load = body[k - 1]; insn::IsLea(body[k], kRdx) && body[k].IsRipRelative() && body[k].RipTarget() == text &&
+                                                        insn::IsMovRegFromMem(load, load.reg) && load.rex_w && load.index == Insn::kNone && load.base >= 0 && load.disp > 0)
+                        places.insert(static_cast<std::uint64_t>(load.disp));
+            }
+        if (places.size() != 1) return fail("menu cameras: expected one place where \"%s\" is kept, found %zu", kMenuCameras[i], places.size());
+        c.at[i] = *places.begin();
+        // Whoever has to pick one of the two has both places as numbers.
+        const auto number = static_cast<std::uint32_t>(c.at[i]);
+        for (const std::uint32_t site : img.Find(img.Text(), &number, sizeof number))
+            if (const std::uint32_t fn = an.PrimaryOf(site); fn && !having[i].count(fn))
+                for (const Insn& in : an.Function(fn))
+                    if (in.map == 0 && in.opcode >= 0xB8 && in.opcode <= 0xBF && !in.rex_w && in.has_imm && static_cast<std::uint32_t>(in.imm) == number) having[i].insert(fn);
+    }
+    // One function draws each menu with the two, one after the other.
+    std::map<std::uint32_t, std::set<std::uint32_t>> by;
+    for (const std::uint32_t fn : having[0]) {
+        if (!having[1].count(fn) || std::ranges::any_of(an.Function(fn), [&](const Insn& in) { return insn::IsCall(in) && in.relative && in.target == ray; })) continue;
+        for (const auto& ref : an.RelTo(fn))
+            if (const std::uint32_t caller = an.PrimaryOf(ref.site)) by[caller].insert(fn);
+    }
+    std::erase_if(by, [](const auto& calls) { return calls.second.size() != 2; });
+    if (by.size() != 1) return fail("menu cameras: expected one function that calls the two that draw with them, found %zu", by.size());
+    std::copy(by.begin()->second.begin(), by.begin()->second.end(), c.draws.begin());
+    out = c;
     return true;
 }
 
