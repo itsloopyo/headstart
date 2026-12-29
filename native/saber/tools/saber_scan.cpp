@@ -142,6 +142,7 @@ int main(int argc, char** argv) {
     std::printf("draw scene 0x%X, draw view 0x%X, to screen 0x%X, step light 0x%X, time step 0x%X, begin the next frame 0x%X once +0x%X, await 0x%X(0x%X, 0x%X), held by 0x%X and 0x%X\n", e.drawScene, e.drawView, e.toScreen,
                 e.stepLight, e.timeStep, e.beginNext, e.nextBegun, e.awaitNext, e.nextWaiter, e.nextReady, e.nextHeld[0], e.nextHeld[1]);
     std::printf("the copy for the next frame is let go by [0x%X](\"%s\" at 0x%X, %u) where 0x%X\n", e.tell, "INST_DATA_WORK_FINISHED", e.doneName, e.doneMode, e.copiesAside);
+    std::printf("the back buffers are fitted to the window by 0x%X\n", e.reset);
     std::printf("enlarges +0x%X; cells 0x%X, size 0x%X, own 0x%X, +0x%X to +0x%X; tiles 0x%X; take 0x%X, give 0x%X, finish 0x%X at +0x%X\n", e.enlarges, e.cells, e.sizeCells, e.ownCells,
                 e.cellSize, e.cellsOn, e.sizeTiles, e.takePicture, e.givePicture, e.finish, e.finishes);
     std::printf("clouds 0x%X, +0x%X to +0x%X; a view's last +0x%X, next +0x%X\n", e.clouds, e.cloudsFrom, e.cloudsTo, e.last, e.next);

@@ -805,6 +805,18 @@ void FindSun(const Image& image, EyesCode& out) {
     out.sun.place = Only(places, "the sun's place");
 }
 
+// What names the new back buffers is called by what makes a swap chain and by the reset, which calls that as well.
+void FindReset(const Image& image, EyesCode& out) {
+    const auto names = image.Strings("__PC_BACK_BUFFER_%d__");
+    Require(names.size() == 1, "the name of the back buffers was not found");
+    const std::set<unsigned> callers = image.Referencing(Only(image.Referencing(names.front()), "what names the back buffers"));
+    std::set<unsigned> resets;
+    for (const unsigned caller : callers)
+        for (const auto& [at, i] : image.Code(caller).code)
+            if (i.Call() && Target(i) != caller && callers.contains(Target(i))) resets.insert(caller);
+    out.reset = Only(resets, "what fits the back buffers to the window");
+}
+
 void FindHud(const Image& image, EyesCode& out) {
     const Code &view = Whole(image, out.drawView, "what draws a view"), &scene = Whole(image, out.drawScene, "what draws the scene");
     std::set<unsigned> after;
@@ -846,6 +858,7 @@ bool DiscoverEyes(ImageView view, EyesCode& result) {
         FindLightResults(image, out);
         FindSun(image, out);
         FindHud(image, out);
+        FindReset(image, out);
         result = out;
         return true;
     } catch (const Rejected& e) {

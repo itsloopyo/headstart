@@ -57,6 +57,7 @@ struct Faults {
     bool noCaster = false;       // no function has the views of all three kinds of light made
     bool anyView = false;        // how the sun stands is worked out for every view
     bool noHud = false;          // the HUD is never left until after the views
+    bool noReset = false;        // the back buffers are only ever named with a new swap chain
     unsigned shift = 0;          // members that much further on
 };
 
@@ -364,12 +365,16 @@ struct Fixture {
         bytes[kUnwind] = 1;
         String("format", "Render View: Cam%d | %s | %dx%d");
         String("done", "INST_DATA_WORK_FINISHED");
+        String("name of a back buffer", "__PC_BACK_BUFFER_%d__");
         String("name of a size", "%s %dx%d %d");
         String("full", "PIP camera cannot be created, because camList is full");
         for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds", "loading", "paused", "ready", "waiter", "results", "all pictures"}) Global(name);
         Leaves(f);
         for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "give picture", "sequence", "create named", "hud is early", "await", "copies aside"}) Nothing(name);
         Begin("hud"), Emit({0x48, 0x8b, 0x0d}), To("settings"), Call("hud is early"), End("hud");
+        Begin("name back buffers"), Emit({0x48, 0x8d, 0x0d}), To("name of a back buffer"), End("name back buffers");  // lea rcx, [name]
+        Begin("make swap chain"), Call("name back buffers"), End("make swap chain");
+        Begin("reset"), Call("name back buffers"), Call(f.noReset ? "name" : "make swap chain"), End("reset");
         Begin("read measure");
         Emit({0x4c, 0x8d, 0x43, 0x30, 0x49, 0x63, 0x80}), Dword(0x12c);  // lea r8, [rbx + 0x30]; movsxd rax, dword [r8 + X]
         Emit({0x33, 0xf6, 0x45, 0x89, 0x88}), Dword(0x12c);              // xor esi, esi; mov [r8 + X], r9d
@@ -410,6 +415,7 @@ void Finds(unsigned shift) {
     Check(c.createNamed == at("create named") && c.namedReturns[0] == at("named") && c.namedReturns[1] == at("named again"), "how the pictures of a set are named");
     Check(c.fileResults == at("file results") && c.addResult == at("add result") && c.results == at("results") && c.resultMarks == (0x2010 + shift) * 8 * 0x28, "how much of each light a view shows");
     Check(c.smoothing == at("smoothing") && c.settings == at("settings"), "how edges are smoothed");
+    Check(c.reset == at("reset"), "what fits the back buffers to the window, and not what makes a swap chain");
     Check(c.pictures == at("pictures") && c.rows == 0x2a90 + shift && c.rowCount == 0x2a98 + shift && c.row == 0x2aa0 + shift && c.rowSize == 0x9a4 + shift &&
               c.addRow == at("add row") && c.removeRow == at("remove row"),
           "the sets of pictures, and what adds one and takes one away");
@@ -471,6 +477,7 @@ int main() {
         Rejects({.noCaster = true}, "what casts the shadows was not found", "and one whose lights' views are made somewhere else");
         Rejects({.anyView = true}, "how the sun stands was not found", "and one that works out for each view how the sun stands");
         Rejects({.noSmoothing = true}, "how edges are smoothed was not found", "and one that never asks how to smooth edges");
+        Rejects({.noReset = true}, "what fits the back buffers to the window was not found", "and one that never fits its back buffers to the window");
         Rejects({.noRemoving = true}, "the function that takes a size of pictures away was not found", "and one that never takes a set of pictures away");
         Rejects({.noFlush = true}, "the engine's command list was not found", "and one whose commands are not found");
         Rejects({.twoEnds = true}, "where the small pictures begin was not found", "and one where two switches could be the small pictures'");

@@ -74,6 +74,7 @@ using AwaitNextFn = void(__fastcall*)(void* waiter, void* ready, bool);
 using MeasureShadowsFn = void(__fastcall*)(std::uint8_t* shadows, void* view, void* depth);
 using ReadyLightsFn = void(__fastcall*)(std::uint8_t* shadows, int view, bool again, std::uint8_t player);
 using SmoothingFn = int(__fastcall*)(const void* settings);
+using ResetFn = bool(__fastcall*)(void* device, void* window, std::uint64_t);
 using HudIsEarlyFn = bool(__fastcall*)(const void* settings);
 using FileResultsFn = std::uint64_t(__fastcall*)(void* device);
 using AddResultFn = void(__fastcall*)(std::uint8_t* table, std::uint64_t lightAndView, int count);
@@ -117,6 +118,7 @@ public:
     void Refuse(const std::string& why);
     std::optional<basis::Basis> HeadFrom(const basis::Basis& clean);
     int Smoothing(const void* from, const void* settings) const;
+    bool Reset(void* device, void* window, std::uint64_t c);
     float Sequence(unsigned frame, int down) const;
     std::uint64_t FileResults(void* device) const;
     void* CreateNamed(const void* from, void* all, const Name* name, std::uint64_t flags, bool a, std::uint64_t b) const;
@@ -142,6 +144,7 @@ public:
     MeasureShadowsFn measureShadows = nullptr;
     ReadyLightsFn readyLights = nullptr;
     SmoothingFn smoothing = nullptr;
+    ResetFn reset = nullptr;
     void(__fastcall* follow)(std::uint8_t* sight) = nullptr;
     HudIsEarlyFn hudIsEarly = nullptr;
     SequenceFn sequence = nullptr;
@@ -155,7 +158,7 @@ private:
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
     std::vector<unsigned> Hooked() const {
-        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.beginNext, code_.measureShadows, code_.readyLights, code_.smoothing, code_.hudIsEarly, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
+        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.beginNext, code_.measureShadows, code_.readyLights, code_.smoothing, code_.reset, code_.hudIsEarly, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
         if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1], sight_.follow});
         return all;
     }
@@ -254,6 +257,7 @@ bool __fastcall SimulatesDetour() { return !g->DrawingRight() && g->simulates();
 void __fastcall MeasureShadowsDetour(std::uint8_t* shadows, void* view, void* depth) { g->MeasureShadows(shadows, view, depth); }
 void __fastcall ReadyLightsDetour(std::uint8_t* shadows, int view, bool again, std::uint8_t player) { g->ReadyLights(shadows, view, again, player); }
 int __fastcall SmoothingDetour(const void* settings) { return g->Smoothing(_ReturnAddress(), settings); }
+bool __fastcall ResetDetour(void* device, void* window, std::uint64_t c) { return g->Reset(device, window, c); }
 // The thread that draws the HUD looks for its pictures among those of the size that is being drawn at, and by then that is the
 // other eye's: with none there the game goes down. After the views it is the screen's.
 bool __fastcall HudIsEarlyDetour(const void* settings) { return !g->DrawingEye() && g->hudIsEarly(settings); }
@@ -304,6 +308,7 @@ void Eyes::Make() {
     hooks::CreateHookOrThrow(At<void>(code_.measureShadows), reinterpret_cast<void*>(&MeasureShadowsDetour), &measureShadows, "what measures the shadows");
     hooks::CreateHookOrThrow(At<void>(code_.readyLights), reinterpret_cast<void*>(&ReadyLightsDetour), &readyLights, "what makes the lights of a view ready");
     hooks::CreateHookOrThrow(At<void>(code_.smoothing), reinterpret_cast<void*>(&SmoothingDetour), &smoothing, "how edges are smoothed");
+    hooks::CreateHookOrThrow(At<void>(code_.reset), reinterpret_cast<void*>(&ResetDetour), &reset, "what fits the back buffers to the window");
     hooks::CreateHookOrThrow(At<void>(code_.hudIsEarly), reinterpret_cast<void*>(&HudIsEarlyDetour), &hudIsEarly, "when the HUD is drawn");
     hooks::CreateHookOrThrow(At<void>(code_.sequence), reinterpret_cast<void*>(&SequenceDetour), &sequence, "what moves a view for smoothing");
     hooks::CreateHookOrThrow(At<void>(code_.fileResults), reinterpret_cast<void*>(&FileResultsDetour), &fileResults, "what files how much of a light is seen");
@@ -653,6 +658,14 @@ int Eyes::Smoothing(const void* from, const void* settings) const {
     const auto* const call = static_cast<const std::uint8_t*>(from) - 12;
     const bool drawing = call[0] == 0x48 && call[1] == 0x8b && call[2] == 0x0d && call + 7 + Read<int>(call, 3) == At<std::uint8_t>(code_.settings);
     return drawing && both_ ? 0 : smoothing(settings);
+}
+
+// The engine's own way of smoothing is another kind of swap chain than an upscaler's. A window that changed its size with two
+// eyes had the engine throw its swap chain away for a new one, which it did not get, and the game went down with nothing to draw
+// on. The next frame of both eyes puts this back.
+bool Eyes::Reset(void* device, void* window, std::uint64_t c) {
+    both_ = false;
+    return reset(device, window, c);
 }
 
 // Other threads ask it for things of their own.

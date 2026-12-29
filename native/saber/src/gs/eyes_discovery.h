@@ -81,6 +81,10 @@ struct EyesCode {
     // upscaler's. Drawing calls it with the global straight before the call.
     unsigned smoothing = 0, settings = 0;
 
+    // Reset(device, ...) fits the back buffers to the window, on the thread that draws. When how edges are smoothed and whether
+    // frames are made in between is not what the device has noted down, it lets the swap chain go and makes another.
+    unsigned reset = 0;
+
     // For smoothing, BuildFrame moves what a view shows by a part of a pixel: Sequence(frame, 0 across or 1 down) less a half, over
     // the size that the world is drawn at. The view has it in pixels.
     unsigned sequence = 0, moved = 0;             // in the list that BuildFrame fills: its first view's, two floats
