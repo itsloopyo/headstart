@@ -1192,16 +1192,16 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
-    fn of_the_saber_games_only_snowrunner_has_3d_and_vr() {
+    fn of_the_saber_games_all_but_mudrunner_have_3d_and_vr() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/saber");
         let backend = parse("saber", &folder.join(MANIFEST_NAME), &std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap()).unwrap();
         for g in &backend.games {
-            assert_eq!(g.stereo.unwrap_or(backend.stereo), g.exe == ["SnowRunner.exe"], "{}", g.label);
+            assert_eq!(g.stereo.unwrap_or(backend.stereo), g.exe != ["MudRunner.exe"], "{}", g.label);
         }
         let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
         let seen: Vec<_> = set.iter().filter(|p| !p.seen_in.is_empty()).map(|p| p.name.as_str()).collect();
-        assert_eq!(seen, ["SnowRunner"]);
-        assert_eq!(set.iter().find(|p| p.name == "SnowRunner").unwrap().seen_in, [SeenIn::Stereo, SeenIn::Vr]);
+        assert_eq!(seen, ["RoadCraft", "SnowRunner"]);
+        assert!(set.iter().filter(|p| !p.seen_in.is_empty()).all(|p| p.seen_in == [SeenIn::Stereo, SeenIn::Vr]));
     }
 
     #[test]

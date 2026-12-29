@@ -19,4 +19,3 @@ exe = ["SnowRunner.exe"]
 label = "Saber (gs)"
 about = "Camera::SetTransform from the camera system, menus from the sound state, loading screen"
 exe = ["Roadcraft - Retail.exe"]
-stereo = false
