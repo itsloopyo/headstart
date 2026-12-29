@@ -6,6 +6,7 @@
 #include <Windows.h>
 #include <d3d9.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
@@ -26,11 +28,15 @@
 #include "head_bone.h"
 #include "live.h"
 #include "view_crosshair.h"
+#include "view_camera.h"
 #include "view_cull_fit.h"
+#include "view_eyes.h"
 #include "view_gates.h"
 #include "view_passes.h"
 #include "view_pick.h"
 #include "view_state.h"
+#include "vr/standing.h"
+#include "aim_marker_overlay.h"
 #include "world_query.h"
 
 // The pose goes onto the world NiCamera when the culling process builds its
@@ -56,7 +62,6 @@ namespace hooks = cameraunlock::hooks;
 using CullingFn = void(__thiscall*)(void*, void*, void*);
 using SetFovFn = void(__thiscall*)(void*, float, bool, void*, bool);
 using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
-using ResetFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*);
 
 // How far the camera may sit from what the pose wrote and still hold it.
 constexpr float kRotationTolerance = 0.0001f;
@@ -68,7 +73,6 @@ constexpr ULONGLONG kFovReportEveryMs = 1000;
 CullingFn g_culling = nullptr;
 SetFovFn g_setFov = nullptr;
 PresentFn g_present = nullptr;
-ResetFn g_reset = nullptr;
 log::LogLimit g_fovLines{12};
 
 unsigned long long NowMs() { return cameraunlock::time::QpcNowMicros() / 1000; }
@@ -82,8 +86,9 @@ const float* LensOf(const std::uint8_t* camera) {
 // The clamp works in the shared frame (centimetres); the world trace in game
 // units. The eye is held off the wall by the near plane and one unit, as the
 // fleet mod's clamp skin is, since geometry nearer than the near plane is not drawn.
-cameraunlock::camera::LeanObstruction QueryLean(void*, const V3& start, const V3& direction, float maxDistance) {
-    const float standoff = g->nearUnits + 1.0f;
+// `aside` is null, or how much further off it an eye beside the head's middle is.
+cameraunlock::camera::LeanObstruction QueryLean(void* aside, const V3& start, const V3& direction, float maxDistance) {
+    const float standoff = g->nearUnits + 1.0f + (aside ? *static_cast<const float*>(aside) : 0.0f);
     const auto cm = static_cast<float>(kCmPerUnit);
     const V3 from{start.x / cm, -start.y / cm, start.z / cm};
     const V3 dir{direction.x, -direction.y, direction.z};
@@ -99,6 +104,7 @@ cameraunlock::camera::LeanObstruction QueryLean(void*, const V3& start, const V3
 void RestoreCamera() {
     head::Restore();
     g->weapon.valid = false;
+    g->untracked = false;
     cull_fit::Forget();
     g->rig.EndFrame();
     bool restored = false;
@@ -224,6 +230,25 @@ bool Pose(std::uint8_t* camera, float* matrix, float* position, const float* fru
     return true;
 }
 
+// The clean camera for the pose, where there is none to put on.
+void HoldClean(float* matrix, float* position, const float* lens) {
+    g->untracked = true;
+    g->matrix = matrix;
+    g->position = position;
+    std::memcpy(g->before, matrix, sizeof(g->before));
+    std::memcpy(g->after, matrix, sizeof(g->after));
+    std::memcpy(g->positionBefore, position, sizeof(g->positionBefore));
+    std::memcpy(g->positionAfter, position, sizeof(g->positionAfter));
+    std::memcpy(g->posedLens, lens, sizeof(g->posedLens));
+    g->hasRotation = g->hasPosition = true;
+    g->poseThread = GetCurrentThreadId();
+    g->aim.tanX = lens[1];
+    g->aim.tanY = lens[2];
+    const float still[3] = {};
+    g->weapon.Capture(g->before, g->before, still, false, NowMs(), lens[1], lens[2]);
+    PlaceAim(g->before, g->before, lens, true, position);
+}
+
 bool SameLens(const float* a, const float* b) {
     return std::fabs(a[1] - b[1]) <= kSameLens * std::fabs(b[1]) && std::fabs(a[2] - b[2]) <= kSameLens * std::fabs(b[2]);
 }
@@ -312,6 +337,11 @@ void __fastcall Culling(void* planes, void*, void* frustum, void* worldTransform
         g_culling(planes, frustum, worldTransform);
         return;
     }
+    // In a headset the eyes alone are posed, and no cull outside them.
+    if (!g->edges && eyes::HeadsetUp()) {
+        g_culling(planes, frustum, worldTransform);
+        return;
+    }
     auto* matrix = static_cast<float*>(worldTransform);
     auto* position = reinterpret_cast<float*>(camera + live::L().cameraPosition);
     auto* f = static_cast<float*>(frustum);
@@ -334,7 +364,7 @@ void __fastcall Culling(void* planes, void*, void* frustum, void* worldTransform
         g_culling(planes, frustum, worldTransform);
         return;
     }
-    if (g->reticleDrawn && crosshair::GameShowsCrosshair()) {
+    if (g->reticleDrawn && !g->untracked && crosshair::GameShowsCrosshair()) {
         crosshair::SetTileVisible(false);
         g->tileHidden = true;
     }
@@ -373,6 +403,8 @@ void __fastcall SetCameraFov(void* sceneGraph, void*, float fov, bool force, voi
     auto* target = camera ? static_cast<std::uint8_t*>(camera)
                           : *reinterpret_cast<std::uint8_t**>(static_cast<std::uint8_t*>(sceneGraph) + live::L().sceneCamera);
     if (!g->hasRotation || !target || target + live::L().cameraTransform != reinterpret_cast<std::uint8_t*>(g->matrix)) return;
+    // Whatever the game zooms to, and the lens it draws its hands at, a headset's own is what the eye looks through.
+    if (g->edges) std::memcpy(target + live::L().cameraFrustum, g->edges, 4 * sizeof(float));
     if (!SameLens(LensOf(target), g->posedLens)) return;
     const bool lost = !StillPosed(g->matrix);
     std::memcpy(target + live::L().cameraTransform, g->after, sizeof(g->after));
@@ -388,33 +420,11 @@ void __fastcall SetCameraFov(void* sceneGraph, void*, float fov, bool force, voi
 
 // ---- Present ----------------------------------------------------------------------
 
-// The game's crosshair tile is hidden while the pose is on and the reticle
-// drawn in its place where the game would show one; the free look aim marker
-// is drawn where it would not. A frame the reticle could not be drawn into
-// gives the tile back to the game until one can.
-void ShowCrosshair(IDirect3DDevice9* device) {
-    const bool posed = g->hasRotation;
-    const bool shown = crosshair::GameShowsCrosshair();
-    if (posed) {
-        if (!shown) {
-            if (g->tileHidden) crosshair::SetTileVisible(false);
-            g->tileHidden = false;
-            if (g->markerOpacity > 0.0f) crosshair::Draw(device, g->aim, false, g->markerOpacity);
-        } else {
-            g->reticleDrawn = crosshair::Draw(device, g->aim, true, g->markerOpacity);
-            if (g->reticleDrawn != g->tileHidden) crosshair::SetTileVisible(!g->reticleDrawn);
-            g->tileHidden = g->reticleDrawn;
-        }
-    } else if (g->tileHidden) {
-        crosshair::SetTileVisible(shown);
-        g->tileHidden = false;
-    }
-}
-
 HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* device, const RECT* source, const RECT* destination, HWND window,
                                   const RGNDATA* dirty) {
+    const bool shown = eyes::Present(device);
     if (!live::Failed()) {
-        ShowCrosshair(device);
+        if (!shown) crosshair::Show(device);
     } else if (g->tileHidden) {
         g->tileHidden = false;
         log::Line(crosshair::SetTileVisible(true, true)
@@ -432,20 +442,93 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* device, const RECT* source, 
     const V3 rigApplied = g->rig.Applied();
     RestoreCamera();
     pick::AtPresent(rigApplied);
+    if (uht::view::LeavesOut9(device)) return D3D_OK;
     return g_present(device, source, destination, window, dirty);
 }
 
-HRESULT STDMETHODCALLTYPE Reset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params) {
+void BeforeReset(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*) {
     crosshair::ReleaseDeviceObjects();
-    const HRESULT result = g_reset(device, params);
-    if (FAILED(result)) log::Line("d3d9: Reset returned 0x%08lX", static_cast<unsigned long>(result));
-    return result;
+    eyes::LetGo();
 }
 
 }  // namespace
 
 void UpdateProjection(std::uint8_t* camera) {
     reinterpret_cast<void(__thiscall*)(void*)>(live::A().updateCameraProjection)(camera);
+}
+
+bool PoseForEyes(std::uint8_t* camera) {
+    auto* matrix = reinterpret_cast<float*>(camera + live::L().cameraTransform);
+    auto* position = reinterpret_cast<float*>(camera + live::L().cameraPosition);
+    const float* lens = LensOf(camera);
+    if (StillPosed(matrix)) return true;
+    if (!(std::isfinite(lens[1]) && std::isfinite(lens[2]) && lens[1] > 0 && lens[2] > 0) || AtFirstPersonLens(camera)) return false;
+    const bool posed = Pose(camera, matrix, position, lens);
+    if (live::Failed()) return false;
+    if (!posed) HoldClean(matrix, position, lens);
+    UpdateProjection(camera);
+    return true;
+}
+
+void PutEyeAside(std::uint8_t* camera, const float position[3], double unitsRight) {
+    const V3 right = Axis(g->after, 2);
+    const auto by = static_cast<float>(unitsRight);
+    const float at[3] = {position[0] + right.x * by, position[1] + right.y * by, position[2] + right.z * by};
+    std::memcpy(camera + live::L().cameraTransform, g->after, sizeof(g->after));
+    std::memcpy(camera + live::L().cameraPosition, at, sizeof(at));
+    std::memcpy(g->positionAfter, at, sizeof(at));
+    g->weapon.aside = by;
+    UpdateProjection(camera);
+}
+
+void PutEyeInside(std::uint8_t* camera, const float clean[9], const float cleanEye[3], const float matrix[9], const float position[3],
+                  const float edges[4]) {
+    static float lens[4];
+    std::memcpy(lens, edges, sizeof(lens));
+    g->edges = lens;
+    g->matrix = reinterpret_cast<float*>(camera + live::L().cameraTransform);
+    g->position = reinterpret_cast<float*>(camera + live::L().cameraPosition);
+    std::memcpy(g->before, clean, sizeof(g->before));
+    std::memcpy(g->positionBefore, cleanEye, sizeof(g->positionBefore));
+    std::memcpy(g->after, matrix, sizeof(g->after));
+    std::memcpy(g->positionAfter, position, sizeof(g->positionAfter));
+    std::memcpy(g->matrix, matrix, sizeof(g->after));
+    std::memcpy(g->position, position, sizeof(g->positionAfter));
+    std::memcpy(camera + live::L().cameraFrustum, lens, sizeof(lens));
+    std::memcpy(g->posedLens, lens, sizeof(g->posedLens));
+    g->hasRotation = g->hasPosition = true;
+    g->poseThread = GetCurrentThreadId();
+    g->nearUnits = LensOf(camera)[4];
+    g->weapon.Inside(clean, cleanEye, matrix, position);
+    cull_fit::Forget();
+    UpdateProjection(camera);
+}
+
+void TakeEyesOff(std::uint8_t* camera, const float clean[9], const float position[3], const float edges[4]) {
+    std::memcpy(camera + live::L().cameraTransform, clean, 9 * sizeof(float));
+    std::memcpy(camera + live::L().cameraPosition, position, 3 * sizeof(float));
+    std::memcpy(camera + live::L().cameraFrustum, edges, 4 * sizeof(float));
+    std::memcpy(g->posedLens, edges, sizeof(g->posedLens));
+    UpdateProjection(camera);
+    g->edges = nullptr;
+    g->hasRotation = g->hasPosition = false;
+    g->weapon.valid = false;
+    cull_fit::Forget();
+}
+
+cameraunlock::unreal::FVector StandingLean(const Vec3& eye, const cameraunlock::unreal::FVector& lean) {
+    constexpr double kGapMs = 250, kMostMs = 100;
+    const double now = static_cast<double>(cameraunlock::time::QpcNowMicros()) / 1000, gap = now - std::exchange(g->stoodAtMs, now);
+    if (gap > kGapMs) g->standingLean.Reset();
+    if (!g->profile.collision || !uht::view::CollisionEnabled()) return lean;
+    // An eye is off to the side of the head's middle, so it is held that much further off the walls.
+    static constexpr float kAside = static_cast<float>(headset::kEyeAsideCm / kCmPerUnit);
+    g->standingLean.SetSettings({0.0f, uht::view::CollisionReleaseSmoothing()});
+    const V3 allowed = g->standingLean.Apply(
+        {static_cast<float>(eye.x), static_cast<float>(eye.y), static_cast<float>(eye.z)},
+        {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)}, static_cast<float>(std::min(gap, kMostMs) / 1000),
+        &QueryLean, const_cast<float*>(&kAside));
+    return {allowed.x, allowed.y, allowed.z};
 }
 
 bool StillPosed(float* matrix, bool restoring) {
@@ -488,12 +571,12 @@ void Install(uht::view::Trackers& trackers, const Config& config, profile::Profi
 
     auto& hm = hooks::HookManager::Instance();
     cameraunlock::hooks::InitializeHooksOrThrow();
-    const DeviceFunctions device = ProbeD3D9Device();
+    void* const present = ProbeD3D9Device(&BeforeReset);
     const Addresses& a = live::A();
-    cameraunlock::hooks::CreateHookOrThrow(device.present, &Present, &g_present, "IDirect3DDevice9::Present");
-    cameraunlock::hooks::CreateHookOrThrow(device.reset, &Reset, &g_reset, "IDirect3DDevice9::Reset");
+    cameraunlock::hooks::CreateHookOrThrow(present, &Present, &g_present, "IDirect3DDevice9::Present");
     cameraunlock::hooks::CreateHookOrThrow(a.calcCullingPlanes, &Culling, &g_culling, "the culling plane builder");
     cameraunlock::hooks::CreateHookOrThrow(a.setCameraFov, &SetCameraFov, &g_setFov, "SceneGraph::SetCameraFOV");
+    uht::view::OwnPresents9();
     passes::Install();
     pick::Install();
     if (const auto s = hm.EnableAllHooks(); s != hooks::HookStatus::Ok)

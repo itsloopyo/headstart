@@ -218,6 +218,54 @@ void TestMenuModes() {
     CHECK(MenuPredicates(equality.Function(f.base + 0x1000)).empty());
 }
 
+// The step that draws a frame: the one that picks between the two callers of the function that calls the accumulator twice.
+void TestFrameStep() {
+    constexpr uint32_t kRender = 0x1000, kWorld = 0x1100, kOther = 0x1180, kWayA = 0x1200, kWayB = 0x1280, kStep = 0x1300, kLoop = 0x1400,
+                       kMain = 0x3000;
+    const auto make = [](bool lone) {
+        Fixture f;
+        const auto calls = [&f](uint32_t at, std::initializer_list<uint32_t> targets, uint8_t pops) {
+            const uint32_t from = at;
+            f.Code(at, {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC});  // push ebp; mov ebp, esp; push ecx; mov [ebp-4], ecx
+            at += 7;
+            for (const uint32_t target : targets) {
+                f.Code(at, {0x8B, 0x4D, 0xFC, 0xE8});  // mov ecx, [ebp-4]; call
+                f.Put(at + 4, target - (at + 8));
+                at += 8;
+            }
+            f.Code(at, {0x8B, 0xE5, 0x5D, 0xC2, pops, 0x00});  // mov esp, ebp; pop ebp; ret
+            CHECK(at + 6 < from + 0x80);
+        };
+        f.Code(kRender, {0x55, 0x8B, 0xEC, 0x5D, 0xC3});
+        calls(kWorld, {kRender, kRender}, 0);
+        // Twice as well, and called from one place.
+        calls(kOther, {kRender, kRender}, 0);
+        calls(kWayA, {kWorld, kOther}, 0);
+        calls(kWayB, {lone ? kRender : kWorld}, 0);
+        calls(kStep, {kWayA, kWayB}, 12);
+        f.Code(kLoop, {0x55, 0x8B, 0xEC, 0x8B, 0x0D});  // mov ecx, [kMain]; call the step
+        f.Pointer(kLoop + 5, kMain);
+        f.Code(kLoop + 9, {0xE8});
+        f.Put(kLoop + 10, kStep - (kLoop + 14));
+        f.Code(kLoop + 14, {0x5D, 0xC3});
+        return f;
+    };
+    Fixture f = make(false);
+    Bindings found;
+    found.addr.renderAccumulator = f.base + kRender;
+    found.addr.gameMain = f.base + kMain;
+    auto image = f.Open();
+    DiscoverFrame(image, found);
+    CHECK(found.addr.renderFrame == f.base + kStep);
+    // Another object's.
+    found.addr.gameMain = f.base + kMain + 4;
+    Reject([&] { DiscoverFrame(image, found); });
+    Fixture one = make(true);
+    auto lone = one.Open();
+    found.addr.gameMain = one.base + kMain;
+    Reject([&] { DiscoverFrame(lone, found); });
+}
+
 void TestConstructorTypes() {
     Fixture f;
     // Only what ReadConstructor reads, so it is not a working constructor.
@@ -641,6 +689,39 @@ void TestWeaponView() {
     }
 }
 
+// An eye put aside from the camera sees the weapon move as far across its narrower lens as the world does across its own, and
+// one of a headset's sees it as the world, from where the eye is.
+void TestWeaponForEyes() {
+    const float clean[9]{-0.6f, 0, 0.8f, 0.8f, 0, 0.6f, 0, 1, 0};
+    const float baseline[12]{0, 0, 1, 1, 0, 0, 0, 1, 0, 10, 20, 30};
+    const float lean[3]{};
+    WeaponView view;
+    view.Capture(clean, clean, lean, false, 0, 1.0f, 0.5625f);
+    view.aside = 4;
+    float result[12];
+    std::memcpy(result, baseline, sizeof(result));
+    view.Apply(result, 0.7f, 0.39375f);
+    for (int i = 0; i < 9; ++i) CHECK(Near(result[i], baseline[i], 1e-4));
+    for (int k = 0; k < 3; ++k) CHECK(Near(result[9 + k], baseline[9 + k] + baseline[k * 3 + 2] * 4 * 0.7f, 1e-4));
+    view.Capture(clean, clean, lean, false, 0, 1.0f, 0.5625f);
+    CHECK(view.aside == 0);
+
+    // The weapon's camera where the world's clean one is: it has to come out at the eye.
+    const float cleanEye[3]{100, -50, 25}, at[3]{103, -47, 30};
+    const float c = std::cos(0.5f), s = std::sin(0.5f);
+    const float turn[9]{c, 0, -s, 0, 1, 0, s, 0, c};
+    float eye[9]{};
+    for (int r = 0; r < 3; ++r)
+        for (int col = 0; col < 3; ++col)
+            for (int k = 0; k < 3; ++k) eye[r * 3 + col] += clean[r * 3 + k] * turn[k * 3 + col];
+    view.Inside(clean, cleanEye, eye, at);
+    std::memcpy(result, clean, sizeof(clean));
+    std::memcpy(result + 9, cleanEye, sizeof(cleanEye));
+    view.Apply(result, 1.2f, 1.1f);
+    for (int i = 0; i < 9; ++i) CHECK(Near(result[i], eye[i], 1e-4));
+    for (int k = 0; k < 3; ++k) CHECK(Near(result[9 + k], at[k], 1e-3));
+}
+
 void TestRigLean() {
     using V = cameraunlock::math::Vec3;
     const V forward{0, 1, 0};
@@ -724,6 +805,15 @@ void TestProfiles() {
         "t");
     CHECK((profile::DiscoveryRequest(menus).menus == std::vector<std::string>{"A", "B"}));
     CHECK(profile::DiscoveryRequest(menus).fovSetting.empty());
+
+    CHECK(nv.stereo.off.empty() && nv.vr.staysIn.size() == 1 && nv.vr.staysIn[0].name == "DialogMenu");
+    CHECK(!profile::Parse(ReadText(std::filesystem::path(UHT_PROFILES_DIR) / "Fallout3.toml"), "Fallout3.toml").stereo.off.empty());
+    const auto deep = profile::Parse(base + "[stereo]\nscreen_m = 2.5\noff = \"flat\"\n[vr]\nstays_in = [\"menu.A\"]\n", "t");
+    CHECK(deep.stereo.screenM == 2.5 && deep.stereo.off == "flat");
+    CHECK((profile::DiscoveryRequest(deep).menus == std::vector<std::string>{"A"}));
+    CHECK(throws(base + "[stereo]\nscreen_m = 0\n"));
+    CHECK(throws(base + "[stereo]\noff = \" \"\n"));
+    CHECK(throws(base + "[vr]\nstays_in = [\"menu_mode\"]\n"));
 }
 
 }  // namespace
@@ -1103,6 +1193,8 @@ int main() {
     uht::test::Run("TestHeadTurn", [] { TestHeadTurn(); });
     uht::test::Run("TestSidePlanesFit", [] { TestSidePlanesFit(); });
     uht::test::Run("TestWeaponView", [] { TestWeaponView(); });
+    uht::test::Run("TestWeaponForEyes", [] { TestWeaponForEyes(); });
+    uht::test::Run("TestFrameStep", [] { TestFrameStep(); });
     uht::test::Run("TestRigLean", [] { TestRigLean(); });
     uht::test::Run("TestProfiles", [] { TestProfiles(); });
     return uht::test::Tally();

@@ -33,6 +33,12 @@ bool Discover(const uint8_t* mappedImage, size_t size, uint32_t imageBase, const
         DiscoverCollisionFilter(image, result);
         DiscoverRayQuery(image, result);
         ValidateCallContracts(image, result);
+        // 3D and VR alone need it, and head tracking goes on without.
+        try {
+            DiscoverFrame(image, result);
+        } catch (const std::runtime_error& error) {
+            result.noRenderFrame = error.what();
+        }
         output = std::move(result);
         return true;
     } catch (const std::runtime_error& error) {

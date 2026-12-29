@@ -51,6 +51,7 @@ add_library(uht_gamebryo_discovery STATIC
     src/discovery_hud.cpp
     src/discovery_player.cpp
     src/discovery_aim_pick.cpp
+    src/discovery_frame.cpp
     src/discovery_physics.cpp
     src/frame_rate_scan.cpp
 )
@@ -64,6 +65,7 @@ add_library(UniversalHeadTracking.Gamebryo SHARED
     src/d3d9_probe.cpp
     src/view_crosshair.cpp
     src/view_cull_fit.cpp
+    src/view_eyes.cpp
     src/view_gates.cpp
     src/view_passes.cpp
     src/view_pick.cpp
@@ -77,6 +79,8 @@ target_include_directories(UniversalHeadTracking.Gamebryo PRIVATE src)
 target_link_libraries(UniversalHeadTracking.Gamebryo PRIVATE
     uht_gamebryo_discovery
     uht_gamebryo_profile
+    uht_common_stereo
+    uht_common_marker
     cameraunlock
     cameraunlock_hooks
     minhook

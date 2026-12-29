@@ -4,6 +4,7 @@
 #include "gamebryo_profile.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace uht::gamebryo::profile {
@@ -57,6 +58,19 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.frameRate = std::move(f);
     }
 
+    if (const toml::table* t = r.Section("stereo")) {
+        p.stereo.screenM = r.Number(*t, "screen_m").value_or(p.stereo.screenM);
+        if (!(p.stereo.screenM > 0) || !std::isfinite(p.stereo.screenM)) r.Fail("[stereo] screen_m must be a distance in metres above 0");
+        p.stereo.off = r.String(*t, "off").value_or(std::string{});
+        if (t->contains("off") && p.stereo.off.find_first_not_of(" \t") == std::string::npos)
+            r.Fail("[stereo] off must say why 3D is not drawn in this game");
+    }
+    if (const toml::table* t = r.Section("vr")) {
+        if (t->contains("stays_in")) p.vr.staysIn = uht::profile::detail::Paths(r, rules, *t, "stays_in");
+        for (const Path& path : p.vr.staysIn)
+            if (path.kind != Path::Kind::Menu) r.Fail("[vr] stays_in takes menus: menu.<Class>");
+    }
+
     for (const Gate& g : p.gates) {
         if (g.unreadable == Gate::Unreadable::PassIfMissing)
             r.Fail("unreadable = \"pass_if_missing\" has no meaning here: a Gamebryo path does not tell a missing name from a null link; use block or pass");
@@ -98,6 +112,7 @@ Request DiscoveryRequest(const Profile& profile) {
     }
     if (profile.ads)
         for (const Path& a : profile.ads->aiming) add(a);
+    for (const Path& menu : profile.vr.staysIn) add(menu);
     return request;
 }
 

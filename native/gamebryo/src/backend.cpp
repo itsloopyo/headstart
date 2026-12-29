@@ -28,7 +28,10 @@
 #endif
 #include "hotkeys.h"
 #include "live.h"
+#include "paths.h"
+#include "stereo/stereo_settings.h"
 #include "trackers.h"
+#include "view_eyes.h"
 
 namespace uht::gamebryo {
 namespace {
@@ -219,6 +222,13 @@ void RunBackend(HMODULE self) {
     g_trackers = std::make_unique<uht::view::Trackers>(config);
     view::Install(*g_trackers, config, profile::Profile(gameProfile));
     LogFeatures(gameProfile);
+    const std::string flat = !gameProfile.stereo.off.empty() ? gameProfile.stereo.off : live::B().noRenderFrame;
+    if (flat.empty()) {
+        view::eyes::Install(uht::stereo::SettingsFile(uht::paths::ForModule(self)));
+        feature::On("stereo");
+    } else {
+        feature::Off("stereo", flat);
+    }
     hotkeys::Register(config, *g_trackers, gameProfile.ads.has_value());
     if (unlock) {
         // The render hooks are live by now, so a timer that cannot be hooked leaves the frame rate

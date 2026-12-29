@@ -9,6 +9,7 @@
 #include <memory>
 
 #include <cameraunlock/ads/deferred_rig_lean.h>
+#include <cameraunlock/camera/lean_clamp.h>
 #include <cameraunlock/math/vec3.h>
 
 #include "gamebryo_profile.h"
@@ -57,8 +58,14 @@ struct State {
     // The lean split between the world camera and the first-person skeleton root.
     cameraunlock::ads::DeferredRigLean rig;
     WeaponView weapon;
+    cameraunlock::camera::LeanClamp standingLean;
+    double stoodAtMs = 0;
     AimPoint aim;
     bool tileHidden = false;
+    // The pose is the clean camera's own, held so that an eye can be put aside from it.
+    bool untracked = false;
+    // The left, right, top and bottom half tangents of the headset's lens an eye is being drawn for.
+    const float* edges = nullptr;
     // The last frame the game showed its crosshair in had the reticle drawn in
     // its place; while false the tile is left to the game.
     bool reticleDrawn = true;

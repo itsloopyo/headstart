@@ -44,11 +44,25 @@ struct FrameRate {
     std::vector<std::string> mods;  // paths relative to the game's folder
 };
 
+// [stereo]: the game in 3D.
+struct Stereo {
+    double screenM = 3;  // how far off what sits on the screen itself is
+    std::string off;     // why this game is drawn neither in 3D nor for a headset; empty where it is
+};
+
+// [vr]: the player inside the game with a VR headset on.
+struct Vr {
+    // The menus in which the player stays inside the game, though a gate holds the head pose off in them.
+    std::vector<Path> staysIn;
+};
+
 struct Profile : uht::profile::Shared<Path> {
     // The lean is kept out of walls with a ray on the player's own collision filter.
     bool collision = true;
     std::optional<Head> head;
     std::optional<FrameRate> frameRate;
+    Stereo stereo;
+    Vr vr;
 };
 
 // `dir`\<exe stem>.toml, else the profile in `dir` whose [game] exe or

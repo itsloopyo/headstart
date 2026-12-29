@@ -17,14 +17,13 @@
 namespace uht::gamebryo::view {
 namespace {
 
-constexpr int kResetSlot = 16;
 constexpr int kPresentSlot = 17;
 
 }  // namespace
 
 // Read while the probe device lives: in FalloutNV its table was no longer
 // readable once the device was released.
-DeviceFunctions ProbeD3D9Device() {
+void* ProbeD3D9Device(d3d9_reset::Before beforeReset) {
     WNDCLASSEXW wc{sizeof(wc)};
     wc.lpfnWndProc = DefWindowProcW;
     wc.hInstance = GetModuleHandleW(nullptr);
@@ -51,7 +50,8 @@ DeviceFunctions ProbeD3D9Device() {
     if (FAILED(hal))
         nullRef = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_NULLREF, window, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, &device);
     void** vtable = SUCCEEDED(nullRef) ? *reinterpret_cast<void***>(device) : nullptr;
-    const DeviceFunctions functions{vtable ? vtable[kPresentSlot] : nullptr, vtable ? vtable[kResetSlot] : nullptr};
+    void* const present = vtable ? vtable[kPresentSlot] : nullptr;
+    if (vtable) d3d9_reset::Listen(device, beforeReset);
     if (device) device->Release();
     d3d->Release();
     DestroyWindow(window);
@@ -65,7 +65,7 @@ DeviceFunctions ProbeD3D9Device() {
     if (FAILED(hal))
         cameraunlock::logging::Line("d3d9: the HAL probe device was not made (0x%08lX); Present and Reset read off a null reference one",
                                     static_cast<unsigned long>(hal));
-    return functions;
+    return present;
 }
 
 }  // namespace uht::gamebryo::view

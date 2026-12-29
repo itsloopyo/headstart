@@ -23,6 +23,11 @@ base = "setting.fDefaultWorldFOV:Display"
 [head]
 bone = "Bip01 Head"
 
+# In VR the player stands inside the world in a conversation as well: the game
+# draws it in full then, with its own camera on the speaker.
+[vr]
+stays_in = ["menu.DialogMenu"]
+
 # The sights are up while the player's HighProcess says so, the query the HUD
 # asks before it hides the crosshair for iron sights
 # (fallout-new-vegas-headtracking src/runtime_discovery.cpp:888-910,

@@ -24,12 +24,21 @@ bool SetTileVisible(bool visible, bool restoring = false);
 // reticle is drawn where the shot lands exactly while this holds.
 bool GameShowsCrosshair();
 
+// In Present, with the frame drawn: the reticle, the aim marker and the game's tile as this frame has them. `layer` is as
+// for Draw.
+void Show(IDirect3DDevice9* device, IDirect3DSurface9* layer = nullptr);
+
+// In Present, for a frame drawn for a headset, which shows a mark of its own at the aim: hides the game's tile. Show gives
+// it back.
+void Inside();
+
 // Draws the fleet mod's gold bracket reticle (`hip`) and the shared aim
 // marker at `markerOpacity` (0 for none) on `aim`, into the back buffer when
 // that is the render target, laid out over the whole back buffer. False when
 // this frame has nothing to draw into: the render target is not the back
-// buffer, or the device would not begin a scene.
-bool Draw(IDirect3DDevice9* device, const AimPoint& aim, bool hip, float markerOpacity);
+// buffer, or the device would not begin a scene. `layer` takes it in the back
+// buffer's place, where the HUD is a picture of its own of that size.
+bool Draw(IDirect3DDevice9* device, const AimPoint& aim, bool hip, float markerOpacity, IDirect3DSurface9* layer = nullptr);
 
 // Reset fails while anything outside the game holds a back buffer or a state
 // block; both are made again at the next reticle.

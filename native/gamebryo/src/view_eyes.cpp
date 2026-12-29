@@ -1,0 +1,306 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#include "view_eyes.h"
+
+#include <wrl/client.h>
+
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include <exception>
+#include <optional>
+#include <utility>
+
+#include <cameraunlock/hooks/hook_manager.h>
+#include <cameraunlock/logging/file_log.h>
+#include <cameraunlock/time/qpc_clock.h>
+
+#include "aim_marker_overlay.h"
+#include "feature_log.h"
+#include "live.h"
+#include "stereo/d3d9_check.h"
+#include "stereo/stereo_presenter_d3d9.h"
+#include "stereo/stereo_turns_d3d9.h"
+#include "view_camera.h"
+#include "view_crosshair.h"
+#include "view_gates.h"
+#include "view_pick.h"
+#include "view_state.h"
+#include "vr/headset.h"
+#include "vr/standing.h"
+#include "vr/window_cut.h"
+#include "world_query.h"
+
+namespace uht::gamebryo::view::eyes {
+namespace {
+
+namespace log = cameraunlock::logging;
+namespace hooks = cameraunlock::hooks;
+namespace cu = ::cameraunlock::unreal;
+
+// `texture` is what the frame is drawn into, null for the screen. With `menu` it is the still picture behind a menu.
+using RenderFrameFn = void(__thiscall*)(void* main, void* texture, bool menu, bool third);
+
+constexpr double kCmPerMetre = 100;
+
+class Eyes {
+public:
+    explicit Eyes(std::wstring settingsFile)
+        : presenter_(std::move(settingsFile), {false, false}, &uht::view::PresentOurOwn) {
+        headset_.Share9();
+    }
+
+    void Draw(void* main, void* texture, bool menu, bool third);
+    bool Present(IDirect3DDevice9* device);
+    void LetGo();
+    bool HeadsetUp() const { return in_ && headset_.Up(); }
+
+    RenderFrameFn original = nullptr;
+
+private:
+    bool Wanted() { return !refused_ && !live::Failed() && presenter_.Wanted(); }
+    void PutIn();
+    void TakeOut();
+    void Refuse(const std::string& why);
+    bool DrawDeep(std::uint8_t* camera, const auto& draw);
+    bool DrawInside(std::uint8_t* camera, const auto& draw);
+    bool PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, bool up);
+
+    stereo::PresenterD3D9 presenter_;
+    headset::Headset headset_;
+    stereo::TurnsD3D9 turns_;
+    bool made_ = false, in_ = false, refused_ = false;
+    IDirect3DDevice9* device_ = nullptr;  // the last presented
+    bool begun_ = false;                  // this frame waited for the headset
+    bool drawing_ = false;
+    struct Frame {
+        int slot = 0;
+        bool inside = false;
+        double shape = 1;  // of what the left lens shows
+    };
+    std::optional<Frame> frame_;
+    std::optional<cu::FQuat4d> body_;
+    vr::AimDepth aimDepth_;
+};
+
+// Made on the backend's thread and used on the game's.
+std::atomic<Eyes*> g_eyes{nullptr};
+
+double NowMs() { return static_cast<double>(cameraunlock::time::QpcNowMicros()) / 1000; }
+
+void __fastcall RenderFrame(void* main, void*, void* texture, bool menu, bool third) { g_eyes.load()->Draw(main, texture, menu, third); }
+
+void Eyes::Refuse(const std::string& why) {
+    if (!std::exchange(refused_, true)) feature::Off("stereo", why);
+    presenter_.Fail("3D: " + why);
+    headset_.CannotBe(why);
+}
+
+void Eyes::PutIn() {
+    try {
+        void* const target = reinterpret_cast<void*>(live::A().renderFrame);
+        if (!std::exchange(made_, true))
+            hooks::CreateHookOrThrow(live::A().renderFrame, &RenderFrame, &original, "the step that draws a frame");
+        hooks::EnableHookOrThrow(target, "the step that draws a frame");
+    } catch (const std::exception& e) {
+        return Refuse(e.what());
+    }
+    in_ = true;
+    log::Line("3d: the game's frame is drawn once for each eye from here");
+}
+
+void Eyes::TakeOut() {
+    if (const auto s = hooks::HookManager::Instance().DisableHook(reinterpret_cast<void*>(live::A().renderFrame)); s != hooks::HookStatus::Ok)
+        log::Line("3d: the hook on the game's frame did not come out (%s); it passes everything on", hooks::HookStatusToString(s));
+    in_ = false;
+    LetGo();
+    headset_.Begin(false);
+    headset_.Down();
+    presenter_.LetGo();
+    log::Line("3d: the game's frame is its own again");
+}
+
+void Eyes::LetGo() {
+    frame_.reset();
+    turns_.LetGo();
+    headset_.LetGo9();
+}
+
+void Eyes::Draw(void* main, void* texture, bool menu, bool third) {
+    const auto draw = [&] { original(main, texture, menu, third); };
+    if (texture || menu || drawing_ || !device_ || !in_ || live::Failed()) return draw();
+    const bool up = headset_.Begin(!refused_ && presenter_.VrOn());
+    begun_ = true;
+    if (refused_ || stereo::d3d9::Lost(device_)) return draw();
+    std::uint8_t* const camera = live::Camera();
+    if (!camera) return draw();
+    frame_.reset();
+    drawing_ = true;
+    const bool drawn = up ? DrawInside(camera, draw) : DrawDeep(camera, draw);
+    drawing_ = false;
+    if (!drawn) draw();
+}
+
+// The frame's two pictures, from the posed camera and from one aside from it. What the game draws after it is the HUD.
+bool Eyes::DrawDeep(std::uint8_t* camera, const auto& draw) {
+    const std::optional<stereo::Plan> plan = presenter_.Begin(g->profile.stereo.screenM * kUnitsPerMetre);
+    if (!plan || !PoseForEyes(camera)) return false;
+    float position[3];
+    std::memcpy(position, camera + live::L().cameraPosition, sizeof position);
+    stereo::Depth depth = plan->depth;
+    float x = 0, y = 0;
+    if (g->aim.valid && AimOnScreen(g->aim.inCamera, g->aim.tanX, g->aim.tanY, x, y))
+        depth = presenter_.AimAt(plan->slot, (x + 1) / 2, (y + 1) / 2, g->aim.inCamera[0]);
+    try {
+        draw();
+        turns_.LeftDone(device_);
+        PutEyeAside(camera, position, stereo::Separation(depth, 1 / g->aim.tanX));
+        draw();
+        turns_.RightDone(device_);
+        frame_ = Frame{plan->slot};
+    } catch (const std::exception& e) {
+        if (!stereo::d3d9::Lost(device_)) Refuse(e.what());
+    }
+    PutEyeAside(camera, position, 0);
+    return true;
+}
+
+bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
+    const vr::View* const lenses = headset_.Now();
+    if (!lenses || !HeldInside(g->profile).empty()) {
+        body_.reset(), aimDepth_ = {};
+        return false;
+    }
+    const Layout& l = live::L();
+    float clean[9], position[3], edges[4];
+    std::memcpy(clean, camera + l.cameraTransform, sizeof clean);
+    std::memcpy(position, camera + l.cameraPosition, sizeof position);
+    std::memcpy(edges, camera + l.cameraFrustum, sizeof edges);
+    // The eye may carry the rig's share of a lean from before the headset came up.
+    const V3 rig = g->rig.Applied();
+    g->rig.Stop();
+    const float cleanEye[3] = {position[0] - rig.x, position[1] - rig.y, position[2] - rig.z};
+    pick::AtFirstCull(camera, clean, cleanEye);
+
+    Vec3 eye;
+    Rot rot;
+    ToShared(clean, cleanEye, eye, rot);
+    const cu::FVector from{eye.x, eye.y, eye.z};
+    const cu::FRotator faces{rot.pitch, rot.yaw, rot.roll};
+    const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(*lenses), body_);
+    body_ = base;
+    const headset::Place head = headset::Head(*lenses, base, from, StandingLean(eye, headset::Lean(*lenses, base, kCmPerMetre)));
+    const std::array<headset::Place, 2> eyes{headset::EyeOf(*lenses, 0, head, kCmPerMetre), headset::EyeOf(*lenses, 1, head, kCmPerMetre)};
+    g->applier->Stand(headset::HeadOff(cu::QuatToRotator(head.turn), faces), headset::kInside);
+
+    const V3 ahead = Axis(clean, 0);
+    const float farthest = static_cast<float>(vr::kFarAimMetres * kUnitsPerMetre);
+    const WorldHit hit = TraceWorld({cleanEye[0], cleanEye[1], cleanEye[2]}, ahead, farthest, false);
+    const double along = (hit.queried && hit.blocked ? hit.distance : farthest) * kCmPerUnit;
+    const cu::FVector way = cu::QuatRotateVec(cu::QuatFromEulerDeg(faces.Pitch, faces.Yaw, faces.Roll), {1, 0, 0});
+    const int slot = headset_.Draw();
+    D3DSURFACE_DESC screen{};
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> back;
+    if (SUCCEEDED(device_->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) back->GetDesc(&screen);
+    headset_.InsideAt(slot, {0, 0, static_cast<int>(screen.Width), static_cast<int>(screen.Height)});
+    headset_.MarkAt(slot, headset::AimMarks(eyes, from, way, kCmPerMetre, along, aimDepth_, NowMs()));
+
+    const auto put = [&](std::size_t i) {
+        const cu::FRotator turned = cu::QuatToRotator(eyes[i].turn);
+        float matrix[9], at[3];
+        FromShared({eyes[i].at.X, eyes[i].at.Y, eyes[i].at.Z}, {turned.Pitch, turned.Yaw, turned.Roll}, matrix, at);
+        const vr::Edges e = headset::EdgesOf(lenses->eyes[i].fov);
+        const float lens[4] = {e.left, e.right, e.up, e.down};
+        PutEyeInside(camera, clean, cleanEye, matrix, at, lens);
+    };
+    const vr::Edges left = headset::EdgesOf(lenses->eyes[0].fov);
+    try {
+        put(0);
+        draw();
+        turns_.LeftDone(device_);
+        put(1);
+        draw();
+        turns_.RightDone(device_);
+        frame_ = Frame{slot, true, (left.right - left.left) / (left.up - left.down)};
+    } catch (const std::exception& e) {
+        if (!stereo::d3d9::Lost(device_)) Refuse(e.what());
+    }
+    TakeEyesOff(camera, clean, position, edges);
+    return true;
+}
+
+bool Eyes::Present(IDirect3DDevice9* device) {
+    device_ = device;
+    if (const bool wanted = Wanted(); wanted != in_) wanted ? PutIn() : TakeOut();
+    if (!in_) return false;
+    const bool begun = std::exchange(begun_, false);
+    if (!begun) headset_.Look(!refused_ && presenter_.VrOn());
+    const bool up = headset_.Up() && headset_.KeepsTime(begun);
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> screen;
+    if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &screen))) return false;
+    try {
+        return PresentPictures(device, screen.Get(), up);
+    } catch (const std::exception& e) {
+        // What a lost device refuses comes right with the reset that follows.
+        if (!stereo::d3d9::Lost(device)) Refuse(e.what());
+    }
+    return false;
+}
+
+bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, bool up) {
+    const auto pictures = turns_.Presenting(device);
+    const std::optional<Frame> frame = std::exchange(frame_, std::nullopt);
+    const bool whole = pictures && frame;
+    const bool inside = whole && frame->inside;
+    const bool deep = whole && !inside && !up && presenter_.Failure().empty();
+    if (deep) {
+        crosshair::Show(device, pictures->hud);
+        presenter_.TookAll(device, pictures->eyes, pictures->hud, frame->slot);
+    } else if (whole) {
+        // The window has the left eye's, and so has a frame that was still drawn the other way as the headset came or went.
+        D3DSURFACE_DESC desc;
+        stereo::d3d9::Check(screen->GetDesc(&desc), "GetDesc (the screen)");
+        const LONG width = static_cast<LONG>(desc.Width), height = static_cast<LONG>(desc.Height);
+        const vr::Cut cut = vr::CutForWindow(width, height, inside ? frame->shape : static_cast<double>(width) / height);
+        if (up && inside) {
+            if (!headset_.Shows()) presenter_.LetGo();
+            headset_.Show(device, pictures->hud, pictures->eyes, frame->slot);
+        }
+        turns_.ShowLeft({cut.left, cut.top, cut.right, cut.bottom});
+    }
+    if (up) {
+        if (!whole && !stereo::d3d9::Lost(device)) {
+            // Both hand their pictures to HeadStart by the same name.
+            if (!headset_.Shows()) presenter_.LetGo();
+            headset_.Show(device, screen, nullptr, 0);
+        }
+        if (inside) crosshair::Inside();
+        return inside;
+    }
+    headset_.Down();
+    if (!whole) crosshair::Show(device);
+    presenter_.Present(device, {});
+    return true;
+}
+
+}  // namespace
+
+void Install(std::wstring settingsFile) { g_eyes = new Eyes(std::move(settingsFile)); }
+
+bool HeadsetUp() {
+    const Eyes* const eyes = g_eyes.load();
+    return eyes && eyes->HeadsetUp();
+}
+
+bool Present(IDirect3DDevice9* device) {
+    Eyes* const eyes = g_eyes.load();
+    return eyes && eyes->Present(device);
+}
+
+void LetGo() {
+    if (Eyes* const eyes = g_eyes.load()) eyes->LetGo();
+}
+
+}  // namespace uht::gamebryo::view::eyes

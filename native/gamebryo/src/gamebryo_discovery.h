@@ -49,6 +49,8 @@ struct Addresses {
     std::uintptr_t updateCameraProjection = 0;
     std::uintptr_t updateFirstPerson = 0;
     std::uintptr_t aimPick = 0;
+    // The step of the game's main object that draws a frame, for 3D and VR. 0 where it was not found, for noRenderFrame.
+    std::uintptr_t renderFrame = 0;
     // The absolute operand of each load in the aim pick that reads the
     // SceneGraph global only to take its camera next (Fallout 3: three; New
     // Vegas: none).
@@ -149,6 +151,7 @@ struct Bindings {
     std::uint32_t skyVtable = 0;
     std::uint32_t accumulatorVtable = 0;
     std::uint32_t rigTranslationCaller = 0;
+    std::string noRenderFrame;
 };
 
 // Discovery over a copy of the mapped image (`size` is SizeOfImage) loaded at

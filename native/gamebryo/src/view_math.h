@@ -72,6 +72,24 @@ struct WeaponView {
     float translation[3]{};
     float tanX = 0;
     float tanY = 0;
+    // How far right of the camera the eye being drawn is, in units at the world's lens.
+    float aside = 0;
+
+    // The weapon seen by an eye of a headset, through the lens that the world is seen through: as the world is, from where the
+    // eye is.
+    void Inside(const float* clean, const float* cleanEye, const float* eye, const float* at) {
+        for (int row = 0; row < 3; ++row) {
+            translation[row] = 0;
+            for (int col = 0; col < 3; ++col) {
+                rotation[row * 3 + col] = 0;
+                for (int k = 0; k < 3; ++k) rotation[row * 3 + col] += clean[k * 3 + row] * eye[k * 3 + col];
+                translation[row] += clean[col * 3 + row] * (at[col] - cleanEye[col]);
+            }
+        }
+        tanX = tanY = 0;
+        aside = 0;
+        valid = true;
+    }
 
     void Capture(const float* clean, const float* tracked, const float* lean, bool trueFreeLook,
                  unsigned long long nowMs, float worldTanX, float worldTanY) {
@@ -86,16 +104,19 @@ struct WeaponView {
         }
         tanX = worldTanX;
         tanY = worldTanY;
+        aside = 0;
         valid = true;
     }
 
     // `transform` is the weapon camera's 3x3 rotation and translate (12 floats).
     void Apply(float* transform, float weaponTanX, float weaponTanY) const {
+        // Inside, the one lens is the other's.
+        const float across = tanX > 0 ? weaponTanX / tanX : 1, up = tanY > 0 ? weaponTanY / tanY : 1;
         float relative[9];
         for (int row = 0; row < 3; ++row) {
             relative[row * 3] = rotation[row * 3];
-            relative[row * 3 + 1] = rotation[row * 3 + 1] * weaponTanY / tanY;
-            relative[row * 3 + 2] = rotation[row * 3 + 2] * weaponTanX / tanX;
+            relative[row * 3 + 1] = rotation[row * 3 + 1] * up;
+            relative[row * 3 + 2] = rotation[row * 3 + 2] * across;
         }
         // Match the projected aim direction across the two lenses, then rebuild
         // an orthonormal camera basis so the weapon keeps its shape.
@@ -119,6 +140,8 @@ struct WeaponView {
                 for (int k = 0; k < 3; ++k) result[row * 3 + col] += transform[row * 3 + k] * relative[k * 3 + col];
                 result[9 + row] += transform[row * 3 + col] * translation[col];
             }
+            // What is drawn at the narrower lens stands as far off as the world shows it.
+            result[9 + row] += result[row * 3 + 2] * aside * across;
         }
         for (int i = 0; i < 12; ++i) transform[i] = result[i];
     }

@@ -18,4 +18,7 @@ bool AnyTruthy(const std::vector<profile::Path>& paths);
 // empty when none does.
 std::string HeldBy(const profile::Profile& profile);
 
+// The same for a player who stands inside the game with a VR headset on, who stays there in the menus of [vr] stays_in.
+std::string HeldInside(const profile::Profile& profile);
+
 }  // namespace uht::gamebryo::view
