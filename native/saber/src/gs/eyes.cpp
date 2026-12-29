@@ -14,7 +14,9 @@
 #include <cstring>
 #include <exception>
 #include <mutex>
+#include <set>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -25,6 +27,7 @@
 #include "combine/eyes_math.h"
 #include "eye_pictures.h"
 #include "feature_log.h"
+#include "frame_tag.h"
 #include "hook.h"
 #include "skip.h"
 #include "stereo/stereo_d3d12.h"
@@ -50,7 +53,12 @@ constexpr std::size_t kPlaced = 0x40;  // of a camera: its three axes and its pl
 using BuildFn = void(__fastcall*)(std::uint8_t* scene, std::uint8_t* list);
 using MakeViewFn = int(__fastcall*)(std::uint8_t* list, void* camera, std::uint64_t flags, int slot, float, float, const void*, const void*, std::uint16_t, std::uint16_t,
                                     std::uint16_t, std::uint8_t, std::uint32_t);
-using DrawViewFn = void(__fastcall*)(void* scene, std::uint64_t options, int index);
+using DrawSceneFn = void(__fastcall*)(std::uint8_t* renderer, unsigned options);
+using DrawViewFn = void(__fastcall*)(std::uint8_t* renderer, std::uint64_t options, int index);
+using SizeCellsFn = void(__fastcall*)(std::uint8_t* cells, int width, int height);
+using OwnCellsFn = void(__fastcall*)(std::uint8_t* cells);
+using TakePictureFn = void*(__fastcall*)(std::uint8_t* pictures, int which, std::uint64_t options);
+using GivePictureFn = void(__fastcall*)(std::uint8_t* pictures, void* picture);
 using ToScreenFn = void(__fastcall*)(std::uint8_t* picture, void* view, bool);
 using StepLightFn = void(__fastcall*)(void* light, void* context, void* view, float seconds);
 using SimulatesFn = bool(__fastcall*)();
@@ -58,36 +66,6 @@ using MeasureShadowsFn = void(__fastcall*)(std::uint8_t* shadows, void* view, vo
 using SmoothingFn = int(__fastcall*)(const void* settings);
 using OnScreenFn = bool(__fastcall*)(void* camera, const float* place, float* point);
 using FromScreenFn = void(__fastcall*)(void* camera, float x, float y, float* place);
-
-// Goes with a frame from the thread that builds it to the one that draws it, in the place of the last view that a list has
-// room for.
-struct Tag {
-    static constexpr std::uint64_t kMark = 0x5359455F54534548;
-    std::uint64_t mark = 0;
-    unsigned run = 0;  // since both eyes were last switched on
-    int slot = 0;
-    bool inside = false;
-    int width = 0, height = 0;  // of an eye, or 0 for the game's own
-};
-
-// Calls `run`, and answers false where it broke off with a fault of the processor's, which it says in the log. What goes on
-// after it is the game with one eye.
-int Fault(const char* what, const EXCEPTION_POINTERS* e) {
-    const DWORD code = e->ExceptionRecord->ExceptionCode;
-    if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_INT_DIVIDE_BY_ZERO) return EXCEPTION_CONTINUE_SEARCH;
-    const auto at = reinterpret_cast<std::uintptr_t>(e->ExceptionRecord->ExceptionAddress);
-    log::Line("3d: fault %08lX at %p (the game's image begins at %p) in %s", code, reinterpret_cast<void*>(at), static_cast<void*>(GetModuleHandleW(nullptr)), what);
-    return EXCEPTION_EXECUTE_HANDLER;
-}
-template <class F>
-bool Holds(const char* what, const F& run) {
-    __try {
-        run();
-        return true;
-    } __except (Fault(what, GetExceptionInformation())) {
-        return false;
-    }
-}
 
 struct Eye {
     basis::Basis at{};
@@ -104,13 +82,15 @@ public:
         cameras_[kLeft].resize(camera.camera_size), cameras_[kRight].resize(camera.camera_size);
         keptRight_.resize(code.hasKept - code.kept + 1);
         list_.resize(kListed + code.viewSize * kMostViews + kListRoom);
+        cells_.resize(code.cellsOn - code.cellSize);
     }
 
     void Look();
     void Build(std::uint8_t* scene, std::uint8_t* list);
     int MakeView(const void* from, std::uint8_t* list, void* camera, std::uint64_t flags, int slot, float a, float b, const void* c, const void* d, std::uint16_t e,
                  std::uint16_t f, std::uint16_t g, std::uint8_t h, std::uint32_t i);
-    void DrawView(void* scene, std::uint64_t options, int index);
+    void DrawScene(std::uint8_t* renderer, unsigned options);
+    void DrawView(std::uint8_t* renderer, std::uint64_t options, int index);
     void ToScreen(std::uint8_t* picture, void* view, bool last);
     bool Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
     void Refuse(const std::string& why);
@@ -125,6 +105,7 @@ public:
 
     BuildFn build = nullptr;
     MakeViewFn makeView = nullptr;
+    DrawSceneFn drawScene = nullptr;
     DrawViewFn drawView = nullptr;
     ToScreenFn toScreen = nullptr;
     StepLightFn stepLight = nullptr;
@@ -139,25 +120,29 @@ private:
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
     std::vector<unsigned> Hooked() const {
-        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.smoothing, code_.smallPictures};
+        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.smoothing, code_.smallPictures};
         if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1]});
         return all;
     }
 
     void PutIn();
+    void Stop();
+    void Disable(const std::vector<unsigned>& hooked);
     void TakeOut();
     void Make();
     bool Plan(void* camera);
     void KeepCameraOf(int eye, std::uint8_t* scene);
     void Alone(const std::string& why);
+    void Once(const std::string& what);
     void Second(std::uint8_t* scene, std::uint8_t* list);
     void* CameraOf(int eye, const void* game);
     std::uint8_t* TagIn(std::uint8_t* list, unsigned views) const { return list + views + code_.viewSize * (kMostViews - 1); }
     int Row(std::uint8_t* pictures, int eye, const Tag& tag);
+    void DrawSized(std::uint8_t* renderer, std::uint64_t options, int index);
     // Each stage that a frame of both eyes comes to is said the first time.
     enum Stage { kPlanned, kWorkedOut, kDrawnLeft, kDrawnRight, kWhole, kPresented, kShown, kMarked, kStages };
     void Reached(Stage stage, const char* what) {
-        if (!reached_[stage].exchange(true)) log::Line("3d: %s", what);
+        if (!reached_[stage].exchange(true)) log::Line("3d: %s, on thread %lu", what, GetCurrentThreadId());
     }
     const DiscoveryResult camera_;
     const EyesCode code_;
@@ -168,8 +153,9 @@ private:
     headset::Headset headset_;
     std::atomic<bool> refused_{false}, in_{false};
     std::atomic<unsigned> run_{0};
+    std::atomic<int> quiet_{0};  // how many frames were drawn since both eyes were switched off, with no right eye in any
     std::mutex planLock_;  // over what the headset is asked of on the thread that builds the frames
-    bool made_ = false;
+    bool made_ = false, hooked_ = false;
 
     std::mutex viewLock_;
     std::optional<vr::View> view_;  // the last that both eyes were drawn from, while they are
@@ -186,12 +172,14 @@ private:
     bool building_ = false;
     std::array<std::uint8_t, kPlaced> gameCamera_{};
     std::string alone_;  // why one eye is drawn
+    std::set<std::string> once_;
 
     // The thread that draws them.
     std::atomic<int> drawing_{-1};
     std::atomic<DWORD> drawingOn_{0};
-    std::atomic<bool> both_{false};  // the last frame drawn was of both eyes
-    Tag tag_;
+    bool both_ = false;  // the frame being drawn is of both eyes
+    Tag tag_;            // and what goes with it
+    std::vector<std::uint8_t> cells_;  // the engine's for a view of another size, for an eye's
     EyePictures pictures_;
     std::mutex wholeLock_;
     std::optional<Tag> whole_;  // both eyes were drawn since the last Present
@@ -208,7 +196,8 @@ int __fastcall MakeViewDetour(std::uint8_t* list, void* camera, std::uint64_t fl
                               std::uint16_t h, std::uint8_t i, std::uint32_t j) {
     return g->MakeView(_ReturnAddress(), list, camera, flags, slot, a, b, c, d, e, f, h, i, j);
 }
-void __fastcall DrawViewDetour(void* scene, std::uint64_t options, int index) { g->DrawView(scene, options, index); }
+void __fastcall DrawSceneDetour(std::uint8_t* renderer, unsigned options) { g->DrawScene(renderer, options); }
+void __fastcall DrawViewDetour(std::uint8_t* renderer, std::uint64_t options, int index) { g->DrawView(renderer, options, index); }
 void __fastcall ToScreenDetour(std::uint8_t* picture, void* view, bool last) { g->ToScreen(picture, view, last); }
 void __fastcall StepLightDetour(void* light, void* context, void* view, float seconds) {
     if (!g->DrawingRight()) g->stepLight(light, context, view, seconds);
@@ -239,14 +228,16 @@ void Eyes::Refuse(const std::string& why) {
 
 void Eyes::Look() {
     const bool wanted = !refused_ && presenter_.Wanted();
-    if (wanted == in_) return;
-    if (wanted) PutIn();
-    else TakeOut();
+    if (wanted && !in_) PutIn();
+    else if (!wanted && in_) Stop();
+    // Frames with a right eye's view in them may be on their way for as long as the game draws none.
+    else if (!in_ && hooked_ && quiet_ >= kQuietFrames) TakeOut();
 }
 
 void Eyes::Make() {
     hooks::CreateHookOrThrow(At<void>(code_.buildFrame), reinterpret_cast<void*>(&BuildDetour), &build, "what makes the views of a frame");
     hooks::CreateHookOrThrow(At<void>(code_.makeView), reinterpret_cast<void*>(&MakeViewDetour), &makeView, "what makes a view");
+    hooks::CreateHookOrThrow(At<void>(code_.drawScene), reinterpret_cast<void*>(&DrawSceneDetour), &drawScene, "what draws the scene");
     hooks::CreateHookOrThrow(At<void>(code_.drawView), reinterpret_cast<void*>(&DrawViewDetour), &drawView, "what draws a view");
     hooks::CreateHookOrThrow(At<void>(code_.toScreen), reinterpret_cast<void*>(&ToScreenDetour), &toScreen, "what puts a view on the screen");
     hooks::CreateHookOrThrow(At<void>(code_.stepLight), reinterpret_cast<void*>(&StepLightDetour), &stepLight, "the step of the bounced light");
@@ -265,29 +256,41 @@ void Eyes::Make() {
 }
 
 void Eyes::PutIn() {
-    try {
-        if (!made_) Make();
-        for (const unsigned at : Hooked())
-            if (const auto s = hooks::HookManager::Instance().EnableHook(At<void>(at)); s != hooks::HookStatus::Ok)
-                throw std::runtime_error(std::string("a hook did not go in: ") + hooks::HookStatusToString(s));
-    } catch (const std::exception& e) {
-        return Refuse(e.what());
+    if (!hooked_) {
+        std::vector<unsigned> done;
+        try {
+            if (!made_) Make();
+            for (const unsigned at : Hooked()) {
+                if (const auto s = hooks::HookManager::Instance().EnableHook(At<void>(at)); s != hooks::HookStatus::Ok)
+                    throw std::runtime_error(std::string("a hook did not go in: ") + hooks::HookStatusToString(s));
+                done.push_back(at);
+            }
+        } catch (const std::exception& e) {
+            Disable(done);
+            return Refuse(e.what());
+        }
+        ++run_, hooked_ = true;
     }
-    ++run_, in_ = true;
+    in_ = true;
     log::Line("3d: a second view is made for the right eye from here");
 }
 
-void Eyes::TakeOut() {
-    in_ = false, both_ = false;
-    {
-        const std::lock_guard<std::mutex> hold(viewLock_);
-        view_.reset();
-    }
-    // Frames that are on their way are drawn first.
-    Sleep(kLookMs);
-    for (const unsigned at : Hooked())
+void Eyes::Stop() {
+    in_ = false, quiet_ = 0;
+    const std::lock_guard<std::mutex> hold(viewLock_);
+    view_.reset();
+}
+
+void Eyes::Disable(const std::vector<unsigned>& hooked) {
+    for (const unsigned at : hooked)
         if (const auto s = hooks::HookManager::Instance().DisableHook(At<void>(at)); s != hooks::HookStatus::Ok)
             log::Line("3d: a hook did not come out (%s); it passes everything on", hooks::HookStatusToString(s));
+}
+
+void Eyes::TakeOut() {
+    Disable(Hooked());
+    hooked_ = false;
+    pictures_.LetGo();
     log::Line("3d: the world is drawn once again");
 }
 
@@ -300,7 +303,7 @@ bool Eyes::Plan(void* camera) {
     const vr::View* const view = up && live ? headset_.Now() : nullptr;
     {
         const std::lock_guard<std::mutex> hold(viewLock_);
-        if (view) view_ = *view;
+        if (view && in_) view_ = *view;
         else view_.reset();
     }
     Tag tag;
@@ -321,7 +324,7 @@ bool Eyes::Plan(void* camera) {
         if (!(across > 1 && across < 170)) return Alone("the camera has a lens of " + std::to_string(across) + " degrees"), false;
         const double scaleX = 1 / std::tan(across * 3.14159265358979 / 360);
         const std::optional<stereo::Plan> plan = presenter_.Begin(kScreenAway);
-        if (!plan) return Alone("3D is off"), false;
+        if (!plan) return Alone("the monitor's 3D is not up"), false;
         const float apart = static_cast<float>(stereo::Separation(plan->depth, scaleX));
         basis::Basis at{};
         const auto row = [&](float(&to)[3], std::size_t offset) { std::memcpy(to, static_cast<const std::uint8_t*>(camera) + offset, sizeof to); };
@@ -331,7 +334,7 @@ bool Eyes::Plan(void* camera) {
         eyesOf_[kRight] = {at, std::nullopt};
         tag.slot = plan->slot;
     }
-    tag.mark = Tag::kMark, tag.run = run_;
+    tag.mark = Tag::kMark, tag.run = run_, tag.both = true;
     next_ = tag;
     Alone({});
     Reached(kPlanned, tag.inside ? "a frame of both eyes is begun, for the headset" : "a frame of both eyes is begun");
@@ -342,12 +345,16 @@ void Eyes::Alone(const std::string& why) {
     if (std::exchange(alone_, why) != why && !why.empty()) log::Line("3d: one eye is drawn: %s", why.c_str());
 }
 
+void Eyes::Once(const std::string& what) {
+    if (once_.insert(what).second) log::Line("3d: %s", what.c_str());
+}
+
 // The scene keeps where the game's own camera was, and the next frame's view is told how far it has come since. Each eye was
 // somewhere else.
 void Eyes::KeepCameraOf(int eye, std::uint8_t* scene) {
     std::uint8_t* const end = scene + code_.hasKept;
     std::uint8_t* const at = std::search(scene + code_.kept, end, gameCamera_.begin(), gameCamera_.end());
-    if (at == end) return Alone("the camera of the last frame is not among what the scene keeps");
+    if (at == end) return Once("the camera of the last frame is not among what the scene keeps, so what moves with the camera may smear");
     std::memcpy(at, cameras_[eye].data(), kPlaced);
 }
 
@@ -370,10 +377,11 @@ void Eyes::Build(std::uint8_t* scene, std::uint8_t* list) {
     building_ = true;
     build(scene, list);
     building_ = false;
-    if (next_ && right_ != kRight) Alone("the right eye's view came to place " + std::to_string(right_));
     if (next_ && right_ == kRight) KeepCameraOf(kLeft, scene), Second(scene, list);
     else std::fill(keptRight_.begin(), keptRight_.end(), std::uint8_t{0});
-    const Tag tag = next_ && right_ == kRight && !refused_ ? *next_ : Tag{};
+    Tag tag = next_ && right_ > 0 ? *next_ : Tag{};
+    tag.right = right_;
+    if (next_ && right_ != kRight) tag.both = false, Once("one eye is drawn: the right eye's view came to place " + std::to_string(right_));
     if (Read<int>(list, code_.listCount) < kMostViews) Write(TagIn(list, kListed), 0, tag);
     next_.reset();
 }
@@ -410,13 +418,12 @@ void Eyes::Second(std::uint8_t* scene, std::uint8_t* list) {
     int* const callbacks = At<int>(code_.cameraCallbacks);
     const int many = std::exchange(*callbacks, 0);
     second_ = true, g_noSmallPictures = 1;
-    const bool held = Holds("working out the right eye's view", [&] { build(scene, list_.data()); });
+    build(scene, list_.data());
     second_ = false, g_noSmallPictures = 0;
     *callbacks = many;
-    if (held) KeepCameraOf(kRight, scene);
+    KeepCameraOf(kRight, scene);
     std::memcpy(keptRight_.data(), scene + code_.kept, keptRight_.size());
     std::memcpy(scene + code_.kept, keptLeft.data(), keptLeft.size());
-    if (!held) return Refuse("the game's engine could not work out the right eye's view");
     std::memcpy(mine, list_.data() + kListed, code_.viewSize);
     Reached(kWorkedOut, "the right eye's view is worked out");
 }
@@ -428,45 +435,66 @@ int Eyes::Row(std::uint8_t* pictures, int eye, const Tag& tag) {
     return eye == kLeft ? 0 : RowFor(code_, base_, width, height, 0);
 }
 
-void Eyes::DrawView(void* scene, std::uint64_t options, int index) {
+void Eyes::DrawScene(std::uint8_t* renderer, unsigned options) {
     std::uint8_t* const frame = Global(code_.frame);
-    const Tag tag = Read<Tag>(TagIn(frame, code_.views));
-    const bool ours = tag.mark == Tag::kMark && tag.run == run_ && Read<int>(frame, code_.viewCount) < kMostViews;
-    if (index == kLeft) both_ = ours && !refused_;
-    std::uint8_t* const pictures = Global(code_.pictures);
+    tag_ = Read<int>(frame, code_.viewCount) < kMostViews ? Read<Tag>(TagIn(frame, code_.views)) : Tag{};
+    both_ = tag_.Of(run_) && tag_.both && !refused_;
     try {
-        // On the thread that draws, before anything of the frame: the sets of pictures that eyes were drawn on and are not any more.
-        if (index == kLeft && ours && !refused_) {
-            const auto* const own = Read<std::uint8_t*>(pictures, code_.rows);
-            const std::pair<int, int> size = tag.width ? std::pair(tag.width, tag.height) : std::pair(Read<int>(own), Read<int>(own, 4));
+        // Before anything of the frame: the sets of pictures that eyes were drawn on and are not any more.
+        const auto* const own = Read<std::uint8_t*>(Global(code_.pictures), code_.rows);
+        if (both_) {
+            const std::pair<int, int> size = tag_.width ? std::pair(tag_.width, tag_.height) : std::pair(Read<int>(own), Read<int>(own, 4));
             if (std::exchange(drawnAt_, size) != size) DropRows(code_, base_, size.first, size.second);
-        } else if (index == kLeft && (!in_ || refused_) && std::exchange(drawnAt_, std::pair(0, 0)).first) {
+        } else if ((!in_ || refused_) && std::exchange(drawnAt_, std::pair(0, 0)).first) {
             DropRows(code_, base_, 0, 0);
         }
     } catch (const std::exception& e) {
         Refuse(e.what());
     }
-    if (!ours || index > kRight || refused_) return drawView(scene, options, index);
+    drawScene(renderer, options);
+    if (!in_) quiet_ = Quiet(quiet_, tag_, run_);
+}
+
+void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
+    const Draw how = HowToDraw(tag_, run_, both_ && !refused_, index);
+    if (how == Draw::AsTheGame) return drawView(renderer, options, index);
+    if (how == Draw::NotAtAll) return;
+    const int eye = index == kLeft ? kLeft : kRight;
+    std::uint8_t* const pictures = Global(code_.pictures);
     const int was = Read<int>(pictures, code_.row);
     try {
-        const int row = Row(pictures, index, tag);
-        Write(pictures, code_.row, row);
+        Write(pictures, code_.row, Row(pictures, eye, tag_));
     } catch (const std::exception& e) {
         Refuse(e.what());
-        if (index == kLeft) drawView(scene, options, index);
+        if (eye == kLeft) drawView(renderer, options, index);
         return;
     }
-    tag_ = tag;
-    drawingOn_ = GetCurrentThreadId(), drawing_ = index;
+    drawingOn_ = GetCurrentThreadId(), drawing_ = eye;
     float* const step = At<float>(code_.timeStep);
     const float seconds = *step;
-    if (index == kRight) *step = 0;
-    const bool held = Holds(index == kLeft ? "drawing the left eye" : "drawing the right eye", [&] { drawView(scene, options, index); });
-    if (index == kRight) *step = seconds;
+    if (eye == kRight) *step = 0;
+    if (tag_.width) DrawSized(renderer, options, index);
+    else drawView(renderer, options, index);
+    if (eye == kRight) *step = seconds;
     drawing_ = -1;
     Write(pictures, code_.row, was);
-    if (!held) return Refuse(index == kLeft ? "the game's engine could not draw the left eye" : "the game's engine could not draw the right eye");
-    Reached(index == kLeft ? kDrawnLeft : kDrawnRight, index == kLeft ? "the left eye is drawn" : "the right eye is drawn");
+    Reached(eye == kLeft ? kDrawnLeft : kDrawnRight, eye == kLeft ? "the left eye is drawn" : "the right eye is drawn");
+}
+
+// What the engine does around a view of another size than the game's picture. It has cells for one such size, which the small
+// pictures in the cab use too: the eyes' are kept apart, as cells are made again whenever the size changes.
+void Eyes::DrawSized(std::uint8_t* renderer, std::uint64_t options, int index) {
+    std::uint8_t *const pictures = Global(code_.pictures), *const cells = At<std::uint8_t>(code_.cells), *const sized = cells + code_.cellSize;
+    std::swap_ranges(cells_.begin(), cells_.end(), sized);
+    reinterpret_cast<SizeCellsFn>(base_ + code_.sizeCells)(cells, tag_.width, tag_.height);
+    void* const games = Read<void*>(renderer, code_.finishes);
+    void* const finish = reinterpret_cast<TakePictureFn>(base_ + code_.takePicture)(pictures, static_cast<int>(code_.finish), 0);
+    Write(renderer, code_.finishes, finish);
+    drawView(renderer, options, index);
+    Write(renderer, code_.finishes, games);
+    reinterpret_cast<GivePictureFn>(base_ + code_.givePicture)(pictures, finish);
+    reinterpret_cast<OwnCellsFn>(base_ + code_.ownCells)(cells);
+    std::swap_ranges(cells_.begin(), cells_.end(), sized);
 }
 
 void Eyes::ToScreen(std::uint8_t* picture, void* view, bool last) {
@@ -476,6 +504,9 @@ void Eyes::ToScreen(std::uint8_t* picture, void* view, bool last) {
     const bool own = tag_.width != 0;
     if (!own) toScreen(picture, view, last);
     try {
+        // A frame that was not presented yet is drawn over.
+        const std::lock_guard<std::mutex> hold(wholeLock_);
+        if (eye == kLeft) whole_.reset();
         std::uint8_t* const screen = pictures_.BackBuffer();
         if (!picture || !screen || !pictures_.Resource(picture) || !pictures_.Resource(screen)) throw std::runtime_error("the engine finished an eye without a picture");
         if (!saidDrawn_ && eye == kLeft) {
@@ -489,7 +520,6 @@ void Eyes::ToScreen(std::uint8_t* picture, void* view, bool last) {
             return;
         }
         pictures_.Wipe();
-        const std::lock_guard<std::mutex> hold(wholeLock_);
         whole_ = tag_;
         Reached(kWhole, "both eyes are taken");
     } catch (const std::exception& e) {
@@ -503,7 +533,7 @@ void Eyes::ToScreen(std::uint8_t* picture, void* view, bool last) {
 int Eyes::Smoothing(const void* from, const void* settings) const {
     const auto* const call = static_cast<const std::uint8_t*>(from) - 12;
     const bool drawing = call[0] == 0x48 && call[1] == 0x8b && call[2] == 0x0d && call + 7 + Read<int>(call, 3) == At<std::uint8_t>(code_.settings);
-    return both_ && drawing ? 0 : smoothing(settings);
+    return drawing && both_ ? 0 : smoothing(settings);
 }
 
 // The sun's shadows are cut to what one view shows, measured on a buffer that a headset's picture does not fit. For two eyes
@@ -540,13 +570,12 @@ std::optional<basis::Basis> Eyes::HeadFrom(const basis::Basis& clean) {
 }
 
 bool Eyes::Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) {
-    const Microsoft::WRL::ComPtr<ID3D12Resource> eyes = pictures_.Presenting();
-    const std::optional<Tag> whole = [&] {
+    const auto [eyes, whole] = [&] {
         const std::lock_guard<std::mutex> hold(wholeLock_);
-        return std::exchange(whole_, std::nullopt);
+        return std::pair(pictures_.Presenting(), std::exchange(whole_, std::nullopt));
     }();
     const bool begun = begun_.exchange(false);
-    if (whole) Reached(kPresented, ("a frame of both eyes is presented on thread " + std::to_string(GetCurrentThreadId())).c_str());
+    if (whole) Reached(kPresented, "a frame of both eyes is presented");
     std::optional<stereo::Pictures12> frame;
     if (whole) {
         frame.emplace();
@@ -554,7 +583,7 @@ bool Eyes::Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
         frame->slot = whole->slot;
     }
     // It goes down with the rest.
-    if (refused_ && headset_.Up()) {
+    if ((refused_ || !in_) && headset_.Up()) {
         const std::unique_lock<std::mutex> hold(planLock_, std::try_to_lock);
         if (hold) headset_.Look(false);
     }

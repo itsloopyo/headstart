@@ -47,6 +47,8 @@ struct Device {
 };
 struct Row {
     int width, height, tag;
+    std::uint8_t enlarges;
+    int large[2];
 };
 struct Pictures {
     Row* rows;
@@ -79,7 +81,7 @@ void __fastcall AddRow(std::uint8_t* pictures, int width, int height) {
     if (g_addsNone) return;
     for (int k = 0; k < p.count; ++k)
         if (p.rows[k].width == width && p.rows[k].height == height) return;
-    p.all.push_back({width, height, 0});
+    p.all.push_back({width, height, 0, 0, {0, 0}});
     p.rows = p.all.data(), ++p.count;
 }
 void __fastcall RemoveRow(std::uint8_t* pictures, int width, int height) {
@@ -102,7 +104,7 @@ gs::EyesCode Found() {
     c.barriers = offsetof(Context, pending), c.barrierContext = offsetof(Context, own);
     c.native = offsetof(Picture, resource), c.device = Rva(&g_deviceAt), c.backBuffers = 0, c.backBuffer = offsetof(Device, which);
     c.pictures = Rva(&g_picturesAt), c.rows = 0, c.rowCount = offsetof(Pictures, count), c.row = offsetof(Pictures, row);
-    c.rowSize = sizeof(Row), c.addRow = Rva(&AddRow), c.removeRow = Rva(&RemoveRow);
+    c.rowSize = sizeof(Row), c.enlarges = offsetof(Row, enlarges), c.addRow = Rva(&AddRow), c.removeRow = Rva(&RemoveRow);
     return c;
 }
 
@@ -198,12 +200,14 @@ void OtherQueue() {
 
 void Rows() {
     const gs::EyesCode c = Found();
-    g_pictures.all = {{1920, 1080, 1}, {480, 240, 2}};
+    g_pictures.all = {{1920, 1080, 1, 1, {2880, 1620}}, {480, 240, 2, 0, {0, 0}}};
     g_pictures.rows = g_pictures.all.data(), g_pictures.count = 2;
     Check(gs::eyes::RowFor(c, Base(), 1920, 1080, 0) == 2, "the other eye has a set of the game's own size");
+    Check(g_pictures.rows[2].enlarges == 1 && g_pictures.rows[2].large[0] == 2880 && g_pictures.rows[2].large[1] == 1620, "with the same larger pictures as the game's");
     Check(g_pictures.rows[0].width == 1920 && g_pictures.rows[0].tag == 1, "and the game keeps its own");
     Check(gs::eyes::RowFor(c, Base(), 1920, 1080, 0) == 2 && g_pictures.count == 3, "it is made once");
     Check(gs::eyes::RowFor(c, Base(), 2000, 2040, 1) == 4 && gs::eyes::RowFor(c, Base(), 2000, 2040, 0) == 3 && g_pictures.count == 5, "each eye has one of a headset's size");
+    Check(!g_pictures.rows[3].enlarges && !g_pictures.rows[4].enlarges, "which has none that are larger");
     g_pictures.rows[1] = g_pictures.rows[4], --g_pictures.count, g_pictures.all.pop_back();
     Check(gs::eyes::RowFor(c, Base(), 2000, 2040, 0) == 1 && gs::eyes::RowFor(c, Base(), 2000, 2040, 1) == 3, "they are found where the engine moves them to");
     gs::eyes::DropRows(c, Base(), 2000, 2040);
@@ -212,6 +216,15 @@ void Rows() {
     gs::eyes::RowFor(c, Base(), 1920, 1080, 0);
     gs::eyes::DropRows(c, Base(), 0, 0);
     Check(g_pictures.count == 1 && g_pictures.rows[0].width == 1920 && g_pictures.rows[0].tag == 1, "they all go in the end, and the game's own of the same size stays");
+    for (const int size : {800, 900, 1000, 1100}) gs::eyes::RowFor(c, Base(), size, size, 0);
+    bool full = false;
+    try {
+        gs::eyes::RowFor(c, Base(), 1920, 1080, 0);
+    } catch (const std::exception&) {
+        full = true;
+    }
+    Check(full && g_pictures.rows[0].width == 1920, "with too many the game still has its own");
+    gs::eyes::DropRows(c, Base(), 0, 0);
     g_addsNone = true;
     bool refused = false;
     try {

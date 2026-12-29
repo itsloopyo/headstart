@@ -34,6 +34,8 @@ struct Faults {
     bool noRemoving = false;     // no set of pictures is ever taken away
     bool noFlush = false;        // the pictures for an upscaler are transitioned, and no more
     bool twoEnds = false;        // two switches lead past the small pictures
+    bool noEnlarging = false;    // every picture of a set is of its size
+    bool noCells = false;        // nothing is sized for a view of another size
     bool noMeasure = false;      // the shadows' measure is read and never taken
     unsigned shift = 0;          // members that much further on
 };
@@ -88,6 +90,15 @@ struct Fixture {
         Emit({0x80, 0x3d}), To("switch", 1), Emit({0x00, 0x74, 0x20, 0x0f, 0xb6, 0x02});             // cmp byte [X], 0; je; movzx eax, byte [rdx]
         Emit({0x48, 0x81, 0xc1}), Dword(0x20210 + f.shift), Emit({0x80, 0xb9}), Dword(0x2a0), Emit({0x00, 0x7e, 0x0d});  // add rcx, block; cmp byte [rcx + count], 0; jle
         Emit({0x80, 0x3d}), To("other float", 1), Emit({0x00, 0x0f, 0x84}), To("read measure"), Emit({0xc3});  // cmp byte [X], 0; je
+        Begin("enlarges");
+        Emit({0x48, 0x8b, 0x91}), Dword(0x2a90 + f.shift), Emit({0x80, 0xba}), Dword(0x118 + f.shift), Emit({0x00, 0x74, 0x08});  // mov rdx, [rcx + rows]; cmp byte [rdx + X], 0; je
+        Emit({0x48, 0x8d, 0x82}), Dword((f.noEnlarging ? 0x120 : 0x11c) + f.shift), Emit({0xc3});                                // lea rax, [rdx + X + 4]; ret
+        Begin("size cells");
+        Emit({0x44, 0x8b, 0xca, 0xc6, 0x81}), Dword(0x200 + f.shift), Emit({f.noCells ? 2 : 1});  // mov r9d, edx; mov byte [rcx + X], 1
+        Emit({0x48, 0x8d, 0x91}), Dword(0x1c8 + f.shift), Emit({0xc3});                           // lea rdx, [rcx + size]
+        Begin("own cells");
+        Emit({0xc6, 0x81}), Dword(0x200 + f.shift), Emit({0x00, 0xc3});  // mov byte [rcx + X], 0
+        for (int k = 0; k < 24; ++k) Emit({0xcc});
         Begin("back buffer");
         Emit({0x48, 0x8b, 0x0d}), To("device");
         Emit({0x48, 0x63, 0x81}), Dword(0xa3978 + f.shift), Emit({0x48, 0x8b, 0x84, 0xc1}), Dword(0xa3960 + f.shift), Emit({0xc3});
@@ -148,6 +159,13 @@ struct Fixture {
     void DrawScene(const Faults& f) {
         Begin("draw scene");
         Emit({0x48, 0x8b, 0x0d}), To("pictures"), Call("pick");
+        Emit({0x48, 0x8d, 0x0d}), To("cells"), Call("size cells");                          // lea rcx, [cells]
+        const auto take = [&](int which) { Emit({0x48, 0x8b, 0x0d}), To("pictures"), Emit({0x45, 0x33, 0xc0, 0x41, 0x8d, 0x50, which}), Call("take picture"); };  // xor r8d, r8d; lea edx, [r8 + X]
+        take(0x36), Emit({0x48, 0x89, 0x83}), Dword(0x128 + f.shift);                       // mov [rbx + finishes], rax
+        Emit({0x48, 0x8b, 0x93}), Dword(0x128 + f.shift);                                   // mov rdx, [rbx + finishes]
+        Emit({0x48, 0x85, 0xd2, 0x74, 0x0c, 0x48, 0x8b, 0x0d}), To("pictures"), Call("give picture");  // test rdx, rdx; je
+        Emit({0x48, 0x8d, 0x0d}), To("cells"), Call("own cells");
+        take(0x37), Emit({0x4c, 0x8b, 0xe8});                                               // mov r13, rax
         Emit({0x33, 0xf6, 0x48, 0x8b, 0x0d}), To("frame");                                  // xor esi, esi; mov rcx, [frame]
         Emit({0x39, 0xb1}), Dword(0x2ad78 + f.shift + (f.otherCount ? 8 : 0));              // cmp [rcx + count], esi
         Emit({0x48, 0x8b, 0x84, 0x0e}), Dword(0x178);                                       // mov rax, [rsi + rcx + views]
@@ -198,9 +216,9 @@ struct Fixture {
         bytes[kUnwind] = 1;
         String("format", "Render View: Cam%d | %s | %dx%d");
         String("full", "PIP camera cannot be created, because camList is full");
-        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows"}) Global(name);
+        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells"}) Global(name);
         Leaves(f);
-        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure"}) Nothing(name);
+        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "take picture", "give picture"}) Nothing(name);
         Begin("read measure");
         Emit({0x4c, 0x8d, 0x43, 0x30, 0x49, 0x63, 0x80}), Dword(0x12c);  // lea r8, [rbx + 0x30]; movsxd rax, dword [r8 + X]
         Emit({0x33, 0xf6, 0x45, 0x89, 0x88}), Dword(0x12c);              // xor esi, esi; mov [r8 + X], r9d
@@ -234,6 +252,10 @@ void Finds(unsigned shift) {
     Check(c.pictures == at("pictures") && c.rows == 0x2a90 + shift && c.rowCount == 0x2a98 + shift && c.row == 0x2aa0 + shift && c.rowSize == 0x9a4 + shift &&
               c.addRow == at("add row") && c.removeRow == at("remove row"),
           "the sets of pictures, and what adds one and takes one away");
+    Check(c.enlarges == 0x118 + shift, "whether some of a set are of another size");
+    Check(c.cells == at("cells") && c.sizeCells == at("size cells") && c.ownCells == at("own cells") && c.cellSize == 0x1c8 + shift && c.cellsOn == 0x200 + shift,
+          "the buffers for a view of another size");
+    Check(c.takePicture == at("take picture") && c.givePicture == at("give picture") && c.finishes == 0x128 + shift && c.finish == 0x37, "the picture a view is finished with");
     Check(c.context == at("context") && c.transition == at("transition") && c.commands == at("commands"), "the commands being recorded");
     Check(c.queues == 0x38 && c.queueDepth == 0x40 && c.barriers == 0x24e48 + shift && c.barrierContext == 0x24ed8 + shift, "their queue and barriers");
     Check(c.native == 0x2b8 + shift && c.device == at("device") && c.backBuffers == 0xa3960 + shift && c.backBuffer == 0xa3978 + shift, "and the back buffer");
@@ -258,6 +280,8 @@ int main() {
         Rejects({.noRow = true}, "the function that picks a size of pictures was not found", "and one with no sets of pictures");
         Rejects({.noStep = true}, "the time step was not found", "and one with no time step");
         Rejects({.noGate = true}, "the simulation on the graphics card was not found", "and one that never asks whether to simulate");
+        Rejects({.noEnlarging = true}, "whether some pictures are of another size was not found", "and one that does not say how large its pictures are");
+        Rejects({.noCells = true}, "what sizes the cells of a view's picture was not found", "and one with no buffers for a view of another size");
         Rejects({.noMeasure = true}, "what measures the shadows was not found", "and one whose shadows are measured somewhere else");
         Rejects({.noSmoothing = true}, "how edges are smoothed was not found", "and one that never asks how to smooth edges");
         Rejects({.noRemoving = true}, "the function that takes a size of pictures away was not found", "and one that never takes a set of pictures away");

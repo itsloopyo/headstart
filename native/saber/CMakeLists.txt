@@ -89,7 +89,7 @@ add_executable(saber_scan tools/saber_scan.cpp)
 target_link_libraries(saber_scan PRIVATE uht_saber_discovery)
 
 enable_testing()
-foreach(suite runtime_discovery combine_discovery d3d9_discovery basis profile mirror_discovery mirror_glass mirror_math wwise look_at eyes_discovery eyes_math gs_eyes_discovery gs_sight)
+foreach(suite runtime_discovery combine_discovery d3d9_discovery basis profile mirror_discovery mirror_glass mirror_math wwise look_at eyes_discovery eyes_math gs_eyes_discovery gs_frame_tag gs_sight)
     add_executable(uht_saber_${suite}_tests tests/${suite}_tests.cpp)
     target_include_directories(uht_saber_${suite}_tests PRIVATE tests)
     target_link_libraries(uht_saber_${suite}_tests PRIVATE uht_saber_discovery)

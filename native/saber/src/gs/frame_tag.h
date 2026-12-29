@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+#pragma once
+
+#include <cstdint>
+
+namespace uht::saber::gs::eyes {
+
+// Goes with a frame from the thread that builds it to the one that draws it, in the place of the last view that a list has
+// room for.
+struct Tag {
+    static constexpr std::uint64_t kMark = 0x5359455F54534548;
+    std::uint64_t mark = 0;
+    unsigned run = 0;  // since both eyes were last switched on
+    int right = 0;     // the right eye's view in the list
+    bool both = false;
+    int slot = 0;
+    bool inside = false;
+    int width = 0, height = 0;  // of an eye, or 0 for the game's own
+
+    bool Of(unsigned current) const { return mark == kMark && run == current; }
+};
+
+enum class Draw { AsTheGame, AsAnEye, NotAtAll };
+
+// How the view at `index` of a frame is drawn. The game has no place for a right eye's view, whatever became of the left one's:
+// it would go over the picture that is on the screen.
+inline Draw HowToDraw(const Tag& tag, unsigned run, bool both, int index) {
+    if (!tag.Of(run)) return Draw::AsTheGame;
+    if (index == tag.right) return both && tag.both ? Draw::AsAnEye : Draw::NotAtAll;
+    return index == 0 && both && tag.both ? Draw::AsAnEye : Draw::AsTheGame;
+}
+
+// The hooks may come out once this many frames in a row had no right eye's view in them.
+constexpr int kQuietFrames = 8;
+inline int Quiet(int before, const Tag& tag, unsigned run) { return tag.Of(run) ? 0 : before + 1; }
+
+}  // namespace uht::saber::gs::eyes

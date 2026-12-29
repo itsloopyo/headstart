@@ -152,6 +152,16 @@ void StartCombine(x64::ImageView image, const std::wstring& stereoSettings, std:
 }
 
 // RoadCraft.
+void StartGsEyes(x64::ImageView image, const std::wstring& settings, const gs::DiscoveryResult& found) {
+    gs::EyesCode code;
+    if (!gs::DiscoverEyes(image, code)) return feature::Off("stereo", code.error);
+    log::Line("3d: views are made by RVA 0x%x, drawn by 0x%x and put on the screen by 0x%x", code.makeView, code.drawView, code.toScreen);
+    gs::SightCode sight;
+    if (!gs::DiscoverSight(image, sight)) log::Line("3d: in VR the HUD's marks are not over what they are of: %s", sight.error.c_str());
+    gs::eyes::Install(found, code, sight, static_cast<std::uintptr_t>(image.base), settings);
+    feature::On("stereo");
+}
+
 void StartGs(x64::ImageView image, const std::wstring& stereoSettings, std::chrono::steady_clock::time_point started, const profile::Profile& gameProfile,
              view::Trackers& trackers) {
     if (gameProfile.mirrors) throw std::runtime_error("[mirrors] is drawn in the combine engine only, and this game runs on gs");
@@ -165,14 +175,11 @@ void StartGs(x64::ImageView image, const std::wstring& stereoSettings, std::chro
               o.camera_vertical_fov, found.camera_aspect);
     log::Line("  loading screen global RVA 0x%x", o.loading_screen_global_rva);
     gs::Install(found, static_cast<std::uintptr_t>(image.base), gameProfile, trackers);
-    if (gs::EyesCode code; gs::DiscoverEyes(image, code)) {
-        log::Line("3d: views are made by RVA 0x%x, drawn by 0x%x and put on the screen by 0x%x", code.makeView, code.drawView, code.toScreen);
-        gs::SightCode sight;
-        if (!gs::DiscoverSight(image, sight)) log::Line("3d: in VR the HUD's marks are not over what they are of: %s", sight.error.c_str());
-        gs::eyes::Install(found, code, sight, static_cast<std::uintptr_t>(image.base), stereoSettings);
-        feature::On("stereo");
-    } else {
-        feature::Off("stereo", code.error);
+    // Head tracking goes on without 3D, whatever keeps it out.
+    try {
+        StartGsEyes(image, stereoSettings, found);
+    } catch (const std::exception& e) {
+        feature::Off("stereo", e.what());
     }
     feature::Off("mirrors", "the Saber backend draws mirrors only in the combine engine on Direct3D 9");
 }

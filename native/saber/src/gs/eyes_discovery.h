@@ -51,7 +51,16 @@ struct EyesCode {
     unsigned pictures = 0;  // global, a pointer
     unsigned rows = 0, rowCount = 0, row = 0, rowSize = 0;
     unsigned addRow = 0;     // AddRow(pictures, width, height)
+    unsigned enlarges = 0;   // in a row: whether some of its pictures are of another size, which follows, a bool and two ints
     unsigned removeRow = 0;  // RemoveRow(pictures, width, height): the first of that size after the game's own, and the last one takes its place
+
+    // Beside its views' pictures the engine keeps buffers with a cell for each few pixels: some for the game's own size, and some
+    // for a view of another, which SizeCells(cells, width, height) switches to and OwnCells(cells) back from. Those for another
+    // size are what `cells` has from cellSize to cellsOn, where the size comes first and the switch last.
+    unsigned cells = 0, sizeCells = 0, ownCells = 0, cellSize = 0, cellsOn = 0;
+    // What a view is finished with is one of its row's pictures: TakePicture(pictures, finish, 0) goes into `finishes` in the
+    // renderer, and GivePicture(pictures, picture) takes it back.
+    unsigned takePicture = 0, givePicture = 0, finishes = 0, finish = 0;
 
     // The Direct3D 12 commands being recorded.
     unsigned context = 0;     // global, a pointer

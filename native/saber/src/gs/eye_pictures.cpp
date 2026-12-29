@@ -41,15 +41,18 @@ int RowFor(const EyesCode& code, std::uintptr_t base, int width, int height, int
     for (;;) {
         for (int k = 1, seen = 0; k < count(); ++k)
             if (is(k) && seen++ == which) return k;
+        if (g_added.size() == kMostAdded) throw std::runtime_error("the eyes would need more sets of pictures than there is to be memory for");
         // The engine adds none for a size that it has.
         std::vector<int> hidden;
         for (int k = 0; k < count(); ++k)
             if (is(k)) hidden.push_back(k), Write(row(k), 0, -1);
         const int had = count();
-        if (g_added.size() == kMostAdded) throw std::runtime_error("the eyes would need more sets of pictures than there is to be memory for");
         reinterpret_cast<RowsFn>(base + code.addRow)(pictures, width, height);
         for (const int k : hidden) Write(row(k), 0, width);
         if (count() != had + 1) throw std::runtime_error("the engine made no pictures for the other eye");
+        // Nothing was drawn on it yet, and each picture is made as it is first asked for.
+        constexpr std::size_t kEnlarging = 4 + 2 * sizeof(int);
+        if (is(0)) std::memcpy(row(had) + code.enlarges, row(0) + code.enlarges, kEnlarging);
         g_added.emplace_back(width, height);
         cameraunlock::logging::Line("3d: a set of %d x %d pictures was added for an eye, and the game has %d now", width, height, count());
     }
@@ -73,7 +76,10 @@ void DropRows(const EyesCode& code, std::uintptr_t base, int width, int height) 
         Write(row(k), 0, kNone);
         const int had = count();
         reinterpret_cast<RowsFn>(base + code.removeRow)(pictures, kNone, h);
-        if (count() != had - 1) throw std::runtime_error("the engine did not take an eye's pictures away");
+        if (count() != had - 1) {
+            Write(row(k), 0, w);
+            throw std::runtime_error("the engine did not take an eye's pictures away");
+        }
         cameraunlock::logging::Line("3d: a set of %d x %d pictures was taken away, and the game has %d now", w, h, count());
     }
     g_added = std::move(stay);
@@ -146,6 +152,11 @@ void EyePictures::Wipe() {
     device_->CreateRenderTargetView(Resource(screen), nullptr, target);
     constexpr float kNothing[4] = {};
     Record(screen, D3D12_RESOURCE_STATE_RENDER_TARGET)->ClearRenderTargetView(target, kNothing, 0, nullptr);
+}
+
+void EyePictures::LetGo() {
+    const std::lock_guard<std::mutex> hold(lock_);
+    if (eyes_) spent_.emplace_back(std::exchange(eyes_, nullptr), presents_ + kKeptPresents);
 }
 
 Microsoft::WRL::ComPtr<ID3D12Resource> EyePictures::Presenting() {

@@ -28,7 +28,8 @@ void Write(void* at, std::size_t offset, const T& value) {
 }
 
 // The engine's own set of pictures for views of a size: which one is the `which`th of that size past the first set, which is
-// the game's. One that is missing is added by the engine. Throws where it adds none.
+// the game's. One that is missing is added by the engine, with the larger ones among its pictures where the game's own set of that
+// size has them. Throws where it adds none.
 int RowFor(const EyesCode& code, std::uintptr_t base, int width, int height, int which);
 // Takes away those that RowFor added, but for the ones of this size.
 void DropRows(const EyesCode& code, std::uintptr_t base, int width, int height);
@@ -44,6 +45,9 @@ public:
     void Wipe();
     std::uint8_t* BackBuffer() const;
     ID3D12Resource* Resource(const std::uint8_t* picture) const { return Read<ID3D12Resource*>(picture, code_.native); }
+
+    // Once nothing is taken any more. The graphics card is done with them some Presents later.
+    void LetGo();
 
     // The thread that presents, once for each Present: both eyes next to each other, in the COMMON state.
     Microsoft::WRL::ComPtr<ID3D12Resource> Presenting();

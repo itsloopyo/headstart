@@ -208,6 +208,58 @@ void FindPictures(const Image& image, EyesCode& out) {
     }
     out.addRow = Only(adders, "the function that adds a size of pictures");
     out.removeRow = Only(removers, "the function that takes a size of pictures away");
+
+    // mov rdx, [rcx + rows]; cmp byte [rdx + enlarges], 0; je; lea rax, [rdx + enlarges + 4]; ret
+    std::set<unsigned> enlarges;
+    for (unsigned at = image.text.begin; image.text.Contains(at, 24); ++at) {
+        const auto* b = image.Bytes() + at;
+        if (b[0] == 0x48 && b[1] == 0x8b && b[2] == 0x91 && image.Read<unsigned>(at + 3) == out.rows && b[7] == 0x80 && b[8] == 0xba && b[13] == 0 && b[14] == 0x74 &&
+            b[16] == 0x48 && b[17] == 0x8d && b[18] == 0x82 && image.Read<unsigned>(at + 19) == image.Read<unsigned>(at + 9) + 4 && b[23] == 0xc3)
+            enlarges.insert(image.Read<unsigned>(at + 9));
+    }
+    out.enlarges = Only(enlarges, "whether some pictures are of another size");
+}
+
+// What the scene does around a small view, which is of a size of its own.
+void FindSmallViews(const Image& image, EyesCode& out) {
+    const Code& scene = Whole(image, out.drawScene, "the function that draws the scene");
+    std::set<unsigned> cells, on, off, sizes, switches, takers, givers, places, finishes;
+    for (auto at = scene.begin(); at != scene.end(); ++at) {
+        const Instruction& i = at->second;
+        if (!i.Call() || !image.text.Contains(Target(i), 24)) continue;
+        // lea rcx, [cells]; call. mov byte [rcx + cellsOn], 1; lea rdx, [rcx + cellSize], or mov byte [rcx + cellsOn], 0; ret
+        const Instruction first = image.Decode(Target(i)), second = image.Decode(first.next), third = image.Decode(second.next);
+        const auto switches_ = [](const Instruction& x) { return Is(x, 0xc6) && x.Base() == static_cast<int>(kRcx); };
+        const auto of = Before(scene, at, 3, [](const Instruction& x) { return Is(x, 0x8d) && x.h.rex_w && x.Rip() && x.Reg() == kRcx; });
+        if (of && switches_(second) && second.h.imm.imm8 == 1 && Is(third, 0x8d) && third.Base() == static_cast<int>(kRcx))
+            on.insert(Target(i)), cells.insert(Global(*of)), switches.insert(static_cast<unsigned>(second.Disp())), sizes.insert(static_cast<unsigned>(third.Disp()));
+        if (of && switches_(first) && first.h.imm.imm8 == 0 && Is(second, 0xc3))
+            off.insert(Target(i)), cells.insert(Global(*of)), switches.insert(static_cast<unsigned>(first.Disp()));
+
+        if (!Before(scene, at, 4, [&](const Instruction& x) { return LoadsGlobal(x, kRcx) && Global(x) == out.pictures; })) continue;
+        // lea edx, [r8 + which]; call; mov [renderer + finishes], rax
+        const auto which = Before(scene, at, 2, [](const Instruction& x) { return Is(x, 0x8d) && !x.h.rex_w && x.Reg() == kRdx && x.Base() == static_cast<int>(kR8); });
+        const auto next = std::next(at);
+        if (which && next != scene.end() && Is(next->second, 0x89) && next->second.h.rex_w && next->second.Reg() == 0 && next->second.Base() >= 0)
+            takers.insert(Target(i)), places.insert(static_cast<unsigned>(next->second.Disp()));
+        else if (which) finishes.insert(static_cast<unsigned>(which->Disp()));
+    }
+    out.cells = Only(cells, "the cells of a view's picture");
+    out.sizeCells = Only(on, "what sizes the cells of a view's picture");
+    out.ownCells = Only(off, "what goes back to the cells of the game's own picture");
+    out.cellSize = Only(sizes, "the size that the cells are for");
+    out.cellsOn = Only(switches, "which cells are in use");
+    Require(out.cellsOn > out.cellSize && out.cellsOn - out.cellSize < 0x100, "the cells for a view of another size were not found");
+    out.takePicture = Only(takers, "what takes a picture of a size");
+    out.finishes = Only(places, "the picture that a view is finished with");
+    out.finish = Only(finishes, "which picture the player's view is finished with");
+    for (auto at = scene.begin(); at != scene.end(); ++at) {
+        const Instruction& i = at->second;
+        if (i.Call() && Before(scene, at, 5, [&](const Instruction& x) { return Loads64(x) && x.Reg() == kRdx && x.Disp() == static_cast<int>(out.finishes); }) &&
+            Before(scene, at, 4, [&](const Instruction& x) { return LoadsGlobal(x, kRcx) && Global(x) == out.pictures; }))
+            givers.insert(Target(i));
+    }
+    out.givePicture = Only(givers, "what gives a picture back");
 }
 
 void FindFrameSteps(const Image& image, EyesCode& out) {
@@ -429,6 +481,7 @@ bool DiscoverEyes(ImageView view, EyesCode& result) {
         FindKept(image, out);
         Require(out.viewCount - out.listCount == out.views - 8, "the frame's views are not the list that the game made");
         FindPictures(image, out);
+        FindSmallViews(image, out);
         FindFrameSteps(image, out);
         FindShadows(image, out);
         FindCommands(image, out);
