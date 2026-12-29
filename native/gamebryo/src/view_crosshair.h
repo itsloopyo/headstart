@@ -17,6 +17,11 @@ namespace uht::gamebryo::view::crosshair {
 // failure, so a tile the backend hid can still be shown again.
 bool SetTileVisible(bool visible, bool restoring = false);
 
+// The HUD's flag that a weapon's scope is over the screen, while one is, or
+// null. With it cleared the game draws neither the scope nor the world inside
+// it alone.
+std::uint8_t* ScopeUp();
+
 // Whether the game would show its crosshair now. Fallout 3's HUD says so in
 // its shown flags: up in play and while aiming, down while aiming through a
 // scope or with bCrossHair off. New Vegas's shows none while the player aims

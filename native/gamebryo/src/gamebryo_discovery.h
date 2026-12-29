@@ -86,6 +86,8 @@ struct Layout {
     std::uint32_t hudShownFlags = 0;
     std::uint32_t hudFlagMask = 0;
     std::uint32_t hudCrosshairFlag = 0;
+    // The HUD's byte that says a weapon's scope is over the screen. 0 where it was not found.
+    std::uint32_t hudScope = 0;
     std::uint32_t playerFirstPersonRoot = 0;
     std::uint32_t nodeLocalPosition = 0;
     std::uint32_t playerCell = 0;

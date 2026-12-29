@@ -221,7 +221,7 @@ void TestMenuModes() {
 // The step that draws a frame: the one that picks between the two callers of the function that calls the accumulator twice.
 void TestFrameStep() {
     constexpr uint32_t kRender = 0x1000, kWorld = 0x1100, kOther = 0x1180, kWayA = 0x1200, kWayB = 0x1280, kStep = 0x1300, kLoop = 0x1400,
-                       kMain = 0x3000;
+                       kAsks = 0x1480, kScope = 0x14A0, kMain = 0x3000, kHud = 0x3010;
     const auto make = [](bool lone) {
         Fixture f;
         const auto calls = [&f](uint32_t at, std::initializer_list<uint32_t> targets, uint8_t pops) {
@@ -241,7 +241,13 @@ void TestFrameStep() {
         // Twice as well, and called from one place.
         calls(kOther, {kRender, kRender}, 0);
         calls(kWayA, {kWorld, kOther}, 0);
-        calls(kWayB, {lone ? kRender : kWorld}, 0);
+        calls(kWayB, {kAsks, lone ? kRender : kWorld}, 0);
+        f.Code(kAsks, {0x55, 0x8B, 0xEC, 0xE8});
+        f.Put(kAsks + 4, kScope - (kAsks + 8));
+        f.Code(kAsks + 8, {0x5D, 0xC3});
+        f.Code(kScope, {0x8B, 0x15});  // mov edx, [kHud]; movzx eax, byte ptr [edx+1FCh]; ret
+        f.Pointer(kScope + 2, kHud);
+        f.Code(kScope + 6, {0x0F, 0xB6, 0x82, 0xFC, 0x01, 0x00, 0x00, 0xC3});
         calls(kStep, {kWayA, kWayB}, 12);
         f.Code(kLoop, {0x55, 0x8B, 0xEC, 0x8B, 0x0D});  // mov ecx, [kMain]; call the step
         f.Pointer(kLoop + 5, kMain);
@@ -254,9 +260,16 @@ void TestFrameStep() {
     Bindings found;
     found.addr.renderAccumulator = f.base + kRender;
     found.addr.gameMain = f.base + kMain;
+    found.addr.hudMainMenu = f.base + kHud;
     auto image = f.Open();
     DiscoverFrame(image, found);
-    CHECK(found.addr.renderFrame == f.base + kStep);
+    CHECK(found.addr.renderFrame == f.base + kStep && found.layout.hudScope == 0x1FC);
+    // A HUD without that flag has no scope to magnify in, and is no reason to stay flat.
+    Bindings bare = found;
+    bare.layout.hudScope = 0;
+    bare.addr.hudMainMenu = f.base + kHud + 4;
+    DiscoverFrame(image, bare);
+    CHECK(bare.addr.renderFrame == f.base + kStep && bare.layout.hudScope == 0);
     // Another object's.
     found.addr.gameMain = f.base + kMain + 4;
     Reject([&] { DiscoverFrame(image, found); });

@@ -30,6 +30,7 @@
 #include "view_state.h"
 #include "vr/headset.h"
 #include "vr/standing.h"
+#include "vr/vr_glass.h"
 #include "vr/window_cut.h"
 #include "world_query.h"
 
@@ -83,6 +84,9 @@ private:
     std::optional<Frame> frame_;
     std::optional<cu::FQuat4d> body_;
     vr::AimDepth aimDepth_;
+    vr::GlassDepth glassDepth_;
+    vr::Zoom zoom_;
+    std::uint8_t* scope_ = nullptr;  // the HUD's flag for the scope that is up, cleared until Present
 };
 
 // Made on the backend's thread and used on the game's.
@@ -207,6 +211,24 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
     headset_.InsideAt(slot, {0, 0, static_cast<int>(screen.Width), static_cast<int>(screen.Height)});
     headset_.MarkAt(slot, headset::AimMarks(eyes, from, way, kCmPerMetre, along, aimDepth_, NowMs()));
 
+    std::uint8_t* const scope = crosshair::ScopeUp();
+    const double setting = g->profile.zoom.base ? live::Number(*g->profile.zoom.base).value_or(0) : 0;
+    const double times = zoom_.Update(SettingFovOfFrustum(edges[2]), scope != nullptr, live::Aiming(), NowMs(), setting);
+    bool glass = headset_.KeepsGlass(times > 1);
+    if (glass) {
+        const double depth = glassDepth_.Update(static_cast<float>(along / kCmPerMetre), NowMs()) * kCmPerMetre;
+        const cu::FVector aimed{from.X + way.X * depth, from.Y + way.Y * depth, from.Z + way.Z * depth};
+        auto seen = headset::GlassAt(eyes, head.at, aimed, cu::QuatFromEulerDeg(faces.Pitch, faces.Yaw, faces.Roll), kCmPerMetre);
+        glass = seen[0].shown;
+        for (vr::Glass& one : seen) one.cross = true;
+        if (glass) headset_.GlassAt(slot, seen);
+    }
+    // The game would draw the world inside its scope alone, and the scope over all of it.
+    if (scope) {
+        scope_ = scope;
+        *scope = 0;
+    }
+
     const auto put = [&](std::size_t i) {
         const cu::FRotator turned = cu::QuatToRotator(eyes[i].turn);
         float matrix[9], at[3];
@@ -217,6 +239,14 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
     };
     const vr::Edges left = headset::EdgesOf(lenses->eyes[0].fov);
     try {
+        if (glass) {
+            // From the clean eye along the clean aim: nothing of the head goes into it.
+            const float across = vr::GlassLens(times), square[4] = {-across, across, across, -across};
+            turns_.MagnifiedBegins(device_);
+            PutEyeInside(camera, clean, cleanEye, clean, cleanEye, square);
+            draw();
+            turns_.MagnifiedDone(device_, static_cast<UINT>(vr::GlassPixels(*lenses)));
+        }
         put(0);
         draw();
         turns_.LeftDone(device_);
@@ -233,6 +263,7 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
 
 bool Eyes::Present(IDirect3DDevice9* device) {
     device_ = device;
+    if (scope_) *std::exchange(scope_, nullptr) = 1;
     if (const bool wanted = Wanted(); wanted != in_) wanted ? PutIn() : TakeOut();
     if (!in_) return false;
     const bool begun = std::exchange(begun_, false);
@@ -266,7 +297,7 @@ bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, 
         const vr::Cut cut = vr::CutForWindow(width, height, inside ? frame->shape : static_cast<double>(width) / height);
         if (up && inside) {
             if (!headset_.Shows()) presenter_.LetGo();
-            headset_.Show(device, pictures->hud, pictures->eyes, frame->slot);
+            headset_.Show(device, pictures->hud, pictures->eyes, frame->slot, headset_.ThroughGlass(frame->slot) ? pictures->magnified : nullptr);
         }
         turns_.ShowLeft({cut.left, cut.top, cut.right, cut.bottom});
     }

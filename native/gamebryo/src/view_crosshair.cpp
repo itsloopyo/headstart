@@ -143,6 +143,13 @@ bool SetTileVisible(bool visible, bool restoring) {
     return true;
 }
 
+std::uint8_t* ScopeUp() {
+    if (!live::L().hudScope) return nullptr;
+    auto* hud = *reinterpret_cast<std::uint8_t**>(live::A().hudMainMenu);
+    if (!live::Object(hud, live::L().hudScope + 1, live::B().hudVtable, "HUDMainMenu")) return nullptr;
+    return hud[live::L().hudScope] ? hud + live::L().hudScope : nullptr;
+}
+
 bool GameShowsCrosshair() {
     const auto& l = live::L();
     if (!l.hudShownFlags) return !live::Aiming();
