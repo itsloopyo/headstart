@@ -609,7 +609,7 @@ bool EdgesAreSet(std::uintptr_t node) {
     // This may be a thread that something which holds the lock waits for. The game sets them again in the next frame.
     const std::unique_lock<std::recursive_mutex> lock(g_cameraLock, std::try_to_lock);
     if (!lock) return false;
-    OwnEdgesBack();
+    g->ownEdges.reset();
     return HudsEdges(node, std::nullopt) && g->ownEdges;
 }
 

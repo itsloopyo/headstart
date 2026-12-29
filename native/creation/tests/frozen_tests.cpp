@@ -139,6 +139,12 @@ void AFrozenGamesEdgesAreTheWindows() {
     Place();
     CHECK(Of(g_node) == kZoomed);
     CHECK(!creation::view::EdgesAreSet(g_node.At()) && Of(g_node) == kZoomed);
+    // Those it sets as VR goes off stay, also where they are what the window's were.
+    g_vr = true;
+    Place();
+    CHECK(Of(g_node) == kZoomedWindows);
+    g_vr = false;
+    CHECK(!creation::view::EdgesAreSet(g_node.At()) && Of(g_node) == kZoomedWindows);
     g_frozen = false;
 }
 
