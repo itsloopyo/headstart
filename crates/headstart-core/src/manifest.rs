@@ -1241,15 +1241,15 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
-    fn of_the_creation_engine_games_only_skyrim_draws_3d() {
+    fn of_the_creation_engine_games_skyrim_and_fallout_4_draw_3d() {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/creation").join(MANIFEST_NAME);
         let backend = parse("creation", &file, &std::fs::read_to_string(&file).unwrap()).unwrap();
         let draws = |exe: &str| {
             let game = backend.games.iter().find(|g| g.exe.iter().any(|e| e == exe)).unwrap();
             game.stereo.unwrap_or(backend.stereo)
         };
-        assert!(draws("SkyrimSE.exe"));
-        assert!(!draws("Fallout4.exe") && !draws("Starfield.exe"));
+        assert!(draws("SkyrimSE.exe") && draws("Fallout4.exe"));
+        assert!(!draws("Starfield.exe"));
     }
 
     #[test]

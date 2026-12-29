@@ -6,10 +6,10 @@ stereo = true
 
 [[game]]
 detector = "creation-engine"
-exe = ["SkyrimSE.exe"]
+exe = ["SkyrimSE.exe", "Fallout4.exe"]
 
 [[game]]
 detector = "creation-engine"
-# Off until each has been seen working in 3D and VR.
-exe = ["Starfield.exe", "Fallout4.exe"]
+# Off until it has been seen working in 3D and VR.
+exe = ["Starfield.exe"]
 stereo = false
