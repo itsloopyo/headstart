@@ -826,10 +826,14 @@ bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, S
 // that copies its 0x34 bytes out, `set`, void(movie, const viewport*), the one before it, and `shown` the one that IMenu calls
 // for a menu's movie in each frame. `cursor` is the global that the menus' pointer is kept in, with x, y, the least of both and
 // the most of both as floats from `cursorAt` on. 0 where it was not found.
+// Fallout 4 keeps x and y as whole numbers of its window's, and hands them on: `tells`, message*(queue, int type, int button,
+// int x, int y, float wheel, int key), makes what the menus are told of the pointer, and `ray`, bool(camera, int x, int y,
+// float from[3], float way[3], float width, float height), finds what of a 3D menu is under it. 0 where not found.
 struct MovieViews {
     std::uint32_t shown = 0, get = 0, set = 0;
     std::uint32_t cursor = 0;
     std::uint64_t cursorAt = 0;
+    std::uint32_t tells = 0, ray = 0;
 };
 bool FindMovieViews(const Image& img, const Analysis& an, MovieViews& out, Fail& fail);
 

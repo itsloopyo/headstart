@@ -636,8 +636,9 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
     code::Fail moviesFail(noMovies);
     if (code::MovieViews m; code::FindMovieViews(img, an, m, moviesFail)) {
         f.movies = m;
-        log::Line("vr: a menu's movie is shown by RVA 0x%X, its part of the picture is read by RVA 0x%X and set by RVA 0x%X, and the menus' pointer is at RVA 0x%X",
-                  m.shown, m.get, m.set, m.cursor);
+        log::Line("vr: a menu's movie is shown by RVA 0x%X, its part of the picture is read by RVA 0x%X and set by RVA 0x%X, and the menus' pointer is at RVA 0x%X, or told of by RVA 0x%X and "
+                  "looked along by RVA 0x%X",
+                  m.shown, m.get, m.set, m.cursor, m.tells, m.ray);
     } else {
         log::Line("vr: the menus and the HUD keep the window's size in a corner of the headset's picture: %s", noMovies.c_str());
     }

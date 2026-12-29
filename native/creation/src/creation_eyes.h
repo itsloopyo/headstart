@@ -40,6 +40,9 @@ const vr::View* FrameBegins();
 void Stand(const Standing& standing);
 // Whether the player stands inside the game in this frame, or did in the last while this one is not placed yet.
 bool Inside();
+// For a frame that is flat while VR is up: the edges `edges` would be in the game's window, where the engine has cut them to
+// the headset's picture. None in any other frame.
+std::optional<std::array<float, 4>> WindowsEdges(const std::array<float, 4>& edges);
 // Whether the view being drawn now, the arms' included, has a lens' edges. The thread that draws only.
 bool ThroughLens();
 // The shape of the game's picture, across over up.

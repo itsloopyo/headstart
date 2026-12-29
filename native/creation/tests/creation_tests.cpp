@@ -4018,7 +4018,8 @@ void TestOneSearchForBothEyes() {
 }
 
 // FindMovieViews on Skyrim's shape, and on Fallout 4's menu for shape 1. 2: no virtual copies the viewport out. 3: a menu calls
-// two of the movie's virtuals by themselves. 4: nothing refers to the movie's vtable. 5: two places take the pointer's bounds.
+// two of the movie's virtuals by themselves. 4: nothing refers to the movie's vtable. 5: two places take the pointer's bounds. 6: Fallout 4's pointer, of
+// whole numbers. 7: the same, with two that are told of it.
 void TestMovieViews() {
     std::string why;
     code::MovieViews found, want;
@@ -4053,20 +4054,40 @@ void TestMovieViews() {
         // A message handed on to the movie is no sign of it being shown.
         s.Slot(menu, 5, s.Function(Asm{s.Next()}.Bytes({0x48, 0x8B, 0x49, 0x10, 0x48, 0x8B, 0x52, 0x10, 0x48, 0x8B, 0x01, 0xFF, 0x90, 0x68, 0x01, 0, 0}).Ret().out));
         s.Slot(cursor, 4, s.Function(Asm{s.Next()}.Bytes({0x48, 0x8B, 0x05}).Rel32(want.cursor).Ret().out));
-        for (int at = 0x0C; at <= (shape == 5 ? 0x2C : 0x0C); at += 0x20) {
+        if (shape < 6) for (int at = 0x0C; at <= (shape == 5 ? 0x2C : 0x0C); at += 0x20) {
             Asm a{s.Next()};
             a.Bytes({0x48, 0x8B, 0x35}).Rel32(want.cursor);                                             // mov rsi, [rip + cursor]
             for (int k = 0; k < 4; ++k) a.Bytes({0xF3, 0x0F, 0x11, 0x46, static_cast<std::uint8_t>(at + 4 * k)});  // movss [rsi + at], xmm0
             s.Function(a.Ret().out);
         }
-        if (shape == 5) want.cursor = 0;
+        if (shape >= 6) {
+            want.tells = s.Function(Asm{s.Next()}.Bytes({0x33, 0xC0}).Ret().out), want.ray = s.Function(Asm{s.Next()}.Bytes({0x33, 0xD2}).Ret().out);
+            const std::uint32_t other = s.Function(Asm{s.Next()}.Bytes({0x33, 0xDB}).Ret().out);
+            const auto tells = [&](std::uint32_t to) {
+                Asm a{s.Next()};
+                a.Bytes({0x48, 0x8B, 0x05}).Rel32(want.cursor);                                         // mov rax, [rip + cursor]
+                a.Bytes({0x8B, 0x48, 0x28, 0x44, 0x8B, 0x48, 0x24, 0x89, 0x4C, 0x24, 0x20});            // mov ecx, [rax + 0x28]; mov r9d, [rax + 0x24]; mov [rsp + 0x20], ecx
+                s.Function(a.Call(to).Ret().out);
+            };
+            tells(want.tells), tells(shape == 7 ? other : want.tells);
+            Asm looks{s.Next()};
+            looks.Bytes({0x48, 0x8B, 0x05}).Rel32(want.cursor);
+            s.Function(looks.Bytes({0x44, 0x8B, 0x40, 0x28, 0x8B, 0x50, 0x24}).Call(want.ray).Ret().out);  // mov r8d, [rax + 0x28]; mov edx, [rax + 0x24]
+            // Two numbers that are not side by side are none of the pointer's.
+            Asm apart{s.Next()};
+            apart.Bytes({0x48, 0x8B, 0x05}).Rel32(want.cursor);
+            s.Function(apart.Bytes({0x44, 0x8B, 0x40, 0x34, 0x8B, 0x50, 0x24}).Call(other).Ret().out);
+            if (shape == 7) want.tells = 0;
+            want.cursorAt = 0;
+        }
+        if (shape >= 5) want.cursor = 0;
         found = {};
         return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindMovieViews(img, an, found, fail); }, why);
     };
-    for (const int shape : {0, 1, 5}) {
+    for (const int shape : {0, 1, 5, 6, 7}) {
         CHECK(run(shape));
         CHECK(found.shown == want.shown && found.get == want.get && found.set == want.set);
-        CHECK(found.cursor == want.cursor && found.cursorAt == want.cursorAt);
+        CHECK(found.cursor == want.cursor && found.cursorAt == want.cursorAt && found.tells == want.tells && found.ray == want.ray);
     }
     CHECK(!run(2) && why.find("copies a movie's viewport out, found 0") != std::string::npos);
     CHECK(!run(3) && why.find("by itself, found 2") != std::string::npos);
@@ -4707,7 +4728,9 @@ void InstalledGame(std::string entry) {
             read("a movie shown by", movies.shown, 0x1B09FA0);
             read("its viewport copied out by", movies.get, 0x1B0DD80);
             read("its viewport set by", movies.set, 0x1B14C30);
-            std::printf("  the menus' pointer at 0x%X + 0x%llX\n", movies.cursor, static_cast<unsigned long long>(movies.cursorAt));
+            CHECK(movies.cursor == 0);
+            read("the menus told of the pointer by", movies.tells, 0x1B1E1E0);
+            read("what it is over looked along by", movies.ray, 0x16D11C0);
             code::History kept;
             CHECK(step("the pictures kept from frame to frame", [&] { return code::FindKeptPictures(img, an, eyes.draw, kept, fail); }));
             CHECK((kept.targets == std::set<std::uint32_t>{0x3A, 0x3B}) && kept.flips.empty() && !kept.draw);

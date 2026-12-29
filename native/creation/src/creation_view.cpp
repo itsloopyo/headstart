@@ -440,13 +440,15 @@ void Apply(std::uintptr_t camera) {
     Transform writeLocal = g->own;
     std::memcpy(writeLocal.rot, newLocal.rot, sizeof(newLocal.rot));
     std::memcpy(writeLocal.t, newLocal.t, sizeof(newLocal.t));
-    // The game looks its HUD's marks up by the NiCamera while no eye is being drawn, and the player sees them through the panel.
-    if (std::array<float, 4> edges; panel && g_mem.Read(node + L.frustum, edges.data(), sizeof edges)) g->ownEdges.emplace(edges, panel->edges), g->edgesOf = node;
+    // The game looks its HUD's marks up by the NiCamera while no eye is being drawn, and the player sees them through the panel,
+    // or in a flat view that has all of the window's width.
+    if (std::array<float, 4> edges; L.frustum && g_mem.Read(node + L.frustum, edges.data(), sizeof edges))
+        if (const auto shown = panel ? std::optional(panel->edges) : eyes::WindowsEdges(edges)) g->ownEdges.emplace(edges, *shown), g->edgesOf = node;
     // The local is written and kept under one lock, so a submission on the
     // render thread never reads a local whose own is not kept yet.
     AcquireSRWLockExclusive(&g_shotLock);
     if ((!g->localOnly && !WriteTransform(node + L.world, placed, L.storage)) ||
-        (panel && !cameraunlock::memory::SafeWriteBytes(node + L.frustum, panel->edges.data(), sizeof panel->edges)) ||
+        (g->ownEdges && !cameraunlock::memory::SafeWriteBytes(node + L.frustum, g->ownEdges->second.data(), sizeof panel->edges)) ||
         !WriteTransform(node + L.local, writeLocal, L.storage) || !g_mem.Read(node + L.local, g->written, n)) {
         ReleaseSRWLockExclusive(&g_shotLock);
         g->haveWritten = false;

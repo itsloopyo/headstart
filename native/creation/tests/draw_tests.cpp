@@ -88,12 +88,14 @@ struct Drawn {
     int marker;
     void* list = nullptr;
     std::uint32_t count = 0;
+    float top = 0, armsEdge = 0, armsTop = 0;
 };
 std::vector<Drawn> g_drawn;
 
 __declspec(noinline) void EngineUpdate(void*, float*) {}
 __declspec(noinline) void EngineFrustum(void* camera, float fov, float, float, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t) {
-    static_cast<Node*>(camera)->F(kFrustum) = -fov;
+    const float edges[4] = {-fov, fov, fov / 2, -fov / 2};
+    std::memcpy(static_cast<Node*>(camera)->raw.data() + kFrustum, edges, sizeof edges);
 }
 void (*volatile g_setFrustum)(void*, float, float, float, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t) = &EngineFrustum;
 
@@ -156,7 +158,8 @@ void (*volatile g_finish)() = &EngineFinish;
 __declspec(noinline) void EngineDraw(void*, int marker) {
     g_signal(5);
     g_setFrustum(g_armsCamera, 1, 1, 100, 0, 0, 0, 0, 0);
-    g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_camera.F(kFrustum + 4), g_matrices[0], marker, g_list[0], g_count[0]});
+    g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_camera.F(kFrustum + 4), g_matrices[0], marker, g_list[0], g_count[0],
+                       g_camera.F(kFrustum + 8), g_arms.F(kFrustum + 4), g_arms.F(kFrustum + 8)});
     g_matrices[0] = static_cast<std::uint32_t>(100 + g_drawn.size());
     const float colour[2][4] = {{1, 0, 0, 1}, {0, 0, 1, 1}};
     ID3D11RenderTargetView* const to = g_ownTarget ? g_ownTarget.Get() : g_target.Get();
@@ -186,6 +189,25 @@ void MakeScreen(int w, int h) {
     if (FAILED(g_gpu->device->CreateRenderTargetView(g_screen.Get(), nullptr, &g_target))) throw std::runtime_error("CreateRenderTargetView");
 }
 
+// The menus: a movie's viewport, and what the pointer is told and looks along.
+__declspec(noinline) void GetView(const void*, Movies::Viewport* view) { *view = {}; }
+__declspec(noinline) void SetView(void*, const Movies::Viewport*) {}
+__declspec(noinline) std::uint64_t EngineMovie(void* movie, std::uint64_t, std::uint64_t, std::uint64_t) { return reinterpret_cast<std::uintptr_t>(movie) + 1; }
+std::array<std::int32_t, 6> g_toldPointer{};
+float g_toldWheel = 0;
+__declspec(noinline) void* EnginePointer(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key) {
+    g_toldPointer = {type, button, x, y, key}, g_toldWheel = wheel;
+    return queue;
+}
+void* (*volatile g_pointer)(void*, std::int32_t, std::int32_t, std::int32_t, std::int32_t, float, std::int32_t) = &EnginePointer;
+__declspec(noinline) bool EngineRay(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height) {
+    const auto* const edges = reinterpret_cast<const float*>(static_cast<const std::uint8_t*>(camera) + kFrustum);
+    from[0] = 0;
+    way[0] = edges[0] + (edges[1] - edges[0]) * x / width, way[1] = edges[2] - (edges[2] - edges[3]) * y / height;
+    return true;
+}
+bool (*volatile g_ray)(const void*, std::int32_t, std::int32_t, float*, float*, float, float) = &EngineRay;
+
 struct FakeSwap {
     void** methods;
     std::array<void*, 41> own{};
@@ -198,9 +220,10 @@ HRESULT STDMETHODCALLTYPE Query(IUnknown* swap, REFIID, void** out) {
 ULONG STDMETHODCALLTYPE Release(IUnknown*) { return 1; }
 HWND g_window = nullptr;  // never seen
 std::uint32_t g_size[2];  // that the engine draws at
+UINT g_backBuffer = kW;
 HRESULT STDMETHODCALLTYPE GetDesc(IDXGISwapChain*, DXGI_SWAP_CHAIN_DESC* desc) {
     *desc = {};
-    desc->BufferDesc.Width = kW, desc->BufferDesc.Height = kH, desc->OutputWindow = g_window;
+    desc->BufferDesc.Width = g_backBuffer, desc->BufferDesc.Height = kH, desc->OutputWindow = g_window;
     return S_OK;
 }
 
@@ -210,7 +233,7 @@ struct Game {
     void* renderer[2] = {&swap, nullptr};  // and the size it draws at
     std::unique_ptr<eyes::Eyes> eyes;
 
-    explicit Game(const char* settings, bool finishes = false) {
+    explicit Game(const char* settings, bool finishes = false, bool menus = false) {
         for (Node* const n : {&g_camera, &g_root, &g_arms}) {
             *n = {};
             for (const std::size_t at : {kLocal, kWorld})
@@ -256,6 +279,11 @@ struct Game {
             found.search = Rva(reinterpret_cast<const void*>(&EngineSearch));
             found.hud = code::HudCalls{{Rva(&g_hud[0]), Rva(&g_hud[1]), Rva(&g_hud[2])}, Rva(&g_finalTarget)};
         }
+        if (menus) {
+            code::MovieViews& m = found.movies.emplace();
+            m.shown = Rva(reinterpret_cast<const void*>(&EngineMovie)), m.get = Rva(reinterpret_cast<const void*>(&GetView)), m.set = Rva(reinterpret_cast<const void*>(&SetView));
+            m.tells = Rva(reinterpret_cast<const void*>(&EnginePointer)), m.ray = Rva(reinterpret_cast<const void*>(&EngineRay));
+        }
         p.armsEye = Rva(g_armsEye), p.armsCamera = Rva(&g_armsCamera), p.viewState = Rva(&g_views), p.viewBytes = 4;
         found.screen.size = Rva(g_size), found.screen.windowAt = sizeof(void*), found.screen.frame = p.frame, found.screen.resize = Rva(reinterpret_cast<const void*>(&EngineResize));
         std::ofstream(file, std::ios::binary | std::ios::trunc) << settings;
@@ -268,7 +296,8 @@ struct Game {
         // There is one of these in a game, whose hooks stay made.
         for (void* const at : {reinterpret_cast<void*>(&EngineDraw), reinterpret_cast<void*>(&EngineFrustum), reinterpret_cast<void*>(&EngineFrame),
                                reinterpret_cast<void*>(&EngineSignal), reinterpret_cast<void*>(&EngineSafe), reinterpret_cast<void*>(&EngineFinish),
-                               reinterpret_cast<void*>(&EngineSearch)})
+                               reinterpret_cast<void*>(&EngineSearch), reinterpret_cast<void*>(&EngineMovie), reinterpret_cast<void*>(&EnginePointer),
+                               reinterpret_cast<void*>(&EngineRay)})
             cameraunlock::hooks::HookManager::Instance().RemoveHook(at);
         eyes::g = nullptr;
         eyes.reset();
@@ -523,6 +552,67 @@ void TestAScopeMagnifiesInItsGlassAlone() {
     CHECK(g_drawn.size() == 2 && g_told.size() == 4 && !g_drawThrows);
 }
 
+// A flat view in the headset, whose picture is half as wide for its height as the window here: all of the window's width is in
+// it, the pointer is where the menus are, and what it is over is found as in the window.
+void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
+    test::App app(GetCurrentProcessId());
+    SetWindowPos(g_window, nullptr, 0, 0, kW * 2, kH, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    Game game("Enabled=false\nHeadset=true\n", true, true);
+    game.eyes->Look();
+    const Node camera = g_camera;
+    std::array<float, 33> numbers{};
+    numbers[6] = numbers[13] = numbers[24] = numbers[32] = 1;
+    for (const int eye : {14, 25}) numbers[eye] = numbers[eye + 3] = -0.8f, numbers[eye + 1] = numbers[eye + 2] = 0.8f;
+    for (std::uint64_t id = 1; id <= 4; ++id) {
+        app.Write(1, id, numbers, kW, kH);
+        const bool up = game.eyes->FrameBegins() != nullptr;
+        CHECK(up || id == 1);
+        game.Frame();
+    }
+    CHECK(g_drawn.size() == 1 && g_finishes == 1 && g_huds == (std::vector<int>{242, 342}));
+    if (g_drawn.size() != 1) return;
+    const Drawn d = g_drawn[0];
+    CHECK(d.camera == 0 && d.arms == 60 && d.edge == 2 && d.top == 1 && d.armsEdge == 2 && d.armsTop == 1 && d.lastFrames == 101);
+    CHECK(g_searched.size() == 1 && std::abs(g_searched[0].left + 2) < 1e-4f && std::abs(g_searched[0].right - 2) < 1e-4f && g_searched[0].at == 0);
+    CHECK(g_camera.raw == camera.raw && g_told.size() == 3 && g_made == g_letGo);
+    const test::Image shown = g_gpu->Read(g_screen.Get());
+    CHECK(test::Same(shown.At(16, 24), kRed) && test::Same(shown.At(48, 24), kRed));
+
+    int queue = 0;
+    const auto pointer = [&](std::int32_t x, std::int32_t y) {
+        CHECK(g_pointer(&queue, 3, 1, x, y, 2.5f, 9) == &queue);
+        CHECK(g_toldPointer[0] == 3 && g_toldPointer[1] == 1 && g_toldPointer[4] == 9 && g_toldWheel == 2.5f);
+        return std::array{g_toldPointer[2], g_toldPointer[3]};
+    };
+    CHECK((pointer(0, 0) == std::array{0, 8}) && (pointer(128, 32) == std::array{64, 24}) && (pointer(-1, -1) == std::array{-1, -1}));
+    float from[3], way[3]{};
+    // The pointer in the window's pixels with the size of the back buffer, and the middle of that where there is no pointer.
+    CHECK(g_ray(g_camera.raw.data(), 128, 0, from, way, kW, kH) && way[0] == 2 && way[1] == 0.5f && g_camera.raw == camera.raw);
+    CHECK(g_ray(g_camera.raw.data(), 64, 8, from, way, kW, kH) && way[0] == 0 && way[1] == 0.25f);
+    CHECK(g_ray(g_camera.raw.data(), kW / 2, kH / 2, from, way, kW, kH) && way[0] == 0 && way[1] == 0);
+    // A menu's own camera is drawn as it is, and one that is not set yet stays as it is.
+    g_arms.F(kFrustum) = -1, g_arms.F(kFrustum + 4) = 1;
+    CHECK(g_ray(g_arms.raw.data(), 128, 0, from, way, 128, 32) && way[0] == 1);
+    const std::optional<std::array<float, 4>> marks = eyes::WindowsEdges({-1, 1, 0.5f, -0.5f}), unset = eyes::WindowsEdges({0, 0, 0, 0});
+    CHECK(marks && *marks == (std::array{-2.0f, 2.0f, 0.5f, -0.5f}) && unset && *unset == (std::array{0.0f, 0.0f, 0.0f, 0.0f}));
+
+    // Half way through the drawing the game's own camera comes back as well.
+    g_drawThrows = true;
+    app.Write(1, 5, numbers, kW, kH);
+    game.eyes->FrameBegins();
+    game.Frame();
+    CHECK(g_drawn.size() == 1 && g_camera.raw == camera.raw);
+
+    game.Set("Enabled=false\n");
+    g_backBuffer = kW * 2;
+    for (int i = 0; i < 3; ++i) game.eyes->Look(), game.Frame();
+    CHECK(g_drawn.size() == 1 && g_drawn[0].edge == 1 && g_drawn[0].armsEdge == 1);
+    CHECK((pointer(128, 32) == std::array{128, 32}) && !eyes::WindowsEdges({-1, 1, 0.5f, -0.5f}));
+    CHECK(g_ray(g_camera.raw.data(), 128, 0, from, way, 128, 32) && way[0] == 1);
+    g_backBuffer = kW;
+    SetWindowPos(g_window, nullptr, 0, 0, kW, kH, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 ULONG References(IUnknown* of) {
     of->AddRef();
     return of->Release();
@@ -565,6 +655,7 @@ int main() {
     test::Run("each eye is brought to the back buffer", TestEachEyeIsBroughtToTheBackBuffer);
     test::Run("both eyes draw from the frame's one search", TestBothEyesDrawFromTheFramesOneSearch);
     test::Run("a scope magnifies in its glass alone", TestAScopeMagnifiesInItsGlassAlone);
+    test::Run("a flat view in the headset has all of the window's width", TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth);
     test::Run("another size lets go of the last one's pictures", TestAnotherSizeLetsGoOfTheLastOnesPictures);
     g_screen.Reset(), g_target.Reset();
     DestroyWindow(g_window);

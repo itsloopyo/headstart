@@ -27,6 +27,7 @@ void Movies::SizeIs(const Size& picture, const Size& window) {
     if (picture == picture_ || window[0] <= 0 || window[1] <= 0) return;
     const Size was = picture_ == Size{} ? window : picture_;
     window_ = window, picture_ = picture;
+    shape_ = static_cast<double>(window[0]) / window[1];
     for (const Size& size : {was, picture})
         if (std::find(had_.begin(), had_.end(), size) == had_.end()) had_.push_back(size);
     changed_ = true;
@@ -36,6 +37,15 @@ void Movies::SizeIs(const Size& picture, const Size& window) {
     auto* const held = reinterpret_cast<float*>(cursor + cursorAt_);
     const Box from = In(was), to = In(picture);
     for (std::size_t i = 0; i < 6; ++i) held[i] = static_cast<float>(held[i] * to.size[i % 2] / from.size[i % 2]);
+}
+
+std::array<std::int32_t, 2> Movies::Pointer(std::int32_t x, std::int32_t y) {
+    // One that has left the menus is told of as -1.
+    if (!changed_ || x < 0 || y < 0) return {x, y};
+    const std::lock_guard<std::mutex> hold(lock_);
+    const Box to = In(picture_);
+    const auto at = [&](std::size_t i, std::int32_t from) { return static_cast<std::int32_t>(std::lround(to.at[i] + from * to.size[i] / window_[i])); };
+    return {at(0, x), at(1, y)};
 }
 
 void Movies::Shown(void* movie) {

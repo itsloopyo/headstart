@@ -513,6 +513,7 @@ void TestMenusFillTheHeadsetsPictureInTheWindowsShape() {
 
     movies.SizeIs(headset, window);
     movies.Shown(&hud), movies.Shown(&part), movies.Shown(&own);
+    CHECK((movies.Pointer(640, 360) == Size{1032, 1104}) && (movies.Pointer(0, 720) == Size{0, 1685}) && (movies.Pointer(-1, -1) == Size{-1, -1}));
     CHECK((movies.Inside() == std::array{0, 524, 2064, 1685}));
     CHECK(movies.Changed() && is(hud, headset, {0, 523}, {2064, 1161}) && is(part, headset, {1032, 1104}, {516, 290}));
     // One that draws into a picture of its own keeps it.

@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "creation_code.h"
@@ -43,6 +44,11 @@ public:
     bool Changed() const { return changed_; }
     // Where the movies are in the game's picture: left, top, right and bottom. The thread that draws only.
     std::array<int, 4> Inside() const;
+    // Where the pointer is in the game's picture, from where it is in the window. Any thread.
+    std::array<std::int32_t, 2> Pointer(std::int32_t x, std::int32_t y);
+    // The shape of the game's window, across over up.
+    double Shape() const { return shape_; }
+    std::pair<float, float> Window() const { return {static_cast<float>(window_[0]), static_cast<float>(window_[1])}; }
 
 private:
     // The middle of a picture that is of the window's shape.
@@ -56,6 +62,7 @@ private:
     std::uint8_t* const* const cursor_;
     const std::uint64_t cursorAt_;
     std::atomic<bool> changed_{false};
+    std::atomic<double> shape_{16.0 / 9};
     std::mutex lock_;
     Size picture_{}, window_{};
     std::vector<Size> had_;  // what the picture's size has been

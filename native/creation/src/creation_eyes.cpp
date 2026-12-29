@@ -19,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -57,6 +58,8 @@ using HudFn = void (*)(int target);
 using SignalFn = std::uintptr_t (*)(std::uint32_t event);
 using SafeFn = std::uintptr_t (*)(bool drawing);
 using MovieFn = std::uint64_t (*)(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c);
+using PointerFn = void* (*)(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key);
+using RayFn = bool (*)(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height);
 using HistoryFn = std::uintptr_t (*)(void* effect, std::uintptr_t from, std::uintptr_t to);
 
 // Nothing nearer than this along the aim is what it lands on: it is the player's own hands.
@@ -129,6 +132,8 @@ public:
         return false;
     }
     void MovieShown(void* movie) { movies_->Shown(movie); }
+    std::array<std::int32_t, 2> Pointer(std::int32_t x, std::int32_t y) { return movies_->Pointer(x, y); }
+    bool PointerRay(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height);
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
 
     bool HeadsetUp() const { return in_ && Up(); }
@@ -137,6 +142,10 @@ public:
     const vr::View* FrameBegins();
     void Stand(const Standing& standing) { standing_ = standing; }
     bool Inside() const { return standing_ || wasInside_; }
+    // The edges that the game's camera would have in its window, while the headset has a flat view that is drawn as wide.
+    std::optional<std::array<float, 4>> WindowsEdges(const std::array<float, 4>& edges) const {
+        return in_ && Up() && !standing_ && Cropped() ? std::optional(AsInWindow(edges)) : std::nullopt;
+    }
     double Shape() const { return screenDesc_.Height ? static_cast<double>(screenDesc_.Width) / screenDesc_.Height : 16.0 / 9; }
 
     DrawFn drawOriginal = nullptr;
@@ -148,6 +157,8 @@ public:
     SignalFn signalOriginal = nullptr;
     SafeFn safeOriginal = nullptr;
     MovieFn movieOriginal = nullptr;
+    PointerFn pointerOriginal = nullptr;
+    RayFn rayOriginal = nullptr;
 
 private:
     bool Up() const { return headset_.Up() && !gone_; }
@@ -191,6 +202,7 @@ private:
     std::optional<Camera> ReadCamera() const;
     bool DrawDeep(void* self, int marker);
     bool DrawInside(void* self, int marker);
+    bool DrawFlat(void* self, int marker);
     void DrawEye(void* self, int marker, std::size_t eye, const Camera& camera, const Eye& drawn);
     void DrawGlass(void* self, int marker, const Camera& camera, double along);
     void PutBack(const Camera& camera);
@@ -200,6 +212,11 @@ private:
     // How far along the clean aim what it meets was drawn, in the game's units, with a look at it in the picture just drawn.
     double AimedAt(const Camera& camera, const Transform& eye, const std::array<float, 4>& edges, const Transform& clean);
     void Place(std::uintptr_t node, const Transform& parent, const Transform& world);
+    bool Cropped() const { return begin_ && movies_ && movies_->Shape() > Shape(); }
+    std::array<float, 4> AsWideAsWindow(const std::array<float, 4>& edges) const;
+    std::array<float, 4> AsInWindow(const std::array<float, 4>& edges) const;
+    bool FlatInHeadset() const { return Up() && !Inside() && Cropped(); }
+    void WindowsWidth(std::uintptr_t node);
     void KeepLock(bool keep);
     void ArmsAside();
     void ArmsBack();
@@ -263,6 +280,7 @@ private:
     std::optional<std::array<float, 3>> armsAt_;  // what was written there for it
     std::uintptr_t node_ = 0;
     const std::array<float, 4>* edges_ = nullptr;  // of the eye being drawn, where they are not the game's
+    bool flat_ = false;  // the view being drawn is the headset's flat one
     AimDepth aimDepth_;
     bool looks_ = true;
     vr::AimDepth aimEase_;
@@ -305,6 +323,15 @@ std::uintptr_t SafeDetour(bool drawing) { return g->Holds(true, drawing) ? 0 : g
 std::uint64_t MovieDetour(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c) {
     g->MovieShown(movie);
     return g->movieOriginal(movie, a, b, c);
+}
+
+void* PointerDetour(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key) {
+    const std::array<std::int32_t, 2> at = g->Pointer(x, y);
+    return g->pointerOriginal(queue, type, button, at[0], at[1], wheel, key);
+}
+
+bool RayDetour(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height) {
+    return g->PointerRay(camera, x, y, from, way, width, height);
 }
 
 std::uintptr_t FrameDetour(void* renderer, int window) { return g->FrameStarts(renderer, window); }
@@ -350,6 +377,8 @@ void Eyes::PutIn() {
                            found_.noHistory.c_str());
             make(found_.screen.frame, &FrameDetour, &frameOriginal, "what starts a frame");
             if (movies_) make(found_.movies->shown, &MovieDetour, &movieOriginal, "what shows a menu's movie");
+            if (movies_ && found_.movies->tells) make(found_.movies->tells, &PointerDetour, &pointerOriginal, "what tells the menus of the pointer");
+            if (movies_ && found_.movies->ray) make(found_.movies->ray, &RayDetour, &rayOriginal, "what finds what the pointer is on");
             made_ = true;
         }
         for (const std::uintptr_t at : hooked_) {
@@ -420,7 +449,7 @@ void Eyes::Draw(void* self, int marker) {
     try {
         if (in_ && !refused_) {
             FrameBegins();
-            if (Prepare()) drawn = Up() ? DrawInside(self, marker) : DrawDeep(self, marker);
+            if (Prepare()) drawn = Up() ? DrawInside(self, marker) || DrawFlat(self, marker) : DrawDeep(self, marker);
             finished_ = drawn && finishOriginal;
             if (drawn && std::exchange(paired_, true) && !std::exchange(saidMore_, true)) log::Line("3d: the game draws its world more than once for a picture");
         }
@@ -527,6 +556,19 @@ bool Eyes::DrawInside(void* self, int marker) {
     return true;
 }
 
+// The engine keeps what a view has up and down and cuts its sides to the picture's shape. At a headset's that loses half of what
+// a flat view shows, the left of the Pip-Boy with it, so it is given all of the window's width, and more above and below.
+bool Eyes::DrawFlat(void* self, int marker) {
+    if (!Cropped()) return false;
+    const std::optional<Camera> camera = ReadCamera();
+    if (!camera) return false;
+    flat_ = true;
+    const Borrowed borrowed(*this, *camera);
+    twice_ = true;
+    DrawEye(self, marker, 0, *camera, {&camera->world});
+    return true;
+}
+
 // What the scope magnifies, from the game's own camera, which the head has no part in. `along` in cm.
 void Eyes::DrawGlass(void* self, int marker, const Camera& camera, double along) {
     const Standing& s = *standing_;
@@ -548,6 +590,7 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     for (int k = 0; k < 3; ++k) armsBy_[k] = static_cast<float>(drawn.arms[k]);
     if (edges_ && !cameraunlock::memory::SafeWriteBytes(camera.node + L_.frustum, edges_->data(), sizeof *edges_))
         throw std::runtime_error("the camera could not be given an eye's own edges");
+    if (flat_) WindowsWidth(camera.node);
     if (drawn.at) Place(camera.node, camera.parent, *drawn.at);
     // The sky is a small dome that the engine puts round where the root's local says, for each world it draws.
     if (!ShiftedFrom(camera.root + L_.local, L_.storage, camera.rootAt, drawn.arms)) throw std::runtime_error("the sky could not be put round an eye");
@@ -586,11 +629,12 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     if (own) histories_->After(nullptr, eye);
     KeepViews(eye);
     ArmsBack();
-    eye == kGlass ? TakeGlass() : Take(static_cast<UINT>(eye));
+    if (!flat_) eye == kGlass ? TakeGlass() : Take(static_cast<UINT>(eye));
 }
 
 void Eyes::PutBack(const Camera& camera) {
     edges_ = nullptr;
+    const bool flat = std::exchange(flat_, false);
     if (lightGrids_) lightGrids_->After();
     if (lightShafts_) lightShafts_->After();
     if (histories_) histories_->PutBack();
@@ -600,7 +644,7 @@ void Eyes::PutBack(const Camera& camera) {
     if (!ShiftedFrom(camera.root + L_.local, L_.storage, camera.rootAt, {}) ||
         !cameraunlock::memory::SafeWriteBytes(camera.node + L_.local, camera.localRaw, L_.transformSize) ||
         !cameraunlock::memory::SafeWriteBytes(camera.node + L_.world, camera.worldRaw, L_.transformSize) ||
-        (inside_ && !cameraunlock::memory::SafeWriteBytes(camera.node + L_.frustum, camera.frustumRaw, sizeof camera.frustumRaw)))
+        ((inside_ || flat) && !cameraunlock::memory::SafeWriteBytes(camera.node + L_.frustum, camera.frustumRaw, sizeof camera.frustumRaw)))
         return Refuse("the game's camera could not be put back");
     UpdateNode(update_, camera.node);
 }
@@ -692,8 +736,48 @@ void Eyes::SetFrustum(void* camera) {
     if (edges_ && (arms || node == node_)) {
         std::memcpy(reinterpret_cast<void*>(node + L_.frustum), edges_->data(), sizeof *edges_);
         UpdateNode(update_, node);
+    } else if (flat_ && (arms || node == node_)) {
+        WindowsWidth(node);
+        UpdateNode(update_, node);
     }
     if (arms) ArmsAside();
+}
+
+// The window's width in the picture's shape, from the edges that the game has set up and down.
+std::array<float, 4> Eyes::AsWideAsWindow(const std::array<float, 4>& edges) const {
+    const std::array<float, 4> own = AsInWindow(edges);
+    const float taller = static_cast<float>(movies_->Shape() / Shape());
+    return {own[0], own[1], own[2] * taller, own[3] * taller};
+}
+
+std::array<float, 4> Eyes::AsInWindow(const std::array<float, 4>& edges) const {
+    const float across = edges[1] - edges[0];
+    // A camera that has not been set yet.
+    if (!(across > 0)) return edges;
+    const float wider = static_cast<float>(movies_->Shape()) * (edges[2] - edges[3]) / across;
+    return {edges[0] * wider, edges[1] * wider, edges[2], edges[3]};
+}
+
+void Eyes::WindowsWidth(std::uintptr_t node) {
+    std::array<float, 4> edges;
+    std::memcpy(edges.data(), reinterpret_cast<const void*>(node + L_.frustum), sizeof edges);
+    edges = AsWideAsWindow(edges);
+    std::memcpy(reinterpret_cast<void*>(node + L_.frustum), edges.data(), sizeof edges);
+}
+
+// What the pointer is over in a flat view is seen through the edges that the window's own picture would have.
+bool Eyes::PointerRay(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height) {
+    // Those of the menus' own cameras are drawn as they are.
+    if (reinterpret_cast<std::uintptr_t>(camera) != view::Node() || !FlatInHeadset()) return rayOriginal(camera, x, y, from, way, width, height);
+    // The game asks with the pointer in its window's pixels and the size of its back buffer, which is the headset's here. Without a
+    // pointer it asks for the middle of the back buffer.
+    if (x != static_cast<std::int32_t>(width) / 2 || y != static_cast<std::int32_t>(height) / 2) std::tie(width, height) = movies_->Window();
+    std::vector<std::uint8_t> seen(static_cast<const std::uint8_t*>(camera), static_cast<const std::uint8_t*>(camera) + L_.frustum + 0x40);
+    std::array<float, 4> edges;
+    std::memcpy(edges.data(), seen.data() + L_.frustum, sizeof edges);
+    edges = AsInWindow(edges);
+    std::memcpy(seen.data() + L_.frustum, edges.data(), sizeof edges);
+    return rayOriginal(seen.data(), x, y, from, way, width, height);
 }
 
 void Eyes::ArmsAside() {
@@ -741,6 +825,11 @@ void Eyes::SetSearch(void* manager, void* camera) {
     std::optional<std::array<Lens, 2>> eyes;
     if (own && Up() && standing_) {
         eyes = standing_->eyes;
+    } else if (own && Up() && Cropped()) {
+        Lens flat{own->world, {}};
+        std::memcpy(flat.edges.data(), own->frustumRaw, sizeof flat.edges);
+        flat.edges = AsWideAsWindow(flat.edges);
+        eyes = {flat, flat};
     } else if (own && !Up() && apart_ != 0) {
         Lens eye{own->world, {}};
         std::memcpy(eye.edges.data(), own->frustumRaw, sizeof eye.edges);
@@ -751,7 +840,7 @@ void Eyes::SetSearch(void* manager, void* camera) {
     }
     if (!eyes) return searchOriginal(manager, camera);
     Lens cover = CoverOf(*eyes, o_);
-    if (Up() && standing_->times > 1) {
+    if (Up() && standing_ && standing_->times > 1) {
         const float lens = vr::GlassLens(standing_->times);
         const Lens all = CoverOf({cover, Lens{standing_->clean, {-lens, lens, lens, -lens}}}, o_);
         // With the head turned too far from the aim no one camera sees both, and the eyes come first.
@@ -888,6 +977,7 @@ bool HeadsetUp() { return g && g->HeadsetUp(); }
 const vr::View* FrameBegins() { return g ? g->FrameBegins() : nullptr; }
 void Stand(const Standing& standing) { g->Stand(standing); }
 bool Inside() { return g && g->Inside(); }
+std::optional<std::array<float, 4>> WindowsEdges(const std::array<float, 4>& edges) { return g ? g->WindowsEdges(edges) : std::nullopt; }
 bool ThroughLens() { return g && g->ThroughLens(); }
 double Shape() { return g->Shape(); }
 

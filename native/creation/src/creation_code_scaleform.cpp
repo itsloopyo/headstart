@@ -258,6 +258,50 @@ int OnlyMovieSlot(const Insns& body) {
     return slot;
 }
 
+// What a call gets of two whole numbers that stand side by side in what the pointer at `global` points to.
+struct Handed {
+    std::uint32_t to = 0;
+    bool tells = false;  // as the fourth and fifth of what it is handed; else as the second and third
+};
+std::optional<Handed> HandedOn(const Insns& body, std::size_t load) {
+    const int held = body[load].reg;
+    std::array<std::optional<std::int64_t>, 16> number{};
+    std::optional<std::int64_t> fifth;
+    for (std::size_t i = load + 1; i < body.size() && i <= load + 40; ++i) {
+        const Insn& in = body[i];
+        if (insn::IsCall(in)) {
+            if (!in.relative) return std::nullopt;
+            const auto beside = [](const auto& x, const auto& y) { return x && y && *y == *x + 4; };
+            if (beside(number[kR9], fifth)) return Handed{in.target, true};
+            if (beside(number[kRdx], number[kR8])) return Handed{in.target, false};
+            return std::nullopt;
+        }
+        const bool plain = in.map == 0 && !in.rex_w && !in.opsize16 && in.HasMemory() && in.index == Insn::kNone;
+        if (plain && in.opcode == 0x89 && in.base == kRsp && in.disp == 0x20) fifth = number[in.reg];
+        const bool reads = plain && in.opcode == 0x8B && in.base == held && in.disp > 0;
+        for (int r = 0; r < 16; ++r)
+            if (insn::Clobbers(in, r)) number[r].reset();
+        if (insn::Clobbers(in, held)) return std::nullopt;
+        if (reads) number[in.reg] = in.disp;
+    }
+    return std::nullopt;
+}
+
+void ReadPointer(const Analysis& an, const std::set<std::uint32_t>& globals, MovieViews& out) {
+    std::set<std::uint32_t> tells, rays;
+    for (const std::uint32_t global : globals)
+        for (const auto& ref : an.RipTo(global)) {
+            const std::uint32_t fn = an.PrimaryOf(ref.site);
+            if (!fn) continue;
+            const Insns& body = an.Function(fn);
+            for (std::size_t i = 0; i < body.size(); ++i)
+                if (insn::IsMovRegFromMem(body[i], body[i].reg) && body[i].IsRipRelative() && body[i].RipTarget() == global)
+                    if (const auto handed = HandedOn(body, i)) (handed->tells ? tells : rays).insert(handed->to);
+        }
+    if (tells.size() == 1) out.tells = *tells.begin();
+    if (rays.size() == 1) out.ray = *rays.begin();
+}
+
 // The pointer the game keeps its menus' cursor in: CursorMenu reads it, and what centres the cursor writes four floats in a
 // row into what it points at.
 void ReadCursor(const Image& img, const Analysis& an, MovieViews& out) {
@@ -283,6 +327,7 @@ void ReadCursor(const Image& img, const Analysis& an, MovieViews& out) {
             }
         }
     if (found.size() == 1) std::tie(out.cursor, out.cursorAt) = *found.begin();
+    if (found.empty()) ReadPointer(an, globals, out);
 }
 
 }  // namespace
