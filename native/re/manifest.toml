@@ -5,7 +5,7 @@ stereo = true
 
 [[game]]
 detector = "re-engine"
-exe = ["re7.exe"]
+exe = ["re7.exe", "re3.exe"]
 about = "type database and frame stage hooks of its own, runs with or without REFramework, per-game profiles"
 
 [[game]]

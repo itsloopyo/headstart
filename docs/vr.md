@@ -4,7 +4,7 @@ HeadStart can put you inside a game with a VR headset, or show the game on a big
 Turn on **VR** at the top left of the window, next to Auto inject. It works on Windows only.
 
 It's for the games that work in 3D: some of those made with Unity, with Unreal Engine 3, 4 and 5 or with Valve's Source engine, and
-Euro Truck Simulator 2, American Truck Simulator, SnowRunner, Skyrim Special Edition, Fallout 4, Fallout: New Vegas, Resident Evil 7, Titanfall 2 and Cyberpunk 2077. While VR is on, the Games page lists only the games known to work in it, with a button to show the others. If you have
+Euro Truck Simulator 2, American Truck Simulator, SnowRunner, Skyrim Special Edition, Fallout 4, Fallout: New Vegas, Resident Evil 3, Resident Evil 7, Titanfall 2 and Cyberpunk 2077. While VR is on, the Games page lists only the games known to work in it, with a button to show the others. If you have
 VR show games on a screen, those are the ones known to work in 3D. A game's page
 in HeadStart says when VR is on and doesn't work in that game.
 
@@ -90,7 +90,7 @@ you're inside a Unity game it also turns off the vignette, lens distortion, colo
 and film grain it knows, which are drawn for a flat picture, and URP's Panini projection. In an Unreal Engine
 4 or 5 game it's the vignette, colour fringes, lens flares and dirt, film grain, motion blur and depth of
 field, and in most of them the shafts of light around the sun. An Unreal Engine 3 game keeps all of these.
-A Source game loses its motion blur, and SnowRunner its motion blur, vignette, depth of field, film grain and lens flares. Resident Evil 7 loses its
+A Source game loses its motion blur, and SnowRunner its motion blur, vignette, depth of field, film grain and lens flares. Resident Evil 3 and Resident Evil 7 lose their
 motion blur, depth of field, lens flares, colour fringes, film grain and lens distortion.
 Cyberpunk 2077 loses the same as SnowRunner and its colour fringes, and also the haze in its air in a headset whose screens are set at an angle to each other.
 In Portal the arm behind the gun isn't drawn: the game has no texture for it, and a flat
