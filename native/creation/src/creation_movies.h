@@ -48,7 +48,11 @@ public:
     std::array<std::int32_t, 2> Pointer(std::int32_t x, std::int32_t y);
     // The shape of the game's window, across over up.
     double Shape() const { return shape_; }
-    std::pair<float, float> Window() const { return {static_cast<float>(window_[0]), static_cast<float>(window_[1])}; }
+    // Across and down. Any thread.
+    std::pair<float, float> Window() {
+        const std::lock_guard<std::mutex> hold(lock_);
+        return {static_cast<float>(window_[0]), static_cast<float>(window_[1])};
+    }
 
 private:
     // The middle of a picture that is of the window's shape.
