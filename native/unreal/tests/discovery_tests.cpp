@@ -5214,6 +5214,26 @@ void TestIm2dQuadIdiom() {
     CHECK(placed.valid && placed.dx == -5 && placed.dy == 3);
     CHECK(!marks.Draw("scope", quarter, 1203 + reticle::QuadMarks::kStaleMs).valid);
     CHECK(marks.Drawn().size() == 1 && marks.Drawn().empty());
+    // Off the middle, where San Andreas has its guns' crosshair: our mark in VR goes by where the game drew it.
+    reticle::QuadMarks away;
+    const reticle::QuadMarks::Cover gun{654, 385, 702, 433};
+    CHECK(!away.Shown(2000));
+    away.PutAway(1280, 1024, 2000);
+    CHECK(!away.Shown(2000));
+    away.Draw("gun", gun, 2005);
+    away.PutAway(1280, 1024, 2010);
+    CHECK(away.Shown(2010) == gun);
+    // A frame of the view with none of the game's between, and then the gun is lowered.
+    away.PutAway(1280, 1024, 2020);
+    CHECK(away.Shown(2020) == gun && away.Shown(2010 + reticle::QuadMarks::kStaleMs) == gun);
+    CHECK(!away.Shown(2011 + reticle::QuadMarks::kStaleMs));
+    away.PutAway(1280, 1024, 2011 + reticle::QuadMarks::kStaleMs);
+    CHECK(!away.Shown(2011 + reticle::QuadMarks::kStaleMs));
+    away.Draw("gun", gun, 3000);
+    away.PutAway(1280, 1024, 3001);
+    away.Clear();
+    CHECK(!away.Shown(3002));
+
     // A window with no size puts nothing away.
     marks.PutAway(0, 0, 1300);
     CHECK(!marks.Draw("scope", quarter, 1301).valid);

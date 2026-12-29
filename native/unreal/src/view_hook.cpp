@@ -1441,14 +1441,20 @@ AimedInside MetInside(const cu::FVector& clean, const cu::FVector& dir, double r
 }
 
 // Nothing where no mark of ours shows it.
-std::optional<AimedInside> AimInside(std::uintptr_t controller, const cu::FVector& clean, const cu::FRotator& facing, double tan, double reach, bool firstPerson) {
+std::optional<AimedInside> AimInside(std::uintptr_t controller, const cu::FVector& clean, const cu::FRotator& facing, double tan, double reach, bool firstPerson,
+                                     const reticle::Clean& gameView) {
+    const auto landsAt = [&](const cu::FVector& lands) {
+        const cu::FVector way{lands.X - clean.X, lands.Y - clean.Y, lands.Z - clean.Z};
+        const double along = std::hypot(way.X, way.Y, way.Z);
+        return AimedInside{{way.X / along, way.Y / along, way.Z / along}, along};
+    };
     if (!firstPerson && HasModule(ascent::kModuleName)) {
         const std::optional<cu::FVector> lands = ascent::ShotFromAbove();
         if (!lands) return std::nullopt;
-        const cu::FVector way{lands->X - clean.X, lands->Y - clean.Y, lands->Z - clean.Z};
-        const double along = std::hypot(way.X, way.Y, way.Z);
-        return AimedInside{{way.X / along, way.Y / along, way.Z / along}, along};
+        return landsAt(*lands);
     }
+    if (g_im2d)
+        if (const std::optional<cu::FVector> lands = g_im2d->AimPutAway(controller, gameView, reach, &LeanLine)) return landsAt(*lands);
     const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan);
     if (!rays) return std::nullopt;
     return MetInside(clean, rays->shot, reach);
@@ -1481,7 +1487,7 @@ bool LooksThroughGlass(const Roots& roots, const vr::View& view, const std::arra
 // gets that eye's place, and any other the clean view, which the game picks and aims by: the head is laid on the way
 // it faces, and nothing of the head goes back into it. Only what lays out the HUD's marks gets the panel's.
 void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location, cu::FRotator& rotation, const cu::FRotator& gameRotation,
-                 double gameFov, bool firstPerson, std::uintptr_t viewInfo) {
+                 double gameFov, bool firstPerson, std::uintptr_t viewInfo, const cu::FVector& gameLocation, const cu::FRotator& gameViewRotation) {
     if (eye == eyes::Eye::None) {
         const headset::Place clean{location, headset::Base(rotation, g_aimLimits, g_vrBody)};
         LookThroughPanel(controller, location, rotation, viewInfo);
@@ -1531,7 +1537,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         PutCrosshairAway(controller, clean, facing);
         const double tan = HorizontalTan(fov, measure);
         const double reach = vr::kFarAimMetres * cmPerMetre;
-        const auto aimed = HasCrosshair() ? AimInside(controller, clean, facing, tan, reach, firstPerson) : std::nullopt;
+        const auto aimed = HasCrosshair() ? AimInside(controller, clean, facing, tan, reach, firstPerson, {gameLocation, gameViewRotation, HorizontalTan(gameFov, measure)}) : std::nullopt;
         if (plays && !g.profile.vr.glass.empty() &&
             LooksThroughGlass(roots, view, eyes, head, clean, facing, aimed ? *aimed : MetInside(clean, Forward(facing), reach), gameFov, cmPerMetre, viewInfo)) {
             g_vrDepth = {};
@@ -1601,7 +1607,7 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
     if (player == 0 && !sameFrame && g_stereo && g_leftOut) LeaveOut(controller);
     if (player == 0 && g_drawOn && g_stereo && g_stereo->Inside()) {
         if (!sameFrame) CountMissedDraw(player);
-        ApplyInside(eye, controller, location, rotation, gameRotation, gameFov, firstPerson, viewInfo);
+        ApplyInside(eye, controller, location, rotation, gameRotation, gameFov, firstPerson, viewInfo, gameLocation, gameViewRotation);
         return;
     }
     if (g_reticleAway) {

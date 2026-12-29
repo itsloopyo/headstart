@@ -219,6 +219,23 @@ void Im2dQuads::PutAway(std::uintptr_t controller) {
     ReleaseSRWLockExclusive(&g_lock);
 }
 
+std::optional<cu::FVector> Im2dQuads::AimPutAway(std::uintptr_t controller, const Clean& game, double reach, const Line& line) {
+    AcquireSRWLockExclusive(&g_lock);
+    const std::optional<QuadMarks::Cover> cover = g->marks.Shown(GetTickCount64());
+    ReleaseSRWLockExclusive(&g_lock);
+    if (!cover) return std::nullopt;
+    const std::array<double, 2> size = screen_.Size(controller);
+    const std::array<double, 2> middle{((*cover)[0] + (*cover)[2]) / 2, ((*cover)[1] + (*cover)[3]) / 2};
+    const CleanRay ray = RayThrough(game, middle, size[0], size[1]);
+    if (!std::exchange(saidAway_, true))
+        log::Line("crosshair: ours stands in for the game's, drawn at %.1f %.1f (%.0f x %.0f viewport)%s", middle[0], middle[1], size[0], size[1],
+                  ray.valid ? "" : ", at the middle of the view, as the game's FOV axis does not read");
+    if (!ray.valid) return std::nullopt;
+    const cu::FVector end{game.location.X + ray.dir.X * reach, game.location.Y + ray.dir.Y * reach, game.location.Z + ray.dir.Z * reach};
+    const std::optional<cu::FVector> hit = line(game.location, end);
+    return hit ? *hit : end;
+}
+
 void Im2dQuads::Clear() {
     AcquireSRWLockExclusive(&g_lock);
     g->marks.Clear();

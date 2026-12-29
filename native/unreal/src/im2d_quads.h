@@ -210,14 +210,27 @@ public:
     }
     // Every crosshair is drawn off the screen, one not seen before too, until Drawn, Clear or kStaleMs from now.
     void PutAway(double width, double height, std::uint64_t nowMs) {
+        std::optional<Cover> drawn = Shown(nowMs);
+        std::uint64_t drawnMs = shownMs_;
+        for (const auto& [name, m] : marks_)
+            if (m.frame == frame_) {
+                drawn = m.cover;
+                drawnMs = nowMs;
+            }
         Clear();
+        shown_ = drawn;
+        shownMs_ = drawnMs;
         away_ = {kOffScreen * width, kOffScreen * height, width > 0 && height > 0};
         awayMs_ = nowMs;
     }
+    // What the crosshair put away covered where the game drew it, or nothing where it drew none in the last kStaleMs.
+    std::optional<Cover> Shown(std::uint64_t nowMs) const { return Fresh(shownMs_, nowMs) ? shown_ : std::nullopt; }
     void Clear() {
         for (auto& [name, m] : marks_) m.moveMs = 0;
         ++frame_;
         awayMs_ = 0;
+        shown_.reset();
+        shownMs_ = 0;
     }
 
 private:
@@ -234,6 +247,8 @@ private:
     std::uint64_t frame_ = 1;
     QuadMove away_;
     std::uint64_t awayMs_ = 0;
+    std::optional<Cover> shown_;
+    std::uint64_t shownMs_ = 0;
 };
 
 class Im2dQuads {
@@ -255,6 +270,9 @@ public:
     // Game thread, once a frame that shows a mark of ours instead: none of the crosshairs is on the screen until the next
     // Update or Clear, or QuadMarks::kStaleMs without a call.
     void PutAway(std::uintptr_t controller);
+    // Game thread, after PutAway: where the shot of the crosshair put away lands, `reach` out at most. Nothing where the
+    // game draws none, or its FOV does not read for one off the middle.
+    std::optional<cameraunlock::unreal::FVector> AimPutAway(std::uintptr_t controller, const Clean& game, double reach, const Line& line);
     // Game thread: the game draws its crosshairs where it does until the next Update.
     void Clear();
 
@@ -264,6 +282,7 @@ private:
     double distanceCm_;
     cu::Screen screen_;
     bool saidNoFov_ = false;
+    bool saidAway_ = false;
     // Logged the first time each is moved only: a crosshair the game sizes afresh each frame would otherwise log every frame.
     std::set<std::string> saidMoved_;
 };
