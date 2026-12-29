@@ -79,6 +79,11 @@ ShaderConstants Constants(Packing p) {
     return k;
 }
 
+struct Plans : FramePlans {
+    using FramePlans::Constants;
+    using FramePlans::Frame;
+};
+
 void TestMath() {
     std::printf("-- 3D maths\n");
     const Depth d{0.02, 1.5};
@@ -92,6 +97,18 @@ void TestMath() {
         CHECK(Near(raw + scene.right - scene.left, Disparity(d, z), 1e-12));
         const Shift at = ShiftAt(d, z);
         CHECK(Near(at.left, scene.left) && Near(at.right, raw + scene.right, 1e-12));
+        // A point ahead of an eye between the two is seen by the left one as far to the right as by the right one to
+        // the left, and a crosshair drawn over that eye's picture goes with it.
+        const Shift both = ShiftBetween(d, z);
+        CHECK(Near(both.left, -raw / 2 + scene.left, 1e-12) && Near(both.right, raw / 2 + scene.right, 1e-12));
+        Plans::Frame frame;
+        frame.depth = d;
+        frame.aimed = frame.aimBetween = true;
+        frame.aimDistance = z;
+        const ShaderConstants k = Plans::Constants(frame, true, 1000, 1000, {});
+        CHECK(Near(k.aimShift[0], both.left, 0.0006) && Near(k.aimShift[1], both.right, 0.0006));
+        frame.aimBetween = false;
+        CHECK(Near(Plans::Constants(frame, true, 1000, 1000, {}).aimShift[0], scene.left, 0.0006));
     }
     CHECK(Near(Disparity(d, 1.5), 0) && Near(Disparity(d, 1e12), 0.02) && Disparity(d, 0.4) < 0);
     // A scope twice as narrow halves the distance between the eyes, so the depth on the screen stays.

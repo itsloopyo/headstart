@@ -70,7 +70,7 @@ std::optional<Plan> FramePlans::Begin(double screenAt) {
     return plan;
 }
 
-Depth FramePlans::AimAt(int slot, float x, float y, double distance) {
+Depth FramePlans::AimAt(int slot, float x, float y, double distance, bool between) {
     const ULONGLONG now = GetTickCount64();
     // A crosshair back after a menu starts at its new distance.
     if (now - aimedAt_ > 500) aim_.Reset();
@@ -82,6 +82,7 @@ Depth FramePlans::AimAt(int slot, float x, float y, double distance) {
     f.aimX = x;
     f.aimY = y;
     f.aimDistance = eased;
+    f.aimBetween = between;
     f.depth = Eased(f.depth, eased);
     return f.depth;
 }
@@ -104,7 +105,8 @@ ShaderConstants FramePlans::Constants(const Frame& frame, bool whole, int width,
         k.hudAlphaSquared = frame.hud.alphaSquared;
         k.linearBlend = frame.hud.linear;
         Set(k.sceneShift, SceneShift(frame.depth), width);
-        Set(k.aimShift, frame.aimed ? ShiftAt(frame.depth, frame.aimDistance) : FlatShift(frame.settings.hudDepth / 100), width);
+        const Shift aim = frame.aimBetween ? ShiftBetween(frame.depth, frame.aimDistance) : ShiftAt(frame.depth, frame.aimDistance);
+        Set(k.aimShift, frame.aimed ? aim : FlatShift(frame.settings.hudDepth / 100), width);
         if (frame.aimed) {
             k.aim[0] = frame.aimX;
             k.aim[1] = frame.aimY;

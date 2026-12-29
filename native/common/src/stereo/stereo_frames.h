@@ -58,8 +58,9 @@ public:
 
     // Where the crosshair is in this frame's left picture, 0 to 1 from the top left, and how far off
     // what it is on is. Answers the frame's depth, which is eased for something close. Without the
-    // call the crosshair is as deep as the rest of the HUD.
-    Depth AimAt(int slot, float x, float y, double distance);
+    // call the crosshair is as deep as the rest of the HUD. `between`: the game draws it for an eye half way between
+    // the two, and x is its place there.
+    Depth AimAt(int slot, float x, float y, double distance, bool between = false);
 
     // Why 3D went off for good in this process, once something Direct3D refused; empty while it has not.
     std::string Failure();
@@ -74,6 +75,7 @@ protected:
         bool aimed = false;
         float aimX = 0, aimY = 0;
         double aimDistance = 0;
+        bool aimBetween = false;
     };
     // What the shader packs `frame` with on a screen of this size: a `whole` frame, or a flat one, which has no depth
     // and no HUD of its own.

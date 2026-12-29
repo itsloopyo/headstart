@@ -56,6 +56,12 @@ inline Shift ShiftAt(const Depth& d, double distance) {
     return {scene.left, scene.left + Disparity(d, distance)};
 }
 
+// The same for something drawn over the picture of an eye half way between the two.
+inline Shift ShiftBetween(const Depth& d, double distance) {
+    const double apart = Disparity(d, distance);
+    return {-apart / 2, apart / 2};
+}
+
 // Something flat on the screen at `disparity`, centred on where the game drew it.
 inline Shift FlatShift(double disparity) { return {-disparity / 2, disparity / 2}; }
 
