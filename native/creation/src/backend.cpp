@@ -639,6 +639,8 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
         log::Line("vr: a menu's movie is shown by RVA 0x%X, its part of the picture is read by RVA 0x%X and set by RVA 0x%X, and the menus' pointer is at RVA 0x%X, or told of by RVA 0x%X and "
                   "looked along by RVA 0x%X",
                   m.shown, m.get, m.set, m.cursor, m.tells, m.ray);
+        if (m.shade) log::Line("vr: the shade over the picture is the menu with the vtable at RVA 0x%X, shown by RVA 0x%X", m.shade, m.shadeShown);
+        else if (e.begin) log::Line("vr: the shade over the picture in VATS has the window's shape: its menu was not found");
         std::string noCameras;
         code::Fail camerasFail(noCameras);
         if (!d.layout.nodeName) camerasFail("the name of a node was not found");

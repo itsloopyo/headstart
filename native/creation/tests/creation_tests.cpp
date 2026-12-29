@@ -4046,12 +4046,18 @@ void TestMovieViews() {
             a.Bytes({0x48, 0x8B, 0x49, 0x10, 0x48, 0x85, 0xC9, 0x74, 0x09});                            // mov rcx, [rcx + 0x10]; test rcx, rcx; je
             return s.Function(a.Bytes({0x48, 0x8B, 0x01, 0x48, 0xFF, 0xA0, slot, 0x01, 0, 0}).Ret().out);  // mov rax, [rcx]; jmp [rax + 0x100 + slot]
         };
+        std::uint32_t shown1 = 0;
         if (shape == 1) {
             Asm a{s.Next()};
             a.Bytes({0x48, 0x8B, 0xD9, 0x48, 0x8B, 0x49, 0x40, 0x41, 0xB1, 0x01, 0x41, 0xB8, 2, 0, 0, 0});  // mov rbx, rcx; mov rcx, [rcx + 0x40]; mov r9b, 1; mov r8d, 2
-            s.Slot(menu, 4, s.Function(a.Bytes({0x48, 0x8B, 0x01, 0xFF, 0x90, 0xC0, 0, 0, 0, 0xC6, 0x43, 0x63, 0x01}).Ret().out));  // ...; call [rax + 0xC0]
+            s.Slot(menu, 4, shown1 = s.Function(a.Bytes({0x48, 0x8B, 0x01, 0xFF, 0x90, 0xC0, 0, 0, 0, 0xC6, 0x43, 0x63, 0x01}).Ret().out));  // ...; call [rax + 0xC0]
         } else {
             s.Slot(menu, 6, shows(0x30));
+        }
+        // The shade's menu shows its movie as the others do, or by a virtual of its own.
+        if (shape == 1 || shape == 6) {
+            want.shade = ClassOfRets(s, "VignetteMenu", 8);
+            s.Slot(want.shade, shape == 1 ? 4 : 6, want.shadeShown = shape == 1 ? shown1 : shows(0x30));
         }
         if (shape == 3) s.Slot(menu, 7, shows(0x38));
         // A message handed on to the movie is no sign of it being shown.
@@ -4093,6 +4099,7 @@ void TestMovieViews() {
         CHECK(found.shown == want.shown && found.get == want.get && found.set == want.set);
         CHECK(found.cursor == want.cursor && found.cursorAt == want.cursorAt && found.tells == want.tells && found.ray == want.ray);
         CHECK(found.pointer == want.pointer && found.pointerAt == want.pointerAt);
+        CHECK(found.shade == want.shade && found.shadeShown == want.shadeShown);
     }
     CHECK(!run(2) && why.find("copies a movie's viewport out, found 0") != std::string::npos);
     CHECK(!run(3) && why.find("by itself, found 2") != std::string::npos);
@@ -4780,6 +4787,8 @@ void InstalledGame(std::string entry) {
             read("what it is over looked along by", movies.ray, 0x16D11C0);
             read("the pointer there at", movies.pointer, 0x327A568);
             read("its place at", movies.pointerAt, 0x24);
+            read("the shade's vtable", movies.shade, 0x2542228);
+            read("the shade shown by", movies.shadeShown, 0x1B19490);
             code::MenuCameras cameras;
             CHECK(step("the cameras of the menus with something solid in them", [&] { return code::FindMenuCameras(img, an, movies.ray, cameras, fail); }));
             CHECK((cameras.at == std::array<std::uint64_t, 2>{0x1B0, 0x1B8}) && (cameras.draws == std::array<std::uint32_t, 2>{0xA3CE30, 0xA3D450}));
@@ -4827,6 +4836,7 @@ void InstalledGame(std::string entry) {
         same("its viewport set by", movies.set, 0xD53280);
         same("the menus' pointer kept at", movies.cursor, 0x3210E38);
         same("with its place at", movies.cursorAt, 4);
+        CHECK(movies.shade == 0);
         std::uint32_t lock = 0;
         CHECK(step("the frame lock", [&] { return code::FindFrameLock(img, an, lock, fail); }));
         same("the frame lock's byte at", lock, 0x20D0200);

@@ -839,6 +839,9 @@ struct MovieViews {
     std::uint32_t tells = 0, ray = 0;
     std::uint32_t pointer = 0;    // what `ray` is asked about in most places: two whole numbers side by side, across and down,
     std::uint64_t pointerAt = 0;  // this far into what `pointer` points at
+    // Fallout 4's VignetteMenu, the shade over the whole picture in VATS: its vtable, and its virtual, void(menu, float seconds,
+    // void*), that shows its movie.
+    std::uint32_t shade = 0, shadeShown = 0;
 };
 bool FindMovieViews(const Image& img, const Analysis& an, MovieViews& out, Fail& fail);
 

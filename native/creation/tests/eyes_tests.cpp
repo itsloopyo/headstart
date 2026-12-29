@@ -567,6 +567,13 @@ void TestMenusFillTheHeadsetsPictureInTheWindowsShape() {
     movies.Shown(&late), movies.Shown(&late);
     CHECK(late.set == 1 && is(late, headset, {0, 523}, {2064, 1161}));
 
+    // What shades the whole picture has all of it, whatever its shape, and so has one that was in the middle.
+    FakeMovie shade = movie(window, {0, 0}, window), boxed = movie(headset, {0, 523}, {2064, 1161});
+    movies.Shown(&shade, true), movies.Shown(&boxed, true);
+    CHECK(is(shade, headset, {0, 0}, headset) && is(boxed, headset, {0, 0}, headset));
+    movies.Shown(&shade, true), movies.Shown(&boxed, true);
+    CHECK(shade.set == 1 && boxed.set == 1);
+
     // Another size, wider than the window is.
     movies.SizeIs({3000, 1000}, window);
     movies.Shown(&late);
@@ -574,7 +581,8 @@ void TestMenusFillTheHeadsetsPictureInTheWindowsShape() {
 
     // The way back, also for those that were not shown for a while.
     movies.SizeIs(window, window);
-    movies.Shown(&hud), movies.Shown(&late), movies.Shown(&part);
+    movies.Shown(&hud), movies.Shown(&late), movies.Shown(&part), movies.Shown(&shade), movies.Shown(&boxed, true);
+    CHECK(is(shade, window, {0, 0}, window) && is(boxed, window, {0, 0}, window));
     CHECK(is(hud, window, {0, 0}, window) && is(late, window, {0, 0}, window) && is(part, window, {640, 360}, {320, 180}));
     CHECK(pointer({640, 360, 0, 0, 1280, 720}));
 }

@@ -356,8 +356,10 @@ bool FindMovieViews(const Image& img, const Analysis& an, MovieViews& out, Fail&
     std::uint32_t menuTable = 0;
     if (!FindVtable(img, MangledClass("IMenu"), menuTable, fail)) return false;
     std::set<int> slots;
-    for (const std::uint32_t fn : Virtuals(img, menuTable))
-        if (const int slot = OnlyMovieSlot(an.Body(fn)); slot >= 0) slots.insert(slot);
+    std::set<std::size_t> shows;
+    const std::vector<std::uint32_t> menus = Virtuals(img, menuTable);
+    for (std::size_t i = 0; i < menus.size(); ++i)
+        if (const int slot = OnlyMovieSlot(an.Body(menus[i])); slot >= 0) slots.insert(slot), shows.insert(i);
     if (slots.size() != 1) return fail("movies: expected one virtual of a movie's that IMenu calls by itself, found %zu", slots.size());
 
     // Only the first entry of a vtable is ever referred to.
@@ -371,6 +373,10 @@ bool FindMovieViews(const Image& img, const Analysis& an, MovieViews& out, Fail&
     if (table == entry || shown >= virtuals.size()) return fail("movies: the vtable at RVA 0x%X has %zu entries, too few", table, virtuals.size());
     v.set = virtuals[set], v.shown = virtuals[shown];
     ReadCursor(img, an, v);
+    std::string why;
+    Fail ignored(why);
+    if (std::uint32_t shade = 0; shows.size() == 1 && FindVtable(img, MangledClass("VignetteMenu"), shade, ignored))
+        if (const std::vector<std::uint32_t> own = Virtuals(img, shade); *shows.begin() < own.size()) v.shade = shade, v.shadeShown = own[*shows.begin()];
     out = v;
     return true;
 }

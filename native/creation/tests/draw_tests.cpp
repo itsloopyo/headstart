@@ -202,16 +202,27 @@ void MakeScreen(int w, int h) {
 volatile float g_spoilt = 0;
 __declspec(noinline) void Spoil(int, float with) { g_spoilt = with; }
 void (*volatile g_spoil)(int, float) = &Spoil;
+Movies::Viewport g_seen{}, g_given{};
 __declspec(noinline) void GetView(const void*, Movies::Viewport* view) {
-    *view = {};
+    *view = g_seen;
     g_spoil(0, 1000);
 }
-__declspec(noinline) void SetView(void*, const Movies::Viewport*) {}
+__declspec(noinline) void SetView(void*, const Movies::Viewport* view) { g_given = *view; }
 // Fallout 4's: the time that the movie is moved on by.
 __declspec(noinline) float EngineMovie(void* movie, float seconds, std::uint32_t catchUp, bool capture) {
     return movie && catchUp == 2 && capture ? seconds : -1;
 }
 float (*volatile g_movie)(void*, float, std::uint32_t, bool) = &EngineMovie;
+// What shows a menu's movie, of the shade's and of another's: the first of each is what tells which it is.
+int g_shadeTable, g_otherTable;
+struct MenuWithMovie {
+    const void* table;
+    float moved = 0;
+};
+__declspec(noinline) void EngineShows(void* menu, float seconds, void* more) {
+    if (more == menu) static_cast<MenuWithMovie*>(menu)->moved = g_movie(menu, seconds, 2, true);
+}
+void (*volatile g_shows)(void*, float, void*) = &EngineShows;
 std::array<std::int32_t, 6> g_toldPointer{};
 float g_toldWheel = 0;
 __declspec(noinline) void* EnginePointer(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key) {
@@ -334,6 +345,7 @@ struct Game {
             code::MovieViews& m = found.movies.emplace();
             m.shown = Rva(reinterpret_cast<const void*>(&EngineMovie)), m.get = Rva(reinterpret_cast<const void*>(&GetView)), m.set = Rva(reinterpret_cast<const void*>(&SetView));
             m.tells = Rva(reinterpret_cast<const void*>(&EnginePointer)), m.ray = Rva(reinterpret_cast<const void*>(&EngineRay)), m.pointer = Rva(&g_pointerAt);
+            m.shade = Rva(&g_shadeTable), m.shadeShown = Rva(reinterpret_cast<const void*>(&EngineShows));
             found.menuCameras = code::MenuCameras{{offsetof(FakeMenu, cameras), offsetof(FakeMenu, cameras) + sizeof(Node*)},
                                                   {Rva(reinterpret_cast<const void*>(&EngineMenu<1>)), Rva(reinterpret_cast<const void*>(&EngineMenu<2>))}};
         }
@@ -350,7 +362,7 @@ struct Game {
         for (void* const at : {reinterpret_cast<void*>(&EngineDraw), reinterpret_cast<void*>(&EngineFrustum), reinterpret_cast<void*>(&EngineFrame),
                                reinterpret_cast<void*>(&EngineSignal), reinterpret_cast<void*>(&EngineSafe), reinterpret_cast<void*>(&EngineFinish),
                                reinterpret_cast<void*>(&EngineSearch), reinterpret_cast<void*>(&EngineMovie), reinterpret_cast<void*>(&EnginePointer),
-                               reinterpret_cast<void*>(&EngineRay), reinterpret_cast<void*>(&EngineMenu<1>), reinterpret_cast<void*>(&EngineMenu<2>)})
+                               reinterpret_cast<void*>(&EngineShows), reinterpret_cast<void*>(&EngineRay), reinterpret_cast<void*>(&EngineMenu<1>), reinterpret_cast<void*>(&EngineMenu<2>)})
             cameraunlock::hooks::HookManager::Instance().RemoveHook(at);
         eyes::g = nullptr;
         eyes.reset();
@@ -644,6 +656,20 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     // Without its time a menu stands still: no page of the Pip-Boy, and nothing that is pressed does anything.
     CHECK(g_movie(&queue, 0.25f, 2, true) == 0.25f);
     float from[3], way[3]{};
+    // A menu is given the middle of the picture and the shade, which is shown by the same function, all of it.
+    const Movies::Size drawn{static_cast<std::int32_t>(kW), static_cast<std::int32_t>(kH)};
+    MenuWithMovie shade{&g_shadeTable}, other{&g_otherTable};
+    g_seen = {drawn, {0, 0}, drawn}, g_given = {};
+    g_shows(&other, 0.5f, &other);
+    CHECK(other.moved == 0.5f && g_given.picture == drawn && g_given.at[1] > 0 && g_given.size[0] == drawn[0] && g_given.size[1] < drawn[1]);
+    g_seen = g_given, g_given = {};
+    g_shows(&shade, 0.5f, &shade);
+    CHECK(shade.moved == 0.5f && g_given.picture == drawn && g_given.at == (Movies::Size{0, 0}) && g_given.size == drawn);
+    g_seen = {drawn, {0, 0}, drawn}, g_given = {};
+    g_shows(&shade, 0.5f, &shade);
+    CHECK(g_given.picture == (Movies::Size{0, 0}));
+    g_seen = {};
+
     // The pointer in the window's pixels with the size of the back buffer, and any other point in the back buffer's.
     const auto pointed = [&](const Node& n, std::int32_t x, std::int32_t y) {
         g_pointerIs = {x, y};

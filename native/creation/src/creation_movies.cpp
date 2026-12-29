@@ -48,14 +48,14 @@ std::array<std::int32_t, 2> Movies::Pointer(std::int32_t x, std::int32_t y) {
     return {at(0, x), at(1, y)};
 }
 
-void Movies::Shown(void* movie) {
+void Movies::Shown(void* movie, bool covers) {
     if (!changed_) return;
     const std::lock_guard<std::mutex> hold(lock_);
     Viewport view;
     get_(movie, &view);
     const bool whole = view.at == Size{} && view.size == view.picture;
     // One that was loaded at the headset's size has all of the picture.
-    if (view.picture == picture_ ? !whole || picture_ == window_ : std::find(had_.begin(), had_.end(), view.picture) == had_.end()) return;
+    if (view.picture == picture_ ? whole == covers || picture_ == window_ : std::find(had_.begin(), had_.end(), view.picture) == had_.end()) return;
     const Box from = whole ? Box{{0, 0}, {static_cast<double>(view.size[0]), static_cast<double>(view.size[1])}} : In(view.picture), to = In(picture_);
     Viewport now = view;
     now.picture = picture_;
@@ -64,6 +64,7 @@ void Movies::Shown(void* movie) {
         now.at[i] = static_cast<std::int32_t>(std::lround(to.at[i] + (view.at[i] - from.at[i]) * scale));
         now.size[i] = static_cast<std::int32_t>(std::lround(view.size[i] * scale));
     }
+    if (covers) now.at = {}, now.size = picture_;
     // A picture of the window's very shape: there is nothing to give.
     if (now.at == view.at && now.size == view.size && now.picture == view.picture) return;
     set_(movie, &now);

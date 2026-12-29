@@ -38,8 +38,8 @@ public:
 
     // The thread that draws only: the size of the game's picture from now on, and of its window.
     void SizeIs(const Size& picture, const Size& window);
-    // Before a movie is drawn, on whichever thread does it.
-    void Shown(void* movie);
+    // Before a movie is drawn, on whichever thread does it. One that `covers` the picture gets all of it, whatever its shape.
+    void Shown(void* movie, bool covers = false);
     // Whether a movie may still be as another size left it.
     bool Changed() const { return changed_; }
     // Where the movies are in the game's picture: left, top, right and bottom. The thread that draws only.

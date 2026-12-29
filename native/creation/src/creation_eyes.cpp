@@ -58,6 +58,7 @@ using HudFn = void (*)(int target);
 using SignalFn = std::uintptr_t (*)(std::uint32_t event);
 using SafeFn = std::uintptr_t (*)(bool drawing);
 using MovieFn = float (*)(void* movie, float seconds, std::uint32_t catchUp, bool capture);
+using ShadeFn = void (*)(void* menu, float seconds, void* more);
 using PointerFn = void* (*)(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key);
 using RayFn = bool (*)(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height);
 using MenuFn = void (*)(void* menu, int target);
@@ -132,7 +133,13 @@ public:
                 held_.erase(same);
         return false;
     }
-    void MovieShown(void* movie) { movies_->Shown(movie); }
+    void MovieShown(void* movie) { movies_->Shown(movie, shading_); }
+    // The menu's movie is shown within this.
+    void ShowShade(void* menu, float seconds, void* more) {
+        shading_ = *static_cast<const std::uintptr_t*>(menu) == base_ + found_.movies->shade;
+        shadeOriginal(menu, seconds, more);
+        shading_ = false;
+    }
     std::array<std::int32_t, 2> Pointer(std::int32_t x, std::int32_t y) { return movies_->Pointer(x, y); }
     void DrawMenu(MenuFn draw, void* menu, int target);
     bool PointerRay(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height);
@@ -159,6 +166,7 @@ public:
     SignalFn signalOriginal = nullptr;
     SafeFn safeOriginal = nullptr;
     MovieFn movieOriginal = nullptr;
+    ShadeFn shadeOriginal = nullptr;
     PointerFn pointerOriginal = nullptr;
     RayFn rayOriginal = nullptr;
     std::array<MenuFn, 2> menuOriginal{};
@@ -275,6 +283,7 @@ private:
     };
     std::vector<Told> held_, before_;  // of the views so far, and of the left eye while the scope's is drawn
     std::optional<Movies> movies_;
+    static inline thread_local bool shading_ = false;
     // The menus' own cameras while they are drawn, and the edges the game gave them, for who asks where the pointer is meanwhile.
     struct MenuCamera {
         std::uintptr_t node;
@@ -336,6 +345,8 @@ float MovieDetour(void* movie, float seconds, std::uint32_t catchUp, bool captur
     return g->movieOriginal(movie, seconds, catchUp, capture);
 }
 
+void ShadeDetour(void* menu, float seconds, void* more) { g->ShowShade(menu, seconds, more); }
+
 void* PointerDetour(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key) {
     const std::array<std::int32_t, 2> at = g->Pointer(x, y);
     return g->pointerOriginal(queue, type, button, at[0], at[1], wheel, key);
@@ -393,6 +404,7 @@ void Eyes::PutIn() {
                            found_.noHistory.c_str());
             make(found_.screen.frame, &FrameDetour, &frameOriginal, "what starts a frame");
             if (movies_) make(found_.movies->shown, &MovieDetour, &movieOriginal, "what shows a menu's movie");
+            if (movies_ && found_.movies->shade) make(found_.movies->shadeShown, &ShadeDetour, &shadeOriginal, "what shows the shade over the picture");
             if (movies_ && found_.movies->tells) make(found_.movies->tells, &PointerDetour, &pointerOriginal, "what tells the menus of the pointer");
             if (movies_ && found_.movies->ray) make(found_.movies->ray, &RayDetour, &rayOriginal, "what finds what the pointer is on");
             if (movies_ && found_.menuCameras) {
