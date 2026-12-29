@@ -194,6 +194,7 @@ private:
     std::atomic<DWORD> moving_{0};  // the thread, while it works out the eyes' views
     std::array<std::uint8_t, kPlaced> gameCamera_{};
     std::string alone_;  // why one eye is drawn
+    std::mutex onceLock_;
     std::set<std::string> once_;
 
     // The thread that draws them.
@@ -378,6 +379,7 @@ void Eyes::Alone(const std::string& why) {
 }
 
 void Eyes::Once(const std::string& what) {
+    const std::lock_guard<std::mutex> hold(onceLock_);
     if (once_.insert(what).second) log::Line("3d: %s", what.c_str());
 }
 
@@ -477,12 +479,11 @@ int Eyes::Row(int eye) const {
 // Before anything of a frame is drawn. The rows that the eyes were on go where they are of another size, and what is kept of
 // them first: the engine would come back to pictures that are no more.
 void Eyes::DrawOn(std::pair<int, int> size, bool sized) {
-    const bool gone = RowsGone(code_, base_);
-    for (Kept& kept : kept_)
-        if (gone || kept.MadeAnew()) kept.LetGo(-1), Once("an eye starts afresh, as the engine made its pictures anew");
     if (drawnAt_ == size && sized_ == sized) return;
     for (const int eye : {kLeft, kRight})
         if (HasOwnRow(eye, sized_)) kept_[eye].LetGo(FindRow(code_, base_, drawnAt_.first, drawnAt_.second, sized_ ? eye : 0));
+    // An eye's pictures are named for it, and without a size of their own the first set of a size is the right one's.
+    if (sized_ != sized) DropRows(code_, base_, 0, 0);
     drawnAt_ = size, sized_ = sized;
     eyesSize_ = Jitter::Size{size.first, size.second};
     DropRows(code_, base_, size.first, size.second);
@@ -494,6 +495,9 @@ void Eyes::DrawScene(std::uint8_t* renderer, unsigned options) {
     both_ = tag_.Of(run_) && tag_.both && !refused_;
     try {
         const auto* const own = Read<std::uint8_t*>(Global(code_.pictures), code_.rows);
+        const bool gone = RowsGone(code_, base_);
+        for (Kept& kept : kept_)
+            if (gone || kept.MadeAnew()) kept.LetGo(-1), Once("an eye starts afresh, as the engine made its pictures anew");
         if (both_) {
             if (Read<bool>(own, code_.enlarges)) tag_.Upscaled(Read<int>(own, code_.enlarges + 4), Read<int>(own, code_.enlarges + 8));
             DrawOn(tag_.width ? std::pair(tag_.width, tag_.height) : std::pair(Read<int>(own), Read<int>(own, 4)), tag_.width != 0);
