@@ -6,7 +6,7 @@ schema = 2
 # build's type database (version 70, the header inside re3.exe) and the GUI,
 # scene and prefab files in its paks (2026-11-07), following Resident Evil 2,
 # whose types have the same names under app.ropeway for every one used here.
-# Nothing here has been seen in a running RE3 yet.
+# What has been seen in the running game says so where it stands.
 [game]
 name = "Resident Evil 3"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 952060, read 2026-12-03)"
@@ -72,7 +72,7 @@ singleton = "offline.PlayerManager"
 method = "get_CurrentPlayer"
 
 # Sights up: the aim camera's own flag. game_state_detector.cpp:27-28,64-65,124-130.
-# The mod's notes record it resolving but never seen true (no armed save then).
+# It goes true and false in play with the pistol raised and lowered.
 [ads]
 singleton = "offline.camera.CameraSystem"
 method = "get_IsHoldWeaponCamera"
@@ -88,10 +88,14 @@ filter_component = "via.physics.CharacterController"
 # (pak); Resident Evil 2's GUI_Reticle moves by its node "main" (re2.toml).
 # resident-evil-3-headtracking moves the whole GUI_Reticle view
 # (src/camera/gui_compensation.cpp:25-28,52-73). Layer names as Resident Evil 2's.
-# Cast as Resident Evil 2 casts (re2.toml): there the query's own filter met no
-# collider, so the reticle had no depth. In Jill's apartment the four layers
-# and both cast layers have Resident Evil 2's indices, and the casts met
-# colliders (no "met no collider" line in a minute); no shot was fired.
+# Cast with the filter the game sees where a bullet lands with
+# (offline.Collision.CollisionSystem.Filter.EffectCheckBullet: layer Bullet,
+# MaskBits 0xa, read in the game). A TerrainHitRay with MaskBits 0, as Resident
+# Evil 2 casts, stops on walls that only the player is held back by: at the
+# wall where the pistol is found it met one 1.0 m away and the bullet's hole
+# was on the bricks 0.6 m behind, about 90 pixels off the reticle at 1280 x 720; and
+# 0.7 m away where the bricks were 3.3 m away. AimChecker finds the enemies: a
+# zombie was met 5.2 and 3.9 m away with the houses behind it at 10 m.
 #
 # The ammo count, GUI_RemainingBullet, is drawn beside the reticle: the
 # per-game mod moved its whole view by the same aim offset as GUI_Reticle
@@ -99,23 +103,24 @@ filter_component = "via.physics.CharacterController"
 # and so does this. offline.gui.GUIMaster holds a GUI for each (RefReticleUI,
 # RefRemainingBulletUI, drawReticle, drawRemainingBulletForInventory:
 # resident-evil-3-headtracking .lab/tdb/re3ht_tdb_probe.txt:1046, 1101-1102,
-# 1607-1608); the GameObject name is the mods' and was never confirmed in play
-# (that repo's .lab/NOTES.md:23-26). The log says once if no GUI of that name
-# is found. Not yet seen moved in game.
+# 1607-1608); the GameObject name is the mods' and was seen in play with the
+# pistol out: the count stays by the reticle with the head turned.
 [reticle]
 gui = "GUI_Reticle"
 node = "main"
 beside = ["GUI_RemainingBullet"]
 block_layers = ["Terrain", "Press", "Effect", "AimTarget"]
-cast_filters = [{ layer = "TerrainHitRay", mask = 0 }, { layer = "AimChecker", mask = 1 }]
+cast_filters = [{ layer = "Bullet", mask = 0xA }, { layer = "AimChecker", mask = 1 }]
 
 # The equipped gun's fire matrix, as Resident Evil 2's (re2.toml [reticle.fire]):
 # offline.camera.PlayerCameraPositionSetting.get_Equipment() answers an
 # offline.survivor.Equipment, its get_EquipWeapon() an offline.implement.Arm,
 # and offline.implement.Gun (an Arm) has getFireMatrix() answering a via.mat4
 # (type database). That row 2 points the way the shot goes is Resident Evil 2's
-# measurement; in Resident Evil 3 no gun has been fired with it yet. A line
-# that points away from the camera is refused and said in the log.
+# measurement, and holds here: with the pistol steady the hole came under the
+# reticle, straight and with the head turned 18 degrees, and with the head
+# turned in 3D and in VR. A line that points away from the camera is refused and said in
+# the log.
 [reticle.fire]
 from = ["get_Equipment", "get_EquipWeapon"]
 gun = "offline.implement.Gun"
@@ -209,8 +214,9 @@ hide_fields = [
 # The body drawn facing the view while Jill moves, as in Resident Evil 2 and
 # with the same limits: root is the top joint of her skeleton (dev console
 # joints, rig run 2026-11-12 11:57), only the drawing turns, and a step to the
-# side or back plays whatever walk the game gives it. Not seen in the game: it
-# was not installed on 2026-11-16, when this was added. The type database has
+# side or back plays whatever walk the game gives it. Seen on 2026-12-29: with
+# the mouse still, her chest and knees face the view as she stands and walks
+# left, right, forward and back. The type database has
 # the same SurvivorController and PlayerController names to look at for the
 # game's own sidestep. The face mesh keeps its own copy of the neck and head
 # ([head] above), so a mirror or a shadow may show the head left behind the
@@ -233,9 +239,9 @@ turn_body_unless = [
 # it, meant to have Jill walk and aim along the view; she is turned to face it
 # while she stands. In a rig run (2026-11-15) the angles
 # were learnt, the view took over, the body was turned toward it standing, and
-# the game put its camera back within 0.2 degrees of the view. No rig run
-# moved the mouse or held a move key, so the mouse turning the view and a walk
-# along it have not been seen. In the game's own first-person opening the
+# the game put its camera back within 0.2 degrees of the view. The mouse turning
+# the view, and a walk that leaves the view's turn alone, were seen on
+# 2026-12-29. In the game's own first-person opening the
 # busy controller was the sight one (2026-11-14), the second listed, under
 # which the body is never turned. The busy controller is
 # offline.camera.CameraSystem.get_BusyCameraController; the CameraControlType

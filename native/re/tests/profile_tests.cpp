@@ -733,10 +733,10 @@ void TestResidentEvil3() {
     Check(p.markers && p.markers->gui.empty() &&
               p.markers->through == std::vector<std::string>{"offline.gui.FloatIconBehavior.transformWorldToScreen"},
           "re3: [markers] hands the float icons' projection the point the drawn view sees");
-    Check(p.reticle && p.reticle->castFilters.size() == 2 && p.reticle->castFilters[0].layer == "TerrainHitRay" &&
-              p.reticle->castFilters[0].mask == 0 && p.reticle->castFilters[1].layer == "AimChecker" && p.reticle->castFilters[1].mask == 1 &&
+    Check(p.reticle && p.reticle->castFilters.size() == 2 && p.reticle->castFilters[0].layer == "Bullet" &&
+              p.reticle->castFilters[0].mask == 0xA && p.reticle->castFilters[1].layer == "AimChecker" && p.reticle->castFilters[1].mask == 1 &&
               p.reticle->blockLayers == std::vector<std::string>{"Terrain", "Press", "Effect", "AimTarget"},
-          "re3: the aim is cast as Resident Evil 2's is");
+          "re3: the aim is cast as the game casts its bullets, which go past the walls that only stop the player");
     Check(p.reticle && p.reticle->fire && p.reticle->fire->gun == "offline.implement.Gun" && p.reticle->fire->matrix == "getFireMatrix" &&
               p.reticle->fire->forward == 1.f,
           "re3: [reticle.fire] reads the equipped gun's fire matrix as Resident Evil 2 does");
