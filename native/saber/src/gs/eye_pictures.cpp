@@ -202,7 +202,9 @@ bool EyePictures::Take(std::uint8_t* picture, int eye) {
     if (!eyes_ || have.Width != desc.Width * 2 || have.Height != desc.Height || have.Format != desc.Format) {
         if (eye != 0) return false;
         if (eyes_) spent_.emplace_back(std::exchange(eyes_, nullptr), presents_ + kKeptPresents);
-        eyes_ = stereo::MakeEyes(device_.Get(), static_cast<UINT>(desc.Width) * 2, desc.Height, desc.Format);
+        // Render targets, as they are cleared once the headset has them.
+        eyes_ = stereo::MakeTexture12(device_.Get(), desc.Width * 2, desc.Height, desc.Format,
+                                      D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS | D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, "CreateCommittedResource (the eyes)");
     }
     ID3D12GraphicsCommandList* const list = Record(picture, D3D12_RESOURCE_STATE_COPY_SOURCE);
     const auto turn = [&](D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {

@@ -7,6 +7,7 @@
 #include "gs/eye_pictures.h"
 
 #include "../../common/tests/gpu12.h"
+#include "stereo/d3d12_bridge.h"
 #include "test_support.h"
 
 #include <cstdint>
@@ -170,6 +171,12 @@ void Takes(int use) {
     const ComPtr<ID3D12Resource> eyes = pictures.Presenting();
     Check(eyes && eyes->GetDesc().Width == 32 && eyes->GetDesc().Height == 8, "they are handed over next to each other");
     Check(e.All(eyes.Get(), D3D12_RESOURCE_STATE_COMMON, 0, 16, kRed) && e.All(eyes.Get(), D3D12_RESOURCE_STATE_COMMON, 16, 32, kGreen), "the left one on the left");
+    uht::stereo::Bridge12 headset("the headset");
+    headset.Make(e.gpu.device.Get(), e.gpu.queue.Get());
+    uht::stereo::Bridge12::Submission& clears = headset.Open();
+    headset.Fill(eyes.Get(), D3D12_RESOURCE_STATE_COMMON, {0, 0, 0, 0});
+    headset.Submit(clears, e.gpu.queue.Get());
+    Check(e.All(eyes.Get(), D3D12_RESOURCE_STATE_COMMON, 0, 32, kNothing), "and can be cleared once the headset has them");
     Check(screen.state == D3D12_RESOURCE_STATE_RENDER_TARGET && e.All(screen.resource, screen.state, 0, 32, kNothing), "the HUD starts on nothing");
     Check(e.Quiet(), "and Direct3D has nothing against any of it");
 }
