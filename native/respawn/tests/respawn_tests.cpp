@@ -25,6 +25,8 @@
 #include "cockpit.h"
 #include "crosshair_offset.h"
 #include "discovery.h"
+#include "eyes_discovery.h"
+#include "eyes_math.h"
 #include "image.h"
 #include "profile.h"
 #include "session.h"
@@ -69,6 +71,9 @@ void ProfileRefusals() {
     CHECK(Refuses(std::string(kMinimal) + "[ads]\naiming = [\"player.a\", \"player.b\"]\n", "names one player variable"));
     CHECK(Refuses(std::string(kMinimal) + "[ads]\naiming = \"player.a\"\nforward_stop_m = 2\n", "forward_stop_m"));
     CHECK(Refuses(std::string(kMinimal) + "[zoom]\nbase = \"player.m_flFov\"\n", "reads no [zoom] base"));
+    CHECK(Refuses(std::string(kMinimal) + "[ads]\naiming = \"player.a\"\n[vr]\nglass = [\"player.b\"]\n", "[vr] glass names what [ads] aiming does"));
+    CHECK(Refuses(std::string(kMinimal) + "[vr]\nglass = [\"player.a\"]\n", "[vr] glass names what [ads] aiming does"));
+    CHECK(profile::Parse(std::string(kMinimal) + "[ads]\naiming = \"player.a\"\n[vr]\nglass = [\"player.a\"]\nglass_from = 1.8\n", "test.toml").vr.glassFrom == 1.8);
     CHECK(Refuses(std::string(kMinimal) + "[absent]\nhat = \"none\"\n", "hat"));
 }
 
@@ -92,12 +97,15 @@ void Gate() {
         CHECK(g.Held("sp_training", 1600, isPaused).empty());
         paused = true;
         CHECK(g.Held("sp_training", 1700, isPaused) == "the game is paused");
+        CHECK(g.Tracks());
         paused = false;
         CHECK(g.Held("sp_training", 1800, isPaused).empty());
         const auto serial = g.LevelSerial();
         CHECK(g.Held("sp_crashsite", 1900, isPaused).find("is loading") != std::string::npos);
         CHECK(g.LevelSerial() == serial + 1);
+        CHECK(g.Tracks());
         CHECK(g.Held("e3_demo", 9000, isPaused).find("not one the profile tracks") != std::string::npos);
+        CHECK(!g.Tracks());
         // The reason is kept between frames, so a change of level with the
         // same reason must still name the new level.
         CHECK(g.Held("e4_demo", 9100, isPaused) == "the level e4_demo is not one the profile tracks");
@@ -298,6 +306,128 @@ void CockpitInTheSetup() {
         if (n < 0x174 || n >= 0x18C) CHECK(setup[n] == 0xCD);
 }
 
+constexpr double kInch = 2.54, kHalfEyeCm = 3.2;
+
+uht::vr::View Headset() {
+    uht::vr::View v;
+    v.id = 1;
+    for (auto* const turn : {v.head.turn, v.eyes[0].fromHead.turn, v.eyes[1].fromHead.turn}) turn[0] = turn[1] = turn[2] = 0, turn[3] = 1;
+    for (auto* const at : {v.head.at, v.eyes[0].fromHead.at, v.eyes[1].fromHead.at}) at[0] = at[1] = at[2] = 0;
+    v.eyes[0].fromHead.at[0] = static_cast<float>(-kHalfEyeCm / 100), v.eyes[1].fromHead.at[0] = static_cast<float>(kHalfEyeCm / 100);
+    v.eyes[0].fov = {-0.9f, 0.7f, 0.8f, -0.85f};
+    v.eyes[1].fov = {-0.7f, 0.9f, 0.8f, -0.85f};
+    return v;
+}
+
+bool Near(const Vec3& a, double x, double y, double z) { return std::fabs(a.x - x) < 1e-3 && std::fabs(a.y - y) < 1e-3 && std::fabs(a.z - z) < 1e-3; }
+
+// Source has x ahead, y to the left and z up, in inches, and a pitch that looks down.
+void EyesInTheWorld() {
+    const Vec3 at{100, 200, 50};
+    const eyes::Lens lens = eyes::LensOf(uht::vr::Centred(Headset().eyes[0].fov));
+    CHECK(std::fabs(lens.across - std::tan(0.9)) < 1e-6 && std::fabs(lens.up - std::tan(0.85)) < 1e-6);
+    {
+        // The camera looks 30 degrees down, and the player sits level.
+        const auto s = eyes::StandIn(eyes::CleanOf(at, Rot{30, 0, 0}), Headset(), std::nullopt);
+        const auto left = eyes::PassAt(s.eyes[0], lens), right = eyes::PassAt(s.eyes[1], lens);
+        CHECK(Near(left.origin, 100, 200 + kHalfEyeCm / kInch, 50));
+        CHECK(Near(right.origin, 100, 200 - kHalfEyeCm / kInch, 50));
+        CHECK(std::fabs(left.angles.pitch) < 1e-3 && std::fabs(left.angles.yaw) < 1e-3 && std::fabs(left.angles.roll) < 1e-3);
+    }
+    {
+        // 25 cm to the right and 10 up, and a quarter turn to the left.
+        uht::vr::View v = Headset();
+        v.head.at[0] = 0.25f, v.head.at[1] = 0.1f;
+        v.head.turn[1] = std::sqrt(0.5f), v.head.turn[3] = std::sqrt(0.5f);
+        const auto s = eyes::StandIn(eyes::CleanOf(at, Rot{0, 0, 0}), v, std::nullopt);
+        const auto left = eyes::PassAt(s.eyes[0], lens);
+        CHECK(Near(left.origin, 100 - kHalfEyeCm / kInch, 200 - 25 / kInch, 50 + 10 / kInch));
+        CHECK(std::fabs(left.angles.yaw - 90) < 1e-3);
+    }
+    {
+        // Looking 40 degrees up, and then with the head tipped 15 degrees onto the left shoulder.
+        const float up = 20 * 3.14159265f / 180, tip = 7.5f * 3.14159265f / 180;
+        uht::vr::View v = Headset();
+        v.head.turn[0] = std::sin(up), v.head.turn[3] = std::cos(up);
+        const auto looksUp = eyes::PassAt(eyes::StandIn(eyes::CleanOf(at, Rot{0, 0, 0}), v, std::nullopt).eyes[0], lens);
+        CHECK(std::fabs(looksUp.angles.pitch + 40) < 1e-3 && std::fabs(looksUp.angles.roll) < 1e-3);
+        v = Headset();
+        v.head.turn[2] = std::sin(tip), v.head.turn[3] = std::cos(tip);
+        const auto tipped = eyes::StandIn(eyes::CleanOf(at, Rot{0, 0, 0}), v, std::nullopt);
+        const auto left = eyes::PassAt(tipped.eyes[0], lens), right = eyes::PassAt(tipped.eyes[1], lens);
+        // Source rolls to the right for more than zero. The left eye is the lower one.
+        CHECK(std::fabs(left.angles.roll + 15) < 1e-3 && std::fabs(left.angles.pitch) < 1e-3);
+        CHECK(left.origin.z < right.origin.z - 0.5);
+    }
+    CHECK(Near(eyes::Aside(at, Rot{0, 0, 0}, 2), 100, 198, 50));
+    CHECK(Near(eyes::Along(at, Rot{90, 0, 0}, 10), 100, 200, 40));
+
+    // Titanfall 2's client begins layers 0 to 7. The gun's display (1) and the target marks (7) are built for each eye too, and the hint (5)
+    // and the crosshair (6) only for the last, so one of those in an earlier picture is a stray.
+    for (const int layer : {1, 2, 3, 4, 7}) CHECK(kViewLayers >> layer & 1);
+    for (const int layer : {0, 5, 6}) CHECK(!(kViewLayers >> layer & 1));
+    CHECK(StrayLayers(0, 0b10011111) == 0);
+    CHECK(StrayLayers(0, 0b01000100) == 0b01000000);
+    CHECK(StrayLayers(0b100000000, 0b100000100) == 0);
+
+    {
+        // Three views over two frames of two eyes, as the game leaves them: the last eye's.
+        using Matrices = std::array<std::uint8_t, eyes::kLastMatricesSize>;
+        std::array<Matrices, 3> game{};
+        std::vector<std::uint8_t*> views;
+        for (auto& one : game) views.push_back(one.data());
+        const auto holds = [&](int first) { return game[0][0] == first && game[1][5] == first + 1 && game[2][0x7F] == first + 2; };
+        const auto draws = [&](int first) { for (int i = 0; i < 3; ++i) game[i].fill(static_cast<std::uint8_t>(first + i)); };
+        eyes::LastMatrices<3> kept;
+        draws(1);
+        kept.Put(0, views);
+        CHECK(holds(1));
+        draws(10), kept.Keep(0, views);
+        draws(20), kept.Keep(1, views);
+        kept.Put(0, views);
+        CHECK(holds(10));
+        kept.Put(1, views);
+        CHECK(holds(20));
+        kept.Forget(0);
+        kept.Put(0, views);
+        CHECK(holds(20));
+        kept.Forget();
+        draws(30);
+        kept.Put(1, views);
+        CHECK(holds(30));
+    }
+    CHECK(eyes::AimsAtAll(false, 0) && eyes::AimsAtAll(false, 4) && eyes::AimsAtAll(false, 5) && !eyes::AimsAtAll(true, 0) && !eyes::AimsAtAll(false, 1) && !eyes::AimsAtAll(false, 6));
+
+    // One mark in the headset, and one crosshair in 3D.
+    CHECK(eyes::ShowsCrosshair(true, false) && !eyes::ShowsCrosshair(false, false));
+    CHECK(!eyes::ShowsCrosshair(true, true) && !eyes::ShowsCrosshair(false, true));
+}
+
+void MarksOnThePanel() {
+    const Vec3 at{0, 0, 0};
+    const auto seen = [&](const uht::vr::View& v, const Vec3& point) {
+        return eyes::Seen(point, eyes::PanelOf(eyes::StandIn(eyes::CleanOf(at, Rot{0, 0, 0}), v, std::nullopt), v, 16.0 / 9));
+    };
+    const auto middle = seen(Headset(), {400, 0, 0});
+    CHECK(!middle.behind && std::fabs(middle.x - 0.5) < 1e-6 && std::fabs(middle.y - 0.5) < 1e-6);
+    // The panel is 2.8 m wide and 2 m away: its right edge is where 0.7 to the side for each 1 ahead is.
+    const auto edge = seen(Headset(), {1000, -700, 700 * 9.0 / 16});
+    CHECK(std::fabs(edge.x - 1) < 1e-5 && std::fabs(edge.y) < 1e-5);
+    // It stays where it is while the head turns.
+    uht::vr::View turned = Headset();
+    turned.head.turn[1] = std::sin(0.3f), turned.head.turn[3] = std::cos(0.3f);
+    const auto still = seen(turned, {1000, -700, 0});
+    CHECK(std::fabs(still.x - 1) < 1e-5);
+    // Leaned 25 cm to the right, what is straight ahead of the middle of the panel and as far as that stays on it, and what
+    // is far off goes with the head.
+    uht::vr::View leaned = Headset();
+    leaned.head.at[0] = 0.25f;
+    CHECK(std::fabs(seen(leaned, {200 / kInch, 0, 0}).x - 0.5) < 1e-5);
+    CHECK(std::fabs(seen(leaned, {1e7, 0, 0}).x - (0.5 + 0.25 / 2.8)) < 1e-4);
+    const auto behind = seen(Headset(), {-100, -10, 0});
+    CHECK(behind.behind && behind.x > 1000);
+}
+
 struct Mapped {
     HMODULE module = nullptr;
     explicit Mapped(const std::string& path) {
@@ -348,6 +478,31 @@ void InstalledGame(const std::string& dir) {
             CHECK(c.size == 0x08);
             CHECK(c.blockOrigin == 0x10);
         }
+        const EyesFound y = FindEyes(client, r, c);
+        CHECK(y.ownViews.size() >= 2);
+        if (pinned) {
+            CHECK(rva(client, y.prepare) == 0x36A060);
+            CHECK((y.views == std::array<std::uint32_t, 3>{0xA13C0, 0xB55C0, 0x12ECC0}));
+            CHECK(y.setUpSlot == 0x30);
+            CHECK(rva(client, y.beginJobs) == 0x1982F0);
+            CHECK(rva(client, y.hudElements) == 0x309EF0);
+            CHECK(rva(client, y.endElements) == 0x309FC0);
+            CHECK(rva(client, y.hint) == 0x54DB30);
+            CHECK(rva(client, y.antiAliasing) == 0x36A3C0);
+            CHECK(rva(client, y.exposure) == 0x367480);
+            CHECK(rva(client, y.particles) == 0x28CBC0);
+            CHECK(rva(client, y.scripts) == 0xF430);
+            CHECK(y.effectsSlot == 0x10 && rva(client, y.effects) == 0x1B4D30);
+            // The gun's, its effects' two and the cockpit's.
+            CHECK(y.ownViews.size() == 4 && rva(client, y.ownViews[0]) == 0x22ABD00 && rva(client, y.ownViews[1]) == 0x22ABF00 &&
+                  rva(client, y.ownViews[2]) == 0x22AC0C0 && rva(client, y.ownViews[3]) == 0x22AC2C0);
+            CHECK((y.ownLenses == std::array<std::uint32_t, 2>{0xD8, 0xE0}));
+            CHECK(y.shape == 0x10C);
+            CHECK(rva(client, y.materialSystem) == 0x2E43FC0);
+            CHECK(y.contextSlot == 0x3B8);
+            CHECK(y.hudRect == 0x12EEB0);
+            CHECK(y.drawsOn == 0x210 && y.clears == 0x70);
+        }
         // titanfall-2-headtracking src/world_marker_hook.h and
         // src/build_profile.cpp (trace_line_rva, the interface at 0xc3d9c0).
         const WorldToScreenFound w = FindWorldToScreen(client, r.vtable);
@@ -371,6 +526,8 @@ void InstalledGame(const std::string& dir) {
     try {
         const std::uint32_t zooming = FindNetvar(client, "m_bZooming");
         if (pinned) CHECK(zooming == 0x1698);
+        const std::uint32_t disabled = FindNetvar(client, "m_weaponDisabled"), observer = FindNetvar(client, "m_iObserverMode");
+        if (pinned) CHECK(disabled == 0x15A5 && observer == 0x2ABC);
     } catch (const std::exception& e) {
         CHECK(false);
         std::printf("m_bZooming: %s\n", e.what());
@@ -385,9 +542,29 @@ void InstalledGame(const std::string& dir) {
             CHECK(rva(engine, e.getLevelName) == 0x52140);
             CHECK(rva(engine, e.isPaused) == 0x53810);
         }
+        const ElementsFound n = FindElements(engine);
+        if (pinned) CHECK(rva(engine, n.endFrame) == 0xFC210 && rva(engine, n.begun) == 0x12A266E4);
     } catch (const std::exception& e) {
         CHECK(false);
         std::printf("engine.dll: %s\n", e.what());
+    }
+    try {
+        const Mapped materialsDll(dir + "\\bin\\x64_retail\\materialsystem_dx11.dll");
+        const Image materials(materialsDll.Base());
+        const MaterialsFound m = FindMaterials(materials);
+        if (pinned) {
+            CHECK(m.queued == 0x5E0);
+            CHECK(rva(materials, m.queuedMethod) == 0x6FF00);
+            CHECK(m.inner == 0x108);
+            CHECK(rva(materials, m.queuedContext) == 0x1D13A8 && rva(materials, m.directContext) == 0x1D5498);
+            CHECK(m.textureSize == 0x60);
+            CHECK(m.handleSlot == 0x170);
+            CHECK(rva(materials, m.textures) == 0x19B13D8);
+            CHECK(rva(materials, m.firstHandle) == 0x21CB88);
+        }
+    } catch (const std::exception& e) {
+        CHECK(false);
+        std::printf("materialsystem_dx11.dll: %s\n", e.what());
     }
 }
 
@@ -421,6 +598,8 @@ int main() {
     uht::test::Run("Levels", [] { Levels(); });
     uht::test::Run("Gate", [] { Gate(); });
     uht::test::Run("Crosshair", [] { Crosshair(); });
+    uht::test::Run("EyesInTheWorld", [] { EyesInTheWorld(); });
+    uht::test::Run("MarksOnThePanel", [] { MarksOnThePanel(); });
     uht::test::Run("Cockpit", [] { Cockpit(); });
     uht::test::Run("CockpitInTheSetup", [] { CockpitInTheSetup(); });
     if (const char* dir = std::getenv("TITANFALL2_GAME_DIR")) {

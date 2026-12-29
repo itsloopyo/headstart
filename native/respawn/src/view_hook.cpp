@@ -22,9 +22,11 @@
 
 #include "cockpit.h"
 #include "crosshair_offset.h"
+#include "eyes.h"
 #include "session.h"
 #include "steady_clock.h"
 #include "view_setup.h"
+#include "vr/vr_glass.h"
 
 namespace uht::respawn::view {
 namespace {
@@ -69,6 +71,11 @@ struct State {
     std::optional<double> smoothedReach;
     double tracedAtMs = -1e9;
     bool loggedReach = false;
+    vr::Zoom zoom;
+    bool magnified = false;
+    // What the updater last built the main view from and into.
+    std::uint8_t* mainSetup = nullptr;
+    std::uint8_t* mainView = nullptr;
 };
 State g;
 BuildFn g_build = nullptr;
@@ -186,16 +193,15 @@ std::optional<double> FovOf(const std::uint8_t* setup) {
     return std::nullopt;
 }
 
-// Writes the head pose into the main view's setup; false when it wrote nothing.
-bool Apply(std::uint8_t* setup) {
-    if (!OnRenderThread()) return false;
+// Writes the head pose into the main view's setup, and leaves it in g.frame; with no pose there is none.
+void Apply(std::uint8_t* setup) {
     const RenderFound& r = g.setup.render;
     const Vec3 cleanOrigin = ReadVec(setup + r.origin);
     const Rot cleanAngles = ReadRot(setup + r.angles);
     g.frame.reset();
     g.reach.reset();
     const std::optional<double> fov = FovOf(setup);
-    if (!fov) return false;
+    if (!fov) return;
 
     const Vec3 cleanLocation = source::ToNeutral(cleanOrigin);
     const Rot cleanRotation = source::ToNeutral(cleanAngles);
@@ -209,13 +215,12 @@ bool Apply(std::uint8_t* setup) {
     g.applier->Compute(reinterpret_cast<std::uintptr_t>(setup), location, rotation, *fov, [&held] { return held; }, {}, aiming);
     // Decided in the neutral frame: the trip to inches and back is not exact,
     // and an unposed frame writes nothing to the game.
-    if (Same(location, cleanLocation) && Same(rotation, cleanRotation)) return false;
+    if (Same(location, cleanLocation) && Same(rotation, cleanRotation)) return;
     const Vec3 posedOrigin = source::ToSource(location);
     const Rot posedAngles = source::ToSource(rotation);
     g.frame = FramePose{cleanOrigin, posedOrigin, cleanAngles, posedAngles, *fov};
     Write(setup + r.origin, posedOrigin.x, posedOrigin.y, posedOrigin.z);
     Write(setup + r.angles, posedAngles.pitch, posedAngles.yaw, posedAngles.roll);
-    return true;
 }
 
 // A view other than the frame's main one, drawn clean, its cockpit too.
@@ -226,34 +231,133 @@ std::uintptr_t BuildOther(std::uint8_t* setup, std::uint8_t* out) {
     return result;
 }
 
+void PutFloat(std::uint8_t* setup, std::uint32_t at, double value) {
+    const float f = static_cast<float>(value);
+    std::memcpy(setup + at, &f, sizeof f);
+}
+
+void PutPass(std::uint8_t* setup, const eyes::Pass& pass) {
+    const RenderFound& r = g.setup.render;
+    Write(setup + r.origin, pass.origin.x, pass.origin.y, pass.origin.z);
+    Write(setup + r.angles, pass.angles.pitch, pass.angles.yaw, pass.angles.roll);
+    if (!pass.lens) return;
+    // The gun and the cockpit have lenses of their own, which on a screen may show them as if from nearer.
+    PutFloat(setup, r.tanFov, pass.lens->across);
+    for (const std::uint32_t at : g.setup.eyes->ownLenses) PutFloat(setup, at, pass.lens->across);
+    PutFloat(setup, g.setup.eyes->shape, pass.lens->up / pass.lens->across);
+}
+
+// What the game has in its setup where a pass is put, given back after.
+class Borrowed {
+public:
+    explicit Borrowed(std::uint8_t* setup) : setup_(setup) {
+        const RenderFound& r = g.setup.render;
+        Keep(r.origin, 12), Keep(r.angles, 12), Keep(r.tanFov, 4);
+        if (!g.setup.eyes) return;
+        for (const std::uint32_t at : g.setup.eyes->ownLenses) Keep(at, 4);
+        Keep(g.setup.eyes->shape, 4);
+    }
+    ~Borrowed() {
+        for (std::size_t i = 0; i < count_; ++i) std::memcpy(setup_ + was_[i].at, was_[i].bytes, was_[i].size);
+    }
+    Borrowed(const Borrowed&) = delete;
+    Borrowed& operator=(const Borrowed&) = delete;
+
+private:
+    struct Was {
+        std::uint32_t at;
+        std::size_t size;
+        std::uint8_t bytes[12];
+    };
+    void Keep(std::uint32_t at, std::size_t size) {
+        Was& w = was_[count_++];
+        w.at = at, w.size = size;
+        std::memcpy(w.bytes, setup_ + at, size);
+    }
+    std::uint8_t* const setup_;
+    std::array<Was, 6> was_;
+    std::size_t count_ = 0;
+};
+
+double AimReach(const FramePose& f);
+
+// Whether the player last drawn for can aim. One who is not known can.
+bool Aims() {
+    if (!g.player || g.playerLevel != g.gate->LevelSerial() || !g.setup.weaponDisabledField) return true;
+    const auto* const player = static_cast<const std::uint8_t*>(g.player);
+    const std::uint8_t* const disabled = player + *g.setup.weaponDisabledField;
+    const std::uint8_t* const mode = player + *g.setup.observerModeField;
+    if (!Readable(disabled, 1) || !Readable(mode, sizeof(int))) return true;
+    int observer = 0;
+    std::memcpy(&observer, mode, sizeof(observer));
+    return eyes::AimsAtAll(*disabled != 0, observer);
+}
+
+// How much the game magnifies what the player looks at through a scope, or 1.
+double Magnifies(double fovDeg) {
+    if (g.profile.vr.glass.empty() || !g.setup.aimingField || !g.setup.crosshair) return 1;
+    const bool aiming = Aiming();
+    const double times = g.zoom.Update(fovDeg, aiming, aiming, NowMs(), 0, g.profile.vr.glassLeast, g.profile.vr.glassFrom);
+    if (std::exchange(g.magnified, times > 1) != (times > 1)) {
+        if (times > 1) log::Line("vr: the player looks through a scope: the game's view is %.1f degrees, and %.1f without the zoom", fovDeg, g.zoom.Unzoomed());
+        else log::Line("vr: the scope is down");
+    }
+    return times;
+}
+
+// The main view before it is built: the head's pose, and with 3D or VR on what the first picture of the frame is drawn from.
+std::optional<eyes::Pass> Prepare(std::uint8_t* setup) {
+    const RenderFound& r = g.setup.render;
+    const Vec3 origin = ReadVec(setup + r.origin);
+    const Rot angles = ReadRot(setup + r.angles);
+    const bool plays = Held().empty();
+    const std::optional<double> fov = FovOf(setup);
+    const eyes::How how = eyes::Begin(g.gate->Tracks() && fov, plays);
+    const auto aim = [&](const FramePose& frame) {
+        if (!g.reach) g.reach = plays ? AimReach(frame) : g.profile.reticle.distanceCm / source::kInchToCm;
+        return eyes::Aim{*g.reach, 1, g.profile.vr.glassCross};
+    };
+    if (how == eyes::How::Inside) {
+        g.frame.reset();
+        g.reach.reset();
+        eyes::Aim at = aim({origin, origin, angles, angles, *fov});
+        at.mark = Aims();
+        at.times = Magnifies(*fov);
+        g.player = nullptr;
+        if (const auto pass = eyes::BeginInside(origin, angles, at)) return pass;
+    }
+    Apply(setup);
+    if (how != eyes::How::Deep) return std::nullopt;
+    const FramePose frame = g.frame.value_or(FramePose{origin, origin, angles, angles, *fov});
+    return eyes::BeginDeep(frame, aim(frame));
+}
+
 std::uintptr_t __fastcall BuildDetour(std::uint8_t* setup, std::uint8_t* out) {
     if (reinterpret_cast<Va>(_ReturnAddress()) != g.setup.render.mainBuildReturn) return BuildOther(setup, out);
-    const RenderFound& r = g.setup.render;
-    std::uint8_t origin[12], angles[12];
-    std::memcpy(origin, setup + r.origin, sizeof(origin));
-    std::memcpy(angles, setup + r.angles, sizeof(angles));
-    const bool applied = Apply(setup);
-    if (g.thread == GetCurrentThreadId()) {
-        if (g.cockpit) g.cockpit->Place(setup, g.frame);
+    if (!OnRenderThread()) return g_build(setup, out);
+    const Borrowed borrowed(setup);
+    g.mainSetup = setup;
+    g.mainView = out;
+    const std::optional<eyes::Pass> pass = Prepare(setup);
+    if (g.cockpit) g.cockpit->Place(setup, g.frame);
+    {
         const std::lock_guard<std::mutex> lock(g_markerLock);
         g_marker = g.frame;
         g_markerAtMs = NowMs();
     }
+    if (pass) PutPass(setup, *pass);
     const std::uintptr_t result = g_build(setup, out);
-    if (applied) {
-        std::memcpy(setup + r.origin, origin, sizeof(origin));
-        std::memcpy(setup + r.angles, angles, sizeof(angles));
-        if (g.cockpit && !g.loggedCockpit) {
-            g.loggedCockpit = true;
-            log::Line("cockpit: the first posed view was built with the Titan cockpit's placement turned to match");
-        }
+    if (g.frame && g.cockpit && !g.loggedCockpit) {
+        g.loggedCockpit = true;
+        log::Line("cockpit: the first posed view was built with the Titan cockpit's placement turned to match");
     }
     return result;
 }
 
 std::uintptr_t __fastcall SubmitDetour(void* player, std::uintptr_t a, std::uintptr_t b, std::uintptr_t c) {
-    g.player = player;
+    g.player = player;  // the aim is traced for them where no crosshair is drawn too
     g.playerLevel = g.gate->LevelSerial();
+    if (eyes::WithoutCrosshair()) return 0;
     return g_submit(player, a, b, c);
 }
 
@@ -335,6 +439,11 @@ std::uintptr_t __fastcall FillDetour(std::uint8_t* instance, std::uintptr_t a, s
 // lands where the posed view drew it (titanfall-2-headtracking
 // src/world_marker_hook.cpp).
 int __fastcall WorldToScreenDetour(int* x, int* y, const float* world, int width, int height, int offsetX, int offsetY) {
+    if (const std::optional<eyes::OnScreen> at = world ? eyes::OnPanel({world[0], world[1], world[2]}) : std::nullopt) {
+        *x = offsetX + static_cast<int>(at->x * width);
+        *y = offsetY + static_cast<int>(at->y * height);
+        return at->behind;
+    }
     std::optional<FramePose> f;
     {
         const std::lock_guard<std::mutex> lock(g_markerLock);
@@ -354,6 +463,12 @@ int __fastcall WorldToScreenDetour(int* x, int* y, const float* world, int width
 
 }  // namespace
 
+void BuildAgain(const eyes::Pass& pass) {
+    const Borrowed borrowed(g.mainSetup);
+    PutPass(g.mainSetup, pass);
+    g_build(g.mainSetup, g.mainView);
+}
+
 void Install(const Setup& setup, const profile::Profile& profile, uht::view::Session& session) {
     g.setup = setup;
     g.profile = profile;
@@ -366,7 +481,7 @@ void Install(const Setup& setup, const profile::Profile& profile, uht::view::Ses
 
     cameraunlock::hooks::InitializeHooksOrThrow();
     if (setup.crosshair) {
-        if (setup.aimingField) cameraunlock::hooks::InstallHookOrThrow(setup.crosshair->submitter, &SubmitDetour, &g_submit, "the crosshair submitter");
+        cameraunlock::hooks::InstallHookOrThrow(setup.crosshair->submitter, &SubmitDetour, &g_submit, "the crosshair submitter");
         cameraunlock::hooks::InstallHookOrThrow(setup.crosshair->filler, &FillDetour, &g_fill, "the crosshair filler");
     }
     if (setup.worldToScreen) cameraunlock::hooks::InstallHookOrThrow(setup.worldToScreen->function, &WorldToScreenDetour, &g_worldToScreen, "WorldToScreen");

@@ -8,6 +8,7 @@
 
 #include "profile_shared.h"
 #include "session.h"
+#include "vr/glass_profile.h"
 
 // A Respawn game's profile. A path names a networked variable of the local
 // player the crosshair is drawn for, "player.m_bZooming"; the Path kept is the
@@ -22,6 +23,8 @@ struct Profile : uht::profile::Shared<std::string> {
     // (a community multiplayer client running on the retail client.dll).
     std::vector<std::string> refuseModules;
     uht::profile::ReticleShared reticle;
+    // [vr] glass: the variable of [ads] aiming, the one that says the sights are up.
+    uht::profile::BasicGlass<std::string> vr;
     // [ads] forward_stop_m: how far forward of the game's eye a lean may take
     // the eye while the sights are up, where it was measured; 0 when not.
     double forwardStopM = 0;

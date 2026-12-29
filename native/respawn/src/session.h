@@ -39,6 +39,8 @@ public:
     // Holds the pose off for the rest of the process.
     void Latch(const std::string& why);
     bool Latched() const { return !latched_.empty(); }
+    // The level Held was last asked of is one that tracks, paused or not.
+    bool Tracks() const { return !Latched() && tracked_; }
     // Counts the level changes seen, so something read off one level's
     // objects can tell it is still that level.
     std::uint64_t LevelSerial() const { return serial_; }

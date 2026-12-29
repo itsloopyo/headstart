@@ -16,9 +16,12 @@
 #include "dev_input.h"
 #endif
 #include "discovery.h"
+#include "eyes.h"
 #include "feature_log.h"
 #include "hotkeys.h"
+#include "paths.h"
 #include "profile.h"
+#include "stereo/stereo_settings.h"
 #include "trackers.h"
 #include "view_hook.h"
 
@@ -158,6 +161,33 @@ void DiscoverEngine(HMODULE module, const Image& engine, view::Setup& setup, std
               static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()));
 }
 
+// 3D and VR, or why there is neither. Fills setup.eyes.
+std::string DiscoverEyes(const Image& client, const Image& engine, view::Setup& setup, eyes::Found& found) {
+    if (!setup.crosshair) return "the crosshair was not found, which would be drawn for each eye";
+    try {
+        found.client = FindEyes(client, setup.render, *setup.crosshair);
+        found.elements = FindElements(engine);
+        found.materials = FindMaterials(Image(reinterpret_cast<std::uintptr_t>(WaitForModule(L"materialsystem_dx11.dll"))));
+    } catch (const std::exception& e) {
+        return e.what();
+    }
+    setup.eyes = found.client;
+    try {
+        const std::uint32_t disabled = FindNetvar(client, "m_weaponDisabled"), observer = FindNetvar(client, "m_iObserverMode");
+        setup.weaponDisabledField = disabled;
+        setup.observerModeField = observer;
+        log::Line("discovery: the weapon is taken away by the player's +0x%X and the camera watches by +0x%X; VR has no aim mark then", disabled, observer);
+    } catch (const std::exception& e) {
+        log::Line("discovery: VR's aim mark stays up in scenes where the game takes its crosshair away: %s", e.what());
+    }
+    const EyesFound& e = found.client;
+    log::Line("discovery: for two eyes, the views are made ready by %s, the jobs begun by %s, the HUD's layers %s, the hint %s, anti-aliasing %s, exposure %s, "
+              "%zu views of their own; a call is queued through +0x%X of the context",
+              Rva(client, e.prepare).c_str(), Rva(client, e.beginJobs).c_str(), Rva(client, e.hudElements).c_str(), Rva(client, e.hint).c_str(),
+              Rva(client, e.antiAliasing).c_str(), Rva(client, e.exposure).c_str(), e.ownViews.size(), found.materials.queued);
+    return {};
+}
+
 void StartTrackers(const Config& config, const profile::Profile& prof) {
     uht::view::SetTrackingEnabled(config.enable_on_startup);
     uht::view::SetWorldSpaceYaw(config.world_space_yaw);
@@ -196,6 +226,8 @@ void RunBackend(HMODULE self) {
     DiscoverAimTrace(client, prof, setup);
     DiscoverMarkers(client, setup);
     const std::string noAds = DiscoverAds(client, prof, noCrosshair, setup);
+    eyes::Found found;
+    const std::string noEyes = DiscoverEyes(client, engine, setup, found);
     DiscoverEngine(engineModule, engine, setup, started);
 
     if (!noCrosshair.empty()) uht::hold::Missing("crosshair", "the crosshair was not found: " + noCrosshair);
@@ -204,6 +236,12 @@ void RunBackend(HMODULE self) {
     log::Line("view: BuildRenderView detoured; the pose goes into the main view's setup for that call only");
 
     LogFeatures(prof, setup, noAds);
+    if (noEyes.empty()) {
+        eyes::Install(setup.render, found, {&view::BuildAgain}, stereo::SettingsFile(paths::ForModule(self)));
+        feature::On("stereo");
+    } else {
+        feature::Off("stereo", noEyes);
+    }
 #ifdef UHT_DEV_INPUT
     uht::dev::StartIsolatedInputIfAsked(dir);
 #endif

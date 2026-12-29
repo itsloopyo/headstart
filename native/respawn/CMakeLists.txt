@@ -40,6 +40,7 @@ add_library(uht_respawn_discovery STATIC
     src/cockpit.cpp
     src/crosshair_offset.cpp
     src/discovery.cpp
+    src/eyes_discovery.cpp
     src/profile.cpp
     src/session.cpp
 )
@@ -49,6 +50,7 @@ target_link_libraries(uht_respawn_discovery PUBLIC uht_common PRIVATE minhook)
 
 add_library(UniversalHeadTracking.Respawn SHARED
     src/backend.cpp
+    src/eyes.cpp
     src/view_hook.cpp
 )
 uht_backend_entry(UniversalHeadTracking.Respawn uht::respawn)
@@ -59,6 +61,8 @@ target_link_libraries(UniversalHeadTracking.Respawn PRIVATE
     cameraunlock_hooks
     minhook
     ws2_32
+    uht_common_marker
+    uht_common_stereo
 )
 target_link_options(UniversalHeadTracking.Respawn PRIVATE /MAP)
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)

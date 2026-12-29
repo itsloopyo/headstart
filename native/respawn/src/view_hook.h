@@ -6,6 +6,8 @@
 #include <optional>
 
 #include "discovery.h"
+#include "eyes_discovery.h"
+#include "eyes_math.h"
 #include "pose_applier.h"
 #include "profile.h"
 
@@ -29,8 +31,10 @@ struct Setup {
     std::optional<CockpitFound> cockpit;
     std::optional<CrosshairFound> crosshair;
     std::optional<std::uint32_t> aimingField;  // C_Player: non-zero while the sights are up
+    std::optional<std::uint32_t> weaponDisabledField, observerModeField;  // C_Player, both or neither
     std::optional<AimTraceFound> aimTrace;
     std::optional<WorldToScreenFound> worldToScreen;
+    std::optional<EyesFound> eyes;  // where the setup has its lenses
     void* engineClient = nullptr;
     GetLevelNameFn getLevelName = nullptr;
     IsPausedFn isPaused = nullptr;
@@ -39,5 +43,8 @@ struct Setup {
 // Detours BuildRenderView, the crosshair submitter and filler, and
 // WorldToScreen, each when it was found. Throws when a detour cannot be made.
 void Install(const Setup& setup, const profile::Profile& profile, uht::view::Session& session);
+
+// Builds the frame's main view once more from its setup, for `pass`.
+void BuildAgain(const eyes::Pass& pass);
 
 }  // namespace uht::respawn::view

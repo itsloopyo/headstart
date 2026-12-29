@@ -68,6 +68,10 @@ Profile Parse(const std::string& text, const std::string& source) {
         if (p.forwardStopM < 0 || p.forwardStopM > 0.5) r.Fail("[ads] forward_stop_m must be from 0 to 0.5");
     }
     if (const toml::table* t = r.Section("reticle")) uht::profile::ReadReticle(r, *t, p.reticle);
+    if (const toml::table* t = r.Section("vr")) {
+        uht::profile::ReadGlass(r, kRules, *t, p.vr);
+        if (!p.vr.glass.empty() && (!p.ads || p.vr.glass != p.ads->aiming)) r.Fail("[vr] glass names what [ads] aiming does for the Respawn backend");
+    }
     if (const toml::table* t = r.Section("absent")) {
         p.headAbsent = r.String(*t, "head").value_or(std::string{});
         p.lightAbsent = r.String(*t, "light-follow").value_or(std::string{});
