@@ -393,6 +393,9 @@ std::uintptr_t EngineFrame(void* renderer, int) {
     return 5;
 }
 
+// The statics are further from the function than an RVA of this image may say, so the size is reached from there too.
+std::uint32_t SizeFrom(std::uintptr_t base) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(g_drawnAt) - base); }
+
 void TestTheGameDrawsAtTheHeadsetsSize() {
     FakeSwap swap;
     swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
@@ -404,8 +407,7 @@ void TestTheGameDrawsAtTheHeadsetsSize() {
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000;
     found.swapAt = offsetof(FakeRenderer, swap);
-    // The statics are further from the function than an RVA of this image may say, so the size is reached from there too.
-    found.size = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(g_drawnAt) - base);
+    found.size = SizeFrom(base);
     Screen screen(found, base);
     const auto frame = [&] { return screen.FrameStarts(&renderer, 0, &EngineFrame); };
 
@@ -546,6 +548,7 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
     code::ScreenSize found;
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
+    found.size = SizeFrom(base);
     found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 4;
     Screen screen(found, base);
     screen.Want(2064, 2208);
@@ -606,6 +609,7 @@ void TestDepthBuffersAfterAGapAreLetGoOf() {
     code::ScreenSize found;
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
+    found.size = SizeFrom(base);
     found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 4;
     found.keptAt = offsetof(FakeRenderer, kept), found.kept = 8;
     Screen screen(found, base);
@@ -637,6 +641,7 @@ void TestTheWindowsPictureIsFreeAsItsSizeChanges() {
     code::ScreenSize found;
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
+    found.size = SizeFrom(base);
     found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 4;
     Screen screen(found, base);
     CHECK(References(kept.Get()) == 2);
@@ -665,6 +670,7 @@ void TestAPictureStandsInForOneThatIsHeld() {
     code::ScreenSize found;
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
+    found.size = SizeFrom(base);
     Screen screen(found, base);
     const auto frame = [&] { return screen.FrameStarts(&renderer, 0, &EngineFrame); };
     screen.Want(64, 32);
@@ -726,6 +732,7 @@ void TestAPictureThatStandsInAfterVrGoesWithTheNextSize() {
     code::ScreenSize found;
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
+    found.size = SizeFrom(base);
     Screen screen(found, base);
     screen.Want(64, 32);
     screen.FrameStarts(&renderer, 0, &EngineFrameAnew);

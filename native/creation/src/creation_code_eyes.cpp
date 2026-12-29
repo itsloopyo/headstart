@@ -342,8 +342,8 @@ bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, S
     ReadKept(img, an, resize, s);
 
     for (const auto& [k, site] : Calls(an.Function(s.frame)))
-        if (IsDirectCall(img, an.Function(s.frame)[k])) s.size = StaticArgs(site).first;
-    if (!img.Data().Contains(s.size, 8)) s.size = 0;
+        if (const std::uint32_t at = StaticArgs(site).first; IsDirectCall(img, an.Function(s.frame)[k]) && img.Data().Contains(at, 8)) s.size = at;
+    if (!s.size) return fail("two eyes: where %s puts the size that is drawn at was not found", Hex(s.frame).c_str());
     out = s;
     return true;
 }

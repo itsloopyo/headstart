@@ -3869,7 +3869,8 @@ void TestLightGrids() {
 }
 
 // FindScreenSize on Skyrim's shape. 0: so. 1: what resizes the back buffers has Direct3D let go of nothing. 2: the
-// window's size is not two dwords beside each other. 3: the frame puts no size anywhere, as Fallout 4's does not.
+// window's size is not two dwords beside each other. 3: the resize hands its targets on, and the frame calls something else
+// after it has put the size, both as in Fallout 4. 5: the frame puts no size anywhere.
 void TestScreenSize() {
     std::string why;
     code::ScreenSize found, want;
@@ -3901,8 +3902,10 @@ void TestScreenSize() {
         s.Function(cube.Bytes({0x4D, 0x03, 0xFE, 0x4D, 0x8D, 0x8F, 0x38, 0x27, 0, 0}).Ret().out);
         Asm frame{s.Next()};
         frame.Call(want.resize);
-        if (shape != 3) frame.LeaRcx(want.size);
-        want.frame = s.Function(frame.Call(puts).Ret().out);
+        if (shape != 5) frame.LeaRcx(want.size);
+        frame.Call(puts);
+        if (shape == 3) frame.Bytes({0x48, 0x8B, 0xCD}).Call(puts);  // mov rcx, rbp
+        want.frame = s.Function(frame.Ret().out);
         s.Function(Asm{s.Next()}.Call(want.frame).Call(draw).Ret().out);
         found = {};
         return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindScreenSize(img, an, draw, found, fail); }, why);
@@ -3915,7 +3918,8 @@ void TestScreenSize() {
     CHECK(run(4) && found.kept == 12 * 0x98 / 8);
     CHECK(!run(1) && why.find("found 0") != std::string::npos);
     CHECK(!run(2) && why.find("keeps its window's size") != std::string::npos);
-    CHECK(run(3) && found.size == 0 && found.targets == 0 && found.kept == 0);
+    CHECK(run(3) && found.size == want.size && found.targets == 0 && found.kept == 0);
+    CHECK(!run(5) && why.find("the size that is drawn at") != std::string::npos);
 }
 
 // FindDrawSignals on Skyrim's shape. 0: so. 1: nothing marks the thread, as in Fallout 4. 2: the drawing sets no event. 3: two
@@ -4690,7 +4694,7 @@ void InstalledGame(std::string entry) {
             CHECK(step("how the window's size is taken on", [&] { return code::FindScreenSize(img, an, eyes.frame, screen, fail); }));
             read("a frame started at", screen.frame, 0x1818300);
             read("the back buffers resized at", screen.resize, 0x18179C0);
-            read("a size drawn at each frame at", screen.size, 0);
+            read("the size drawn at", screen.size, 0x2F4D750);
             read("the first window's swap chain at", screen.swapAt, 0x80);
             read("the size its pictures are for at", screen.windowAt, 0x78);
             read("the targets the resize lets go of", screen.targets, 0);

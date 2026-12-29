@@ -804,9 +804,9 @@ bool FindFrameLock(const Image& img, const Analysis& an, std::uint32_t& out, Fai
 // How the engine takes on its window's size. `resize`, void(renderer, int window), has Direct3D let go of everything it has
 // bound (ClearState, Flush) and resizes the back buffers (ResizeBuffers), all three told by their slots; it makes every
 // picture anew, and does so only once the window is no longer of the size the renderer keeps at `windowAt` (two dwords).
-// `frame`, void(renderer, int window), calls it, and is itself called by what calls the eyes' own `frame`. In Skyrim it also
-// puts the window's size into the two dwords at `size`, which is how large the picture is drawn; Fallout 4 has none, and
-// draws at the back buffer's. The renderer's first window has its swap chain at `swapAt`.
+// `frame`, void(renderer, int window), calls it, and is itself called by what calls the eyes' own `frame`. It also puts the
+// window's size into the two dwords at `size`, which is how large everything on the back buffer is drawn: in Fallout 4 that is
+// the menus and the HUD. The renderer's first window has its swap chain at `swapAt`.
 struct ScreenSize {
     std::uint32_t frame = 0, resize = 0;
     std::uint32_t size = 0;

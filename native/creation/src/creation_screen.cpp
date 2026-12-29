@@ -295,7 +295,7 @@ std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original)
         return original(renderer, window);
     }();
     // The engine has just taken the window's for what it draws at.
-    if (found_.size && have_ != Size{}) size_[0] = have_[0], size_[1] = have_[1];
+    if (have_ != Size{}) size_[0] = have_[0], size_[1] = have_[1];
     changed_ = have_ != Size{} || standIn_;
     return result;
 }
