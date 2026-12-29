@@ -248,6 +248,7 @@ struct NameEntry {
 const NameEntry g_near{1, "UI Camera (Native)"}, g_far{1, "UI Camera (Native/Far)"}, g_wrist{1, "UI Camera (Pipboy)"};
 const NameEntry g_dashboard{1, "PowerArmorRenderer"}, g_sheet{1, "HUDScreenModel"};
 struct FakeMenu {
+    const void* other = nullptr;
     const NameEntry* name = &g_dashboard;
     std::array<Node*, 2> cameras{};
 };
@@ -694,7 +695,7 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     const std::array<Node, 2> made = own;
     // What stands at three quarters across and at the top is placed there before the menu is first drawn.
     CHECK(g_ray(own[0].raw.data(), kW * 3 / 4, 0, from, way, kW, kH) && way[0] == 0.5f && way[1] == 0.25f);
-    FakeMenu menu{&g_dashboard, {&own[0], &own[1]}};
+    FakeMenu menu{nullptr, &g_dashboard, {&own[0], &own[1]}};
     g_menus.clear(), g_updates.clear();
     g_menu[0](&menu, 7), g_menu[1](&menu, 8);
     CHECK(g_menus.size() == 2 && g_menus[0].by == 1 && g_menus[0].target == 7 && g_menus[1].by == 2 && g_menus[1].target == 8);
@@ -715,7 +716,7 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     menu.name = &g_sheet;
     g_menu[0](&menu, 7);
     CHECK(g_menus.size() == 3 && g_menus[2].edges[0] == (std::array{-1.0f, 1.0f, 0.25f, -0.25f}) && g_menus[2].edges[1] == (std::array{-0.5f, 0.5f, 0.25f, -0.25f}));
-    menu = {&g_dashboard, {}};
+    menu = {nullptr, &g_dashboard, {}};
     g_menu[0](&menu, 7);
     CHECK(g_menus.size() == 4);
     // Any other camera is drawn as it is, and one that is not set yet stays as it is.
