@@ -119,6 +119,14 @@ void TestTakeSettings() {
         CHECK(std::all_of(right.begin() + own.at, right.begin() + own.at + own.size, [](std::uint8_t b) { return b == 0; }));
 }
 
+// Resident Evil 3's menus were in neither the eyes nor the HUD's picture in 3D (run r5).
+void TestTakeId() {
+    std::array<std::uint8_t, 0xd0> game, hud{};
+    game.fill(0xff);
+    eyes::TakeId(hud.data(), game.data());
+    for (std::size_t at = 0; at < hud.size(); ++at) CHECK(hud[at] == (at >= 0xa0 && at < 0xa4 ? 0xff : 0));
+}
+
 void TestSteady() {
     eyes::Steady s;
     std::uint64_t now = 10000;
@@ -246,6 +254,7 @@ void RunEyesTests() {
     TestLent();
     TestSteady();
     TestTakeSettings();
+    TestTakeId();
     TestMeshIntoEachHud();
     TestBody();
     TestMarks();

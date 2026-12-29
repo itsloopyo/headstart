@@ -816,9 +816,11 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
     auto* const main = static_cast<std::uint8_t*>(own);
     auto* const right = static_cast<std::uint8_t*>(right_.output);
     if (lent.right) Write(right + kObject, &shot.object, sizeof(void*));
-    if (lent.huds)
-        for (const Extra* const hud : {&hud_, &hudOnWhite_})
-            if (hud->output) Write(static_cast<std::uint8_t*>(hud->output) + kObject, &shot.object, sizeof(void*));
+    for (const Extra* const hud : {&hud_, &hudOnWhite_}) {
+        if (!hud->output) continue;
+        eyes::TakeId(static_cast<std::uint8_t*>(hud->output), main);
+        if (lent.huds) Write(static_cast<std::uint8_t*>(hud->output) + kObject, &shot.object, sizeof(void*));
+    }
     eyes::TakeSettings(right, main);
     const float all[4] = {0, 0, 1, 1};
     Write(right + kRegion, all, sizeof all);

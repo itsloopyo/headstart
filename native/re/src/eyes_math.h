@@ -60,10 +60,14 @@ constexpr bool Measured(int owner, bool resized) { return resized || owner < 0 |
 struct Span {
     std::size_t at, size;
 };
+inline constexpr Span kOutputId = {0xa0, 4};
 inline constexpr Span kOutputSettings[] = {{0x30, 0x18}, {0x58, 7}, {0x60, 2}, {0x64, 8}, {0x90, 0x18}, {0xac, 4}};
 inline void TakeSettings(std::uint8_t* to, const std::uint8_t* from) {
     for (const Span& s : kOutputSettings) std::memcpy(to + s.at, from + s.at, s.size);
 }
+// An output of the HUD's draws only what shares a RenderOutputID with it. Resident Evil 3 has its menus in 2 and its pointer in
+// 1, and an output starts out in 1 alone.
+inline void TakeId(std::uint8_t* to, const std::uint8_t* from) { std::memcpy(to + kOutputId.at, from + kOutputId.at, kOutputId.size); }
 
 // Whether the player stands inside the picture, from whether its frames are followed to the headset. It changes only once
 // they have been otherwise for `kFor` ms, so that a frame or two does not throw the player out of the game and back. A gap
