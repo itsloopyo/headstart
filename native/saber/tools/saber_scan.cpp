@@ -144,6 +144,8 @@ int main(int argc, char** argv) {
     std::printf("enlarges +0x%X; cells 0x%X, size 0x%X, own 0x%X, +0x%X to +0x%X; take 0x%X, give 0x%X, finish 0x%X at +0x%X\n", e.enlarges, e.cells, e.sizeCells, e.ownCells,
                 e.cellSize, e.cellsOn, e.takePicture, e.givePicture, e.finish, e.finishes);
     std::printf("clouds 0x%X, +0x%X to +0x%X; a view's last +0x%X, next +0x%X\n", e.clouds, e.cloudsFrom, e.cloudsTo, e.last, e.next);
+    std::printf("pictures' table +0x%X, entries of 0x%X, held from +0x%X; sequence 0x%X, moved +0x%X, drawn size +0x%X, shown size +0x%X\n", e.table, e.entrySize, e.held, e.sequence,
+                e.moved, e.drawnSize, e.shownSize);
     std::printf("measure shadows 0x%X, cascades +0x%X, measured +0x%X\n", e.measureShadows, e.cascades, e.measured);
     std::printf("frame 0x%X, views +0x%X, count +0x%X, each 0x%X bytes\n", e.frame, e.views, e.viewCount, e.viewSize);
     std::printf("pictures 0x%X, rows +0x%X, count +0x%X, in use +0x%X, each 0x%X bytes, add 0x%X\n", e.pictures, e.rows, e.rowCount, e.row,

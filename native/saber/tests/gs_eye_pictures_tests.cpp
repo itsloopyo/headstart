@@ -52,9 +52,15 @@ struct Row {
     std::uint8_t enlarges;
     int large[2];
 };
+struct Entry {
+    bool taken;
+    void* held[3];
+};
 struct Pictures {
     Row* rows;
     int count, row;
+    Entry* table;
+    int entries;
     std::vector<Row> all;
 };
 
@@ -256,14 +262,22 @@ struct Renderer {
     int after = 8;
 };
 std::vector<std::pair<int, void*>> g_given;  // on which row, and what
-void __fastcall GivePicture(std::uint8_t* pictures, void* picture) { g_given.emplace_back(reinterpret_cast<Pictures*>(pictures)->row, picture); }
+void __fastcall GivePicture(std::uint8_t* pictures, void* picture) {
+    auto& p = *reinterpret_cast<Pictures*>(pictures);
+    g_given.emplace_back(p.row, picture);
+    for (int k = 0; k < p.entries; ++k)
+        if (std::count(std::begin(p.table[k].held), std::end(p.table[k].held), picture)) p.table[k].taken = false;
+}
 
 void Keeps() {
     gs::EyesCode c = Found();
     c.clouds = Rva(&g_clouds), c.cloudsFrom = offsetof(EngineClouds, pictures), c.cloudsTo = offsetof(EngineClouds, after), c.givePicture = Rva(&GivePicture);
     c.last = offsetof(Renderer, last), c.next = offsetof(Renderer, next);
+    c.table = offsetof(Pictures, table), c.entrySize = sizeof(Entry), c.held = offsetof(Entry, held);
     int games = 0, gamesView = 0, clouds[2]{}, view[2]{}, rights = 0;
-    g_pictures.row = 5;
+    int another = 0;
+    Entry table[] = {{true, {&games}}, {false, {&clouds[0], &view[0]}}, {true, {&another, &clouds[1]}}, {true, {nullptr, nullptr, &view[1]}}, {true, {&rights}}};
+    g_pictures.row = 5, g_pictures.table = table, g_pictures.entries = 5;
     g_clouds = {}, g_clouds.pictures[0] = &games, g_clouds.frame = 41;
     Renderer renderer;
     auto* const at = reinterpret_cast<std::uint8_t*>(&renderer);
@@ -290,8 +304,17 @@ void Keeps() {
     left.LetGo(3);
     Check(g_given == std::vector<std::pair<int, void*>>{{3, &clouds[1]}, {3, &view[1]}} && g_pictures.row == 5, "the engine has its pictures back on the row they are of");
     Check(draw(left, 0, nullptr, nullptr, cloud, had) && !cloud && !had, "and no view comes back to them");
+    table[2].taken = table[3].taken = true;
+    draw(left, 0, &clouds[0], &view[1], cloud, had);
+    g_clouds.pictures[0] = &games;
+    left.LetGo(3);
+    Check(g_given.size() == 3 && g_given.back() == std::pair<int, void*>(3, &view[1]), "one that the engine has back already is not given again, which it would not come out of");
+    draw(left, 0, &clouds[1], &clouds[1], cloud, had);
+    left.LetGo(3);
+    Check(g_given.size() == 4 && g_given.back().second == &clouds[1], "nor one that is kept twice");
+    draw(right, 1, &rights, &rights, cloud, had);
     right.LetGo(-1);
-    Check(g_given.size() == 2 && draw(right, 1, nullptr, nullptr, cloud, had) && !cloud && !had, "a row that is gone took its pictures with it");
+    Check(g_given.size() == 4 && table[4].taken && draw(right, 1, nullptr, nullptr, cloud, had) && !cloud && !had, "a row that is gone took its pictures with it");
 }
 
 void MadeAnew() {

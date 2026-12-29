@@ -29,6 +29,7 @@
 #include "feature_log.h"
 #include "frame_tag.h"
 #include "hook.h"
+#include "jitter.h"
 #include "skip.h"
 #include "stereo/stereo_d3d12.h"
 #include "stereo/stereo_presenter.h"
@@ -64,6 +65,7 @@ using StepLightFn = void(__fastcall*)(void* light, void* context, void* view, fl
 using SimulatesFn = bool(__fastcall*)();
 using MeasureShadowsFn = void(__fastcall*)(std::uint8_t* shadows, void* view, void* depth);
 using SmoothingFn = int(__fastcall*)(const void* settings);
+using SequenceFn = float(__fastcall*)(unsigned frame, int down);
 using OnScreenFn = bool(__fastcall*)(void* camera, const float* place, float* point);
 using FromScreenFn = void(__fastcall*)(void* camera, float x, float y, float* place);
 
@@ -96,6 +98,7 @@ public:
     void Refuse(const std::string& why);
     std::optional<basis::Basis> HeadFrom(const basis::Basis& clean);
     int Smoothing(const void* from, const void* settings) const;
+    float Sequence(unsigned frame, int down) const;
     void MeasureShadows(std::uint8_t* shadows, void* view, void* depth);
     // The camera that the HUD is to place its marks by and find what is under them: `camera`, or in VR one in `own` that sees
     // the HUD's panel as the player does.
@@ -112,6 +115,7 @@ public:
     SimulatesFn simulates = nullptr;
     MeasureShadowsFn measureShadows = nullptr;
     SmoothingFn smoothing = nullptr;
+    SequenceFn sequence = nullptr;
     OnScreenFn onScreen = nullptr;
     std::array<FromScreenFn, 2> fromScreen{};
 
@@ -120,7 +124,7 @@ private:
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
     std::vector<unsigned> Hooked() const {
-        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.smoothing, code_.smallPictures};
+        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.smoothing, code_.sequence, code_.smallPictures};
         if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1]});
         return all;
     }
@@ -135,6 +139,7 @@ private:
     void Alone(const std::string& why);
     void Once(const std::string& what);
     void Second(std::uint8_t* scene, std::uint8_t* list);
+    void MovedInEyesPixels(std::uint8_t* list) const;
     void* CameraOf(int eye, const void* game);
     std::uint8_t* TagIn(std::uint8_t* list, unsigned views) const { return list + views + code_.viewSize * (kMostViews - 1); }
     int Row(int eye) const;
@@ -171,6 +176,8 @@ private:
     bool second_ = false;
     bool insideBefore_ = false;
     bool building_ = false;
+    Jitter jitter_;
+    std::atomic<DWORD> moving_{0};  // the thread, while it works out the eyes' views
     std::array<std::uint8_t, kPlaced> gameCamera_{};
     std::string alone_;  // why one eye is drawn
     std::set<std::string> once_;
@@ -208,6 +215,7 @@ void __fastcall StepLightDetour(void* light, void* context, void* view, float se
 bool __fastcall SimulatesDetour() { return !g->DrawingRight() && g->simulates(); }
 void __fastcall MeasureShadowsDetour(std::uint8_t* shadows, void* view, void* depth) { g->MeasureShadows(shadows, view, depth); }
 int __fastcall SmoothingDetour(const void* settings) { return g->Smoothing(_ReturnAddress(), settings); }
+float __fastcall SequenceDetour(unsigned frame, int down) { return g->Sequence(frame, down); }
 // The HUD's marks are placed on more than one thread.
 thread_local std::vector<std::uint8_t> t_forHud;
 bool __fastcall OnScreenDetour(void* camera, const float* place, float* point) { return g->onScreen(g->ForHud(camera, t_forHud), place, point); }
@@ -247,6 +255,7 @@ void Eyes::Make() {
     hooks::CreateHookOrThrow(At<void>(code_.simulates), reinterpret_cast<void*>(&SimulatesDetour), &simulates, "the simulation on the graphics card");
     hooks::CreateHookOrThrow(At<void>(code_.measureShadows), reinterpret_cast<void*>(&MeasureShadowsDetour), &measureShadows, "what measures the shadows");
     hooks::CreateHookOrThrow(At<void>(code_.smoothing), reinterpret_cast<void*>(&SmoothingDetour), &smoothing, "how edges are smoothed");
+    hooks::CreateHookOrThrow(At<void>(code_.sequence), reinterpret_cast<void*>(&SequenceDetour), &sequence, "what moves a view for smoothing");
     if (sight_.toScreen) {
         hooks::CreateHookOrThrow(At<void>(sight_.toScreen), reinterpret_cast<void*>(&OnScreenDetour), &onScreen, "what puts a place on the screen");
         hooks::CreateHookOrThrow(At<void>(sight_.fromScreen[0]), reinterpret_cast<void*>(&FromScreenDetour<0>), &fromScreen[0], "what finds a place under the screen");
@@ -380,8 +389,9 @@ void Eyes::Build(std::uint8_t* scene, std::uint8_t* list) {
     building_ = true;
     build(scene, list);
     building_ = false;
-    if (next_ && right_ == kRight) KeepCameraOf(kLeft, scene), Second(scene, list);
+    if (next_ && right_ == kRight) MovedInEyesPixels(list), KeepCameraOf(kLeft, scene), Second(scene, list);
     else std::fill(keptRight_.begin(), keptRight_.end(), std::uint8_t{0});
+    moving_ = 0;
     Tag tag = next_ && right_ > 0 ? *next_ : Tag{};
     tag.right = right_;
     if (next_ && right_ != kRight) tag.both = false, Once("one eye is drawn: the right eye's view came to place " + std::to_string(right_));
@@ -405,6 +415,10 @@ int Eyes::MakeView(const void* from, std::uint8_t* list, void* camera, std::uint
         next_.reset();
         return pass(camera, flags);
     }
+    const auto* const device = Global(code_.device);
+    const auto drawn = Read<std::array<int, 2>>(device, code_.drawnSize), shown = Read<std::array<int, 2>>(device, code_.shownSize);
+    jitter_ = Jitter::For(drawn[0], drawn[1], next_->width ? next_->width : shown[0], next_->width ? next_->height : shown[1]);
+    moving_ = GetCurrentThreadId();
     const int left = pass(CameraOf(kLeft, camera), flags);
     right_ = pass(CameraOf(kRight, camera), flags & ~kPlayers);
     return left;
@@ -424,6 +438,7 @@ void Eyes::Second(std::uint8_t* scene, std::uint8_t* list) {
     build(scene, list_.data());
     second_ = false, g_noSmallPictures = 0;
     *callbacks = many;
+    MovedInEyesPixels(list_.data());
     KeepCameraOf(kRight, scene);
     std::memcpy(keptRight_.data(), scene + code_.kept, keptRight_.size());
     std::memcpy(scene + code_.kept, keptLeft.data(), keptLeft.size());
@@ -552,6 +567,19 @@ int Eyes::Smoothing(const void* from, const void* settings) const {
     const auto* const call = static_cast<const std::uint8_t*>(from) - 12;
     const bool drawing = call[0] == 0x48 && call[1] == 0x8b && call[2] == 0x0d && call + 7 + Read<int>(call, 3) == At<std::uint8_t>(code_.settings);
     return drawing && both_ ? 0 : smoothing(settings);
+}
+
+// Other threads ask it for things of their own.
+float Eyes::Sequence(unsigned frame, int down) const {
+    const float value = sequence(frame, down);
+    return moving_ == GetCurrentThreadId() ? jitter_.Sequence(value, down != 0) : value;
+}
+
+void Eyes::MovedInEyesPixels(std::uint8_t* list) const {
+    float moved[2];
+    std::memcpy(moved, list + code_.moved, sizeof moved);
+    jitter_.InEyesPixels(moved);
+    std::memcpy(list + code_.moved, moved, sizeof moved);
 }
 
 // The sun's shadows are cut to what one view shows, measured on a buffer that a headset's picture does not fit. For two eyes

@@ -124,8 +124,19 @@ void Kept::After(std::uint8_t* renderer) {
 void Kept::LetGo(int row) {
     if (row >= 0) {
         auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base_ + code_.pictures));
+        const auto* const table = Read<std::uint8_t*>(pictures, code_.table);
+        const int entries = Read<int>(pictures, code_.table + sizeof(void*));
+        const auto taken = [&](void* picture) {
+            for (int k = 0; k < entries; ++k) {
+                const std::uint8_t* const entry = table + static_cast<std::size_t>(k) * code_.entrySize;
+                if (!Read<bool>(entry)) continue;
+                for (std::size_t at = code_.held; at + sizeof(void*) <= code_.entrySize; at += sizeof(void*))
+                    if (Read<void*>(entry, at) == picture) return true;
+            }
+            return false;
+        };
         const auto give = [&](void* picture) {
-            if (picture) reinterpret_cast<GivePictureFn>(base_ + code_.givePicture)(pictures, picture);
+            if (picture && taken(picture)) reinterpret_cast<GivePictureFn>(base_ + code_.givePicture)(pictures, picture);
         };
         const int was = Read<int>(pictures, code_.row);
         Write(pictures, code_.row, row);

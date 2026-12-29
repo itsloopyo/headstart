@@ -47,6 +47,11 @@ struct EyesCode {
     // upscaler's. Drawing calls it with the global straight before the call.
     unsigned smoothing = 0, settings = 0;
 
+    // For smoothing, BuildFrame moves what a view shows by a part of a pixel: Sequence(frame, 0 across or 1 down) less a half, over
+    // the size that the world is drawn at. The view has it in pixels.
+    unsigned sequence = 0, moved = 0;             // in the list that BuildFrame fills: its first view's, two floats
+    unsigned drawnSize = 0, shownSize = 0;        // in the device, two ints each: the world's, and that of the picture an upscaler makes of it
+
     // The engine's pictures: one row of them for each size that views are drawn at.
     unsigned pictures = 0;  // global, a pointer
     unsigned rows = 0, rowCount = 0, row = 0, rowSize = 0;
@@ -61,6 +66,9 @@ struct EyesCode {
     // What a view is finished with is one of its row's pictures: TakePicture(pictures, finish, 0) goes into `finishes` in the
     // renderer, and GivePicture(pictures, picture) takes it back.
     unsigned takePicture = 0, givePicture = 0, finishes = 0, finish = 0;
+    // The rows' pictures are in one table, which its count follows: a byte in each entry that is set while it is taken, and its
+    // pictures from `held` on. GivePicture goes on for ever with one that is not taken.
+    unsigned table = 0, entrySize = 0, held = 0;
 
     // Some of a row's pictures are kept for the next frame. Clouds and fog are drawn a part at a time, and a global object has those of
     // the last view of all: four pointers at cloudsFrom, and which are which and of what frame up to cloudsTo.

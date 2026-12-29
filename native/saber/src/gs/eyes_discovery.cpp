@@ -534,6 +534,66 @@ void FindCommands(const Image& image, EyesCode& out) {
     out.context = contexts.begin()->first;
 }
 
+void FindTaken(const Image& image, EyesCode& out) {
+    const Code& take = Whole(image, out.takePicture, "what takes a picture of a size");
+    std::set<unsigned> tables, sizes, held;
+    bool marks = false;
+    for (const auto& [at, i] : take) {
+        if (Is(i, 0x69) && i.h.rex_w && i.h.imm.imm32 != out.rowSize) sizes.insert(i.h.imm.imm32);
+        if (Is(i, 0x03) && i.h.rex_w && IsMemory(i) && i.Base() >= 0 && i.Disp() != static_cast<int>(out.rows)) tables.insert(static_cast<unsigned>(i.Disp()));
+        // mov r, [entry + which * 8 + held]
+        if (Loads64(i) && !i.Rip() && i.Base() < 0) held.insert(static_cast<unsigned>(i.Disp()));
+        marks |= Is(i, 0xc6) && IsMemory(i) && !i.Rip() && i.Disp() == 0 && i.h.imm.imm8 == 1;
+    }
+    out.table = Only(tables, "the table of pictures");
+    out.entrySize = Only(sizes, "the size of the table of pictures");
+    out.held = Only(held, "the pictures in their table");
+    Require(marks && out.held < out.entrySize, "whether a picture is taken was not found");
+}
+
+void FindJitter(const Image& image, EyesCode& out) {
+    const Code& build = Whole(image, out.buildFrame, "the function that makes the player's view");
+    // cvtsi2ss xmm, dword [device + drawnSize], and of the one after it; mov [list + moved], r
+    const auto converts = [](const Instruction& i) { return Is(i, 0x0f) && i.h.opcode2 == 0x2a && i.h.p_rep && IsMemory(i) && i.Base() >= 0; };
+    std::vector<At> found;
+    int device = -1;
+    for (auto at = build.begin(); at != build.end(); ++at) {
+        if (!converts(at->second)) continue;
+        auto to = std::next(at);
+        for (int left = 14; left-- > 0 && to != build.end() && !converts(to->second);) ++to;
+        if (to == build.end() || !converts(to->second) || to->second.Base() != at->second.Base() || to->second.Disp() != at->second.Disp() + 4) continue;
+        const auto stores = std::next(to);
+        if (stores == build.end() || !Is(stores->second, 0x89) || !stores->second.h.rex_w || stores->second.Base() < 0 || stores->second.Disp() < 0x100) continue;
+        found.push_back(at), device = at->second.Base();
+        out.drawnSize = static_cast<unsigned>(at->second.Disp()), out.moved = static_cast<unsigned>(stores->second.Disp());
+    }
+    Require(found.size() == 1, "how far a view is moved for smoothing was not found");
+    Require(std::any_of(build.begin(), build.end(), [&](const auto& c) { return LoadsGlobal(c.second, static_cast<unsigned>(device)) && Global(c.second) == out.device; }),
+            "the size that a view is moved by a pixel of is not the engine's");
+
+    // Each upscaler is asked for the length of its sequence with both sizes.
+    std::set<unsigned> shown;
+    const auto reads = [&](const Instruction& i) { return Is(i, 0x8b) && !i.h.rex_w && IsMemory(i) && i.Base() == device; };
+    for (auto at = build.begin(); at != build.end(); ++at) {
+        if (!reads(at->second) || at->second.Disp() != static_cast<int>(out.drawnSize)) continue;
+        const auto other = Before(build, at, 3, [&](const Instruction& i) { return reads(i) && i.Disp() != static_cast<int>(out.drawnSize); });
+        if (other) shown.insert(static_cast<unsigned>(other->Disp()));
+    }
+    out.shownSize = Only(shown, "the size of the picture that is shown");
+
+    std::set<unsigned> down, across, both;
+    auto at = found.front();
+    for (int left = 45; left-- > 0 && at != build.begin();) {
+        --at;
+        if (!at->second.Call()) continue;
+        if (Before(build, at, 3, [](const Instruction& i) { return SetsImmediate(i) && SetReg(i) == kRdx && i.Immediate() == 1; })) down.insert(Target(at->second));
+        if (Before(build, at, 3, [](const Instruction& i) { return (Is(i, 0x33) || Is(i, 0x31)) && i.h.modrm_mod == 3 && i.h.modrm_reg == kRdx && i.h.modrm_rm == kRdx; }))
+            across.insert(Target(at->second));
+    }
+    std::set_intersection(down.begin(), down.end(), across.begin(), across.end(), std::inserter(both, both.end()));
+    out.sequence = Only(both, "the sequence that a view is moved by");
+}
+
 }  // namespace
 
 bool DiscoverEyes(ImageView view, EyesCode& result) {
@@ -551,6 +611,8 @@ bool DiscoverEyes(ImageView view, EyesCode& result) {
         FindFrameSteps(image, out);
         FindShadows(image, out);
         FindCommands(image, out);
+        FindTaken(image, out);
+        FindJitter(image, out);
         result = out;
         return true;
     } catch (const Rejected& e) {

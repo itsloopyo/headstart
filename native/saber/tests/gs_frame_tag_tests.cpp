@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-// Which views of a RoadCraft frame are drawn, and as what.
+// Which views of a RoadCraft frame are drawn, as what, and by how much each is moved for smoothing.
 
 #include "gs/frame_tag.h"
+#include "gs/jitter.h"
 
 #include "test_support.h"
+
+#include <cmath>
 
 using namespace uht::saber::gs::eyes;
 using saber_test::Check;
@@ -32,6 +35,22 @@ int main() {
         headset.inside = true, headset.width = 2064, headset.height = 2208;
         headset.Upscaled(1920, 1080);
         Check(headset.width == 2064 && headset.height == 2208, "and one in a headset is of the headset's size");
+    });
+    saber_test::Run("moved for smoothing", [] {
+        // What the engine makes of the sequence: a part of a pixel, and how far that is on a picture of the game's own size.
+        const auto moves = [](const Jitter& j, float across, float down, int width, int height, float (&pixels)[2], float (&far)[2]) {
+            pixels[0] = j.Sequence(across, false) - 0.5f, pixels[1] = j.Sequence(down, true) - 0.5f;
+            far[0] = 2 * pixels[0] / static_cast<float>(width), far[1] = -2 * pixels[1] / static_cast<float>(height);
+            j.InEyesPixels(pixels);
+        };
+        const auto near = [](float a, float b) { return std::abs(a - b) < 1e-6f; };
+        for (const auto& [width, height] : {std::pair(1920, 1080), std::pair(2064, 2208), std::pair(960, 540), std::pair(1280, 720)}) {
+            float pixels[2], far[2];
+            moves(Jitter::For(1280, 720, width, height), 0.875f, 0.25f, 1280, 720, pixels, far);
+            Check(near(pixels[0], 0.375f) && near(pixels[1], -0.25f), "the smoothing is told the part of a pixel that the sequence has");
+            Check(near(far[0], 2 * 0.375f / static_cast<float>(width)) && near(far[1], 2 * 0.25f / static_cast<float>(height)), "and the view is moved by that much of an eye's");
+        }
+        Check(Jitter{}.Sequence(0.3f, true) == 0.3f, "at the game's own size nothing changes");
     });
     saber_test::Run("quiet", [] {
         Tag tag;

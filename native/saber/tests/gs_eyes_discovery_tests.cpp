@@ -40,6 +40,9 @@ struct Faults {
     bool noClouds = false;       // nothing is kept of the last view's clouds
     bool noKept = false;         // nor of anything else of a view
     bool otherClouds = false;    // they are kept in some other way
+    bool noMark = false;         // it is not noted that a picture is taken
+    bool noMoving = false;       // a view is not moved for smoothing
+    bool oneWay = false;         // or by one number for both ways
     unsigned shift = 0;          // members that much further on
 };
 
@@ -187,6 +190,29 @@ struct Fixture {
         End("draw scene");
     }
 
+    void TakePicture(const Faults& f) {
+        Begin("take picture");
+        Emit({0x48, 0x69, 0xc1}), Dword(0x9a4 + f.shift), Emit({0x48, 0x03, 0x86}), Dword(0x2a90 + f.shift);  // imul rax, rcx, row; add rax, [rsi + rows]
+        Emit({0x49, 0x69, 0xf9}), Dword(0x4f8 + f.shift), Emit({0x48, 0x03, 0xbe}), Dword(0x2aa8 + f.shift);  // imul rdi, r9, entry; add rdi, [rsi + table]
+        Emit({0x4c, 0x8b, 0x94, 0xcf}), Dword(0x2e0 + f.shift);                                               // mov r10, [rdi + rcx * 8 + held]
+        Emit({0xc6, 0x07, f.noMark ? 0 : 1});                                                                 // mov byte [rdi], 1
+        End("take picture");
+    }
+
+    // Which numbers a view is moved by, as parts of a pixel of the size it is drawn at.
+    void Moves(const Faults& f) {
+        const int drawn = static_cast<int>(0x44 + f.shift % 0x20), shown = drawn + 8;
+        Emit({0x4c, 0x8b, 0x35}), To("device");                                                           // mov r14, [device]
+        Emit({0x45, 0x8b, 0x46, shown, 0x48, 0x8d, 0x0d}), To("light"), Emit({0x41, 0x8b, 0x56, drawn});  // mov r8d, [r14 + shown]; lea rcx, [light]; mov edx, [r14 + drawn]
+        Call("name");
+        Emit({0xba}), Dword(1), Emit({0x8b, 0xcf}), Call("sequence");                                     // mov edx, 1; mov ecx, edi
+        if (!f.oneWay) Emit({0x33, 0xd2});                                                                // xor edx, edx
+        Emit({0x8b, 0xcf, 0x0f, 0x28, 0xf0}), Call("sequence");                                           // mov ecx, edi; movaps xmm6, xmm0
+        Emit({0xf3, 0x41, 0x0f, 0x2a, 0x46, drawn, 0xf3, 0x41, 0x0f, 0x2a, 0x46, drawn + 4});             // cvtsi2ss xmm0, dword [r14 + drawn]; and the next
+        if (f.noMoving) Emit({0x90});
+        Emit({0x49, 0x89, 0xbd}), Dword(0x6c0 + f.shift);                                                 // mov [r13 + moved], rdi
+    }
+
     void Clouds(const Faults& f) {
         Begin("begin clouds");
         Emit({0x48, 0x8b, 0x0d}), To("pictures"), Call("asks for clouds");
@@ -217,6 +243,7 @@ struct Fixture {
         Emit({0x45, 0x38, 0xa7}), Dword(0x654 + f.shift);  // cmp [r15 + hasKept], r12b
         Emit({0x74, 0x08});                                // je
         Emit({0x41, 0x0f, 0x10, 0x87}), Dword(0x408 + f.shift);  // movups xmm0, [r15 + kept]
+        Moves(f);
         for (int k = 0; k < (f.twoEnds ? 2 : 1); ++k) {
             if (!k) Label("small");
             Emit({0x44, 0x38, 0x25}), To("switch"), Emit({0x0f, 0x85}), To("none");  // cmp [switch], r12b; jne
@@ -244,12 +271,12 @@ struct Fixture {
         String("full", "PIP camera cannot be created, because camList is full");
         for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds"}) Global(name);
         Leaves(f);
-        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "take picture", "give picture"}) Nothing(name);
+        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "give picture", "sequence"}) Nothing(name);
         Begin("read measure");
         Emit({0x4c, 0x8d, 0x43, 0x30, 0x49, 0x63, 0x80}), Dword(0x12c);  // lea r8, [rbx + 0x30]; movsxd rax, dword [r8 + X]
         Emit({0x33, 0xf6, 0x45, 0x89, 0x88}), Dword(0x12c);              // xor esi, esi; mov [r8 + X], r9d
         End("read measure");
-        AddRow(f), Commands(f);
+        AddRow(f), Commands(f), TakePicture(f);
         DrawView(f, "draw view");
         if (f.twoDrawers) DrawView(f, "draw view too");
         DrawScene(f), MakeView(f);
@@ -285,6 +312,8 @@ void Finds(unsigned shift) {
     Check(c.clouds == at("clouds") && c.cloudsFrom == 0x20 && c.cloudsTo == 0x64, "what is kept of the last view's clouds");
     Check(c.last == 0x178 + shift && c.next == 0x1d0 + shift, "and of the rest of a view");
     Check(c.takePicture == at("take picture") && c.givePicture == at("give picture") && c.finishes == 0x128 + shift && c.finish == 0x37, "the picture a view is finished with");
+    Check(c.table == 0x2aa8 + shift && c.entrySize == 0x4f8 + shift && c.held == 0x2e0 + shift, "where it is told which pictures are taken");
+    Check(c.sequence == at("sequence") && c.moved == 0x6c0 + shift && c.drawnSize == 0x44 + shift % 0x20 && c.shownSize == 0x4c + shift % 0x20, "how a view is moved for smoothing");
     Check(c.context == at("context") && c.transition == at("transition") && c.commands == at("commands"), "the commands being recorded");
     Check(c.queues == 0x38 && c.queueDepth == 0x40 && c.barriers == 0x24e48 + shift && c.barrierContext == 0x24ed8 + shift, "their queue and barriers");
     Check(c.native == 0x2b8 + shift && c.device == at("device") && c.backBuffers == 0xa3960 + shift && c.backBuffer == 0xa3978 + shift, "and the back buffer");
@@ -304,6 +333,9 @@ int main() {
     saber_test::Run("found with other members", [] { Finds(0x48); });
     saber_test::Run("refused", [] {
         Rejects({.noClouds = true}, "how large the clouds are was not found", "an engine whose clouds are not found is refused");
+        Rejects({.noMark = true}, "whether a picture is taken was not found", "and one that does not tell which pictures are taken");
+        Rejects({.noMoving = true}, "how far a view is moved for smoothing was not found", "and one that moves no view for smoothing");
+        Rejects({.oneWay = true}, "the sequence that a view is moved by was not found", "or moves it by something else");
         Rejects({.noKept = true}, "what a view keeps for the next frame was not found", "and one whose views keep nothing");
         Rejects({.otherClouds = true}, "the clouds' pictures were not found", "clouds that are kept in some other way are refused");
         Rejects({.twoDrawers = true}, "the function that draws a view is ambiguous", "two functions that draw views are refused");
