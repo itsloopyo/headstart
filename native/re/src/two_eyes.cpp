@@ -162,14 +162,29 @@ void OnOverScene(void* layer, void* list, void* scene) {
     g_overScene(layer, list, scene);
 }
 
+std::uintptr_t Word(std::uintptr_t at) { return rt::Read<std::uintptr_t>(at).value_or(0); }
+
+// The set of targets that the layer at `at` has if it is a Composite one, or null.
+std::uintptr_t SetOf(std::uintptr_t at) {
+    const std::uintptr_t set = Word(at + kHudSet), colour = Word(at + kHudColour);
+    return set && colour && Word(Word(set + kSetColours)) == colour ? set : 0;
+}
+
 // The set of targets the HUD that `layer` is in is drawn with, which the Composite layer above it has, or null.
 std::uintptr_t HudSet(void* layer) {
-    const auto word = [](std::uintptr_t at) { return rt::Read<std::uintptr_t>(at).value_or(0); };
-    for (std::uintptr_t at = word(reinterpret_cast<std::uintptr_t>(layer) + kParent); at; at = word(at + kParent)) {
-        const std::uintptr_t set = word(at + kHudSet), colour = word(at + kHudColour);
-        if (set && colour && word(word(set + kSetColours)) == colour) return set;
-    }
+    for (std::uintptr_t at = Word(reinterpret_cast<std::uintptr_t>(layer) + kParent); at; at = Word(at + kParent))
+        if (const std::uintptr_t set = SetOf(at)) return set;
     return 0;
+}
+
+// Where the engine puts bars on the screen (Resident Evil 3 below 16:9), a HUD of ours has a picture without them and is still
+// drawn as far down as on the screen, so that its lowest part is cut off.
+void HudToCorner(void* layer) {
+    const std::uintptr_t set = SetOf(reinterpret_cast<std::uintptr_t>(layer));
+    std::array<float, 4> area;
+    if (!set || !rt::SafeRead(set + kSetArea, area.data(), sizeof area)) return;
+    const std::array<float, 4> corner = eyes::AtCorner(area);
+    if (corner != area) std::memcpy(reinterpret_cast<void*>(set + kSetArea), corner.data(), sizeof corner);
 }
 
 // The targets the HUD's meshes are drawn into (the visor in Not a Hero) are made once, from the picture and the size of the
@@ -301,6 +316,7 @@ void* OnLayer(void* self, void* a, void* b, void* c) {
     if (Slot == kUpdateSlot && t->scene) g_seen[t->eye].fetch_add(1, std::memory_order_relaxed);
     const LayerTurns::Turn turn(g_turns, t->eye);
     const int before = std::exchange(t_eye, IsEye(t->eye) ? t->eye : 0), ownerBefore = std::exchange(t_owner, t->eye);
+    if (Slot != kResizeSlot && (t->eye == kHud || t->eye == kHudOnWhite)) HudToCorner(self);
     void* const answer = t->original[Slot](self, a, b, c);
     t_eye = before;
     t_owner = ownerBefore;
@@ -372,13 +388,25 @@ bool IsDirect3D12(std::uintptr_t at) {
     return name && _wcsnicmp(name + 1, L"d3d12", 5) == 0;
 }
 
-// The Direct3D 12 texture of that size at `at`, or null.
-ID3D12Resource* PictureAt(std::uintptr_t at, UINT64 width, UINT height) {
+// What the engine draws a HUD into.
+constexpr DXGI_FORMAT kHudFormat = DXGI_FORMAT_R11G11B10_FLOAT;
+
+// What is known of a picture that is looked for. 0 is anything.
+struct Sought {
+    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+    UINT64 width = 0;
+    UINT height = 0;
+};
+
+// The Direct3D 12 texture that is so at `at`, or null.
+ID3D12Resource* PictureAt(std::uintptr_t at, const Sought& sought) {
     if (!IsDirect3D12(at)) return nullptr;
     ComPtr<ID3D12Resource> r;
     if (FAILED(reinterpret_cast<IUnknown*>(at)->QueryInterface(IID_PPV_ARGS(&r)))) return nullptr;
     const D3D12_RESOURCE_DESC d = r->GetDesc();
-    return d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && d.Width == width && d.Height == height ? r.Get() : nullptr;
+    const bool is = d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && (!sought.format || d.Format == sought.format) && (!sought.width || d.Width == sought.width) &&
+                    (!sought.height || d.Height == sought.height);
+    return is ? r.Get() : nullptr;
 }
 
 // The one that an object of the engine's was made into. It has the engine's texture, that one a holder of what Direct3D
@@ -386,31 +414,31 @@ ID3D12Resource* PictureAt(std::uintptr_t at, UINT64 width, UINT height) {
 // and is the same for every object of the class.
 class PathTo {
 public:
-    ID3D12Resource* Picture(std::uintptr_t object, UINT64 width, UINT height) {
+    ID3D12Resource* Picture(std::uintptr_t object, const Sought& sought) {
         if (steps_) {
             for (std::size_t i = 0; i < steps_; ++i) {
                 const std::optional<std::uintptr_t> next = rt::Read<std::uintptr_t>(object + way_[i]);
                 if (!next || *next < kLowest) return nullptr;
                 object = *next;
             }
-            return PictureAt(object, width, height);
+            return PictureAt(object, sought);
         }
-        return Search(object, width, height, 0);
+        return Search(object, sought, 0);
     }
 
 private:
     static constexpr std::array<std::size_t, 3> kBytes = {0x100, 0x100, 0x40};
     static constexpr std::uintptr_t kLowest = 0x10000;
 
-    ID3D12Resource* Search(std::uintptr_t object, UINT64 width, UINT height, std::size_t deep) {
+    ID3D12Resource* Search(std::uintptr_t object, const Sought& sought, std::size_t deep) {
         for (std::size_t i = 8; i < kBytes[deep]; i += 8) {
             const std::optional<std::uintptr_t> at = rt::Read<std::uintptr_t>(object + i);
             if (!at) break;
             if (*at < kLowest || *at % 8) continue;
             way_[deep] = i;
-            ID3D12Resource* r = PictureAt(*at, width, height);
+            ID3D12Resource* r = PictureAt(*at, sought);
             if (r) steps_ = deep + 1;
-            else if (deep + 1 < kBytes.size()) r = Search(*at, width, height, deep + 1);
+            else if (deep + 1 < kBytes.size()) r = Search(*at, sought, deep + 1);
             if (r) return r;
         }
         return nullptr;
@@ -428,20 +456,27 @@ struct HudPictures {
     UINT height = 0;
     PathTo path;
     ScreenLevels levels;  // the eyes' as well
+    bool saidNone = false;
 };
 HudPictures g_huds;
-constexpr DXGI_FORMAT kHudFormat = DXGI_FORMAT_R11G11B10_FLOAT;
 void (*g_clear)(void* list, void* target, const float* colour, bool whole) = nullptr;
 
 void OnClear(void* list, void* target, const float* colour, bool whole) {
     bool white = false;
     if (g_inTwo.load(std::memory_order_acquire) && (t_owner == kHud || t_owner == kHudOnWhite)) {
-        const std::lock_guard<std::mutex> hold(g_huds.lock);
-        ID3D12Resource* const picture = g_huds.width ? g_huds.path.Picture(reinterpret_cast<std::uintptr_t>(target), g_huds.width, g_huds.height) : nullptr;
-        if (picture && picture->GetDesc().Format == kHudFormat) {
-            white = t_owner == kHudOnWhite;
-            ComPtr<ID3D12Resource>& now = g_huds.now[white];
-            if (now.Get() != picture) now = picture;
+        const bool onWhite = t_owner == kHudOnWhite;
+        void* const output = g_hudOutputs[onWhite].load(std::memory_order_acquire);
+        void* const layer = output ? LayerIn(output) : nullptr;
+        // The layer may clear other targets in its turn.
+        if (layer && Word(reinterpret_cast<std::uintptr_t>(layer) + kHudColour) == reinterpret_cast<std::uintptr_t>(target)) {
+            const std::lock_guard<std::mutex> hold(g_huds.lock);
+            if (ID3D12Resource* const picture = g_huds.path.Picture(reinterpret_cast<std::uintptr_t>(target), {kHudFormat})) {
+                white = onWhite;
+                ComPtr<ID3D12Resource>& now = g_huds.now[white];
+                if (now.Get() != picture) now = picture;
+            } else if (!std::exchange(g_huds.saidNone, true)) {
+                log::Line("3d: the HUD's target has no texture of the kind that is known, so the HUD is not seen");
+            }
         }
     }
     static constexpr float kWhite[4] = {1, 1, 1, 1};
@@ -512,8 +547,9 @@ void TwoEyes::Find() {
 
 std::optional<float> TwoEyes::HudAspect() {
     const std::lock_guard<std::mutex> hold(g_huds.lock);
-    if (!g_huds.width || !g_huds.height) return std::nullopt;
-    return static_cast<float>(g_huds.width) / static_cast<float>(g_huds.height);
+    if (!g_huds.now[0]) return std::nullopt;
+    const D3D12_RESOURCE_DESC d = g_huds.now[0]->GetDesc();
+    return static_cast<float>(d.Width) / static_cast<float>(d.Height);
 }
 
 bool TwoEyes::Refused() {
@@ -654,7 +690,7 @@ void TwoEyes::Load(void* texture, int width, int height) {
 
 ID3D12Resource* TwoEyes::PictureOf(int eye) const {
     PathTo path;
-    return path.Picture(reinterpret_cast<std::uintptr_t>(targets_[eye]), static_cast<UINT64>(width_), static_cast<UINT>(height_));
+    return path.Picture(reinterpret_cast<std::uintptr_t>(targets_[eye]), {DXGI_FORMAT_UNKNOWN, static_cast<UINT64>(width_), static_cast<UINT>(height_)});
 }
 
 bool TwoEyes::Alive(void* ctx, Extra& extra) {
@@ -973,7 +1009,13 @@ void TwoEyes::Drawn() {
 }
 
 void TwoEyes::AimAt(float x, float y, double distance) {
-    if (drawing_ && slot_ < kDepthSlots) presenter_.AimAt(slot_, x, y, distance);
+    if (!drawing_ || slot_ >= kDepthSlots) return;
+    Bars bars;
+    {
+        const std::lock_guard<std::mutex> hold(g_huds.lock);
+        if (g_huds.width && g_huds.height) bars = BarsFor(static_cast<UINT64>(width_), static_cast<UINT>(height_), g_huds.width, g_huds.height);
+    }
+    presenter_.AimAt(slot_, x, UnderBars(y, static_cast<UINT>(height_), bars), distance);
 }
 
 void TwoEyes::MarkAt(const std::array<vr::Mark, 2>& marks) {
@@ -1013,9 +1055,15 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
                 const std::lock_guard<std::mutex> hold(g_huds.lock);
                 levels = g_huds.levels;
             }
-            frame->eyes = pair_.Join(device, frame->drawnOn ? frame->drawnOn : queue, {frame->eyes, frame->eyesState}, {pictures[1].Get(), *rightState}, levels);
+            const bool flatScreen = frame->slot < kDepthSlots;
+            const auto bars = [&](ID3D12Resource* p) {
+                const D3D12_RESOURCE_DESC d = p->GetDesc(), s = screen->GetDesc();
+                return flatScreen ? BarsFor(d.Width, d.Height, s.Width, s.Height) : Bars{};
+            };
+            frame->eyes = pair_.Join(device, frame->drawnOn ? frame->drawnOn : queue, {frame->eyes, frame->eyesState}, {pictures[1].Get(), *rightState}, levels,
+                                     bars(pictures[1].Get()));
             frame->eyesState = EyePair12::kState;
-            frame->hud = HudNow(device, frame->drawnOn ? frame->drawnOn : queue, screen->GetDesc());
+            frame->hud = HudNow(device, frame->drawnOn ? frame->drawnOn : queue, screen->GetDesc(), flatScreen);
             frame->hudState = HudCover12::kState;
             frame->hudOnlyHere = frame->hudLinear = true;
         } else {
@@ -1051,7 +1099,7 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
     return presenter12_.Present(device, queue, screen, mark, frame);
 }
 
-ID3D12Resource* TwoEyes::HudNow(ID3D12Device* device, ID3D12CommandQueue* queue, const D3D12_RESOURCE_DESC& screen) {
+ID3D12Resource* TwoEyes::HudNow(ID3D12Device* device, ID3D12CommandQueue* queue, const D3D12_RESOURCE_DESC& screen, bool flatScreen) {
     std::array<HudCover12::Picture, 2> pictures;
     ScreenLevels levels;
     bool known = true;
@@ -1070,12 +1118,10 @@ ID3D12Resource* TwoEyes::HudNow(ID3D12Device* device, ID3D12CommandQueue* queue,
             pictures[i] = {huds_[i].Get(), state.value_or(D3D12_RESOURCE_STATE_COMMON)};
         }
     }
-    const auto fits = [&](const HudCover12::Picture& p) {
-        const D3D12_RESOURCE_DESC d = p.texture->GetDesc();
-        return d.Width == screen.Width && d.Height == screen.Height;
-    };
-    if (!known || !fits(pictures[0]) || !fits(pictures[1])) return cover_.Nothing(device, queue, static_cast<UINT>(screen.Width), screen.Height);
-    return cover_.Take(device, queue, pictures[0], pictures[1], levels);
+    if (!known || !pictures[0].texture || !pictures[1].texture) return cover_.Nothing(device, queue, static_cast<UINT>(screen.Width), screen.Height);
+    const D3D12_RESOURCE_DESC black = pictures[0].texture->GetDesc(), white = pictures[1].texture->GetDesc();
+    if (black.Width != white.Width || black.Height != white.Height) return cover_.Nothing(device, queue, static_cast<UINT>(screen.Width), screen.Height);
+    return cover_.Take(device, queue, pictures[0], pictures[1], levels, flatScreen ? BarsFor(black.Width, black.Height, screen.Width, screen.Height) : Bars{});
 }
 
 #ifdef UHT_DEV_INPUT

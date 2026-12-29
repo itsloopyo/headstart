@@ -127,6 +127,11 @@ void TestTakeId() {
     for (std::size_t at = 0; at < hud.size(); ++at) CHECK(hud[at] == (at >= 0xa0 && at < 0xa4 ? 0xff : 0));
 }
 
+void TestAtCorner() {
+    CHECK((eyes::AtCorner({0, 85, 720, 490}) == std::array<float, 4>{0, 0, 720, 405}));
+    CHECK((eyes::AtCorner({0, 0, 1280, 720}) == std::array<float, 4>{0, 0, 1280, 720}));
+}
+
 void TestSteady() {
     eyes::Steady s;
     std::uint64_t now = 10000;
@@ -255,6 +260,7 @@ void RunEyesTests() {
     TestSteady();
     TestTakeSettings();
     TestTakeId();
+    TestAtCorner();
     TestMeshIntoEachHud();
     TestBody();
     TestMarks();

@@ -84,10 +84,38 @@ void TestLevels() {
     CHECK(gpu.Complaints() == 0);
 }
 
+// Resident Evil 3 draws 960 x 540 in the middle of a 960 x 720 window, and 3D stretched each eye over all of it (run r3).
+void TestBars() {
+    using uht::re::Bars, uht::re::BarsFor, uht::re::UnderBars;
+    CHECK(BarsFor(960, 540, 960, 720) == Bars({90, 180}) && BarsFor(960, 540, 1280, 960) == Bars({90, 180}));
+    // An eye as high as the screen, or its rows are mixed as it is packed.
+    CHECK(BarsFor(1680, 945, 1680, 1050) == Bars({52, 105}));
+    CHECK(BarsFor(1280, 720, 2560, 1440) == Bars{} && BarsFor(5120, 1440, 5120, 1440) == Bars{} && BarsFor(1920, 1080, 3840, 1080) == Bars{});
+    CHECK(BarsFor(1920, 1080, 16, 9000).both == D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION - 1080);
+    CHECK(UnderBars(0, 540, {90, 180}) == 0.125f && UnderBars(0.5f, 540, {90, 180}) == 0.5f && UnderBars(0.3f, 720, {}) == 0.3f);
+    Gpu12 gpu;
+    EyePair12 pair;
+    for (const Bars bars : {Bars{2, 4}, Bars{1, 3}}) {
+        const auto left = gpu.Texture(Marked(40, 6, 0), kDrawn), right = gpu.Texture(Marked(40, 6, 1), kDrawn);
+        const Image both = gpu.Read(pair.Join(gpu.device.Get(), gpu.queue.Get(), {left.Get(), kDrawn}, {right.Get(), kDrawn}, {}, bars), EyePair12::kState);
+        CHECK(both.w == 80 && both.h == 6 + static_cast<int>(bars.both));
+        int wrong = 0;
+        for (int y = 0; y < both.h; ++y)
+            for (int x = 0; x < both.w; ++x) {
+                const int in = y - static_cast<int>(bars.top);
+                if (in < 0 || in >= 6) wrong += Image::Bytes(both.At(x, y)) != Image::Bytes({0, 1, 0, 0});
+                else wrong += !Same(both.At(x, y), {Encoded(x % 40), Encoded(in), Encoded(100 + x / 40)}, 1);
+            }
+        CHECK(wrong == 0);
+    }
+    CHECK(gpu.Complaints() == 0);
+}
+
 }  // namespace
 
 void RunEyePairTests() {
     TestSideBySide();
     TestNewSize();
     TestLevels();
+    TestBars();
 }

@@ -85,6 +85,23 @@ void TestThrough() {
     CHECK(gpu.Complaints() == 0);
 }
 
+// On a 4:3 screen Resident Evil 3's HUD is as large as its picture is without the bars (run r9), and none of it was shown.
+void TestBars() {
+    Image black(3, 4), white(3, 4);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 3; ++x) black.Set(x, y, {40 * y, 200, 0, 255}), white.Set(x, y, {40 * y, 200, 0, 255});
+    Gpu12 gpu;
+    HudCover12 cover;
+    const auto b = gpu.Texture(black, kCopied), w = gpu.Texture(white, kCopied);
+    const Image hud = gpu.Read(cover.Take(gpu.device.Get(), gpu.queue.Get(), {b.Get(), kCopied}, {w.Get(), kCopied}, {}, {1, 3}), HudCover12::kState);
+    CHECK(hud.w == 3 && hud.h == 7);
+    for (int y = 0; y < hud.h; ++y) {
+        if (y < 1 || y >= 5) CHECK(hud.px[y * 3 + 1] == Image::Bytes({0, 0, 0, 0}));
+        else CHECK(Same(hud.At(1, y), {Encoded(40 * (y - 1)), Encoded(200), 0}, 1) && hud.At(1, y).a == 255);
+    }
+    CHECK(gpu.Complaints() == 0);
+}
+
 void TestNothing() {
     Gpu12 gpu;
     HudCover12 cover;
@@ -103,5 +120,6 @@ void RunHudCoverTests() {
     TestCover();
     TestLevels();
     TestThrough();
+    TestBars();
     TestNothing();
 }

@@ -16,12 +16,12 @@ namespace {
 
 constexpr DWORD kGpuWaitMs = 3000;
 constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
-constexpr UINT kLevels = sizeof(ScreenLevels) / sizeof(float);
+constexpr UINT kLevels = sizeof(ScreenLevels) / sizeof(float), kBars = sizeof(Bars) / sizeof(float);
 
 constexpr char kShared[] = R"(
 Texture2D first : register(t0);
 Texture2D second : register(t1);
-cbuffer Levels : register(b0) { float gamma; float low; float high; };
+cbuffer Levels : register(b0) { float gamma; float low; float high; float barTop; float bars; };
 float4 Vertex(uint id : SV_VertexID) : SV_Position { return float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 0, 1); }
 float3 Encode(float3 c) { return c <= 0.0031308 ? c * 12.92 : 1.055 * pow(c, 1 / 2.4) - 0.055; }
 float3 Decode(float3 c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
@@ -87,7 +87,7 @@ void TwoPictures12::Make(ID3D12Device* device, UINT width, UINT height) {
         parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
         parameters[0].DescriptorTable = {1, &range};
         parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        parameters[1].Constants = {0, 0, kLevels};
+        parameters[1].Constants = {0, 0, kLevels + kBars};
         for (D3D12_ROOT_PARAMETER& p : parameters) p.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_ROOT_SIGNATURE_DESC signature{};
         signature.NumParameters = 2;
@@ -169,7 +169,7 @@ void TwoPictures12::End(Submission& s, ID3D12CommandQueue* queue) {
 }
 
 ID3D12Resource* TwoPictures12::Draw(ID3D12Device* device, ID3D12CommandQueue* queue, const Picture& first, const Picture& second, UINT width, UINT height,
-                                    const ScreenLevels& levels, bool clear) {
+                                    const ScreenLevels& levels, bool clear, const Bars& bars) {
     const D3D12_RESOURCE_DESC one = first.texture->GetDesc(), other = second.texture->GetDesc();
     if (one.Width != other.Width || one.Height != other.Height || one.Format != other.Format)
         throw std::runtime_error(std::string("3D on Direct3D 12: the engine's two pictures for ") + what_ + " are not alike");
@@ -194,6 +194,7 @@ ID3D12Resource* TwoPictures12::Draw(ID3D12Device* device, ID3D12CommandQueue* qu
     list_->SetDescriptorHeaps(1, heaps);
     list_->SetGraphicsRootDescriptorTable(0, s.reads->GetGPUDescriptorHandleForHeapStart());
     list_->SetGraphicsRoot32BitConstants(1, kLevels, &levels, 0);
+    list_->SetGraphicsRoot32BitConstants(1, kBars, &bars, kLevels);
     list_->RSSetViewports(1, &view);
     list_->RSSetScissorRects(1, &all);
     list_->OMSetRenderTargets(1, &target, FALSE, nullptr);

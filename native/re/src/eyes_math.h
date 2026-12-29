@@ -69,6 +69,9 @@ inline void TakeSettings(std::uint8_t* to, const std::uint8_t* from) {
 // 1, and an output starts out in 1 alone.
 inline void TakeId(std::uint8_t* to, const std::uint8_t* from) { std::memcpy(to + kOutputId.at, from + kOutputId.at, kOutputId.size); }
 
+// A rectangle (left, top, right, bottom) of the same size, from the corner of its picture.
+inline std::array<float, 4> AtCorner(const std::array<float, 4>& r) { return {0, 0, r[2] - r[0], r[3] - r[1]}; }
+
 // Whether the player stands inside the picture, from whether its frames are followed to the headset. It changes only once
 // they have been otherwise for `kFor` ms, so that a frame or two does not throw the player out of the game and back. A gap
 // of more than `kGap` ms between two frames, as in a loading screen, says nothing about them.

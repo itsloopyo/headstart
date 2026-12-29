@@ -17,6 +17,12 @@ struct ScreenLevels {
     bool operator==(const ScreenLevels&) const = default;
 };
 
+// Where the engine's picture stands in one with bars over and under it: how far down, and how much more of it there is, in rows.
+struct Bars {
+    float top = 0, both = 0;
+    bool operator==(const Bars&) const = default;
+};
+
 // Draws one 8 bit picture from two of the engine's, encoded as a screen's is. The presenting thread only.
 class TwoPictures12 {
 public:
@@ -27,14 +33,14 @@ public:
     // What the answer is in.
     static constexpr D3D12_RESOURCE_STATES kState = D3D12_RESOURCE_STATE_RENDER_TARGET;
 
-    // `pixel` is the body of the pixel shader. It reads `first` and `second` at `at`, and has Encode, Decode and OnScreen,
-    // which is Encode and then the levels. `what` names the picture where Direct3D refuses a step.
+    // `pixel` is the body of the pixel shader. It reads `first` and `second` at `at`, and has the bars as barTop,
+    // Encode, Decode and OnScreen, which is Encode and then the levels. `what` names the picture where Direct3D refuses a step.
     TwoPictures12(const char* pixel, const char* what) : pixel_(pixel), what_(what) {}
     ~TwoPictures12();
     // Good until the next call. With `clear`, both are left stereo::kEyesCleared. Throws std::runtime_error when Direct3D
     // refuses a step.
     ID3D12Resource* Draw(ID3D12Device* device, ID3D12CommandQueue* queue, const Picture& first, const Picture& second, UINT width, UINT height, const ScreenLevels& levels,
-                         bool clear);
+                         bool clear, const Bars& bars = {});
     // Nothing at all, of that size.
     ID3D12Resource* Nothing(ID3D12Device* device, ID3D12CommandQueue* queue, UINT width, UINT height);
 

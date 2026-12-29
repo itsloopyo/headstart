@@ -140,7 +140,7 @@ private:
     void* MakeTexture();
     void Load(void* texture, int width, int height);
     ID3D12Resource* PictureOf(int eye) const;
-    ID3D12Resource* HudNow(ID3D12Device* device, ID3D12CommandQueue* queue, const D3D12_RESOURCE_DESC& screen);
+    ID3D12Resource* HudNow(ID3D12Device* device, ID3D12CommandQueue* queue, const D3D12_RESOURCE_DESC& screen, bool flatScreen);
     void* LayerOf(void* output) const;
     void* OutputOf(void* ctx, void* object);
     std::vector<void*> Children(void* layer) const;

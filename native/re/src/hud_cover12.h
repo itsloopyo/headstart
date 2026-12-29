@@ -15,9 +15,11 @@ public:
     using Picture = TwoPictures12::Picture;
     static constexpr D3D12_RESOURCE_STATES kState = TwoPictures12::kState;
 
-    // The two, of one size and in linear light. What is answered has the HUD's colour times its cover (HudLayer::linear).
+    // The two, of one size and in linear light. What is answered has the HUD's colour times its cover (HudLayer::linear), and
+    // nothing at all in its bars.
     // Good until the next call. Throws std::runtime_error when Direct3D refuses a step.
-    ID3D12Resource* Take(ID3D12Device* device, ID3D12CommandQueue* queue, const Picture& onBlack, const Picture& onWhite, const ScreenLevels& levels = {});
+    ID3D12Resource* Take(ID3D12Device* device, ID3D12CommandQueue* queue, const Picture& onBlack, const Picture& onWhite, const ScreenLevels& levels = {},
+                         const Bars& bars = {});
     // A HUD with nothing in it.
     ID3D12Resource* Nothing(ID3D12Device* device, ID3D12CommandQueue* queue, UINT width, UINT height) { return pass_.Nothing(device, queue, width, height); }
 
