@@ -613,7 +613,7 @@ bool EdgesAreSet(std::uintptr_t node) {
     std::array<float, 4> edges;
     if (!g->d.layout.frustum || !g_mem.Read(node + g->d.layout.frustum, edges.data(), sizeof edges)) return false;
     const auto windows = eyes::WindowsEdges(edges);
-    if (!windows || std::ranges::equal(*windows, edges, [](float a, float b) { return std::fabs(a - b) <= 1e-4f * std::fabs(a); })) return false;
+    if (windows && std::ranges::equal(*windows, edges, [](float a, float b) { return std::fabs(a - b) <= 1e-4f * std::fabs(a); })) return false;
     g->ownEdges.reset();
     return HudsEdges(node, std::nullopt) && g->ownEdges;
 }

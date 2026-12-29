@@ -133,6 +133,8 @@ void AFrozenGamesEdgesAreTheWindows() {
         CHECK(creation::view::EdgesAreSet(g_node.At()) && Of(g_node) == want);
     }
     CHECK(!creation::view::EdgesAreSet(g_arms.At()) && Of(g_arms) == kOwn);
+    // Asked again of edges that are the window's already, it leaves them, and still knows the game's own.
+    CHECK(!creation::view::EdgesAreSet(g_node.At()) && Of(g_node) == kZoomedWindows);
 
     // The game's own are back once VR is off, though it has set none since.
     g_vr = false;
@@ -145,6 +147,8 @@ void AFrozenGamesEdgesAreTheWindows() {
     CHECK(Of(g_node) == kZoomedWindows);
     g_vr = false;
     CHECK(!creation::view::EdgesAreSet(g_node.At()) && Of(g_node) == kZoomedWindows);
+    Place();
+    CHECK(Of(g_node) == kZoomedWindows);
     g_frozen = false;
 }
 
