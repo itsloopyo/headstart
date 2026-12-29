@@ -1217,6 +1217,21 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn of_the_re_engine_games_only_resident_evil_7_has_3d_and_vr() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/re");
+        let backend = parse("re-engine", &folder.join(MANIFEST_NAME), &std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap()).unwrap();
+        let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
+        for p in &set {
+            // The first table that fits claims a game, and one with no exe fits every game of the engine.
+            let game = backend.games.iter().find(|g| g.exe.is_empty() || g.exe.iter().any(|e| p.exes.contains(e))).unwrap();
+            let is_7 = p.name == "Resident Evil 7 biohazard";
+            assert_eq!(game.stereo.unwrap_or(backend.stereo), is_7, "{}", p.name);
+            assert_eq!(p.seen_in, if is_7 { vec![SeenIn::Stereo, SeenIn::Vr] } else { vec![] }, "{}", p.name);
+        }
+        assert!(set.iter().any(|p| p.name == "Resident Evil 7 biohazard"));
+    }
+
+    #[test]
     fn of_the_creation_engine_games_only_skyrim_draws_3d() {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/creation").join(MANIFEST_NAME);
         let backend = parse("creation", &file, &std::fs::read_to_string(&file).unwrap()).unwrap();
@@ -1238,8 +1253,10 @@ files = ["../Data/*.pak"]
                 continue;
             }
             let file = folder.join(MANIFEST_NAME);
-            let name = folder.file_name().unwrap().to_str().unwrap();
-            let backend = parse(name, &file, &std::fs::read_to_string(&file).unwrap()).unwrap();
+            let text = std::fs::read_to_string(&file).unwrap();
+            // native/ folders are not always named as the backend is when installed (re holds re-engine).
+            let name = text.parse::<toml::Table>().unwrap()["name"].as_str().unwrap().to_string();
+            let backend = parse(&name, &file, &text).unwrap();
             assert!(backend.stereo, "{name}: {} says what it was seen in", seen[0].name);
             marked += seen.len();
         }

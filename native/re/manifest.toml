@@ -1,7 +1,15 @@
 name = "re-engine"
 label = "RE Engine backend"
 dll = "UniversalHeadTracking.RE.dll"
+stereo = true
+
+[[game]]
+detector = "re-engine"
+exe = ["re7.exe"]
+about = "type database and frame stage hooks of its own, runs with or without REFramework, per-game profiles"
 
 [[game]]
 detector = "re-engine"
 about = "type database and frame stage hooks of its own, runs with or without REFramework, per-game profiles"
+# Off until each has been seen working in 3D and VR.
+stereo = false
