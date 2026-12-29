@@ -24,9 +24,10 @@ DXGI_FORMAT FormatOf(D3DFORMAT format, BridgeD3D9::Order order) {
         // Direct3D 11 reads what it has for alpha as 1.
         case D3DFMT_X8R8G8B8:
             if (order == BridgeD3D9::Order::Theirs) return DXGI_FORMAT_B8G8R8X8_UNORM;
-            [[fallthrough]];
-        default: throw std::runtime_error("3D: no picture of D3DFORMAT " + std::to_string(format) + " is carried to Direct3D 11");
+            break;
+        default: break;
     }
+    throw std::runtime_error("3D: no picture of D3DFORMAT " + std::to_string(format) + " is carried to Direct3D 11");
 }
 
 }  // namespace
