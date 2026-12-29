@@ -226,6 +226,7 @@ void RunBackend(HMODULE self) {
     if (flat.empty()) {
         view::eyes::Install(uht::stereo::SettingsFile(uht::paths::ForModule(self)));
         feature::On("stereo");
+        if (!live::L().hudScope) log::Line("vr: the HUD's flag for a scope was not found, so a scope covers the view and has no glass of its own");
     } else {
         feature::Off("stereo", flat);
     }

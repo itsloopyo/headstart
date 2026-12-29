@@ -352,7 +352,8 @@ void __fastcall Culling(void* planes, void*, void* frustum, void* worldTransform
         CullClean(camera, planes, frustum, worldTransform);
         return;
     }
-    if (!posed) posed = Pose(camera, matrix, position, f);
+    // Only the frame's own two pictures pose an eye: a cull on another thread can come as one is being written.
+    if (!posed && !g->edges) posed = Pose(camera, matrix, position, f);
     if (live::Failed()) {
         RestoreCamera();
         g->aim.valid = false;
@@ -464,7 +465,10 @@ bool PoseForEyes(std::uint8_t* camera) {
     if (StillPosed(matrix)) return true;
     if (!(std::isfinite(lens[1]) && std::isfinite(lens[2]) && lens[1] > 0 && lens[2] > 0) || AtFirstPersonLens(camera)) return false;
     const bool posed = Pose(camera, matrix, position, lens);
-    if (live::Failed()) return false;
+    if (live::Failed()) {
+        RestoreCamera();
+        return false;
+    }
     if (!posed) HoldClean(matrix, position, lens);
     UpdateProjection(camera);
     return true;

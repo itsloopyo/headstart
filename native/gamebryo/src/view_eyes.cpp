@@ -19,6 +19,7 @@
 
 #include "aim_marker_overlay.h"
 #include "feature_log.h"
+#include "head_bone.h"
 #include "live.h"
 #include "stereo/d3d9_check.h"
 #include "stereo/stereo_pointer.h"
@@ -26,6 +27,7 @@
 #include "stereo/stereo_turns_d3d9.h"
 #include "view_camera.h"
 #include "view_crosshair.h"
+#include "view_cull_fit.h"
 #include "view_gates.h"
 #include "view_pick.h"
 #include "view_state.h"
@@ -87,7 +89,7 @@ private:
     vr::AimDepth aimDepth_;
     vr::GlassDepth glassDepth_;
     vr::Zoom zoom_;
-    std::uint8_t* scope_ = nullptr;  // the HUD's flag for the scope that is up, cleared until Present
+    bool scopeDown_ = false;  // the scope that is up is not drawn until Present: its glass is
 };
 
 // Made on the backend's thread and used on the game's.
@@ -179,6 +181,7 @@ bool Eyes::DrawDeep(std::uint8_t* camera, const auto& draw) {
         if (!stereo::d3d9::Lost(device_)) Refuse(e.what());
     }
     PutEyeAside(camera, position, 0);
+    cull_fit::Forget();
     return true;
 }
 
@@ -208,7 +211,11 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
     body_ = base;
     const headset::Place head = headset::Head(*lenses, base, from, StandingLean(eye, headset::Lean(*lenses, base, kCmPerMetre)));
     const std::array<headset::Place, 2> eyes{headset::EyeOf(*lenses, 0, head, kCmPerMetre), headset::EyeOf(*lenses, 1, head, kCmPerMetre)};
-    g->applier->Stand(headset::HeadOff(cu::QuatToRotator(head.turn), faces), headset::kInside);
+    const cu::FRotator looks = cu::QuatToRotator(head.turn);
+    g->applier->Stand(headset::HeadOff(looks, faces), headset::kInside);
+    float turned[9], unused[3];
+    FromShared(eye, {looks.Pitch, looks.Yaw, looks.Roll}, turned, unused);
+    head::Turn(clean, turned);
 
     const V3 ahead = Axis(clean, 0);
     const float farthest = static_cast<float>(vr::kFarAimMetres * kUnitsPerMetre);
@@ -234,16 +241,13 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
         for (vr::Glass& one : seen) one.cross = true;
         if (glass) headset_.GlassAt(slot, seen);
     }
-    // The game would draw the world inside its scope alone, and the scope over all of it.
-    if (scope) {
-        scope_ = scope;
-        *scope = 0;
-    }
+    // The game would draw the world inside its scope alone. Its scope itself is drawn after this step, over the HUD's layer.
+    if (scope) *scope = 0;
 
     const auto put = [&](std::size_t i) {
-        const cu::FRotator turned = cu::QuatToRotator(eyes[i].turn);
+        const cu::FRotator way = cu::QuatToRotator(eyes[i].turn);
         float matrix[9], at[3];
-        FromShared({eyes[i].at.X, eyes[i].at.Y, eyes[i].at.Z}, {turned.Pitch, turned.Yaw, turned.Roll}, matrix, at);
+        FromShared({eyes[i].at.X, eyes[i].at.Y, eyes[i].at.Z}, {way.Pitch, way.Yaw, way.Roll}, matrix, at);
         const vr::Edges e = headset::EdgesOf(lenses->eyes[i].fov);
         const float lens[4] = {e.left, e.right, e.up, e.down};
         PutEyeInside(camera, clean, cleanEye, matrix, at, lens);
@@ -271,12 +275,14 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
         if (!stereo::d3d9::Lost(device_)) Refuse(e.what());
     }
     TakeEyesOff(camera, clean, position, edges);
+    if (scope && glass) scopeDown_ = true;
+    else if (scope) *scope = 1;
     return true;
 }
 
 bool Eyes::Present(IDirect3DDevice9* device) {
     device_ = device;
-    if (scope_) *std::exchange(scope_, nullptr) = 1;
+    if (std::exchange(scopeDown_, false)) crosshair::PutScopeUp();
     if (const bool wanted = Wanted(); wanted != in_) wanted ? PutIn() : TakeOut();
     if (!in_) return false;
     const bool begun = std::exchange(begun_, false);
@@ -320,7 +326,12 @@ bool Eyes::PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, 
             if (!headset_.Shows()) presenter_.LetGo();
             headset_.Show(device, screen, nullptr, 0);
         }
-        if (inside) crosshair::Inside();
+        if (inside) {
+            crosshair::Inside();
+        } else {
+            const std::string held = HeldInside(g->profile);
+            g->applier->Stand({}, held.empty() ? headset::kInsideFlat : held);
+        }
         return inside;
     }
     headset_.Down();

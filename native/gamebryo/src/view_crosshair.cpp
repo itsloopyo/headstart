@@ -143,11 +143,23 @@ bool SetTileVisible(bool visible, bool restoring) {
     return true;
 }
 
-std::uint8_t* ScopeUp() {
+namespace {
+
+std::uint8_t* ScopeFlag() {
     if (!live::L().hudScope) return nullptr;
     auto* hud = *reinterpret_cast<std::uint8_t**>(live::A().hudMainMenu);
-    if (!live::Object(hud, live::L().hudScope + 1, live::B().hudVtable, "HUDMainMenu")) return nullptr;
-    return hud[live::L().hudScope] ? hud + live::L().hudScope : nullptr;
+    return live::Object(hud, live::L().hudScope + 1, live::B().hudVtable, "HUDMainMenu") ? hud + live::L().hudScope : nullptr;
+}
+
+}  // namespace
+
+std::uint8_t* ScopeUp() {
+    std::uint8_t* const flag = ScopeFlag();
+    return flag && *flag ? flag : nullptr;
+}
+
+void PutScopeUp() {
+    if (std::uint8_t* const flag = ScopeFlag()) *flag = 1;
 }
 
 bool GameShowsCrosshair() {
@@ -170,16 +182,18 @@ public:
     Bound(IDirect3DDevice9* device, IDirect3DSurface9* target) : device_(device) {
         if (!target) return;
         device_->GetDepthStencilSurface(&depth_);
-        stereo::d3d9::Check(device_->SetDepthStencilSurface(nullptr), "SetDepthStencilSurface (the HUD)");
-        stereo::d3d9::Check(device_->GetRenderTarget(0, &before_), "GetRenderTarget (the HUD)");
         stereo::d3d9::Check(device_->GetViewport(&viewport_), "GetViewport (the HUD)");
-        stereo::d3d9::Check(device_->SetRenderTarget(0, target), "SetRenderTarget (the HUD)");
+        stereo::d3d9::Check(device_->GetScissorRect(&scissor_), "GetScissorRect (the HUD)");
+        stereo::d3d9::Check(device_->GetRenderTarget(0, &before_), "GetRenderTarget (the HUD)");
+        device_->SetDepthStencilSurface(nullptr);
+        device_->SetRenderTarget(0, target);
     }
     ~Bound() {
         if (!before_) return;
         device_->SetRenderTarget(0, before_.Get());
         device_->SetDepthStencilSurface(depth_.Get());
         device_->SetViewport(&viewport_);
+        device_->SetScissorRect(&scissor_);
     }
     Bound(const Bound&) = delete;
     Bound& operator=(const Bound&) = delete;
@@ -188,6 +202,7 @@ private:
     IDirect3DDevice9* device_;
     Microsoft::WRL::ComPtr<IDirect3DSurface9> before_, depth_;
     D3DVIEWPORT9 viewport_{};
+    RECT scissor_{};
 };
 
 }  // namespace
@@ -224,8 +239,8 @@ bool Draw(IDirect3DDevice9* device, const AimPoint& aim, bool hip, float markerO
 }
 
 void Inside() {
-    if (g->tileHidden || !GameShowsCrosshair()) return;
-    g->tileHidden = SetTileVisible(false);
+    // The game shows it again by itself, after a menu for one.
+    if (GameShowsCrosshair()) g->tileHidden = SetTileVisible(false);
 }
 
 // The game's crosshair tile is hidden while the pose is on and the reticle

@@ -71,6 +71,7 @@ struct Game {
     float setting = 75;
     std::int32_t frame = 0;  // the renderer's, as at Layout::rendererFrame
     std::int32_t* renderer = &frame;
+    std::uint8_t menus[4]{};  // a conversation, and a trader's goods over it
     std::vector<Drawn> drawn;
     std::filesystem::path file = std::filesystem::temp_directory_path() / (L"uht-gamebryo-eyes-" + std::to_wstring(GetCurrentProcessId()) + L".settings");
 } * g_game = nullptr;
@@ -245,6 +246,30 @@ void TestInside(Game& game) {
     for (const Drawn& d : game.drawn) CHECK(!d.scope);
     game.hud[0x1FC] = 0;
 
+    std::printf("-- VR: where the headset has no glass for it, the game's own scope is over the HUD\n");
+    game.hud[0x1FC] = 1;
+    PlaceCamera(game, 0.5f / unzoomed);
+    app.Write(1, ++id, Headset(0, 0), 640, 720);
+    game.drawn.clear();
+    using Drawing = void(__fastcall*)(void*, void*, void*, bool, bool);
+    reinterpret_cast<Drawing>(live::A().renderFrame)(&game, nullptr, nullptr, false, false);
+    CHECK(game.drawn.size() == 2 && !game.drawn[0].scope && !game.drawn[1].scope && game.hud[0x1FC] == 1);
+    view::eyes::Present(game.gpu.device.Get());
+    game.frame = 0;
+    PlaceCamera(game);
+    game.hud[0x1FC] = 0;
+
+    std::printf("-- VR: the player stays inside in a conversation, and not in a menu over it\n");
+    game.menus[1] = 1;
+    frame(0.25f, 30);
+    uht::pose::HeadPose head;
+    CHECK(game.drawn.size() == 2 && view::g->applier->Last(head) && std::fabs(head.yaw) > 29);
+    game.menus[2] = 1;
+    frame(0.25f, 30);
+    CHECK(game.drawn.size() == 1 && At(game.drawn[0], 0) && Lens(game.drawn[0], -1, 1, 0.5f, -0.5f));
+    CHECK(view::g->applier->Last(head) && head.yaw == 0);
+    game.menus[1] = game.menus[2] = 0;
+
     // Neither zoom without a scope, nor the headset taken off.
     PlaceCamera(game, zoom);
     i = frame(0, 0);
@@ -268,6 +293,8 @@ int main() {
     b.addr.renderFrame = reinterpret_cast<std::uintptr_t>(&RenderFrame);
     b.addr.renderer = reinterpret_cast<std::uintptr_t>(&game.renderer);
     b.addr.endFrame = reinterpret_cast<std::uintptr_t>(&EndFrame);
+    b.addr.menuVisibility = reinterpret_cast<std::uintptr_t>(game.menus);
+    b.menus = {{"DialogMenu", 1}, {"BarterMenu", 2}};
     b.layout.sceneCamera = 0x10;
     b.layout.cameraTransform = 0x68;
     b.layout.cameraPosition = 0x8C;
@@ -289,7 +316,10 @@ int main() {
     config.udp_port = 47561;  // not one that a tracker sends to
     uht::view::Trackers trackers(config);
     gamebryo::view::g = new gamebryo::view::State{gamebryo::profile::Parse(
-        "schema = 1\n[game]\nname = \"X\"\nexe = \"x.exe\"\nengine = \"gamebryo\"\n[zoom]\nbase = \"setting.fDefaultWorldFOV:Display\"\n", "test")};
+        "schema = 1\n[game]\nname = \"X\"\nexe = \"x.exe\"\nengine = \"gamebryo\"\n[zoom]\nbase = \"setting.fDefaultWorldFOV:Display\"\n"
+        "[vr]\nstays_in = [\"menu.DialogMenu\"]\n"
+        "[[gate]]\nkind = \"while_true\"\npath = \"menu.DialogMenu\"\nreason = \"a conversation\"\n"
+        "[[gate]]\nkind = \"while_true\"\npath = \"menu.BarterMenu\"\nreason = \"goods\"\n", "test")};
     gamebryo::view::g->applier = std::make_unique<uht::view::PoseApplier>(trackers.Of(0));
     uht::view::OwnPresents9();
     std::ofstream(game.file) << "Enabled=false\n";

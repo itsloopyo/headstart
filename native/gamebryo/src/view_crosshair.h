@@ -21,6 +21,8 @@ bool SetTileVisible(bool visible, bool restoring = false);
 // null. With it cleared the game draws neither the scope nor the world inside
 // it alone.
 std::uint8_t* ScopeUp();
+// Sets it again, where there is a HUD still.
+void PutScopeUp();
 
 // Whether the game would show its crosshair now. Fallout 3's HUD says so in
 // its shown flags: up in play and while aiming, down while aiming through a
