@@ -189,6 +189,39 @@ private:
     std::array<std::atomic<std::uintptr_t>, N> of_{}, round_{};
 };
 
+// Of two vtables of which the first is a class made from the second's: the second's function in `slot`, where the first has
+// one of its own there, or 0.
+inline std::uintptr_t Overridden(std::span<const std::uintptr_t> games, std::span<const std::uintptr_t> engines, std::size_t slot) {
+    return slot < games.size() && slot < engines.size() && games[slot] != engines[slot] ? engines[slot] : 0;
+}
+
+// Where among `words` the one that is `value` lies, where there is just one.
+inline std::optional<std::size_t> OnlyAt(std::span<const std::uintptr_t> words, std::uintptr_t value) {
+    const auto at = std::ranges::find(words, value);
+    if (at == words.end() || std::find(at + 1, words.end(), value) != words.end()) return std::nullopt;
+    return static_cast<std::size_t>(at - words.begin());
+}
+
+// A pointer in the engine's own memory that is another until it is given back.
+class Lent {
+public:
+    // Not where it is something else than `from` already.
+    void Lend(void** held, void* from, void* to) {
+        if (*held != from) return;
+        *held = to;
+        held_ = held, from_ = from, to_ = to;
+    }
+    // Not where the engine has put another there meanwhile.
+    void Return() {
+        if (void** const held = std::exchange(held_, nullptr); held && *held == to_) *held = from_;
+    }
+
+private:
+    void** held_ = nullptr;
+    void* from_ = nullptr;
+    void* to_ = nullptr;
+};
+
 // The functions between the engine's Draw and the first of the player's own that is known by its vtable, outermost first,
 // from the functions on the stack from that one outwards. 0 is one of ours, which is where Draw was called. A game's own
 // Draw may reach the engine's through others of the game's.

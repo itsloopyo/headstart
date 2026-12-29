@@ -708,6 +708,8 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.stereo.flatUntilPlay = r.Strings(*t, "flat_until_play");
         if (t->contains("flat_until_play") && p.stereo.flatUntilPlay.empty()) r.Fail("[stereo] flat_until_play must name the class of the main menu's controller");
         p.stereo.eyeByEye = r.Bool(*t, "eye_by_eye").value_or(false);
+        p.stereo.engineLens = r.Bool(*t, "engine_lens").value_or(false);
+        p.stereo.clientViewport = r.Bool(*t, "client_viewport").value_or(false);
         p.stereo.without = detail::Paths(r, kRules, *t, "without");
         p.stereo.engineLimits = r.Strings(*t, "engine_limits", false);
         for (const std::string& limit : p.stereo.engineLimits)

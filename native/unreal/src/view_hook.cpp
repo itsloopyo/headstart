@@ -1817,6 +1817,7 @@ void ApplyTo(std::uintptr_t controller, void* outLocation, void* outRotation, st
             ApplyPose(eye, controller, player, location, rotation, viewInfo);
         }
         if (g_stereo && g_stereo->RightEye()) g_stereo->ToRightEye(location, rotation);
+        if (g_stereo) g_stereo->LookForKeptLens();
         if (g_carries && TrackingEnabled()) TakeOff(clean, LastCarried(player));
         // Inside, the weapon is drawn through each eye's own edges, as the world is.
         if (g_foreground && eye == eyes::Eye::None) foreground::Drawn(returnAddress, viewInfo, clean, rotation);
@@ -2108,7 +2109,12 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
         g_stereo = new eyes::Stereo(discovery, *g.refl, code, g.profile.stereo.screenM, g_gameWindow, &StereoAim, headset::SeenFor(g.profile.vr.cullsBeforeDraw, eyes::SeenFn(&StereoSeen)), *g_headset, g.profile.stereo.eyeByEye,
                                      g.profile.stereo.engineLimits, g.profile.stereo.flatUntilPlay);
         if (!g.profile.vr.ownScope.empty()) g_stereo->LeaveOutScope(g.profile.vr.ownScope);
-        feature::On("stereo");
+        if (g.profile.stereo.engineLens) {
+            WaitForDefaults(discovery, {"/Script/Engine.Default__LocalPlayer"});
+            g_stereo->TakeEnginesLens();
+        }
+        if (g.profile.stereo.clientViewport) g_stereo->TakeClientViewport();
+        if (!g_stereo->Refused()) feature::On("stereo");
     } catch (const std::exception& e) {
         return without(e.what());
     }

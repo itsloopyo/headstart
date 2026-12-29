@@ -67,6 +67,22 @@ reason = "view is not the player's camera"
 [reticle]
 movie = "BP_GFxMoviePlayer_Reticle_C"
 
+# The game's own LocalPlayer keeps what GetProjectionData answered for as long as
+# the window is the same, and gives it to the next one that asks: the second eye
+# got the first one's lens and place in the picture, and 3D went off with "the
+# engine does not put the two eyes' views side by side" (rig run, 2026-12-28).
+# So each eye's is asked of the engine's own function, which the game's calls when
+# it has nothing kept (read in the exe: slot 0x290 of LocalPlayer). The game's
+# setting for it, LocalPlayer.ProjectionDataCacheMode, is one the console of a
+# released game does not change (rig run, 2026-12-28).
+[stereo]
+engine_lens = true
+# With both eyes in one frame the right one's light was missing in blocks of 32 pixels (rig run, 2026-12-29).
+eye_by_eye = true
+# Scaleform draws the HUD when the engine says that a frame begins and ends, and it says so only where Draw is given the
+# viewport that GameViewport holds (read in the exe: 0x3760140). In 3D and VR there was no HUD (rig run, 2026-12-29).
+client_viewport = true
+
 # Sights up: the ranged weapon's selected AimDownSightsHandler is in any
 # state but AimDownSightsInactive (its ADSState runs through ZoomIn, Zoomed
 # and ZoomOut). Read off the reflection; the prologue has no gun.

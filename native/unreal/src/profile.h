@@ -511,6 +511,11 @@ struct Stereo {
     // Console commands, "name number", given to the engine once, as both eyes are first drawn. They stay for the run,
     // since an older engine does not say what a setting was at, so none may be the player's own.
     std::vector<std::string> engineLimits;
+    // The game's own LocalPlayer gives the second eye the projection of the first: both are asked of the engine's instead.
+    bool engineLens = false;
+    // The game draws its HUD only in a Draw into the viewport that its viewport client holds, so the client holds the eyes' as
+    // one begins.
+    bool clientViewport = false;
 };
 
 // [vr] (UE4 and UE5): the player inside the game with a VR headset on.

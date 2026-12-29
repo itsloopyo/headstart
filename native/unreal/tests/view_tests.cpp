@@ -934,6 +934,47 @@ void TestOriginals() {
     CHECK(o.Round(1) == 0x2000 && o.Call(1) == 0x2000 && o.Of(1) == 0x20 && o.DetourFor(0x20) == 1u && o.Call(0) == 0x10);
 }
 
+void TestOverridden() {
+    std::printf("-- the engine's function where the game's class has one of its own\n");
+    const std::vector<std::uintptr_t> engines{1, 2, 3}, games{1, 20, 3, 40};
+    CHECK(eyes::Overridden(games, engines, 1) == 2);
+    CHECK(!eyes::Overridden(games, engines, 0) && !eyes::Overridden(games, engines, 3) && !eyes::Overridden(games, engines, 4));
+    CHECK(!eyes::Overridden(games, {}, 1) && !eyes::Overridden(engines, engines, 1));
+}
+
+void TestOnlyAt() {
+    std::printf("-- the one place a word is in\n");
+    const std::vector<std::uintptr_t> words{7, 8, 9, 8};
+    CHECK(eyes::OnlyAt(words, 7) == 0u && eyes::OnlyAt(words, 9) == 2u);
+    CHECK(!eyes::OnlyAt(words, 8) && !eyes::OnlyAt(words, 10) && !eyes::OnlyAt({}, 7));
+}
+
+void TestLent() {
+    std::printf("-- a pointer of the engine's that is another for a while\n");
+    int own = 0, ours = 0, another = 0;
+    void* held = &own;
+    eyes::Lent lent;
+    lent.Return();
+    CHECK(held == &own);
+    lent.Lend(&held, &own, &ours);
+    CHECK(held == &ours);
+    lent.Return();
+    CHECK(held == &own);
+    held = &ours;
+    lent.Return();  // given back once
+    CHECK(held == &ours);
+    held = &another;
+    lent.Lend(&held, &own, &ours);
+    CHECK(held == &another);
+    lent.Return();
+    CHECK(held == &another);
+    held = &own;
+    lent.Lend(&held, &own, &ours);
+    held = &another;  // the engine has a new one
+    lent.Return();
+    CHECK(held == &another);
+}
+
 void TestUnderDraw() {
     std::printf("-- the functions between Draw and the player's view\n");
     using Functions = std::vector<std::uintptr_t>;
@@ -2556,6 +2597,9 @@ int main() {
     uht::test::Run("TestGivenBack", [] { TestGivenBack(); });
     uht::test::Run("TestUnseenScenes", [] { TestUnseenScenes(); });
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
+    uht::test::Run("TestOverridden", [] { TestOverridden(); });
+    uht::test::Run("TestOnlyAt", [] { TestOnlyAt(); });
+    uht::test::Run("TestLent", [] { TestLent(); });
     uht::test::Run("TestUnderDraw", [] { TestUnderDraw(); });
     uht::test::Run("TestOneByOne", [] { TestOneByOne(); });
     uht::test::Run("TestParticleLights", [] { TestParticleLights(); });

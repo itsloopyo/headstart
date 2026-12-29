@@ -172,6 +172,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
         throw std::runtime_error("profile " + p.source + ": [stereo] flat_until_play is taken in UE4 and UE5 only");
     if (!p.stereo.without.empty())
         throw std::runtime_error("profile " + p.source + ": [stereo] without is taken in UE4 and UE5 only");
+    if (p.stereo.engineLens) throw std::runtime_error("profile " + p.source + ": [stereo] engine_lens is taken in UE4 and UE5 only");
+    if (p.stereo.clientViewport) throw std::runtime_error("profile " + p.source + ": [stereo] client_viewport is taken in UE4 and UE5 only");
     if (!p.stereo.engineLimits.empty())
         throw std::runtime_error("profile " + p.source + ": [stereo] engine_limits is taken in UE4 and UE5 only");
     for (const ue::Path& path : p.vr.glass) CheckProfilePath(path, canCall, p.source);

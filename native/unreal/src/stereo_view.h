@@ -103,6 +103,7 @@ public:
     bool VrOn() { return presenter_.VrOn(); }
     // 3D is off for good, for `why`, which will not change while the game runs. Any thread; said once.
     void Refuse(const std::string& why);
+    bool Refused();
     // Game thread: 3D is not drawn for now, for `why`, which has lasted. It comes back by itself, so it is a line in the
     // log and nothing that HeadStart takes for a game without 3D.
     void NotNow(const std::string& why);
@@ -155,6 +156,16 @@ public:
     // Before the first frame, for a game that lays a scope of its own over the whole picture: `material` is left out of what the
     // player sees while they stand inside.
     void LeaveOutScope(const std::string& material);
+    // Before the first frame: the game's own LocalPlayer keeps what GetProjectionData answered and gives it to the next that
+    // asks, so the engine's function works out each eye's.
+    void TakeEnginesLens();
+    // Before the first frame: the engine tells the game that a frame is drawn, for its HUD, only where Draw is given the
+    // viewport its client holds.
+    void TakeClientViewport() { clientViewport_ = true; }
+    // Game thread, in every view call.
+    void LookForKeptLens() {
+        if (!enginesPlayer_.empty() && eye_ != Eye::None) LookForLens();
+    }
     // Game thread, once a frame while VR is up: whose scope that is, in the next frame.
     void ScopeOf(std::uintptr_t pawn);
     // Game thread, inside a frame: it is not to be seen after all.
@@ -197,7 +208,7 @@ private:
     static constexpr int kSlots = kDepthSlots + headset::Headset::kSlots;
     int HeadsetSlot() const { return static_cast<int>(*slot_) - kDepthSlots; }
 
-    bool Refused();
+
     void MissedFrame(const std::string& why);
     void Judge(std::optional<std::size_t> slot);
     void Together();
@@ -236,6 +247,8 @@ private:
     bool FindScopeTexture();
     void LetGoOfScope();
     void* StandIn(int slot, void* viewport);
+    // The client holds into_ in place of `viewport`, until lent_ returns it.
+    void LendClientViewport(std::uintptr_t client, void* viewport);
     void Stand(StandInViewport& s, void* viewport, const ue::HeldTexture& texture, std::array<std::int32_t, 2> size);
     // Where the right eye's view begins, as a share of the width of the picture it is worked out for.
     double RightAt() const { return copy_ ? 0 : 0.5; }
@@ -362,7 +375,7 @@ private:
     Waiting waiting_;
     unsigned sinceSettings_ = 0;
     int unanswered_ = 0;     // calls to LetGo in a row with no world to ask the engine from
-    bool saidStuck_ = false, saidCanvas_ = false;
+    bool saidStuck_ = false, saidCanvas_ = false, saidKept_ = false;
     ue::ViewStateSlot viewState_;
     KeptObjects kept_;
     Given given_;
@@ -403,6 +416,9 @@ private:
     std::optional<std::size_t> slot_;   // nothing for a flat one
     std::optional<stereo::Plan> plan_;  // in 3D
     void* into_ = nullptr;  // the viewport the engine's Draw was given: the stand-in, or its own
+    bool clientViewport_ = false;
+    std::optional<std::size_t> clientViewportAt_;  // in bytes, from the client that Draw is called on
+    Lent lent_;                                    // the client's viewport
     FrameViews views_;
     Eye eye_ = Eye::None;
     bool whole_ = false;  // a Whole lives
@@ -424,6 +440,8 @@ private:
     int lensMisses_ = 0;   // eyes in a row whose projection was not seen
     std::size_t lens_ = 0;           // the one of lenses_ that is in lensEntry_
     std::uintptr_t lensEntry_ = 0;   // the vtable entry that points at our detour, or 0
+    std::vector<std::uintptr_t> enginesPlayer_;  // the functions of the engine's own LocalPlayer, where the eyes' lens is asked of it
+    std::uintptr_t enginesLens_ = 0;             // the one of them that has lensEntry_'s place
     bool lensInPlace_ = false;       // the function itself has it
     bool lensRight_ = false;         // a projection has come through it
     std::unordered_set<std::uintptr_t> notLens_;

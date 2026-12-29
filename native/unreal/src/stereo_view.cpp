@@ -49,6 +49,8 @@ using view::ReadAt;
 // An FSceneView is larger; what is looked for in it lies in its first fields.
 constexpr std::size_t kViewSpan = 0x1800;
 constexpr std::size_t kViewportSpan = 0x200;
+// The words of a UGameViewportClient its viewport is looked for in.
+constexpr std::size_t kClientWords = 0x80;
 constexpr std::size_t kResourceSpan = 0x200;
 // The render thread makes the picture's texture within a few frames.
 constexpr int kTextureLooks = 600;
@@ -430,7 +432,8 @@ bool Stereo::PutCalcBack() {
 template <std::size_t N>
 std::uintptr_t __fastcall Stereo::LensDetour(std::uintptr_t player, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e,
                                              std::uintptr_t f, std::uintptr_t g, std::uintptr_t h) {
-    const std::uintptr_t answer = reinterpret_cast<LensFn>(g_stereo->lenses_.Call(N))(player, b, c, d, e, f, g, h);
+    const bool eyes = g_stereo->enginesLens_ && GetCurrentThreadId() == g_stereo->drawing_.load(std::memory_order_relaxed) && g_stereo->eye_ != Eye::None;
+    const std::uintptr_t answer = reinterpret_cast<LensFn>(eyes ? g_stereo->enginesLens_ : g_stereo->lenses_.Call(N))(player, b, c, d, e, f, g, h);
     g_stereo->SetLens({b, c, d});
     return answer;
 }
@@ -451,7 +454,7 @@ void Stereo::LookForLens() {
     const std::vector<std::uintptr_t>& functions = playerFunctions_;
     void* frames[kStackDepth];
     const USHORT n = RtlCaptureStackBackTrace(0, kStackDepth, frames, nullptr);
-    std::optional<std::size_t> found;
+    std::optional<std::size_t> found, inner;
     std::uintptr_t plain = 0;
     for (USHORT i = 0; i < n; ++i) {
         const std::uintptr_t root = code_.RootOf(reinterpret_cast<std::uintptr_t>(frames[i]));
@@ -460,10 +463,13 @@ void Stereo::LookForLens() {
         if (!notLens_.contains(root)) plain = root;
         for (std::size_t slot = 0; slot < functions.size(); ++slot)
             if (slot != calcSlot_ && !notLens_.contains(functions[slot]) && (functions[slot] == root || code_.RootOf(functions[slot]) == root)) {
-                found = slot;
+                if (!inner) inner = slot;
+                if (enginesPlayer_.empty() || Overridden(functions, enginesPlayer_, slot)) found = slot;
                 break;
             }
     }
+    // CalcSceneView asks for the view point by itself too, through a function that a game may have its own of as well.
+    if (!enginesPlayer_.empty() && found == inner) return;
     // Where CalcSceneView is not virtual, this is not either.
     lensInPlace_ = !found && !calcSlot_;
     if (!found && !(lensInPlace_ && plain)) return;
@@ -477,7 +483,11 @@ void Stereo::LookForLens() {
     try {
         if (found) {
             lensEntry_ = mem.Ptr(player_) + *found * 8;
+            enginesLens_ = Overridden(functions, enginesPlayer_, *found);
             hooks::SwapSlot(reinterpret_cast<void**>(lensEntry_), ours, kName);
+            if (enginesLens_ && !std::exchange(saidKept_, true))
+                log::Line("3d: each eye's projection is asked of the engine at RVA 0x%llx, and not of the game's own LocalPlayer at 0x%llx, which keeps the first eye's",
+                          static_cast<unsigned long long>(enginesLens_ - code_.Map().base), static_cast<unsigned long long>(function - code_.Map().base));
         } else {
             lenses_.SetRound(lens_, DetourInPlace(function, ours, lenses_.Round(lens_), kName));
             if (const std::string why = SwitchInPlace(function, true, kName); !why.empty()) throw std::runtime_error(why);
@@ -545,6 +555,12 @@ bool Stereo::ReadyScope(std::uintptr_t pawn, int pixels) {
         log::Line("vr: a scope magnifies nothing in the headset: %s", e.what());
         return false;
     }
+}
+
+void Stereo::TakeEnginesLens() {
+    const std::uintptr_t engines = d_.objects.FindPath("/Script/Engine.Default__LocalPlayer");
+    if (engines) enginesPlayer_ = ue::VtableEntries(*d_.objects.mem, code_.Map(), d_.objects.mem->Ptr(engines));
+    if (enginesPlayer_.empty()) Refuse("the functions of the engine's own LocalPlayer were not found");
 }
 
 void Stereo::LeaveOutScope(const std::string& material) {
@@ -948,6 +964,18 @@ void* Stereo::StandIn(int slot, void* viewport) {
     return g_standIns[i].bytes;
 }
 
+void Stereo::LendClientViewport(std::uintptr_t client, void* viewport) {
+    if (!clientViewportAt_) {
+        std::array<std::uintptr_t, kClientWords> words{};
+        for (std::size_t i = 0; i < words.size() && d_.objects.mem->Get(client + i * 8, words[i]); ++i) {}
+        const std::optional<std::size_t> at = OnlyAt(words, reinterpret_cast<std::uintptr_t>(viewport));
+        if (!at) throw std::runtime_error("where the game's viewport client holds its viewport was not found");
+        clientViewportAt_ = *at * 8;
+        log::Line("3d: the game's viewport client holds its viewport at 0x%zx, and the eyes' as a frame begins, for the game's HUD", *clientViewportAt_);
+    }
+    lent_.Lend(reinterpret_cast<void**>(client + *clientViewportAt_), viewport, into_);
+}
+
 void Stereo::Stand(StandInViewport& s, void* viewport, const ue::HeldTexture& texture, std::array<std::int32_t, 2> size) {
     const cameraunlock::memory::Memory& mem = *d_.objects.mem;
     const auto from = reinterpret_cast<std::uintptr_t>(viewport);
@@ -1198,7 +1226,10 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
             case Trust::Step::Flat: break;
         }
         if (slot_ && together_.Reuse(*slot_) && ++togethers_ == kTogether) Together();
-        if (slot_) into_ = StandIn(static_cast<int>(*slot_), viewport);
+        if (slot_) {
+            into_ = StandIn(static_cast<int>(*slot_), viewport);
+            if (clientViewport_) LendClientViewport(client, viewport);
+        }
     } catch (const std::exception& e) {
         slot_.reset();
         into_ = viewport;
@@ -1219,6 +1250,7 @@ void Stereo::Draw(DrawFn draw, std::uintptr_t client, void* viewport, void* canv
         if (inside_ && ownScope_) without.emplace(ownScope_->Hold(scopesPawn_, scopesPawnIndex_));
         draw(client, into_, canvas, c);
     }
+    lent_.Return();
     if (hudCanvas_) hudCanvas_->Done();
     drawing_.store(0, std::memory_order_relaxed);
     if (eyeByEye_ && slot_) {
@@ -1277,6 +1309,8 @@ void* Stereo::Calc(CalcFn original, const void* caller, std::uintptr_t player, v
 }
 
 void* Stereo::CalcFrame(CalcFn original, std::uintptr_t player, void* family, void* location, void* rotation, void* viewport, void* drawer, int pass) {
+    // Draw has asked by now whose viewport it is. What reads the client's from here on is to find the window's.
+    lent_.Return();
     if (!slot_) {
         void* const view = original(player, family, location, rotation, viewport, drawer, pass);
         if (view && !frames_.Draws()) views_.WorkedOut(PerspectiveOf(view).has_value());
@@ -1377,7 +1411,7 @@ void* Stereo::CalcEye(Eye eye, const std::function<void*()>& calc) {
                       static_cast<unsigned long long>(lenses_.Of(lens_) - code_.Map().base));
     } else {
         if (++lensMisses_ == kLensMisses) headset_.CannotBe("the function that works out the player's projection was not found");
-        if (watched && !lensRight_) {
+        if (watched && !lensRight_ && !enginesLens_) {
             notLens_.insert(lenses_.Of(lens_));
             PutLensBack();
         }

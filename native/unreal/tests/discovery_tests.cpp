@@ -1886,6 +1886,10 @@ void TestStereoProfile() {
         CHECK(Throws([&] { limits(bad); }));
     // Without it What Remains of Edith Finch made its pictures anew in every frame in VR, and fell to 11 a second.
     CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"FinchGame.exe").stereo.engineLimits == std::vector<std::string>{"RenderTargetPool.Threshold 4000"});
+    // Dead Island 2's own LocalPlayer gives the second eye the first one's projection, and 3D went off for it.
+    CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"DeadIsland-Win64-Shipping.exe").stereo.engineLens && !none.stereo.engineLens);
+    // Its HUD was not drawn in 3D: the engine tells it of a frame only where Draw has the viewport its client holds.
+    CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"DeadIsland-Win64-Shipping.exe").stereo.clientViewport && !none.stereo.clientViewport);
     CHECK(Throws([] { profile::RefuseUe3Only(profile::Parse("schema = 1\n[stereo]\nwithout = [\"world_info.Mask\"]\n", "t")); }));
     for (const char* bad : {"screen_m = 0", "screen_m = -1", "screen_m = inf", "screen_m = nan", "screen_m = \"1\"", "off = \"\"", "off = \" \"", "off = true", "depth = 1"})
         CHECK(Throws([&] { profile::Parse(std::string("schema = 1\n[stereo]\n") + bad + "\n", bad); }));

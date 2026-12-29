@@ -6172,6 +6172,8 @@ void TestProfileChecks() {
     CHECK(!Refused("[stereo]\neye_by_eye = true", true));
     CHECK(Refused("[stereo]\nwithout = [\"pawn.Mesh\"]", true));
     CHECK(Refused("[stereo]\nengine_limits = [\"Pool.Threshold 4000\"]", true));
+    CHECK(Refused("[stereo]\nengine_lens = true", true));
+    CHECK(Refused("[stereo]\nclient_viewport = true", true));
     CHECK(profile::Parse("schema = 1\n[player]\nactor = \"<Hero>\"", "test").playerActor);
     CHECK(RefusedFor("[player]\nactor = \"<Hero>\"", "[player] actor is UE4's and UE5's"));
     const std::string gameLine = "[collision]\nline_function = \"/Script/G.I:F\"\nline_on = \"pawn.Iface\"\nline_params = [\"a\", \"b\", \"c\", \"d\"]";
