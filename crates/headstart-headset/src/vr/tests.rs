@@ -494,7 +494,7 @@ fn assert_notice(frame: &Frame, text: &str) {
 
 #[test]
 fn the_headset_says_so_when_a_game_has_no_picture_and_is_the_players_again_after_a_while() {
-    let mut rig = Rig::unpictured(Patience { notice: Duration::from_millis(400), deserted: Duration::from_millis(50), ..PATIENT }, |_| {});
+    let mut rig = Rig::unpictured(Patience { notice: Duration::from_secs(3), deserted: Duration::from_millis(50), ..PATIENT }, |_| {});
     let pid = rig.pid();
     let since = Instant::now();
     rig.vr.notices([(pid, "No picture".to_string())].into(), &Told::default());
@@ -506,7 +506,7 @@ fn the_headset_says_so_when_a_game_has_no_picture_and_is_the_players_again_after
     rig.is(State::NoPicture(pid));
     rig.headset.run_free();
     rig.becomes(State::Waiting);
-    assert!(since.elapsed() >= Duration::from_millis(400), "{:?}", since.elapsed());
+    assert!(since.elapsed() >= Duration::from_secs(3), "{:?}", since.elapsed());
     until("the session is ended", || rig.said("so the session is ended") == 1);
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(rig.said("looking for the headset"), 1, "it is told once");
