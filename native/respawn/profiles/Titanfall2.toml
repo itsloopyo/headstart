@@ -10,13 +10,19 @@ schema = 1
 # Known gaps: tracking stays on through death, a checkpoint reload and scripted
 # scenes, the pilot's head does not turn with the player's, a lean is not stopped
 # by walls, the hit indicator stays where the game puts it, and GameFov is not
-# supported. Not recorded as seen: the world markers on the drawn view, the picture
-# from inside the Titan's cockpit, and the crosshair and the gun at 21:9 and 32:9.
+# supported. Not recorded as seen: the crosshair and the gun at 21:9 and 32:9, the world
+# markers in VR, and in 3D or VR a gun with a scope.
+#
+# Seen on 2026-12-29 in rig runs of the campaign, on foot and in the Titan: both eyes in
+# 3D and in VR, the shots' holes at the crosshair (3D) and at the aim mark (VR) with the
+# head straight, turned and leaning, and the objective marker in 3D.
 
 [game]
 name = "Titanfall 2"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 1237970, read 2026-12-03)"
 engine = "respawn"
+# Both eyes' pictures captured in the campaign on 2026-12-29, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "Titanfall2.exe"
 steam = 1237970
 # FairFight is in the game: server.dll holds "Enable FairFight weapon cheat
@@ -58,6 +64,9 @@ refuse_modules = ["Northstar.dll", "r2ds.dll"]
 [ads]
 aiming = "player.m_bZooming"
 forward_stop_m = 0.08
+
+# No [vr] glass: the picture through a scope has never been seen drawing in this game,
+# and with the glass up the gun is left out of both eyes. In VR a scope does not magnify.
 
 # LCtrl is +toggle_duck in this game (settings.cfg), so the aim mode key is
 # Insert or Shift+Alt+U, which do nothing in the game (titanfall-2-headtracking

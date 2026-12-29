@@ -1253,6 +1253,15 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn titanfall_2_is_listed_as_seen_in_3d_and_vr() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/respawn");
+        let backend = parse("respawn", &folder.join(MANIFEST_NAME), &std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap()).unwrap();
+        assert!(backend.stereo);
+        let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
+        assert_eq!(set.iter().find(|p| p.name == "Titanfall 2").unwrap().seen_in, [SeenIn::Stereo, SeenIn::Vr]);
+    }
+
+    #[test]
     fn of_the_gamebryo_games_only_new_vegas_draws_3d() {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/gamebryo").join(MANIFEST_NAME);
         let backend = parse("gamebryo", &file, &std::fs::read_to_string(&file).unwrap()).unwrap();
