@@ -968,6 +968,7 @@
   "status.why.cutscene": "Kafa takibi bekliyor: ara sahne oynuyor.",
   "status.why.dead": "Kafa takibi bekliyor: karakterin öldü.",
   "status.why.dialogue": "Kafa takibi bekliyor: bir konuşmadasın.",
+  "status.why.hdr": "3D ve VR kapalı: oyunda HDR açık. Oyunun kendi seçeneklerinden HDR'yi kapat, sonra oyunu yeniden başlat.",
   "status.why.inside": "Oyunun içindesin: görüşü VR başlığın hareket ettiriyor.",
   "status.why.inside_flat": "Kafa takibi bekliyor: VR başlığındaki görüntü şu anda düz.",
   "status.why.loading": "Kafa takibi bekliyor: oyun yükleniyor.",

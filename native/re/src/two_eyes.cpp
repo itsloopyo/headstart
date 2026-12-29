@@ -1049,7 +1049,9 @@ bool TwoEyes::Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12R
         if (frame && rightState && pictures[1] && frame->eyes == pictures[0].Get()) {
             const DXGI_FORMAT shown = screen->GetDesc().Format;
             if (shown != DXGI_FORMAT_R8G8B8A8_UNORM && shown != DXGI_FORMAT_R8G8B8A8_UNORM_SRGB && shown != DXGI_FORMAT_R8G8B8A8_TYPELESS)
-                throw std::runtime_error("the game's picture is not an 8 bit one, as with its HDR on (format " + std::to_string(shown) + "). 3D and VR need HDR off");
+                throw std::runtime_error((shown == DXGI_FORMAT_R10G10B10A2_UNORM || shown == DXGI_FORMAT_R16G16B16A16_FLOAT ? "the game's picture is in HDR"
+                                                                                                                         : "the game's picture is not an 8 bit one") +
+                                         (" (format " + std::to_string(shown) + ")"));
             ScreenLevels levels;
             {
                 const std::lock_guard<std::mutex> hold(g_huds.lock);

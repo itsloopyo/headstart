@@ -96,6 +96,8 @@ pub enum Why {
     Anticheat,
     /// 3D and VR are for games on the player's own computer, and this one is on another's server.
     OthersServer,
+    /// The game's HDR is on, and 3D and VR draw only without it.
+    Hdr,
     /// The player is inside the game with a VR headset on, whose view no tracker moves.
     Inside,
     /// The same, where the game shows something else than the scene around the player.
@@ -451,6 +453,8 @@ mod tests {
         assert_eq!(why(&format!("{on}{off}")), Some(Why::OthersServer));
         assert_eq!(why(&format!("{on}{off}{on}")), None);
         assert_eq!(why("[1] feature: stereo off: no code in engine.dll does that\n"), None);
+        assert_eq!(why("[1] feature: stereo off: the game's picture is in HDR (format 24)\n"), Some(Why::Hdr));
+        assert_eq!(why("[1] feature: stereo off: the game's HDR output is on, which 3D does not draw; turn HDR off in the game's settings and start the game again\n"), Some(Why::Hdr));
     }
 
     #[test]

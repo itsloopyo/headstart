@@ -939,6 +939,7 @@
   "status.why.cutscene": "Head Tracking รออยู่: กำลังเล่นคัตซีน",
   "status.why.dead": "Head Tracking รออยู่: ตัวละครของคุณตาย",
   "status.why.dialogue": "Head Tracking รออยู่: คุณอยู่ในบทสนทนา",
+  "status.why.hdr": "3D และ VR ปิดอยู่: เกมนี้เปิด HDR ไว้ ให้ปิด HDR ในตัวเลือกของตัวเกมเอง แล้วปิดและเปิดเกมใหม่",
   "status.why.inside": "คุณอยู่ในเกม: แว่น VR ของคุณเป็นตัวขยับมุมมอง",
   "status.why.inside_flat": "Head Tracking รออยู่: ตอนนี้ภาพในแว่น VR เป็นภาพแบน",
   "status.why.loading": "Head Tracking รออยู่: เกมกำลังโหลด",

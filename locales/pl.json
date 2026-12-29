@@ -997,6 +997,7 @@
   "status.why.cutscene": "Śledzenie głowy czeka: trwa przerywnik filmowy.",
   "status.why.dead": "Śledzenie głowy czeka: twoja postać nie żyje.",
   "status.why.dialogue": "Śledzenie głowy czeka: trwa rozmowa.",
+  "status.why.hdr": "3D i VR są wyłączone: w grze jest włączony HDR. Wyłącz HDR w opcjach samej gry, a potem uruchom grę ponownie.",
   "status.why.inside": "Jesteś w grze: widokiem poruszają gogle VR.",
   "status.why.inside_flat": "Śledzenie głowy czeka: obraz w goglach VR jest teraz płaski.",
   "status.why.loading": "Śledzenie głowy czeka: gra się wczytuje.",

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 //! What the player reads in the headset while VR is on and a game draws with what VR does not work
-//! with, or is on someone else's server, where VR stays off. Without that they would see whatever
+//! with, is on someone else's server, where VR stays off, or has its HDR on. Without that they would see whatever
 //! their headset's software makes of the game's window, which for a game on Vulkan can be nothing but
 //! the pointer. Nothing is said of any other game without a picture, as it may only be starting.
 
@@ -60,7 +60,11 @@ impl NoPicture {
                 Some(renderer) => {
                     Said::ForGood(language::say(&if play_picks_renderer { msg!("game.renderer.unsupported", renderer = renderer) } else { msg!("game.renderer.unusable", renderer = renderer) }))
                 }
-                None => Said::ForNow((stereo.why == Some(Why::OthersServer)).then(|| read_there(&msg!("status.why.others_server"), language::shown()))),
+                None => Said::ForNow(match stereo.why {
+                    Some(Why::OthersServer) => Some(read_there(&msg!("status.why.others_server"), language::shown())),
+                    Some(Why::Hdr) => Some(language::say(&msg!("status.why.hdr"))),
+                    _ => None,
+                }),
             };
             self.0.insert(pid, said);
         }
@@ -120,6 +124,14 @@ mod tests {
         assert_eq!(said.step(&[5], |_| false, |_| None), there, "the log could not be read this time");
         assert!(said.step(&[5], |_| false, |_| stereo(None, None, false)).is_empty());
         assert!(said.knows(5), "so that it is not said once more on the next server");
+    }
+
+    #[test]
+    fn the_headset_says_that_the_games_hdr_has_to_be_off() {
+        let mut status = Status::default();
+        status.features.push(Feature { name: "stereo".into(), off: Some("the game's picture is in HDR (format 24)".into()), why: Some(Why::Hdr), renderer: None, failed: false });
+        let said = NoPicture::default().step(&[5], |_| false, |_| Some(Read::of(status.clone(), false)));
+        assert!(said[&5].contains("Turn HDR off in the game's own options"), "{said:?}");
     }
 
     #[test]

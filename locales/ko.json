@@ -939,6 +939,7 @@
   "status.why.cutscene": "헤드 트래킹 대기 중: 컷신이 재생되고 있습니다.",
   "status.why.dead": "헤드 트래킹 대기 중: 캐릭터가 죽었습니다.",
   "status.why.dialogue": "헤드 트래킹 대기 중: 대화 중입니다.",
+  "status.why.hdr": "3D와 VR 꺼짐: 게임의 HDR이 켜져 있습니다. 게임 자체 옵션에서 HDR을 끈 다음 게임을 다시 시작하세요.",
   "status.why.inside": "게임 안에 들어와 있음: VR 헤드셋이 시점을 움직입니다.",
   "status.why.inside_flat": "헤드 트래킹 대기 중: 지금 VR 헤드셋의 화면이 평면으로 표시되고 있습니다.",
   "status.why.loading": "헤드 트래킹 대기 중: 게임을 로딩하고 있습니다.",

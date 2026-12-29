@@ -261,6 +261,24 @@ describe("a game's page", () => {
     }
   });
 
+  it("says that the game's HDR has to be off for 3D and VR, and not that they do not work", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    const info = { ...game(null).info!, stereo: true };
+    const features = [
+      { name: "stereo", off: "the game's picture is in HDR (format 24)", why: "hdr", renderer: null, failed: false },
+      { name: "vr", off: "the game's picture is in HDR (format 24)", why: "hdr", renderer: null, failed: false },
+    ];
+    const status = { phase: { state: "running" }, view: { state: "applied" }, last_line: null, features };
+    ipcMock.gameStatus.mockResolvedValue({ loaded: true, status, log: "l", closed: null });
+    for (const [deep, vr] of [[true, false], [false, true], [true, true]] as const) {
+      ipcMock.settingsState.mockResolvedValue({ state: "ready", view: { stereo: { ...stereoOff(), enabled: deep }, vr: { ...vrOff(), enabled: vr } } });
+      await act(() => loadSettings());
+      await render(game(null, { info, backend_loaded: true }));
+      expect(container.textContent!.split("Turn HDR off in the game's own options, then restart the game.")).toHaveLength(2);
+      expect(container.textContent).not.toContain("does not work in this game yet");
+    }
+  });
+
   it("turns any other game on at once", async () => {
     ipcMock.enableGame.mockResolvedValue({ pid: 4321, relay_port: 5000, log: "l" });
     const onWarn = vi.fn();

@@ -939,6 +939,7 @@
   "status.why.cutscene": "頭部追蹤等待中：正在播放過場動畫。",
   "status.why.dead": "頭部追蹤等待中：你的角色死了。",
   "status.why.dialogue": "頭部追蹤等待中：你正在對話。",
+  "status.why.hdr": "3D 和 VR 已關閉：遊戲開啟了 HDR。請在遊戲自己的選項中關閉 HDR，然後重新啟動遊戲。",
   "status.why.inside": "你正身在遊戲裡面：視角由你的 VR 頭戴裝置控制。",
   "status.why.inside_flat": "頭部追蹤等待中：VR 頭戴裝置裡現在顯示的是平面畫面。",
   "status.why.loading": "頭部追蹤等待中：遊戲正在載入。",

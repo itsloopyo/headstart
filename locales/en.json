@@ -968,6 +968,7 @@
   "status.why.cutscene": "Head tracking is waiting: a cutscene is playing.",
   "status.why.dead": "Head tracking is waiting: your character is dead.",
   "status.why.dialogue": "Head tracking is waiting: you are in a conversation.",
+  "status.why.hdr": "3D and VR are off: this game has HDR on. Turn HDR off in the game's own options, then restart the game.",
   "status.why.inside": "You are inside the game: your VR headset moves the view.",
   "status.why.inside_flat": "Head tracking is waiting: the picture in your VR headset is flat right now.",
   "status.why.loading": "Head tracking is waiting: the game is loading.",

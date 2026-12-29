@@ -997,6 +997,7 @@
   "status.why.cutscene": "Head tracking čeká: běží cutscéna.",
   "status.why.dead": "Head tracking čeká: tvoje postava je mrtvá.",
   "status.why.dialogue": "Head tracking čeká: probíhá rozhovor.",
+  "status.why.hdr": "3D a VR jsou vypnuté: hra má zapnuté HDR. Vypni HDR v nastavení samotné hry a pak hru restartuj.",
   "status.why.inside": "Jsi uvnitř hry: pohledem hýbe VR headset.",
   "status.why.inside_flat": "Head tracking čeká: obraz ve VR headsetu je teď plochý.",
   "status.why.loading": "Head tracking čeká: hra se načítá.",

@@ -968,6 +968,7 @@
   "status.why.cutscene": "Head tracking en attente : une cinématique est en cours.",
   "status.why.dead": "Head tracking en attente : votre personnage est mort.",
   "status.why.dialogue": "Head tracking en attente : vous êtes en conversation.",
+  "status.why.hdr": "3D et VR désactivées : le HDR du jeu est activé. Désactivez le HDR dans les options du jeu, puis relancez le jeu.",
   "status.why.inside": "Vous êtes dans le jeu : votre casque VR fait bouger la vue.",
   "status.why.inside_flat": "Head tracking en attente : l'image dans le casque VR est plate en ce moment.",
   "status.why.loading": "Head tracking en attente : le jeu charge.",

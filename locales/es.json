@@ -968,6 +968,7 @@
   "status.why.cutscene": "Head tracking en espera: hay una cinemática.",
   "status.why.dead": "Head tracking en espera: tu personaje murió.",
   "status.why.dialogue": "Head tracking en espera: estás en una conversación.",
+  "status.why.hdr": "3D y VR desactivados: el juego tiene el HDR activado. Desactiva el HDR en las opciones del propio juego y luego reinícialo.",
   "status.why.inside": "Estás dentro del juego: tu visor de VR mueve la vista.",
   "status.why.inside_flat": "Head tracking en espera: la imagen del visor de VR es plana en este momento.",
   "status.why.loading": "Head tracking en espera: el juego está cargando.",

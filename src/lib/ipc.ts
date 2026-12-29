@@ -170,6 +170,7 @@ export type WhyKind =
   | "tracker"
   | "anticheat"
   | "others_server"
+  | "hdr"
   | "inside"
   | "inside_flat"
   | "other";
