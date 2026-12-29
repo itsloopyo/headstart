@@ -51,6 +51,9 @@ struct Addresses {
     std::uintptr_t aimPick = 0;
     // The step of the game's main object that draws a frame, for 3D and VR. 0 where it was not found, for noRenderFrame.
     std::uintptr_t renderFrame = 0;
+    // The renderer, and the function that ends its frame where that is one drawn into a texture. Found with renderFrame.
+    std::uintptr_t renderer = 0;
+    std::uintptr_t endFrame = 0;
     // The absolute operand of each load in the aim pick that reads the
     // SceneGraph global only to take its camera next (Fallout 3: three; New
     // Vegas: none).
@@ -88,6 +91,8 @@ struct Layout {
     std::uint32_t hudCrosshairFlag = 0;
     // The HUD's byte that says a weapon's scope is over the screen. 0 where it was not found.
     std::uint32_t hudScope = 0;
+    // The renderer's frame: 0 for none, 1 for one drawn to the screen and 2 for one drawn into a texture.
+    std::uint32_t rendererFrame = 0;
     std::uint32_t playerFirstPersonRoot = 0;
     std::uint32_t nodeLocalPosition = 0;
     std::uint32_t playerCell = 0;

@@ -221,7 +221,7 @@ void TestMenuModes() {
 // The step that draws a frame: the one that picks between the two callers of the function that calls the accumulator twice.
 void TestFrameStep() {
     constexpr uint32_t kRender = 0x1000, kWorld = 0x1100, kOther = 0x1180, kWayA = 0x1200, kWayB = 0x1280, kStep = 0x1300, kLoop = 0x1400,
-                       kAsks = 0x1480, kScope = 0x14A0, kMain = 0x3000, kHud = 0x3010;
+                       kAsks = 0x1480, kScope = 0x14A0, kEffects = 0x1500, kEnd = 0x1580, kShown = 0x15C0, kRenderer = 0x3020, kMain = 0x3000, kHud = 0x3010;
     const auto make = [](bool lone) {
         Fixture f;
         const auto calls = [&f](uint32_t at, std::initializer_list<uint32_t> targets, uint8_t pops) {
@@ -240,7 +240,14 @@ void TestFrameStep() {
         calls(kWorld, {kRender, kRender}, 0);
         // Twice as well, and called from one place.
         calls(kOther, {kRender, kRender}, 0);
-        calls(kWayA, {kWorld, kOther}, 0);
+        calls(kWayA, {kWorld, kOther, kEffects}, 0);
+        calls(kEffects, {kEnd, kShown}, 0);
+        // mov esi, [kRenderer]; cmp [esi+200h], of; jne; mov [esi+200h], to; pop esi; ret. The first is for a texture's frame.
+        for (const auto& [at, of, to] : {std::array<uint32_t, 3>{kEnd, 2, 0}, std::array<uint32_t, 3>{kShown, 1, 3}}) {
+            f.Code(at, {0x56, 0x8B, 0x35});
+            f.Pointer(at + 3, kRenderer);
+            f.Code(at + 7, {0x83, 0xBE, 0, 2, 0, 0, static_cast<uint8_t>(of), 0x75, 0x0A, 0xC7, 0x86, 0, 2, 0, 0, static_cast<uint8_t>(to), 0, 0, 0, 0x5E, 0xC3});
+        }
         calls(kWayB, {kAsks, lone ? kRender : kWorld}, 0);
         f.Code(kAsks, {0x55, 0x8B, 0xEC, 0xE8});
         f.Put(kAsks + 4, kScope - (kAsks + 8));
@@ -264,6 +271,7 @@ void TestFrameStep() {
     auto image = f.Open();
     DiscoverFrame(image, found);
     CHECK(found.addr.renderFrame == f.base + kStep && found.layout.hudScope == 0x1FC);
+    CHECK(found.addr.endFrame == f.base + kEnd && found.addr.renderer == f.base + kRenderer && found.layout.rendererFrame == 0x200);
     // A HUD without that flag has no scope to magnify in, and is no reason to stay flat.
     Bindings bare = found;
     bare.layout.hudScope = 0;

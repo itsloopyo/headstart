@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include <compare>
+#include <optional>
+
 #include "discovery_steps.h"
 
 namespace uht::gamebryo::discovery {
@@ -27,6 +30,32 @@ uint32_t HudFlag(Image& image, uint32_t function, uint32_t hud) {
     return 0;
 }
 
+struct FrameEnd {
+    uint32_t function = 0, renderer = 0, state = 0;
+    auto operator<=>(const FrameEnd&) const = default;
+};
+
+// A small function that ends the renderer's frame where its state is 2, for one drawn into a texture, and makes the state 0.
+std::optional<FrameEnd> EndsFrame(Image& image, uint32_t function) {
+    constexpr std::size_t kSmall = 24;
+    const Code& code = image.Function(function);
+    if (code.size() > kSmall) return std::nullopt;
+    FrameEnd end{function};
+    int reg = -1;
+    bool compared = false;
+    for (const Instruction& i : code) {
+        const auto field = [&] { return reg != -1 && i.Base() == reg && i.Index() == -1; };
+        if (i.Op() == 0x8B && i.Absolute() && reg == -1) {
+            end.renderer = i.Absolute(), reg = i.decoded.modrm_reg;
+        } else if (i.Op() == 0x83 && i.decoded.modrm_reg == 7 && i.decoded.imm.imm8 == 2 && field() && !compared) {
+            end.state = static_cast<uint32_t>(i.Disp()), compared = true;
+        } else if (compared && i.Op() == 0xC7 && field() && static_cast<uint32_t>(i.Disp()) == end.state) {
+            return i.decoded.imm.imm32 == 0 ? std::optional(end) : std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
 // The game's main object draws a frame through a step that takes the texture to draw into (null for the screen) and two
@@ -43,6 +72,7 @@ void DiscoverFrame(Image& image, Bindings& bindings) {
     const auto render = static_cast<uint32_t>(bindings.addr.renderAccumulator);
     std::vector<uint32_t> steps;
     std::set<uint32_t> scopes;
+    std::set<FrameEnd> ends;
     for (const uint32_t world : callers(render)) {
         const auto calls = image.Calls(world);
         if (std::count(calls.begin(), calls.end(), render) != 2) continue;
@@ -54,14 +84,21 @@ void DiscoverFrame(Image& image, Bindings& bindings) {
                 steps.push_back(chooser);
                 // One of the ways draws the world inside a scope alone, and asks the HUD whether one is up.
                 for (const uint32_t way : callers(world))
-                    for (const uint32_t asked : image.Calls(way))
-                        if (const uint32_t flag = HudFlag(image, asked, static_cast<uint32_t>(bindings.addr.hudMainMenu))) scopes.insert(flag);
+                    for (const uint32_t called : image.Calls(way)) {
+                        if (const uint32_t flag = HudFlag(image, called, static_cast<uint32_t>(bindings.addr.hudMainMenu))) scopes.insert(flag);
+                        for (const uint32_t inner : image.Calls(called))
+                            if (const auto end = EndsFrame(image, inner)) ends.insert(*end);
+                    }
             }
     }
     const uint32_t step = Unique(steps, "the step that draws a frame");
     Require(ReturnsPopping(image, step, 12), "the step that draws a frame takes other arguments than expected");
     Require(GlobalReceiver(image, step, static_cast<uint32_t>(bindings.addr.gameMain), 4),
             "the step that draws a frame is not the game's main object's");
+    Require(ends.size() == 1, "the function that ends a frame drawn into a texture was not found alone");
+    bindings.addr.endFrame = ends.begin()->function;
+    bindings.addr.renderer = ends.begin()->renderer;
+    bindings.layout.rendererFrame = ends.begin()->state;
     bindings.addr.renderFrame = step;
     if (scopes.size() == 1) bindings.layout.hudScope = *scopes.begin();
 }

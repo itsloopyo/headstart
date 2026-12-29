@@ -94,6 +94,15 @@ std::atomic<Eyes*> g_eyes{nullptr};
 
 double NowMs() { return static_cast<double>(cameraunlock::time::QpcNowMicros()) / 1000; }
 
+// The game's step leaves its frame open on the screen, for the HUD. With that frame still open a second step would draw the
+// world, and neither the image space effects that put it on the screen nor the HUD.
+void EndFrame() {
+    std::uint8_t* const renderer = *reinterpret_cast<std::uint8_t**>(live::A().renderer);
+    auto& frame = *reinterpret_cast<std::int32_t*>(renderer + live::L().rendererFrame);
+    if (frame == 1) frame = 2;
+    reinterpret_cast<void(__cdecl*)()>(live::A().endFrame)();
+}
+
 void __fastcall RenderFrame(void* main, void*, void* texture, bool menu, bool third) { g_eyes.load()->Draw(main, texture, menu, third); }
 
 void Eyes::Refuse(const std::string& why) {
@@ -160,6 +169,7 @@ bool Eyes::DrawDeep(std::uint8_t* camera, const auto& draw) {
     try {
         draw();
         turns_.LeftDone(device_);
+        EndFrame();
         PutEyeAside(camera, position, stereo::Separation(depth, 1 / g->aim.tanX));
         draw();
         turns_.RightDone(device_);
@@ -246,10 +256,12 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
             PutEyeInside(camera, clean, cleanEye, clean, cleanEye, square);
             draw();
             turns_.MagnifiedDone(device_, static_cast<UINT>(vr::GlassPixels(*lenses)));
+            EndFrame();
         }
         put(0);
         draw();
         turns_.LeftDone(device_);
+        EndFrame();
         put(1);
         draw();
         turns_.RightDone(device_);

@@ -69,6 +69,8 @@ struct Game {
     std::uint8_t *cameraAt = camera.data(), *sceneAt = scene.data(), *hudAt = hud.data();
     void* none = nullptr;
     float setting = 75;
+    std::int32_t frame = 0;  // the renderer's, as at Layout::rendererFrame
+    std::int32_t* renderer = &frame;
     std::vector<Drawn> drawn;
     std::filesystem::path file = std::filesystem::temp_directory_path() / (L"uht-gamebryo-eyes-" + std::to_wstring(GetCurrentProcessId()) + L".settings");
 } * g_game = nullptr;
@@ -82,12 +84,18 @@ __declspec(noinline) void __fastcall RenderFrame(void*, void*, void*, bool, bool
     std::memcpy(d.lens, game.cameraAt + 0xDC, sizeof d.lens);
     d.aside = view::g->weapon.aside;
     d.scope = game.hud[0x1FC] != 0;
+    CHECK(game.frame == 0);
+    game.frame = 1;
     const Px p = std::array{kFirst, kSecond, kThird}[game.drawn.size() % 3];
     game.gpu.device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, p.r, p.g, p.b), 1, 0);
     game.drawn.push_back(d);
 }
 
 void __fastcall NoProjection(void*) {}
+
+void __cdecl EndFrame() {
+    if (g_game->frame == 2) g_game->frame = 0;
+}
 
 void Set(Game& game, const char* settings) {
     std::ofstream(game.file, std::ios::binary | std::ios::trunc) << settings;
@@ -108,9 +116,11 @@ Image Frame(Game& game) {
     game.drawn.clear();
     using Step = void(__fastcall*)(void*, void*, void*, bool, bool);
     reinterpret_cast<Step>(live::A().renderFrame)(&game, nullptr, nullptr, false, false);
+    CHECK(game.frame == 1);
     const D3DRECT bar{0, 0, Gpu9::kWidth, 4};
     game.gpu.device->Clear(1, &bar, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 255, 255, 255), 1, 0);
     view::eyes::Present(game.gpu.device.Get());
+    game.frame = 0;
     view::g->hasRotation = view::g->hasPosition = view::g->untracked = false;
     PlaceCamera(game);
     Microsoft::WRL::ComPtr<IDirect3DSurface9> screen;
@@ -159,9 +169,11 @@ void TestDeep(Game& game) {
     const auto step = reinterpret_cast<Step>(live::A().renderFrame);
     game.drawn.clear();
     step(&game, nullptr, nullptr, true, false);
+    game.frame = 0;
     step(&game, nullptr, &game, false, false);
     CHECK(game.drawn.size() == 2 && At(game.drawn[0], 0) && At(game.drawn[1], 0));
     view::eyes::Present(game.gpu.device.Get());
+    game.frame = 0;
 }
 
 // The head 25 cm to the right and turned 30 degrees left, in a headset whose lenses are wider on the outside.
@@ -214,6 +226,7 @@ void TestInside(Game& game) {
     CHECK(std::memcmp(game.cameraAt + 0x68, kClean, sizeof kClean) == 0 && std::memcmp(game.cameraAt + 0x8C, kEye, sizeof kEye) == 0 &&
           std::memcmp(game.cameraAt + 0xDC, kLens, sizeof kLens) == 0);
     view::eyes::Present(game.gpu.device.Get());
+    game.frame = 0;
 
     std::printf("-- VR: a scope magnifies in its glass alone\n");
     game.hud[0x1FC] = 1;
@@ -253,6 +266,8 @@ int main() {
     b.addr.fovSetting = reinterpret_cast<std::uintptr_t>(&game.setting);
     b.addr.updateCameraProjection = reinterpret_cast<std::uintptr_t>(&NoProjection);
     b.addr.renderFrame = reinterpret_cast<std::uintptr_t>(&RenderFrame);
+    b.addr.renderer = reinterpret_cast<std::uintptr_t>(&game.renderer);
+    b.addr.endFrame = reinterpret_cast<std::uintptr_t>(&EndFrame);
     b.layout.sceneCamera = 0x10;
     b.layout.cameraTransform = 0x68;
     b.layout.cameraPosition = 0x8C;
