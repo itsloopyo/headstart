@@ -86,6 +86,9 @@ bool OwnLocalOf(std::uintptr_t node, Transform& own, Transform& written);
 // Puts the clean camera on the NiCamera at once, for a menu that stops the
 // game updating it; `menu` names it in the log.
 void DropPose(const char* menu);
+// The game has set `node`'s edges anew, which it goes on doing while a menu has it frozen and the camera is not placed. Whether
+// they were changed to those that the HUD's marks are looked up by, which is for such a menu alone, while VR is up.
+bool EdgesAreSet(std::uintptr_t node);
 
 // A guarded write of a transform's rotation and translation as stored; false
 // when the memory would not take it.

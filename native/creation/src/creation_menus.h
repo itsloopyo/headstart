@@ -23,6 +23,9 @@ void Install(const cameraunlock::memory::Memory& mem, const cameraunlock::memory
 // never holds it.
 std::string HeldBy();
 
+// Whether a menu that freezes the game is up. Any thread.
+bool Frozen();
+
 // The reason of a stock_sights menu that is up, or nothing. Any thread.
 std::string_view StockSights();
 

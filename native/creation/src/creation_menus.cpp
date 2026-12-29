@@ -125,6 +125,11 @@ void Install(const cameraunlock::memory::Memory& mem, const cameraunlock::memory
                       stack.opened, stack.closed, w->cfg.holdAfterMs, w->cfg.freezes ? ", the pose off at once" : "");
 }
 
+bool Frozen() {
+    if (!g_ready.load(std::memory_order_acquire)) return false;
+    return std::ranges::any_of(g_watched, [](const auto& w) { return w->cfg.freezes && w->open.load(); });
+}
+
 std::string HeldBy() {
     if (!g_ready.load(std::memory_order_acquire)) return {};
     const ULONGLONG now = GetTickCount64();

@@ -327,6 +327,18 @@ void OwnEdgesBack() {
     g->ownEdges.reset();
 }
 
+// The game looks its HUD's marks up by the NiCamera while no eye is being drawn, and the player sees them through the panel, or in
+// a flat view that has all of the window's width. False when they did not write.
+bool HudsEdges(std::uintptr_t node, const std::optional<ThroughPanel>& panel) {
+    const std::uintptr_t at = node + g->d.layout.frustum;
+    std::array<float, 4> edges;
+    if (!g->d.layout.frustum || !g_mem.Read(at, edges.data(), sizeof edges)) return true;
+    const auto shown = panel ? std::optional(panel->edges) : eyes::WindowsEdges(edges);
+    if (!shown) return true;
+    g->ownEdges.emplace(edges, *shown), g->edgesOf = node;
+    return cameraunlock::memory::SafeWriteBytes(at, shown->data(), sizeof *shown);
+}
+
 void Apply(std::uintptr_t camera) {
     if (g->orderWrong) return;
     const Layout& L = g->d.layout;
@@ -440,16 +452,11 @@ void Apply(std::uintptr_t camera) {
     Transform writeLocal = g->own;
     std::memcpy(writeLocal.rot, newLocal.rot, sizeof(newLocal.rot));
     std::memcpy(writeLocal.t, newLocal.t, sizeof(newLocal.t));
-    // The game looks its HUD's marks up by the NiCamera while no eye is being drawn, and the player sees them through the panel,
-    // or in a flat view that has all of the window's width.
-    if (std::array<float, 4> edges; L.frustum && g_mem.Read(node + L.frustum, edges.data(), sizeof edges))
-        if (const auto shown = panel ? std::optional(panel->edges) : eyes::WindowsEdges(edges)) g->ownEdges.emplace(edges, *shown), g->edgesOf = node;
     // The local is written and kept under one lock, so a submission on the
     // render thread never reads a local whose own is not kept yet.
     AcquireSRWLockExclusive(&g_shotLock);
     if ((!g->localOnly && !WriteTransform(node + L.world, placed, L.storage)) ||
-        (g->ownEdges && !cameraunlock::memory::SafeWriteBytes(node + L.frustum, g->ownEdges->second.data(), sizeof panel->edges)) ||
-        !WriteTransform(node + L.local, writeLocal, L.storage) || !g_mem.Read(node + L.local, g->written, n)) {
+        !HudsEdges(node, panel) || !WriteTransform(node + L.local, writeLocal, L.storage) || !g_mem.Read(node + L.local, g->written, n)) {
         ReleaseSRWLockExclusive(&g_shotLock);
         g->haveWritten = false;
         Publish(Shot{});
@@ -589,11 +596,21 @@ void DropPose(const char* menu) {
     const Layout& L = g->d.layout;
     OwnEdgesBack();
     const bool done = WriteTransform(g->node + L.world, shot.clean, L.storage) && WriteTransform(g->node + L.local, g->own, L.storage);
+    if (!HudsEdges(g->node, std::nullopt)) log::Line("view: the window's edges did not write for %s", menu);
     g->haveWritten = false;
     Publish(Shot{true, shot.clean, shot.clean, shot.orientation, shot.right, shot.top});
     follow::Carry(shot.clean, shot.clean);
     head::Turn(shot.clean, shot.clean);
     log::Line("view: %s stops the game, %s", menu, done ? "the clean camera is back on at once" : "the clean camera did not write");
+}
+
+bool EdgesAreSet(std::uintptr_t node) {
+    if (!menus::Frozen() || node != g_node.load()) return false;
+    // This may be a thread that something which holds the lock waits for. The game sets them again in the next frame.
+    const std::unique_lock<std::recursive_mutex> lock(g_cameraLock, std::try_to_lock);
+    if (!lock) return false;
+    OwnEdgesBack();
+    return HudsEdges(node, std::nullopt) && g->ownEdges;
 }
 
 ship::Match MatchOf(const double rot[3][3]) {

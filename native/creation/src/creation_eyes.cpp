@@ -142,9 +142,9 @@ public:
     const vr::View* FrameBegins();
     void Stand(const Standing& standing) { standing_ = standing; }
     bool Inside() const { return standing_ || wasInside_; }
-    // The edges that the game's camera would have in its window, while the headset has a flat view that is drawn as wide.
+    // The edges that the game's camera would have in its window, which is how wide a flat view is drawn in the headset.
     std::optional<std::array<float, 4>> WindowsEdges(const std::array<float, 4>& edges) const {
-        return in_ && Up() && !standing_ && Cropped() ? std::optional(AsInWindow(edges)) : std::nullopt;
+        return in_ && Up() && Cropped() ? std::optional(AsInWindow(edges)) : std::nullopt;
     }
     double Shape() const { return screenDesc_.Height ? static_cast<double>(screenDesc_.Width) / screenDesc_.Height : 16.0 / 9; }
 
@@ -247,6 +247,7 @@ private:
     std::atomic<bool> refused_{false}, in_{false};
     std::atomic<DWORD> holder_{0}, teller_{0};  // the thread that is drawing the first eye, and the second
     std::atomic<bool> gone_{false};  // the headset, in frames that draw no world, where nothing else finds it out
+    std::atomic<DWORD> drawer_{0};  // the thread that is in the drawing of a frame, or 0
     std::mutex hold_;  // over a frame drawn twice, and over the hooks going out
     bool made_ = false, composes_ = false;
 
@@ -445,6 +446,7 @@ void Eyes::KeepLock(bool keep) {
 void Eyes::Draw(void* self, int marker) {
     const std::lock_guard<std::mutex> hold(hold_);
     twice_ = reached_ = finished_ = false;
+    drawer_ = GetCurrentThreadId();
     bool drawn = false;
     try {
         if (in_ && !refused_) {
@@ -459,6 +461,7 @@ void Eyes::Draw(void* self, int marker) {
     }
     twice_ = false;
     if (!drawn) drawOriginal(self, marker);
+    drawer_ = 0;
 }
 
 // The picture of both eyes, once a Present has shown what the game draws with.
@@ -730,8 +733,11 @@ void Eyes::PutViews(std::size_t eye) {
 
 // The arms' camera gets its frustum just before it is put where the first-person skeleton has the eye.
 void Eyes::SetFrustum(void* camera) {
-    if (!twice_) return;
     const auto node = reinterpret_cast<std::uintptr_t>(camera);
+    if (!twice_) {
+        if (in_ && drawer_ != GetCurrentThreadId() && view::EdgesAreSet(node)) UpdateNode(update_, node);
+        return;
+    }
     const bool arms = camera == *armsCamera_;
     if (edges_ && (arms || node == node_)) {
         std::memcpy(reinterpret_cast<void*>(node + L_.frustum), edges_->data(), sizeof *edges_);

@@ -24,9 +24,15 @@ namespace uht::creation::view {
 namespace {
 Shot g_shot;
 std::uintptr_t g_node = 0;
+bool g_flat = false;
+int g_edgesSet = 0;
 }  // namespace
 Shot LastShot() { return g_shot; }
 std::uintptr_t Node() { return g_node; }
+bool EdgesAreSet(std::uintptr_t node) {
+    ++g_edgesSet;
+    return g_flat && node == g_node;
+}
 bool WriteTransform(std::uintptr_t at, const Transform& t, Storage s) {
     for (int r = 0; r < 3; ++r) {
         const float row[3] = {static_cast<float>(t.rot[r][0]), static_cast<float>(t.rot[r][1]), static_cast<float>(t.rot[r][2])};
@@ -92,7 +98,8 @@ struct Drawn {
 };
 std::vector<Drawn> g_drawn;
 
-__declspec(noinline) void EngineUpdate(void*, float*) {}
+const void* g_updated = nullptr;
+__declspec(noinline) void EngineUpdate(void* node, float*) { g_updated = node; }
 __declspec(noinline) void EngineFrustum(void* camera, float fov, float, float, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t) {
     const float edges[4] = {-fov, fov, fov / 2, -fov / 2};
     std::memcpy(static_cast<Node*>(camera)->raw.data() + kFrustum, edges, sizeof edges);
@@ -574,12 +581,15 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     std::array<float, 33> numbers{};
     numbers[6] = numbers[13] = numbers[24] = numbers[32] = 1;
     for (const int eye : {14, 25}) numbers[eye] = numbers[eye + 3] = -0.8f, numbers[eye + 1] = numbers[eye + 2] = 0.8f;
+    view::g_edgesSet = 0;
     for (std::uint64_t id = 1; id <= 4; ++id) {
         app.Write(1, id, numbers, kW, kH);
         const bool up = game.eyes->FrameBegins() != nullptr;
         CHECK(up || id == 1);
         game.Frame();
     }
+    // What is set in the drawing is for the picture that is drawn, in the first frame too, which the game draws by itself.
+    CHECK(view::g_edgesSet == 0);
     CHECK(g_drawn.size() == 1 && g_finishes == 1 && g_huds == (std::vector<int>{242, 342}));
     if (g_drawn.size() != 1) return;
     const Drawn d = g_drawn[0];
@@ -608,13 +618,29 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
     CHECK(g_ray(g_arms.raw.data(), 128, 0, from, way, 128, 32) && way[0] == 1);
     const std::optional<std::array<float, 4>> marks = eyes::WindowsEdges({-1, 1, 0.5f, -0.5f}), unset = eyes::WindowsEdges({0, 0, 0, 0});
     CHECK(marks && *marks == (std::array{-2.0f, 2.0f, 0.5f, -0.5f}) && unset && *unset == (std::array{0.0f, 0.0f, 0.0f, 0.0f}));
+    // Nor are they others for a menu that stops the game with the eyes of the last frame still to be drawn.
+    app.Write(1, 5, numbers, kW, kH);
+    CHECK(game.eyes->FrameBegins());
+    game.eyes->Stand({});
+    CHECK(eyes::WindowsEdges({-1, 1, 0.5f, -0.5f}) == marks);
+    game.Frame();
+    // What is made of the edges that the game sets between the frames is known to the camera that they are of.
+    const auto sets = [](Node& node, bool flat) {
+        view::g_flat = flat, g_updated = nullptr;
+        g_setFrustum(&node, 1, 1, 100, 0, 0, 0, 0, 0);
+        return std::exchange(view::g_flat, false), g_updated == node.raw.data();
+    };
+    CHECK(sets(g_camera, true) && !sets(g_camera, false) && !sets(g_arms, true));
+    g_camera.raw = camera.raw;
+    // That is asked for between the frames alone.
+    view::g_edgesSet = 0;
 
     // Half way through the drawing the game's own camera comes back as well.
     g_drawThrows = true;
-    app.Write(1, 5, numbers, kW, kH);
+    app.Write(1, 6, numbers, kW, kH);
     game.eyes->FrameBegins();
     game.Frame();
-    CHECK(g_drawn.size() == 1 && g_camera.raw == camera.raw);
+    CHECK(g_drawn.size() == 1 && g_camera.raw == camera.raw && view::g_edgesSet == 0);
 
     game.Set("Enabled=false\n");
     g_backBuffer = kW * 2;
