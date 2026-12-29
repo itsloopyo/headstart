@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+// The frame that src/view_eyes.cpp draws for two eyes, with the backend's own view and crosshair code round it. The game is
+// a step that paints the screen and notes the camera it was drawn from, on Windows' software renderer.
+
+#include <Windows.h>
+#include <d3d9.h>
+
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <numbers>
+#include <vector>
+
+#include <cameraunlock/hooks/hook_manager.h>
+
+#include "aim_marker_overlay.h"
+#include "check.h"
+#include "gpu9.h"
+#include "live.h"
+#include "stereo/stereo_math.h"
+#include "trackers.h"
+#include "view_eyes.h"
+#include "view_state.h"
+#include "vr/vr_glass.h"
+#include "vr_blocks.h"
+#include "wine.h"
+#include "world_query.h"
+
+namespace vr = uht::vr;
+namespace live = uht::gamebryo::live;
+namespace gamebryo = uht::gamebryo;
+namespace view = uht::gamebryo::view;
+using uht::gamebryo::Bindings;
+using uht::test::Gpu9;
+using uht::test::Image;
+using uht::test::Near;
+using uht::test::Px;
+using uht::test::Same;
+
+namespace uht::gamebryo {
+
+// Five metres to whatever is looked at.
+WorldHit TraceWorld(const cameraunlock::math::Vec3&, const cameraunlock::math::Vec3&, float, bool collision) { return {true, !collision, 350}; }
+
+}  // namespace uht::gamebryo
+
+namespace {
+
+constexpr float kClean[9]{0, 0, 1, 1, 0, 0, 0, 1, 0};  // ahead along y, up along z and right along x
+constexpr float kEye[3]{100, 200, 300};
+constexpr float kLens[7]{-1, 1, 0.5f, -0.5f, 5, 10000, 0};
+constexpr float kUnits = 70;  // to a metre
+const Px kFirst{200, 30, 30}, kSecond{30, 30, 200}, kThird{30, 200, 30}, kHud{255, 255, 255};
+
+struct Drawn {
+    float matrix[9], at[3], lens[4], aside;
+    bool scope;
+};
+
+struct Game {
+    Gpu9 gpu;  // with a screen that has no alpha, as the game has
+    alignas(4) std::array<std::uint8_t, 0x200> camera{}, scene{}, hud{};
+    std::uint8_t *cameraAt = camera.data(), *sceneAt = scene.data(), *hudAt = hud.data();
+    void* none = nullptr;
+    float setting = 75;
+    std::vector<Drawn> drawn;
+    std::filesystem::path file = std::filesystem::temp_directory_path() / (L"uht-gamebryo-eyes-" + std::to_wstring(GetCurrentProcessId()) + L".settings");
+} * g_game = nullptr;
+
+// Of its own in the image, so that MinHook has room in it.
+__declspec(noinline) void __fastcall RenderFrame(void*, void*, void*, bool, bool) {
+    Game& game = *g_game;
+    Drawn d;
+    std::memcpy(d.matrix, game.cameraAt + 0x68, sizeof d.matrix);
+    std::memcpy(d.at, game.cameraAt + 0x8C, sizeof d.at);
+    std::memcpy(d.lens, game.cameraAt + 0xDC, sizeof d.lens);
+    d.aside = view::g->weapon.aside;
+    d.scope = game.hud[0x1FC] != 0;
+    const Px p = std::array{kFirst, kSecond, kThird}[game.drawn.size() % 3];
+    game.gpu.device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, p.r, p.g, p.b), 1, 0);
+    game.drawn.push_back(d);
+}
+
+void __fastcall NoProjection(void*) {}
+
+void Set(Game& game, const char* settings) {
+    std::ofstream(game.file, std::ios::binary | std::ios::trunc) << settings;
+    Sleep(300);
+}
+
+void PlaceCamera(Game& game, float zoom = 1) {
+    float lens[7];
+    std::memcpy(lens, kLens, sizeof lens);
+    for (int i = 0; i < 4; ++i) lens[i] /= zoom;
+    std::memcpy(game.cameraAt + 0x68, kClean, sizeof kClean);
+    std::memcpy(game.cameraAt + 0x8C, kEye, sizeof kEye);
+    std::memcpy(game.cameraAt + 0xDC, lens, sizeof lens);
+}
+
+// A frame of the game's: the world, a HUD bar along the top, and Present. Answers what is on the screen then.
+Image Frame(Game& game) {
+    game.drawn.clear();
+    using Step = void(__fastcall*)(void*, void*, void*, bool, bool);
+    reinterpret_cast<Step>(live::A().renderFrame)(&game, nullptr, nullptr, false, false);
+    const D3DRECT bar{0, 0, Gpu9::kWidth, 4};
+    game.gpu.device->Clear(1, &bar, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 255, 255, 255), 1, 0);
+    view::eyes::Present(game.gpu.device.Get());
+    view::g->hasRotation = view::g->hasPosition = view::g->untracked = false;
+    PlaceCamera(game);
+    Microsoft::WRL::ComPtr<IDirect3DSurface9> screen;
+    game.gpu.device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &screen);
+    return game.gpu.Read(screen.Get());
+}
+
+bool At(const Drawn& d, float right, float ahead = 0, float up = 0) {
+    return Near(d.at[0], kEye[0] + right, 1e-2) && Near(d.at[1], kEye[1] + ahead, 1e-2) && Near(d.at[2], kEye[2] + up, 1e-2);
+}
+bool Turned(const Drawn& d, const float (&m)[9]) {
+    for (int i = 0; i < 9; ++i)
+        if (!Near(d.matrix[i], m[i], 1e-4)) return false;
+    return true;
+}
+bool Lens(const Drawn& d, float left, float right, float up, float down) {
+    return Near(d.lens[0], left, 1e-4) && Near(d.lens[1], right, 1e-4) && Near(d.lens[2], up, 1e-4) && Near(d.lens[3], down, 1e-4);
+}
+
+void TestFlat(Game& game) {
+    std::printf("-- with 3D and VR off the frame is the game's own\n");
+    const Image i = Frame(game);
+    CHECK(game.drawn.size() == 1 && At(game.drawn[0], 0) && Lens(game.drawn[0], -1, 1, 0.5f, -0.5f));
+    CHECK(Same(i.At(20, 20), kFirst) && Same(i.At(60, 20), kFirst) && Same(i.At(20, 1), kHud));
+}
+
+void TestDeep(Game& game) {
+    std::printf("-- 3D: two eyes side by side, and the HUD over both\n");
+    Set(game, "Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    Frame(game);
+    Frame(game);
+    const Image i = Frame(game);
+    CHECK(game.drawn.size() == 2);
+    if (game.drawn.size() != 2) return;
+    const Drawn &left = game.drawn[0], &right = game.drawn[1];
+    // 2.5% of the picture's width for what is farthest off, with the screen three metres away.
+    const float apart = right.at[0] - kEye[0];
+    CHECK(At(left, 0) && At(right, apart) && apart > 1 && apart < 40);
+    CHECK(Turned(left, kClean) && Turned(right, kClean));
+    CHECK(left.aside == 0 && Near(right.aside, apart, 1e-3));
+    CHECK(Lens(left, -1, 1, 0.5f, -0.5f) && Lens(right, -1, 1, 0.5f, -0.5f));
+    CHECK(Same(i.At(20, 20), kFirst) && Same(i.At(60, 20), kSecond));
+    CHECK(Same(i.At(20, 1), kHud) && Same(i.At(60, 1), kHud));
+    // The still picture behind a menu, and one drawn into a texture, are drawn once.
+    using Step = void(__fastcall*)(void*, void*, void*, bool, bool);
+    const auto step = reinterpret_cast<Step>(live::A().renderFrame);
+    game.drawn.clear();
+    step(&game, nullptr, nullptr, true, false);
+    step(&game, nullptr, &game, false, false);
+    CHECK(game.drawn.size() == 2 && At(game.drawn[0], 0) && At(game.drawn[1], 0));
+    view::eyes::Present(game.gpu.device.Get());
+}
+
+// The head 25 cm to the right and turned 30 degrees left, in a headset whose lenses are wider on the outside.
+std::array<float, 33> Headset(float x, float yawDeg) {
+    const float half = yawDeg * std::numbers::pi_v<float> / 360;
+    std::array<float, 33> v{x, 0, 0, 0, std::sin(half), 0, std::cos(half)};
+    const auto eye = [&v](std::size_t at, float aside, float left, float right) {
+        const float all[11]{aside, 0, 0, 0, 0, 0, 1, std::atan(left), std::atan(right), std::atan(1.1f), std::atan(-1.2f)};
+        std::memcpy(&v[at], all, sizeof all);
+    };
+    eye(7, -0.032f, -1.3f, 0.9f);
+    eye(18, 0.032f, -0.9f, 1.3f);
+    v[32] = 1;
+    return v;
+}
+
+void TestInside(Game& game) {
+    std::printf("-- VR: each eye where the head has it, through its own lens\n");
+    uht::test::App app(GetCurrentProcessId());
+    Set(game, "Enabled=true\nHeadset=true\nDepth=2.5\n");
+    std::uint64_t id = 0;
+    const auto frame = [&](float x, float yaw) {
+        app.Write(1, ++id, Headset(x, yaw), 640, 720);
+        return Frame(game);
+    };
+    frame(0, 0);
+    frame(0, 0);
+    Image i = frame(0, 0);
+    CHECK(game.drawn.size() == 2);
+    if (game.drawn.size() != 2) return;
+    CHECK(At(game.drawn[0], -0.032f * kUnits) && At(game.drawn[1], 0.032f * kUnits));
+    CHECK(Turned(game.drawn[0], kClean) && Turned(game.drawn[1], kClean));
+    CHECK(Lens(game.drawn[0], -1.3f, 0.9f, 1.1f, -1.2f) && Lens(game.drawn[1], -0.9f, 1.3f, 1.1f, -1.2f));
+    // The window has the left eye's.
+    CHECK(Same(i.At(20, 20), kFirst) && Same(i.At(60, 20), kFirst));
+
+    frame(0.25f, 30);
+    CHECK(game.drawn.size() == 2);
+    if (game.drawn.size() != 2) return;
+    const float c = std::cos(std::numbers::pi_v<float> / 6), s = std::sin(std::numbers::pi_v<float> / 6), out = 0.032f * kUnits;
+    CHECK(At(game.drawn[0], 0.25f * kUnits - out * c, -out * s) && At(game.drawn[1], 0.25f * kUnits + out * c, out * s));
+    const float turned[9]{-s, 0, c, c, 0, s, 0, 1, 0};
+    CHECK(Turned(game.drawn[0], turned) && Turned(game.drawn[1], turned));
+
+    // As the frame is done the camera is the game's own again.
+    game.drawn.clear();
+    app.Write(1, ++id, Headset(0.25f, 30), 640, 720);
+    using Step = void(__fastcall*)(void*, void*, void*, bool, bool);
+    reinterpret_cast<Step>(live::A().renderFrame)(&game, nullptr, nullptr, false, false);
+    CHECK(std::memcmp(game.cameraAt + 0x68, kClean, sizeof kClean) == 0 && std::memcmp(game.cameraAt + 0x8C, kEye, sizeof kEye) == 0 &&
+          std::memcmp(game.cameraAt + 0xDC, kLens, sizeof kLens) == 0);
+    view::eyes::Present(game.gpu.device.Get());
+
+    std::printf("-- VR: a scope magnifies in its glass alone\n");
+    game.hud[0x1FC] = 1;
+    const float unzoomed = 0.75f * std::tan(75 * std::numbers::pi_v<float> / 360), zoom = 0.5f / (unzoomed / 2);
+    for (int n = 0; n < 2; ++n) {
+        PlaceCamera(game, zoom);
+        frame(0, 0);
+        CHECK(game.hud[0x1FC] == 1);
+    }
+    CHECK(game.drawn.size() == 3);
+    if (game.drawn.size() != 3) return;
+    const float across = vr::GlassLens(2);
+    CHECK(At(game.drawn[0], 0) && Turned(game.drawn[0], kClean) && Lens(game.drawn[0], -across, across, across, -across));
+    CHECK(Lens(game.drawn[1], -1.3f, 0.9f, 1.1f, -1.2f) && Lens(game.drawn[2], -0.9f, 1.3f, 1.1f, -1.2f));
+    // With the flag up the game would draw a band of the picture and the scope over it.
+    for (const Drawn& d : game.drawn) CHECK(!d.scope);
+    game.hud[0x1FC] = 0;
+
+    // Neither zoom without a scope, nor the headset taken off.
+    PlaceCamera(game, zoom);
+    i = frame(0, 0);
+    CHECK(game.drawn.size() == 2 && Lens(game.drawn[0], -1.3f, 0.9f, 1.1f, -1.2f));
+    app.Write(0, ++id, Headset(0, 0), 640, 720);
+}
+
+}  // namespace
+
+int main() {
+    if (uht::test::SkippedUnderWine("it has no Direct3D 9 on Direct3D 12")) return uht::test::Tally();
+    cameraunlock::hooks::InitializeHooksOrThrow();
+    Game game;
+    g_game = &game;
+    Bindings b;
+    b.addr.sceneGraphBase = reinterpret_cast<std::uintptr_t>(&game.sceneAt);
+    b.addr.hudMainMenu = reinterpret_cast<std::uintptr_t>(&game.hudAt);
+    b.addr.playerBase = b.addr.gameMain = reinterpret_cast<std::uintptr_t>(&game.none);
+    b.addr.fovSetting = reinterpret_cast<std::uintptr_t>(&game.setting);
+    b.addr.updateCameraProjection = reinterpret_cast<std::uintptr_t>(&NoProjection);
+    b.addr.renderFrame = reinterpret_cast<std::uintptr_t>(&RenderFrame);
+    b.layout.sceneCamera = 0x10;
+    b.layout.cameraTransform = 0x68;
+    b.layout.cameraPosition = 0x8C;
+    b.layout.cameraFrustum = 0xDC;
+    b.layout.frustumBytes = 28;
+    b.layout.hudScope = 0x1FC;
+    b.layout.hudCrosshair = 0x20;
+    b.sceneVtable = 0x11111111, b.cameraVtable = 0x22222222, b.hudVtable = 0x33333333;
+    b.playerVtables = {0x44444444};
+    b.tileVtables = {0x55555555};
+    std::memcpy(game.sceneAt, &b.sceneVtable, 4);
+    std::memcpy(game.cameraAt, &b.cameraVtable, 4);
+    std::memcpy(game.hudAt, &b.hudVtable, 4);
+    std::memcpy(game.sceneAt + 0x10, &game.cameraAt, 4);
+    live::Set(b);
+    PlaceCamera(game);
+
+    uht::Config config;
+    config.udp_port = 47561;  // not one that a tracker sends to
+    uht::view::Trackers trackers(config);
+    gamebryo::view::g = new gamebryo::view::State{gamebryo::profile::Parse(
+        "schema = 1\n[game]\nname = \"X\"\nexe = \"x.exe\"\nengine = \"gamebryo\"\n[zoom]\nbase = \"setting.fDefaultWorldFOV:Display\"\n", "test")};
+    gamebryo::view::g->applier = std::make_unique<uht::view::PoseApplier>(trackers.Of(0));
+    uht::view::OwnPresents9();
+    std::ofstream(game.file) << "Enabled=false\n";
+    gamebryo::view::eyes::Install(game.file.wstring());
+
+    uht::test::Run("TestFlat", [&] { TestFlat(game); });
+    uht::test::Run("TestDeep", [&] { TestDeep(game); });
+    uht::test::Run("TestInside", [&] { TestInside(game); });
+    gamebryo::view::eyes::LetGo();
+    std::filesystem::remove(game.file);
+    return uht::test::Tally();
+}

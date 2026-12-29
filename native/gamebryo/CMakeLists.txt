@@ -90,7 +90,7 @@ target_link_libraries(UniversalHeadTracking.Gamebryo PRIVATE
 target_link_options(UniversalHeadTracking.Gamebryo PRIVATE /MAP)
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input and the frame capture into the backend (never for release)" OFF)
 if(UHT_DEV_INPUT)
-    target_sources(UniversalHeadTracking.Gamebryo PRIVATE src/dev_frame.cpp)
+    target_sources(UniversalHeadTracking.Gamebryo PRIVATE src/dev_frame.cpp src/dev_trace.cpp)
     target_link_libraries(UniversalHeadTracking.Gamebryo PRIVATE uht_common_dev_input)
 endif()
 # The backend reads profiles/<exe stem>.toml from beside itself. The build folder is
@@ -107,6 +107,13 @@ target_link_libraries(uht_gamebryo_tests PRIVATE uht_gamebryo_discovery uht_game
 target_compile_definitions(uht_gamebryo_tests PRIVATE UHT_PROFILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 uht_prerelease_profiles(uht_gamebryo_tests)
 add_test(NAME gamebryo COMMAND uht_gamebryo_tests)
+
+add_executable(uht_gamebryo_eyes_tests tests/eyes_tests.cpp src/gamebryo_view.cpp src/d3d9_probe.cpp src/view_crosshair.cpp src/view_cull_fit.cpp
+    src/view_eyes.cpp src/view_gates.cpp src/view_passes.cpp src/view_pick.cpp src/head_bone.cpp src/live.cpp)
+target_include_directories(uht_gamebryo_eyes_tests PRIVATE src ../common/tests)
+target_link_libraries(uht_gamebryo_eyes_tests PRIVATE uht_gamebryo_discovery uht_gamebryo_profile uht_common_stereo uht_common_marker cameraunlock
+    cameraunlock_hooks minhook ws2_32 d3d9 d3d12)
+add_test(NAME gamebryo_eyes COMMAND uht_gamebryo_eyes_tests)
 
 add_executable(uht_gamebryo_frame_rate_tests tests/frame_rate_tests.cpp src/frame_rate.cpp)
 target_include_directories(uht_gamebryo_frame_rate_tests PRIVATE src)

@@ -9,6 +9,8 @@
 
 #include <cameraunlock/logging/file_log.h>
 
+#include "dev_trace.h"
+
 namespace uht::gamebryo::dev {
 namespace {
 
@@ -20,6 +22,7 @@ void SetFrameFolder(const std::wstring& dir) { g_folder = dir; }
 
 void SavePresentedFrameIfAsked(IDirect3DDevice9* device) {
     if (g_folder.empty()) return;
+    TraceFrameIfAsked(device, g_folder);
     const std::wstring request = g_folder + L"\\CameraUnlockFrame.request";
     if (GetFileAttributesW(request.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     DeleteFileW(request.c_str());
