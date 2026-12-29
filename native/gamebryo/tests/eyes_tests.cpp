@@ -274,7 +274,23 @@ void TestInside(Game& game) {
     PlaceCamera(game, zoom);
     i = frame(0, 0);
     CHECK(game.drawn.size() == 2 && Lens(game.drawn[0], -1.3f, 0.9f, 1.1f, -1.2f));
+
+    std::printf("-- VR: put on again, the headset faces where the player does by then\n");
     app.Write(0, ++id, Headset(0, 0), 640, 720);
+    Frame(game);
+    const float left[9]{-1, 0, 0, 0, 0, 1, 0, 1, 0};
+    for (int n = 0; n < 3; ++n) {
+        std::memcpy(game.cameraAt + 0x68, left, sizeof left);
+        frame(0, 0);
+    }
+    CHECK(game.drawn.size() == 2 && Turned(game.drawn[0], left) && Turned(game.drawn[1], left));
+    app.Write(0, ++id, Headset(0, 0), 640, 720);
+
+    std::printf("-- with VR and 3D off again the frame is the game's own\n");
+    Set(game, "Enabled=false\n");
+    Frame(game);
+    i = Frame(game);
+    CHECK(game.drawn.size() == 1 && At(game.drawn[0], 0) && Same(i.At(20, 20), kFirst) && Same(i.At(60, 20), kFirst));
 }
 
 }  // namespace

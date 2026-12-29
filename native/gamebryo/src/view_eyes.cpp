@@ -149,6 +149,7 @@ void Eyes::Draw(void* main, void* texture, bool menu, bool third) {
     if (texture || menu || drawing_ || !device_ || !in_ || live::Failed()) return draw();
     const bool up = headset_.Begin(!refused_ && presenter_.VrOn());
     begun_ = true;
+    if (!up) body_.reset(), aimDepth_ = {};
     if (refused_ || stereo::d3d9::Lost(device_)) return draw();
     std::uint8_t* const camera = live::Camera();
     if (!camera) return draw();
