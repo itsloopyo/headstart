@@ -85,6 +85,8 @@ private:
         double shape = 1;  // of what the left lens shows
     };
     std::optional<Frame> frame_;
+    // Outside the game the player may turn round or load a save, so the headset faces where they do as they come back.
+    void Leave() { body_.reset(), aimDepth_ = {}; }
     std::optional<cu::FQuat4d> body_;
     vr::AimDepth aimDepth_;
     vr::GlassDepth glassDepth_;
@@ -131,6 +133,7 @@ void Eyes::TakeOut() {
     if (const auto s = hooks::HookManager::Instance().DisableHook(reinterpret_cast<void*>(live::A().renderFrame)); s != hooks::HookStatus::Ok)
         log::Line("3d: the hook on the game's frame did not come out (%s); it passes everything on", hooks::HookStatusToString(s));
     in_ = false;
+    Leave();
     LetGo();
     headset_.Begin(false);
     headset_.Down();
@@ -149,7 +152,7 @@ void Eyes::Draw(void* main, void* texture, bool menu, bool third) {
     if (texture || menu || drawing_ || !device_ || !in_ || live::Failed()) return draw();
     const bool up = headset_.Begin(!refused_ && presenter_.VrOn());
     begun_ = true;
-    if (!up) body_.reset(), aimDepth_ = {};
+    if (!up) Leave();
     if (refused_ || stereo::d3d9::Lost(device_)) return draw();
     std::uint8_t* const camera = live::Camera();
     if (!camera) return draw();
@@ -189,7 +192,7 @@ bool Eyes::DrawDeep(std::uint8_t* camera, const auto& draw) {
 bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
     const vr::View* const lenses = headset_.Now();
     if (!lenses || !HeldInside(g->profile).empty()) {
-        body_.reset(), aimDepth_ = {};
+        Leave();
         return false;
     }
     const Layout& l = live::L();
@@ -290,6 +293,8 @@ bool Eyes::Present(IDirect3DDevice9* device) {
     const bool begun = std::exchange(begun_, false);
     if (!begun) headset_.Look(!refused_ && presenter_.VrOn());
     const bool up = headset_.Up() && headset_.KeepsTime(begun);
+    // A menu over a still picture and a loading screen come here with no world drawn.
+    if (!headset_.Up() || !HeldInside(g->profile).empty()) Leave();
     Microsoft::WRL::ComPtr<IDirect3DSurface9> screen;
     if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &screen))) return false;
     try {

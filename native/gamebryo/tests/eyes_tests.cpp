@@ -288,6 +288,30 @@ void TestInside(Game& game) {
         frame(0, 0);
     }
     CHECK(game.drawn.size() == 2 && Turned(game.drawn[0], left) && Turned(game.drawn[1], left));
+
+    std::printf("-- VR: so it does after a menu, a headset taken off or VR switched off, that no world was drawn in\n");
+    const auto still = [&](int on) {
+        app.Write(on, ++id, Headset(0, 0), 640, 720);
+        view::eyes::Present(game.gpu.device.Get());
+    };
+    enum class Away { HeadsetOff, Menu, SwitchedOff };
+    for (const Away away : {Away::HeadsetOff, Away::Menu, Away::SwitchedOff}) {
+        app.Write(0, ++id, Headset(0, 0), 640, 720);
+        Frame(game);
+        for (int n = 0; n < 3; ++n) {
+            std::memcpy(game.cameraAt + 0x68, left, sizeof left);
+            frame(0, 0);
+        }
+        CHECK(game.drawn.size() == 2 && Turned(game.drawn[0], left));
+        game.menus[1] = game.menus[2] = away == Away::Menu;
+        if (away == Away::SwitchedOff) Set(game, "Enabled=false\n");
+        for (int n = 0; n < 2; ++n) still(away != Away::HeadsetOff);
+        if (away == Away::SwitchedOff) Set(game, "Enabled=true\nHeadset=true\nDepth=2.5\n");
+        game.menus[1] = game.menus[2] = 0;
+        for (int n = 0; n < 2; ++n) still(1);
+        frame(0, 0);
+        CHECK(game.drawn.size() == 2 && Turned(game.drawn[0], kClean) && Turned(game.drawn[1], kClean));
+    }
     app.Write(0, ++id, Headset(0, 0), 640, 720);
 
     std::printf("-- with VR and 3D off again the frame is the game's own\n");
