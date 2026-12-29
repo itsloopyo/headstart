@@ -3,6 +3,8 @@
 
 #include "eyes_discovery.h"
 
+#include "light_results.h"
+
 #include <algorithm>
 #include <iterator>
 #include <map>
@@ -594,6 +596,41 @@ void FindJitter(const Image& image, EyesCode& out) {
     out.sequence = Only(both, "the sequence that a view is moved by");
 }
 
+void FindLightResults(const Image& image, EyesCode& out) {
+    // and r8, 0x42; cmp r8, 2; jne; mov rcx, [device]; call
+    std::set<unsigned> files, tables, marks, adds;
+    const Code& view = image.Code(out.drawView).code;
+    for (auto at = view.begin(); at != view.end(); ++at) {
+        if (!at->second.Call() || !Before(view, at, 1, [&](const Instruction& i) { return LoadsGlobal(i, kRcx) && Global(i) == out.device; })) continue;
+        if (Before(view, at, 5, [](const Instruction& i) { return (Is(i, 0x80) || Is(i, 0x24)) && i.h.imm.imm8 == 0x42; })) files.insert(Target(at->second));
+    }
+    out.fileResults = Only(files, "what files how much of a light is seen");
+    const Code& file = Whole(image, out.fileResults, "what files how much of a light is seen");
+    for (auto at = file.begin(); at != file.end(); ++at) {
+        // mov rcx, [table]; mov r8d, bytes of marks; add rcx, marks; call
+        const auto table = Before(file, at, 5, [](const Instruction& i) { return LoadsGlobal(i, kRcx); });
+        const auto bytes = Before(file, at, 5, [](const Instruction& i) { return SetsImmediate(i) && SetReg(i) == kR8; });
+        const auto after = Before(file, at, 5, [](const Instruction& i) { return Group1(i, 0) && i.h.rex_w && i.h.modrm_mod == 3 && i.h.modrm_rm == kRcx; });
+        if (!at->second.Call() || !table || !bytes || !after) continue;
+        if (static_cast<std::size_t>(bytes->Immediate()) * 8 * eyes::kLightEntry == static_cast<std::size_t>(after->Immediate()))
+            tables.insert(Global(*table)), marks.insert(static_cast<unsigned>(after->Immediate()));
+    }
+    out.results = Only(tables, "how much of each light is seen");
+    out.resultMarks = Only(marks, "which lights are seen");
+    for (const auto& [at, i] : file) {
+        // read straight on, as what empties the table is reached through a jump that has no unwind entry
+        if (!i.Call()) continue;
+        unsigned to = Target(i);
+        for (int left = 40; left-- > 0 && image.text.Contains(to, 16);) {
+            const Instruction c = image.Decode(to);
+            if (Is(c, 0xc3) || Is(c, 0xe9) || Is(c, 0xff)) break;
+            if (Is(c, 0x89) && IsMemory(c) && c.Disp() == static_cast<int>(out.resultMarks)) adds.insert(Target(i));
+            to = c.next;
+        }
+    }
+    out.addResult = Only(adds, "what notes how much of a light is seen");
+}
+
 }  // namespace
 
 bool DiscoverEyes(ImageView view, EyesCode& result) {
@@ -613,6 +650,7 @@ bool DiscoverEyes(ImageView view, EyesCode& result) {
         FindCommands(image, out);
         FindTaken(image, out);
         FindJitter(image, out);
+        FindLightResults(image, out);
         result = out;
         return true;
     } catch (const Rejected& e) {

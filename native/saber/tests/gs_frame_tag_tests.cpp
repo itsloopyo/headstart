@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-// Which views of a RoadCraft frame are drawn, as what, and by how much each is moved for smoothing.
+// Which views of a RoadCraft frame are drawn, as what, by how much each is moved for smoothing, and what is known
+// of the lights in it.
 
 #include "gs/frame_tag.h"
 #include "gs/jitter.h"
+#include "gs/light_results.h"
 
 #include "test_support.h"
 
 #include <cmath>
+#include <cstring>
+#include <vector>
 
 using namespace uht::saber::gs::eyes;
 using saber_test::Check;
@@ -51,6 +55,24 @@ int main() {
             Check(near(far[0], 2 * 0.375f / static_cast<float>(width)) && near(far[1], 2 * 0.25f / static_cast<float>(height)), "and the view is moved by that much of an eye's");
         }
         Check(Jitter{}.Sequence(0.3f, true) == 0.3f, "at the game's own size nothing changes");
+    });
+    saber_test::Run("lights seen", [] {
+        constexpr std::size_t kEntries = 96, kMarks = kEntries * kLightEntry;
+        std::vector<std::uint8_t> table(kMarks + kEntries / 8);
+        const auto put = [&](std::size_t entry, std::uint64_t light, std::vector<int> counts, bool used = true) {
+            counts.resize(kViewsOfALight, -1);
+            std::memcpy(&table[entry * kLightEntry], &light, sizeof light);
+            std::memcpy(&table[entry * kLightEntry + sizeof light], counts.data(), kViewsOfALight * sizeof(int));
+            if (used) table[kMarks + entry / 8] |= static_cast<std::uint8_t>(1 << entry % 8);
+        };
+        put(3, 0x1000, {50, 60, 7}), put(31, 0x2000, {-1, 0}), put(32, 0x3000, {9}), put(70, 0x4000, {1, 2, 3}, false), put(95, 0x5000, {-1, -1, -1, 4});
+        const auto is = [](const std::vector<LightResult>& found, const std::vector<LightResult>& wanted) {
+            bool same = found.size() == wanted.size();
+            for (std::size_t k = 0; same && k < found.size(); ++k) same = found[k].lightAndView == wanted[k].lightAndView && found[k].count == wanted[k].count;
+            return same;
+        };
+        Check(is(OthersResults(table.data(), kMarks, 0), {{0x1001, 60}, {0x2001, 0}}), "what the right eye saw outlasts the left one's view, and a light it saw nothing of");
+        Check(is(OthersResults(table.data(), kMarks, 1), {{0x1000, 50}, {0x1002, 7}, {0x3000, 9}, {0x5003, 4}}), "and everything else the right one's");
     });
     saber_test::Run("quiet", [] {
         Tag tag;

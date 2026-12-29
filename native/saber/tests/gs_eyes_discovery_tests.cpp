@@ -43,6 +43,8 @@ struct Faults {
     bool noMark = false;         // it is not noted that a picture is taken
     bool noMoving = false;       // a view is not moved for smoothing
     bool oneWay = false;         // or by one number for both ways
+    bool noLights = false;       // nothing is filed of the lights that a view shows
+    bool otherLights = false;    // or in a table of another kind
     unsigned shift = 0;          // members that much further on
 };
 
@@ -163,7 +165,9 @@ struct Fixture {
         Emit({0x48, 0x8b, 0x0d}), To("shadows"), Call("measure"), Emit({0x48, 0x8b, 0x0d}), To("shadows"), Call("read");
         Emit({0x48, 0x8b, 0x3d}), To("context"), Emit({0x48, 0x63, 0x4f, 0x40});  // mov rdi, [context]; movsxd rcx, dword [rdi + depth]
         Emit({0x48, 0xc1, 0xe9, 0x0e, 0xf6, 0xc1, 0x01});                          // shr rcx, 14; test cl, 1
-        Call("name"), Emit({0x41, 0xb0, 0x01}), Call("to screen");                 // mov r8b, 1
+        Emit({0x0f, 0xb6, 0x08, 0x80, 0xe1, f.noLights ? 0x40 : 0x42, 0x80, 0xf9, 0x02, 0x75, 0x0c});  // movzx ecx, byte [rax]; and cl, 0x42; cmp cl, 2; jne
+        Emit({0x48, 0x8b, 0x0d}), To("device"), Call("file results");                                  // mov rcx, [device]
+        Call("name"), Emit({0x41, 0xb0, 0x01}), Call("to screen");                                     // mov r8b, 1
         End(name);
     }
 
@@ -211,6 +215,20 @@ struct Fixture {
         Emit({0xf3, 0x41, 0x0f, 0x2a, 0x46, drawn, 0xf3, 0x41, 0x0f, 0x2a, 0x46, drawn + 4});             // cvtsi2ss xmm0, dword [r14 + drawn]; and the next
         if (f.noMoving) Emit({0x90});
         Emit({0x49, 0x89, 0xbd}), Dword(0x6c0 + f.shift);                                                 // mov [r13 + moved], rdi
+    }
+
+    void LightResults(const Faults& f) {
+        const unsigned marked = 0x2010 + f.shift;
+        Begin("add result");
+        Emit({0x42, 0x89, 0x84, 0x93}), Dword(marked * 8 * 0x28);  // mov [rbx + r10 * 4 + marks], eax
+        End("add result");
+        Begin("empty");
+        Emit({0xff, 0x25}), To("results");  // jmp [memset], which has no unwind entry
+        Begin("file results");
+        Emit({0x48, 0x8b, 0x0d}), To("results");                                          // mov rcx, [results]
+        Emit({0x41, 0xb8}), Dword(marked), Emit({0x48, 0x81, 0xc1}), Dword(marked * 8 * (f.otherLights ? 0x48 : 0x28));  // mov r8d, bytes; add rcx, marks
+        Call("empty"), Call("add result");
+        End("file results");
     }
 
     void Clouds(const Faults& f) {
@@ -269,14 +287,14 @@ struct Fixture {
         bytes[kUnwind] = 1;
         String("format", "Render View: Cam%d | %s | %dx%d");
         String("full", "PIP camera cannot be created, because camList is full");
-        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds"}) Global(name);
+        for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds", "results"}) Global(name);
         Leaves(f);
         for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "give picture", "sequence"}) Nothing(name);
         Begin("read measure");
         Emit({0x4c, 0x8d, 0x43, 0x30, 0x49, 0x63, 0x80}), Dword(0x12c);  // lea r8, [rbx + 0x30]; movsxd rax, dword [r8 + X]
         Emit({0x33, 0xf6, 0x45, 0x89, 0x88}), Dword(0x12c);              // xor esi, esi; mov [r8 + X], r9d
         End("read measure");
-        AddRow(f), Commands(f), TakePicture(f);
+        AddRow(f), Commands(f), TakePicture(f), LightResults(f);
         DrawView(f, "draw view");
         if (f.twoDrawers) DrawView(f, "draw view too");
         DrawScene(f), MakeView(f);
@@ -302,6 +320,7 @@ void Finds(unsigned shift) {
     Check(c.frame == at("frame") && c.views == 0x178 && c.viewCount == 0x2ad78 + shift && c.viewSize == 0xab0 + shift, "the frame's views");
     Check(c.timeStep == at("step") && c.stepLight == at("light step") && c.simulates == at("gate"), "what moves on by a frame");
     Check(c.measureShadows == at("measure") && c.cascades == 0x204b0 + shift && c.measured == 0x2036c + shift, "how the shadows are measured");
+    Check(c.fileResults == at("file results") && c.addResult == at("add result") && c.results == at("results") && c.resultMarks == (0x2010 + shift) * 8 * 0x28, "how much of each light a view shows");
     Check(c.smoothing == at("smoothing") && c.settings == at("settings"), "how edges are smoothed");
     Check(c.pictures == at("pictures") && c.rows == 0x2a90 + shift && c.rowCount == 0x2a98 + shift && c.row == 0x2aa0 + shift && c.rowSize == 0x9a4 + shift &&
               c.addRow == at("add row") && c.removeRow == at("remove row"),
@@ -333,6 +352,8 @@ int main() {
     saber_test::Run("found with other members", [] { Finds(0x48); });
     saber_test::Run("refused", [] {
         Rejects({.noClouds = true}, "how large the clouds are was not found", "an engine whose clouds are not found is refused");
+        Rejects({.noLights = true}, "what files how much of a light is seen was not found", "and one that files nothing of the lights that a view shows");
+        Rejects({.otherLights = true}, "how much of each light is seen was not found", "or in some other way");
         Rejects({.noMark = true}, "whether a picture is taken was not found", "and one that does not tell which pictures are taken");
         Rejects({.noMoving = true}, "how far a view is moved for smoothing was not found", "and one that moves no view for smoothing");
         Rejects({.oneWay = true}, "the sequence that a view is moved by was not found", "or moves it by something else");

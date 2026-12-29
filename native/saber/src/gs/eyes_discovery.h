@@ -43,6 +43,11 @@ struct EyesCode {
     unsigned measureShadows = 0;
     unsigned cascades = 0, measured = 0;  // in the shadows: how many are being measured, a byte, and were, an int
 
+    // At the end of a view FileResults(device) empties the table of how much of each light a view shows, whose marks of which entries
+    // are in use are last, and has AddResult(table, light and view, count) put in what the graphics card has counted for this one.
+    unsigned fileResults = 0, addResult = 0;
+    unsigned results = 0, resultMarks = 0;  // global, a pointer
+
     // Smoothing(settings): which of its ways of smoothing edges the engine uses, 0 for its own and the others each an
     // upscaler's. Drawing calls it with the global straight before the call.
     unsigned smoothing = 0, settings = 0;
