@@ -226,17 +226,48 @@ std::vector<std::uint32_t> Occurrences(const Image& image, std::uint32_t from, s
     return out;
 }
 
+// The New Vegas timer: the clamp setting object at `setting` is passed to an accessor, the value it
+// returns is pushed, and a method of the timer that stores a float into the clamp field takes it:
+// mov ecx, setting; call; mov eax, [eax]; push eax; mov ecx, timer; call.
+std::uint32_t TimerHandedClamp(const Image& image, std::uint32_t setting) {
+    std::set<std::uint32_t> timers;
+    for (std::uint32_t m : Mentions(image, setting)) {
+        if (!At(image, m - 1, {0xB9, -1, -1, -1, -1, 0xE8, -1, -1, -1, -1, 0x8B, 0x00, 0x50, 0xB9, -1, -1, -1, -1, 0xE8, -1, -1, -1, -1}))
+            continue;
+        const std::uint32_t timer = image.U32(m + 13), setter = image.Base() + m + 22 + image.U32(m + 18);
+        if (!image.Writable(timer) || !image.Holds(setter)) continue;
+        const auto [start, end] = Body(image, setter);
+        if (!Occurrences(image, start, end, {0xD9, 0x59, kNewVegasFields.clamp}).empty()) timers.insert(timer);  // fstp [ecx+clamp]
+    }
+    if (timers.size() != 1)
+        throw std::runtime_error("the clamp setting is handed to " + std::to_string(timers.size()) + " timers, not one");
+    return *timers.begin();
+}
+
+// The functions the short function at `va` calls, for a method that only fetches the tick and passes it on.
+std::set<std::uint32_t> CalledFrom(const Image& image, std::uint32_t va) {
+    std::set<std::uint32_t> out;
+    const auto [start, end] = Body(image, va);
+    if (end - start > 0x30) return out;
+    for (std::uint32_t i : Occurrences(image, start, end, {0xE8, -1, -1, -1, -1})) {
+        const std::uint32_t target = image.Base() + i + 5 + image.U32(i + 1);
+        if (image.Holds(target)) out.insert(target);
+    }
+    return out;
+}
+
 // Whether the function at `va` is the timer's update, of the shape the header
 // describes. Fills floor, cap and multiplier when it is.
 bool IsUpdate(const Image& image, std::uint32_t va, std::uint32_t sleepSlot, Timer& t) {
+    constexpr Fields f = kFallout3Fields;
     const auto [start, end] = Body(image, va);
     // push ecx; push esi; mov esi, ecx; push edi; mov edi, [esp+0x10] (the tick);
     // sub edi, [esi+0x14]; cmp byte [esi], 0
-    if (!At(image, start, {0x51, 0x56, 0x8B, 0xF1, 0x57, 0x8B, 0x7C, 0x24, 0x10, 0x2B, 0x7E, kStartTick, 0x80, 0x3E, kDisabled}))
+    if (!At(image, start, {0x51, 0x56, 0x8B, 0xF1, 0x57, 0x8B, 0x7C, 0x24, 0x10, 0x2B, 0x7E, f.startTick, 0x80, 0x3E, kDisabled}))
         return false;
     const auto has = [&](std::initializer_list<int> bytes) { return !Occurrences(image, start, end, bytes).empty(); };
-    if (!has({0xF3, 0x0F, 0x10, 0x46, kClamp}) || !has({0xC6, 0x46, kNoTimePassed, 0x01}) ||
-        !has({0xF3, 0x0F, 0x11, 0x46, kStep}) || !has({0x89, 0x7E, kElapsedMs}) || !has({0xC2, 0x04, 0x00}))
+    if (!has({0xF3, 0x0F, 0x10, 0x46, f.clamp}) || !has({0xC6, 0x46, f.noTimePassed, 0x01}) ||
+        !has({0xF3, 0x0F, 0x11, 0x46, f.step}) || !has({0x89, 0x7E, f.elapsedMs}) || !has({0xC2, 0x04, 0x00}))
         return false;
     std::uint8_t slot[4];
     std::memcpy(slot, &sleepSlot, 4);
@@ -256,6 +287,52 @@ bool IsUpdate(const Image& image, std::uint32_t va, std::uint32_t sleepSlot, Tim
     return true;
 }
 
+// The same for New Vegas's update, compiled without optimisation: `this` and the
+// locals sit in the stack frame, and the arithmetic is x87.
+bool IsNewVegasUpdate(const Image& image, std::uint32_t va, std::uint32_t sleepSlot, Timer& t) {
+    constexpr Fields f = kNewVegasFields;
+    const auto [start, end] = Body(image, va);
+    // push ebp; mov ebp, esp; sub esp, n; mov [this], ecx; mov eax, [this]; mov ecx, [ebp+8] (the tick);
+    // sub ecx, [eax+startTick]; mov [now], ecx; mov edx, [this]; movzx eax, byte [edx]
+    if (!At(image, start, {0x55, 0x8B, 0xEC, 0x83, 0xEC, -1, 0x89, 0x4D, -1, 0x8B, 0x45, -1, 0x8B, 0x4D, 0x08, 0x2B, 0x48, f.startTick,
+                           0x89, 0x4D, -1, 0x8B, 0x55, -1, 0x0F, 0xB6, 0x02}))
+        return false;
+    std::uint8_t slot[4];
+    std::memcpy(slot, &sleepSlot, 4);
+    std::uint32_t from = start;
+    // Each piece once, and after the one before it.
+    const auto next = [&](std::initializer_list<int> bytes) {
+        const auto found = Occurrences(image, start, end, bytes);
+        if (found.size() != 1 || found[0] < from) return false;
+        from = found[0];
+        return true;
+    };
+    if (!next({0xD9, 0x42, f.clamp, 0xDC, 0x1D}) ||             // fld [edx+clamp]; fcomp 0.0
+        !next({0x2B, 0x48, f.elapsedMs, 0x89, 0x4D}) ||         // sub ecx, [eax+elapsedMs]: the frame's milliseconds
+        !next({0xC6, 0x42, f.noTimePassed, 0x01}) || !next({0xC6, 0x40, f.noTimePassed, 0x00}) ||
+        !next({0x81, 0x7D, -1, -1, -1, -1, -1, 0x76}))          // cmp [ms], cap; jbe
+        return false;
+    t.capMs = image.U32(from + 3);
+    if (!next({0x83, 0x7D, -1, -1, 0x73})) return false;        // cmp [ms], floor; jae
+    t.floorMs = image.At(from)[3];
+    if (!next({0xFF, 0x15, slot[0], slot[1], slot[2], slot[3]}) ||
+        !next({0x89, 0x42, f.elapsedMs}) ||                     // mov [edx+elapsedMs], eax
+        !next({0xD9, 0x42, f.step, 0xD9, 0x59, f.realStep}) ||  // the step, kept before the multiplier
+        !next({0xD9, 0x40, f.step, 0xD8, 0x0D, -1, -1, -1, -1, -1, -1, -1, 0xD9, 0x59, f.step}))
+        return false;
+    t.multiplier = image.U32(from + 5);
+    return next({0xC2, 0x04, 0x00}) && image.Writable(t.multiplier) && t.floorMs != 0 && t.capMs > t.floorMs;
+}
+
+// The float at `va` is read by x87 code: fld [va] or fdiv [va].
+bool LoadsX87(const Image& image, std::uint32_t at) {
+    return at >= 2 && (At(image, at - 2, {0xD9, 0x05}) || At(image, at - 2, {0xD8, 0x35}));
+}
+
+bool OpensWithJump(const Image& image, std::uint32_t va) {
+    return At(image, va - image.Base(), {0xE9}) || At(image, va - image.Base(), {0xFF, 0x25});
+}
+
 }  // namespace
 
 bool Find(const std::uint8_t* mapped, std::size_t size, std::uint32_t base, const std::string& clampSetting,
@@ -266,14 +343,26 @@ bool Find(const std::uint8_t* mapped, std::size_t size, std::uint32_t base, cons
         const std::uint32_t sleepSlot = image.ImportSlot("KERNEL32.dll", "Sleep");
         if (!sleepSlot) throw std::runtime_error("the game does not import Sleep from KERNEL32.dll");
         Timer t;
-        t.timer = ClampField(image, Setting(image, clampSetting) + settingValue) - kClamp;
+        const std::uint32_t clamp = Setting(image, clampSetting);
+        const auto clampReads = Mentions(image, clamp + settingValue);
+        const bool newVegas = std::none_of(clampReads.begin(), clampReads.end(), [&](std::uint32_t at) { return Loads(image, at); }) &&
+                              !Mentions(image, clamp).empty();
+        t.fields = newVegas ? kNewVegasFields : kFallout3Fields;
+        t.othersEachFrame = t.easesEachFrame = newVegas;
+        t.timer = newVegas ? TimerHandedClamp(image, clamp) : ClampField(image, clamp + settingValue) - t.fields.clamp;
+        std::set<std::uint32_t> methods = MethodsCalledOn(image, t.timer);
+        if (newVegas) {
+            std::set<std::uint32_t> through;
+            for (std::uint32_t method : methods)
+                if (!OpensWithJump(image, method)) through.merge(CalledFrom(image, method));
+            methods.merge(through);
+        }
         std::vector<std::uint32_t> updates;
         unsigned jumps = 0;
-        for (std::uint32_t method : MethodsCalledOn(image, t.timer)) {
-            const std::uint8_t* opening = image.At(method - base);
-            if (opening[0] == 0xE9 || (opening[0] == 0xFF && opening[1] == 0x25)) ++jumps;
+        for (std::uint32_t method : methods) {
+            if (OpensWithJump(image, method)) ++jumps;
             Timer candidate = t;
-            if (IsUpdate(image, method, sleepSlot, candidate)) {
+            if (newVegas ? IsNewVegasUpdate(image, method, sleepSlot, candidate) : IsUpdate(image, method, sleepSlot, candidate)) {
                 updates.push_back(method);
                 t = candidate;
             }
@@ -288,7 +377,7 @@ bool Find(const std::uint8_t* mapped, std::size_t size, std::uint32_t base, cons
         t.update = updates[0];
         t.physicsStep = Setting(image, stepSetting) + settingValue;
         const auto reads = Mentions(image, t.physicsStep);
-        if (std::none_of(reads.begin(), reads.end(), [&](std::uint32_t at) { return Loads(image, at); }))
+        if (std::none_of(reads.begin(), reads.end(), [&](std::uint32_t at) { return Loads(image, at) || LoadsX87(image, at); }))
             throw std::runtime_error("no code reads the setting " + stepSetting);
         out = t;
         return true;

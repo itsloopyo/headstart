@@ -148,3 +148,25 @@ reason = "the console is open"
 kind = "while_true"
 path = "menu_mode"
 reason = "a menu is up"
+
+# The frame-rate unlock, on unless the player turns FrameRateUnlock off in
+# Defaults.ini or this game's file. Read off FalloutNV.exe (Steam and Game
+# Pass): the frame timer counts as Fallout 3's does (Fallout3.toml), from
+# GetTickCount with a floor of 10 ms and a cap of 166 ms, and a menu's timer that an
+# AI thread updates in every frame of play (the main thread waits for it) sleeps out
+# the same frame again. So do the HUD's animated tiles on one of their own.
+# Measured in the Steam game on 2026-12-29 with the vertical sync off: about 3 ms
+# asleep in each of the two every frame, and 1.2 to 1.3 s counted for each real
+# second, so that a fall of 1000 units took 0.83 s in place of 1.02 s and a walk
+# went a tenth further. The physics step (0.016 in Fallout_default.ini,
+# iUpdateType=0) goes as in Fallout 3, and the unlock shortens it the same way.
+# mods: frame-rate mods that do this job already; with one beside the game
+# the unlock stays off. New Vegas Stutter Remover's plugin is in
+# Data\NVSE\Plugins by its Nexus page (newvegas/mods/34832), and players of NVTF
+# (New Vegas Tick Fix, newvegas/mods/66537) name its NVTF.dll in the same folder.
+# A mod that patches the timer or redirects the game's GetTickCount, Sleep or
+# QueryPerformanceCounter is caught by what it changed.
+[frame_rate]
+timer_clamp = "iFPSClamp:General"
+physics_step = "fMaxTime:HAVOK"
+mods = ["Data/NVSE/Plugins/NVTF.dll", "Data/NVSE/Plugins/sr_New_Vegas_Stutter_Remover.dll"]

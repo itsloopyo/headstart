@@ -9,12 +9,14 @@
 
 #include <Windows.h>
 
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -232,6 +234,129 @@ void TestRefusesWhatIsNotTheShape() {
     CHECK(!twoUpdates.Find(t, why) && why.find("2 methods of its update's shape") != std::string::npos);
 }
 
+// New Vegas's update in the shape frame_rate::Find matches, with nops for the
+// instructions the scan does not read, so it is not a working update either.
+const std::vector<std::uint8_t> kNewVegasUpdate = {
+    0x55, 0x8B, 0xEC,                          // push ebp; mov ebp, esp
+    0x83, 0xEC, 0x20,                          // sub esp, 0x20
+    0x89, 0x4D, 0xE8,                          // mov [ebp-0x18], ecx: the timer
+    0x8B, 0x45, 0xE8,                          // mov eax, [ebp-0x18]
+    0x8B, 0x4D, 0x08,                          // mov ecx, [ebp+8]: the tick
+    0x2B, 0x48, 0x18,                          // sub ecx, [eax+0x18]
+    0x89, 0x4D, 0xF8,                          // mov [ebp-8], ecx
+    0x8B, 0x55, 0xE8,                          // mov edx, [ebp-0x18]
+    0x0F, 0xB6, 0x02,                          // movzx eax, byte [edx]
+    0x90, 0x90,                                // nop x2
+    0xD9, 0x42, 0x04,                          // fld dword [edx+4]: the clamp
+    0xDC, 0x1D, 0x00, 0x00, 0x00, 0x00,        // fcomp qword [0.0]
+    0x90,                                      // nop
+    0x2B, 0x48, 0x14, 0x89, 0x4D, 0xF0,        // sub ecx, [eax+0x14]; mov [ebp-0x10], ecx
+    0xC6, 0x42, 0x1D, 0x01,                    // mov byte [edx+0x1D], 1
+    0xC6, 0x40, 0x1D, 0x00,                    // mov byte [eax+0x1D], 0
+    0x81, 0x7D, 0xF0, 0xC8, 0x00, 0x00, 0x00,  // cmp dword [ebp-0x10], 200: the cap
+    0x76, 0x07,                                // jbe
+    0x83, 0x7D, 0xF0, 0x05,                    // cmp dword [ebp-0x10], 5: the floor
+    0x73, 0x08,                                // jae
+    0x52, 0xFF, 0x15, 0x00, 0x00, 0x00, 0x00,  // push edx; call [Sleep]
+    0x89, 0x42, 0x14,                          // mov [edx+0x14], eax
+    0xD9, 0x42, 0x0C, 0xD9, 0x59, 0x10,        // fld dword [edx+0xC]; fstp dword [ecx+0x10]
+    0xD9, 0x40, 0x0C,                          // fld dword [eax+0xC]
+    0xD8, 0x0D, 0x00, 0x00, 0x00, 0x00,        // fmul dword [multiplier]
+    0x8B, 0x4D, 0xE8,                          // mov ecx, [ebp-0x18]
+    0xD9, 0x59, 0x0C,                          // fstp dword [ecx+0xC]
+    0x8B, 0xE5, 0x5D,                          // mov esp, ebp; pop ebp
+    0xC2, 0x04, 0x00};                         // ret 4
+constexpr std::size_t kNewVegasSleepSlot = 0x47, kNewVegasMultiplier = 0x59, kNewVegasKeptStep = 0x4E;
+
+// The same settings and timer, handed about the way New Vegas does it.
+struct NewVegasFixture : Fixture {
+    static constexpr std::uint32_t kSetClamp = 0x1500, kValueOf = 0x1540, kThunk = 0x1580, kTickOf = 0x15C0;
+
+    NewVegasFixture() {
+        std::fill(data.begin() + 0x1000, data.begin() + 0x3000, std::uint8_t{0xCC});
+        Code(0x1000, {0xB9});  // mov ecx, clamp setting
+        Pointer(0x1001, kClampSetting);
+        CallAt(0x1005, kValueOf);
+        Code(0x100A, {0x8B, 0x00, 0x50, 0xB9});  // mov eax, [eax]; push eax; mov ecx, timer
+        Pointer(0x100E, kTimer);
+        CallAt(0x1012, kSetClamp);
+        Code(0x1017, {0xC3});                                            // ret
+        Code(kValueOf, {0x8D, 0x41, 0x04, 0xC3});                        // lea eax, [ecx+4]; ret
+        Code(kSetClamp, {0x90, 0xD9, 0x59, 0x04, 0xC2, 0x04, 0x00});     // nop; fstp dword [ecx+4]; ret 4
+        Call(0x1100, kThunk);
+        Code(kThunk, {0x55, 0x8B, 0xEC, 0x51, 0x89, 0x4D, 0xFC});        // push ebp; mov ebp, esp; push ecx; mov [ebp-4], ecx
+        CallAt(kThunk + 7, kTickOf);
+        Code(kThunk + 12, {0x50, 0x8B, 0x4D, 0xFC});                     // push eax; mov ecx, [ebp-4]
+        CallAt(kThunk + 16, kUpdateAt);
+        Code(kThunk + 21, {0x8B, 0xE5, 0x5D, 0xC3});                     // mov esp, ebp; pop ebp; ret
+        Code(kTickOf, {0x33, 0xC0, 0xC3});                               // xor eax, eax; ret
+        std::copy(kNewVegasUpdate.begin(), kNewVegasUpdate.end(), data.begin() + kUpdateAt);
+        Pointer(kUpdateAt + kNewVegasSleepSlot, kSleepSlot);
+        Pointer(kUpdateAt + kNewVegasMultiplier, kMultiplier);
+        Code(0x1400, {0xD9, 0x05});  // fld dword [fMaxTime]
+        Pointer(0x1402, kStepSetting + 4);
+        Code(0x1406, {0xC3});  // ret
+    }
+    void CallAt(std::size_t at, std::uint32_t target) {
+        Code(at, {0xE8});
+        Put(at + 1, static_cast<std::uint32_t>(target - (at + 5)));
+    }
+};
+
+void TestFindsTheNewVegasTimer() {
+    std::printf("-- frame rate: New Vegas's timer, found through the methods its setting and its tick go by\n");
+    const NewVegasFixture f;
+    frame_rate::Timer t;
+    std::string why;
+    CHECK(f.Find(t, why));
+    CHECK(why.empty());
+    CHECK(t.timer == kBase + Fixture::kTimer);
+    CHECK(t.update == kBase + Fixture::kUpdateAt);
+    CHECK(t.multiplier == kBase + Fixture::kMultiplier);
+    CHECK(t.physicsStep == kBase + Fixture::kStepSetting + 4);
+    CHECK(t.floorMs == 5 && t.capMs == 200);
+    CHECK(t.othersEachFrame && t.easesEachFrame);
+    CHECK(t.fields.startTick == 0x18 && t.fields.elapsedMs == 0x14 && t.fields.realStep == 0x10 && t.fields.noTimePassed == 0x1D);
+
+    frame_rate::Timer fallout3;
+    CHECK(Fixture().Find(fallout3, why));
+    CHECK(!fallout3.othersEachFrame && !fallout3.easesEachFrame);
+    CHECK(fallout3.fields.startTick == 0x14 && fallout3.fields.elapsedMs == 0x10 && fallout3.fields.realStep == 0 &&
+          fallout3.fields.noTimePassed == 0x19);
+}
+
+void TestRefusesWhatIsNotTheNewVegasShape() {
+    std::printf("-- frame rate: a patched or changed New Vegas timer is not taken\n");
+    frame_rate::Timer t;
+    std::string why;
+
+    for (std::uint32_t patched : {Fixture::kUpdateAt, NewVegasFixture::kThunk}) {
+        NewVegasFixture hooked;
+        hooked.Code(patched, {0xE9, 0x00, 0x10, 0x00, 0x00});  // jmp +0x1000
+        CHECK(!hooked.Find(t, why) && why.find("another mod has already patched the frame timer") != std::string::npos);
+    }
+
+    NewVegasFixture noSleep;
+    noSleep.Code(Fixture::kUpdateAt + kNewVegasSleepSlot - 2, {0x90, 0x90, 0x90, 0x90, 0x90, 0x90});  // nop x6
+    CHECK(!noSleep.Find(t, why));
+
+    NewVegasFixture anotherLayout;
+    anotherLayout.Code(Fixture::kUpdateAt + kNewVegasKeptStep + 5, {0x28});  // fstp dword [ecx+0x28]
+    CHECK(!anotherLayout.Find(t, why));
+
+    NewVegasFixture constantMultiplier;
+    constantMultiplier.Pointer(Fixture::kUpdateAt + kNewVegasMultiplier, Fixture::kThousandth);
+    CHECK(!constantMultiplier.Find(t, why));
+
+    NewVegasFixture otherSetter;
+    otherSetter.Code(NewVegasFixture::kSetClamp + 1, {0xD9, 0x59, 0x08});  // fstp dword [ecx+8]
+    CHECK(!otherSetter.Find(t, why) && why.find("handed to 0 timers") != std::string::npos);
+
+    NewVegasFixture unreadStep;
+    unreadStep.Code(0x1400, {0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC});  // ret; int3 padding
+    CHECK(!unreadStep.Find(t, why) && why.find("fMaxTime:HAVOK") != std::string::npos);
+}
+
 void TestCountedStep() {
     std::printf("-- frame rate: the step is the frame's own length up to the game's cap; physics follows short frames\n");
     CHECK(Near(frame_rate::Counted(1.0 / 240, 200), 1.0 / 240));
@@ -240,6 +365,16 @@ void TestCountedStep() {
     CHECK(Near(frame_rate::PhysicsStep(1.0 / 240, 0.016f), 1.0 / 240, 1e-7));
     CHECK(frame_rate::PhysicsStep(1.0 / 30, 0.016f) == 0.016f);
     CHECK(frame_rate::PhysicsStep(0.016, 0.016f) == 0.016f);
+    CHECK(frame_rate::Eased(1.0f, 1.1f, 1.0 / 60) == 1.1f && frame_rate::Eased(1.0f, 0.9f, 1.0 / 25) == 0.9f);
+    CHECK(frame_rate::Eased(1.0f, 0.95f, 0.002) == 0.95f && frame_rate::Eased(0.21f, 0.2f, 0.002) == 0.2f);
+    CHECK(frame_rate::Eased(1.0f, 1.0f, 0.002) == 1.0f && frame_rate::Eased(0.0f, 1.0f, 0.002) == 1.0f);
+    // From 1 to a fifth by the game's rule, at 60 and at 240 frames a second.
+    const auto slowsIn = [](double seconds) {
+        double taken = 0;
+        for (float now = 1.0f; now > 0.2f; taken += seconds) now = frame_rate::Eased(now, std::max(now * (1.0f - 0.1f), 0.2f), seconds);
+        return taken;
+    };
+    CHECK(Near(slowsIn(1.0 / 60), 16.0 / 60, 1e-6) && Near(slowsIn(1.0 / 240), slowsIn(1.0 / 60), 0.025));
     CHECK(frame_rate::PhysicsStep(0.0001, 0.016f) == frame_rate::kShortestPhysicsStep);
 }
 
@@ -256,7 +391,9 @@ void TestProfileSection() {
     CHECK(fo3.frameRate && fo3.frameRate->timerClamp == "iFPSClamp:General" && fo3.frameRate->physicsStep == "fMaxTime:HAVOK");
     CHECK(fo3.frameRate && !fo3.frameRate->mods.empty());
     const auto nv = profile::Parse(ReadText(std::filesystem::path(UHT_PROFILES_DIR) / "FalloutNV.toml"), "FalloutNV.toml");
-    CHECK(!nv.frameRate);
+    CHECK(nv.frameRate && nv.frameRate->timerClamp == "iFPSClamp:General" && nv.frameRate->physicsStep == "fMaxTime:HAVOK");
+    CHECK((nv.frameRate && nv.frameRate->mods == std::vector<std::string>{"Data/NVSE/Plugins/NVTF.dll",
+                                                                          "Data/NVSE/Plugins/sr_New_Vegas_Stutter_Remover.dll"}));
 
     const std::string base = "schema = 1\n[game]\nname = \"X\"\nexe = \"x.exe\"\nengine = \"gamebryo\"\n";
     const auto throws = [](const std::string& text) { return uht::test::Throws([&] { profile::Parse(text, "test"); }); };
@@ -277,6 +414,7 @@ void TestProfileSection() {
 // update with the same calling convention (ecx the timer, the tick on the
 // stack, popped by the callee): it counts the floor, as the game's does for a
 // short frame.
+constexpr frame_rate::Fields kFields = frame_rate::kFallout3Fields;
 alignas(4) std::uint8_t g_timer[0x20];
 alignas(4) std::uint8_t g_otherTimer[0x20];
 float g_multiplier = 1.0f;
@@ -285,8 +423,8 @@ int g_gameCounted = 0;
 
 __declspec(noinline) void __fastcall GameUpdate(std::uint8_t* timer, void*, std::uint32_t tick) {
     ++g_gameCounted;
-    *reinterpret_cast<std::uint32_t*>(timer + frame_rate::kElapsedMs) = tick - *reinterpret_cast<std::uint32_t*>(timer + frame_rate::kStartTick);
-    *reinterpret_cast<float*>(timer + frame_rate::kStep) = 0.010f * g_multiplier;
+    *reinterpret_cast<std::uint32_t*>(timer + kFields.elapsedMs) = tick - *reinterpret_cast<std::uint32_t*>(timer + kFields.startTick);
+    *reinterpret_cast<float*>(timer + kFields.step) = 0.010f * g_multiplier;
 }
 
 using Update = void(__thiscall*)(void* timer, std::uint32_t tick);
@@ -305,13 +443,13 @@ std::int64_t Now() {
     return now.QuadPart;
 }
 
-float Step(const std::uint8_t* timer) { return *reinterpret_cast<const float*>(timer + frame_rate::kStep); }
+float Step(const std::uint8_t* timer) { return *reinterpret_cast<const float*>(timer + kFields.step); }
 
 void TestDetour() {
     std::printf("-- frame rate: the detour counts each free frame's own length on the game's timer, and leaves the rest to the game\n");
     static_assert(sizeof(void*) == 4, "the Gamebryo backend and its timer addresses are 32-bit");
     CHECK(cameraunlock::hooks::HookManager::Instance().Initialize() == cameraunlock::hooks::HookStatus::Ok);
-    *reinterpret_cast<std::uint32_t*>(g_timer + frame_rate::kStartTick) = 1000;
+    *reinterpret_cast<std::uint32_t*>(g_timer + kFields.startTick) = 1000;
     frame_rate::Timer t;
     t.timer = Address(g_timer);
     t.update = Address(reinterpret_cast<const void*>(&GameUpdate));
@@ -319,6 +457,7 @@ void TestDetour() {
     t.physicsStep = Address(&g_physicsStep);
     t.floorMs = 5;
     t.capMs = 200;
+    t.fields = kFields;
     frame_rate::Install(t);
     // Through a pointer clang cannot see through, as the game's own call is: clang takes a
     // __thiscall call to a function it knows is __fastcall as undefined, and compiles it to a trap.
@@ -334,14 +473,14 @@ void TestDetour() {
     // Then each frame is its own length, with no floor, times the multiplier.
     Sleep(30);
     g_multiplier = 2.0f;
-    g_timer[frame_rate::kNoTimePassed] = 1;
+    g_timer[kFields.noTimePassed] = 1;
     const std::int64_t before = Now();
     update(g_timer, 2030);
     const std::int64_t after = Now();
     CHECK(g_gameCounted == 1);
     CHECK(Step(g_timer) >= 2.0 * std::min(Seconds(before - counted), 0.2) - 1e-5 && Step(g_timer) <= 2.0 * Seconds(after - first) + 1e-5);
-    CHECK(g_timer[frame_rate::kNoTimePassed] == 0);
-    CHECK(*reinterpret_cast<std::uint32_t*>(g_timer + frame_rate::kElapsedMs) == 1030);
+    CHECK(g_timer[kFields.noTimePassed] == 0);
+    CHECK(*reinterpret_cast<std::uint32_t*>(g_timer + kFields.elapsedMs) == 1030);
     CHECK(g_physicsStep == 0.016f);
     g_multiplier = 1.0f;
 
@@ -367,10 +506,10 @@ void TestDetour() {
     // The frame before it is short only when the thread was not held up for 16 ms in between.
     update(g_timer, 2231);
     if (Seconds(Now() - longFrom) < 0.016) CHECK(g_physicsStep < 0.016f);
-    *reinterpret_cast<float*>(g_timer + frame_rate::kClamp) = 16.6667f;
+    *reinterpret_cast<float*>(g_timer + kFields.clamp) = 16.6667f;
     update(g_timer, 2240);
     CHECK(g_gameCounted == 2 && g_physicsStep == 0.016f);
-    *reinterpret_cast<float*>(g_timer + frame_rate::kClamp) = 0.0f;
+    *reinterpret_cast<float*>(g_timer + kFields.clamp) = 0.0f;
     update(g_timer, 2250);
     CHECK(g_gameCounted == 3);
     update(g_timer, 2251);
@@ -385,6 +524,113 @@ void TestDetour() {
     CHECK(g_gameCounted == 5 && Step(g_otherTimer) == 0.010f);
     update(g_timer, 2280);
     CHECK(g_gameCounted == 6);
+}
+
+__declspec(noinline) void __fastcall NewVegasGameUpdate(std::uint8_t* timer, void*, std::uint32_t) {
+    ++g_gameCounted;
+    *reinterpret_cast<float*>(timer + frame_rate::kNewVegasFields.step) = 0.010f;
+}
+
+void TestNewVegasDetour() {
+    std::printf("-- frame rate: New Vegas's timer is written where its own update writes, with the step before the multiplier too\n");
+    constexpr frame_rate::Fields f = frame_rate::kNewVegasFields;
+    alignas(4) static std::uint8_t timer[0x20]{};
+    const auto real = [](std::uint32_t at) -> float& { return *reinterpret_cast<float*>(timer + at); };
+    const auto whole = [](std::uint32_t at) -> std::uint32_t& { return *reinterpret_cast<std::uint32_t*>(timer + at); };
+    whole(f.startTick) = 1000;
+    g_physicsStep = 0.016f;
+    g_multiplier = 0.5f;
+    g_gameCounted = 0;
+    frame_rate::Timer t;
+    t.timer = Address(timer);
+    t.update = Address(reinterpret_cast<const void*>(&NewVegasGameUpdate));
+    t.multiplier = Address(&g_multiplier);
+    t.physicsStep = Address(&g_physicsStep);
+    t.floorMs = 10;
+    t.capMs = 166;
+    t.fields = f;
+    t.othersEachFrame = t.easesEachFrame = true;
+    frame_rate::Install(t);
+    Update volatile gameCalls = reinterpret_cast<Update>(reinterpret_cast<void*>(&NewVegasGameUpdate));
+    const Update update = gameCalls;
+
+    const std::int64_t first = Now();
+    update(timer, 2000);
+    const std::int64_t counted = Now();
+    CHECK(g_gameCounted == 1);
+    Sleep(30);
+    timer[f.noTimePassed] = 1;
+    const std::int64_t before = Now();
+    update(timer, 2031);
+    const std::int64_t after = Now();
+    CHECK(g_gameCounted == 1);
+    CHECK(real(f.realStep) >= std::min(Seconds(before - counted), 0.166) - 1e-5 && real(f.realStep) <= Seconds(after - first) + 1e-5);
+    CHECK(real(f.step) == real(f.realStep) * 0.5f);
+    CHECK(whole(f.elapsedMs) == 1031 && whole(f.startTick) == 1000);
+    CHECK(timer[f.noTimePassed] == 0);
+
+    // A HUD or menu timer in the same frame counts that frame, however many times it is updated, and never sleeps;
+    // the game's AI threads update such timers too. Under load the updates can come after the frame is over, so
+    // they are held to it only when they did not.
+    alignas(4) static std::uint8_t hud[0x20]{};
+    const auto hudStep = [](std::uint32_t at) { return *reinterpret_cast<float*>(hud + at); };
+    *reinterpret_cast<std::uint32_t*>(hud + f.startTick) = 1500;
+    bool inTime = false;
+    for (int attempt = 0; attempt < 50 && !inTime; ++attempt) {
+        Sleep(30);
+        const std::int64_t from = Now();
+        update(timer, 2031);
+        const int gameCounted = g_gameCounted;
+        float steps[3]{}, realStep = 0;
+        for (int i = 0; i < 2; ++i) update(hud, 2031), steps[i] = hudStep(f.step);
+        realStep = hudStep(f.realStep);
+        const std::uint32_t elapsed = *reinterpret_cast<std::uint32_t*>(hud + f.elapsedMs);
+        *reinterpret_cast<float*>(hud + f.step) = 0;
+        std::thread([&] { update(hud, 2032); }).join();
+        steps[2] = hudStep(f.step);
+        inTime = Seconds(Now() - from) < 0.055;
+        if (!inTime) continue;
+        CHECK(steps[0] == real(f.step) && steps[1] == real(f.step) && steps[2] == real(f.step));
+        CHECK(realStep == real(f.realStep) && elapsed == 531 && g_gameCounted == gameCounted);
+    }
+    CHECK(inTime);
+    g_gameCounted = 1;
+    // One with a clamp of its own, or disabled, is the game's.
+    *reinterpret_cast<float*>(hud + f.clamp) = 20.0f;
+    update(hud, 2032);
+    *reinterpret_cast<float*>(hud + f.clamp) = 0.0f;
+    hud[frame_rate::kDisabled] = 1;
+    update(hud, 2033);
+    hud[frame_rate::kDisabled] = 0;
+    CHECK(g_gameCounted == 3);
+    // So is every one once the frame is long over (a loading screen), also after a long one.
+    Sleep(150);
+    update(timer, 2190);
+    CHECK(real(f.realStep) > 0.14f);
+    Sleep(70);
+    update(hud, 2240);
+    CHECK(g_gameCounted == 4 && hudStep(f.step) == 0.010f);
+
+    // The game's easing into slow motion is a tenth a frame; a short frame's is softened in the game's own multiplier.
+    bool eased = false;
+    for (int attempt = 0; attempt < 50 && !eased; ++attempt) {
+        g_multiplier = 1.0f;
+        update(timer, 2241);
+        g_multiplier *= 0.9f;
+        update(timer, 2241);
+        const float seconds = real(f.realStep);
+        eased = seconds < 0.010f;
+        if (!eased) continue;
+        CHECK(std::fabs(g_multiplier - std::pow(0.9, seconds * 60.0)) < 1e-4 && g_multiplier > 0.9f);
+        CHECK(real(f.step) == seconds * g_multiplier);
+    }
+    CHECK(eased);
+
+    real(f.clamp) = 16.6667f;
+    update(timer, 2250);
+    update(hud, 2250);
+    CHECK(g_gameCounted == 6 && real(f.step) == 0.010f && g_physicsStep == 0.016f);
+    g_multiplier = 1.0f;
 }
 
 void TestOtherFrameRateMods() {
@@ -429,9 +675,12 @@ void TestOtherFrameRateMods() {
 int main() {
     uht::test::Run("TestFindsTheTimer", [] { TestFindsTheTimer(); });
     uht::test::Run("TestRefusesWhatIsNotTheShape", [] { TestRefusesWhatIsNotTheShape(); });
+    uht::test::Run("TestFindsTheNewVegasTimer", [] { TestFindsTheNewVegasTimer(); });
+    uht::test::Run("TestRefusesWhatIsNotTheNewVegasShape", [] { TestRefusesWhatIsNotTheNewVegasShape(); });
     uht::test::Run("TestCountedStep", [] { TestCountedStep(); });
     uht::test::Run("TestProfileSection", [] { TestProfileSection(); });
     uht::test::Run("TestDetour", [] { TestDetour(); });
+    uht::test::Run("TestNewVegasDetour", [] { TestNewVegasDetour(); });
     uht::test::Run("TestOtherFrameRateMods", [] { TestOtherFrameRateMods(); });
     return uht::test::Tally();
 }

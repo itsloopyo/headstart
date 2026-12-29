@@ -5,6 +5,8 @@
 
 #include <Windows.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -31,8 +33,12 @@ struct State {
     float gameStep = 0;
     double ticksPerSecond = 0;
     // The performance counter at the last frame this update counted; 0 when the
-    // game's own update counted it.
-    std::int64_t last = 0;
+    // game's own update counted it. Written by the main thread; New Vegas updates
+    // other timers on its AI threads too, inside the main thread's frame.
+    std::atomic<std::int64_t> last{0};
+    // How long the main timer counted that frame, in seconds; 0 when the game counted it.
+    std::atomic<double> counted{0};
+    float multiplier = 0;  // as the last counted frame left it
     bool clampSeen = false;
     double ranSeconds = 0;
     unsigned ranFrames = 0;
@@ -43,12 +49,35 @@ State* g = nullptr;
 
 float& At(std::uint32_t address) { return *reinterpret_cast<float*>(static_cast<std::uintptr_t>(address)); }
 
+// What the game's update writes, for a frame `seconds` long.
+void Count(std::uint8_t* timer, std::uint32_t tick, double seconds) {
+    const Fields& f = g->t.fields;
+    *reinterpret_cast<std::uint32_t*>(timer + f.elapsedMs) = tick - *reinterpret_cast<const std::uint32_t*>(timer + f.startTick);
+    timer[f.noTimePassed] = 0;
+    *reinterpret_cast<float*>(timer + f.step) = static_cast<float>(seconds) * At(g->t.multiplier);
+    if (f.realStep) *reinterpret_cast<float*>(timer + f.realStep) = static_cast<float>(seconds);
+}
+
+// How long the frame is that the main timer counted last, in seconds, for another timer updated in it; 0 when that
+// frame is long over. A loop of the game's own that keeps the main loop from running, as a loading screen may, is
+// paced by the other timers' own sleep, and does not count one long frame over and over.
+double FrameNow() {
+    const double counted = g->counted.load(std::memory_order_acquire);
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    const double since = static_cast<double>(now.QuadPart - g->last.load(std::memory_order_acquire)) / g->ticksPerSecond;
+    return since <= std::clamp(2 * counted, 0.020, 0.060) ? counted : 0;
+}
+
 void __fastcall Update(std::uint8_t* timer, void*, std::uint32_t tick) {
-    const bool free = reinterpret_cast<std::uintptr_t>(timer) == g->t.timer && timer[kDisabled] == 0 &&
-                      *reinterpret_cast<const float*>(timer + kClamp) == 0.0f;
-    if (!free) {
-        if (reinterpret_cast<std::uintptr_t>(timer) == g->t.timer) {
+    const bool main = reinterpret_cast<std::uintptr_t>(timer) == g->t.timer;
+    const bool runsFree = timer[kDisabled] == 0 && *reinterpret_cast<const float*>(timer + g->t.fields.clamp) == 0.0f;
+    if (!main && runsFree && g->t.othersEachFrame)
+        if (const double frame = FrameNow(); frame > 0) return Count(timer, tick, frame);
+    if (!main || !runsFree) {
+        if (main) {
             g->last = 0;
+            g->counted = 0;
             At(g->t.physicsStep) = g->gameStep;
             if (timer[kDisabled] == 0 && !g->clampSeen) {
                 g->clampSeen = true;
@@ -70,9 +99,11 @@ void __fastcall Update(std::uint8_t* timer, void*, std::uint32_t tick) {
     const double seconds = static_cast<double>(now.QuadPart - g->last) / g->ticksPerSecond;
     g->last = now.QuadPart;
     const double counted = Counted(seconds, g->t.capMs);
-    *reinterpret_cast<std::uint32_t*>(timer + kElapsedMs) = tick - *reinterpret_cast<const std::uint32_t*>(timer + kStartTick);
-    timer[kNoTimePassed] = 0;
-    *reinterpret_cast<float*>(timer + kStep) = static_cast<float>(counted) * At(g->t.multiplier);
+    float& multiplier = At(g->t.multiplier);
+    if (g->t.easesEachFrame) multiplier = Eased(g->multiplier, multiplier, counted);
+    g->multiplier = multiplier;
+    Count(timer, tick, counted);
+    g->counted = counted;
     At(g->t.physicsStep) = PhysicsStep(counted, g->gameStep);
 
     if (!g->reported) {
