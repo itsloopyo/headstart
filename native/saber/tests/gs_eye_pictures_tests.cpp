@@ -10,6 +10,7 @@
 #include "test_support.h"
 
 #include <cstdint>
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -240,7 +241,7 @@ void Rows() {
     Check(refused, "an engine that adds none is refused");
 }
 
-// The engine keeps two pictures of the last view and which they are, among other things.
+// The engine keeps pictures of the last view's clouds, with which they are, and of each view's last frame.
 struct EngineClouds {
     int before = 7;
     void* pictures[4]{};
@@ -248,38 +249,66 @@ struct EngineClouds {
     int after = 8;
 };
 EngineClouds g_clouds;
+struct Renderer {
+    int before = 7;
+    void* last[3]{};
+    void* next[3]{};
+    int after = 8;
+};
 std::vector<std::pair<int, void*>> g_given;  // on which row, and what
 void __fastcall GivePicture(std::uint8_t* pictures, void* picture) { g_given.emplace_back(reinterpret_cast<Pictures*>(pictures)->row, picture); }
 
-void KeepsClouds() {
+void Keeps() {
     gs::EyesCode c = Found();
     c.clouds = Rva(&g_clouds), c.cloudsFrom = offsetof(EngineClouds, pictures), c.cloudsTo = offsetof(EngineClouds, after), c.givePicture = Rva(&GivePicture);
-    int games = 0, lefts[2]{}, rights = 0;
+    c.last = offsetof(Renderer, last), c.next = offsetof(Renderer, next);
+    int games = 0, gamesView = 0, clouds[2]{}, view[2]{}, rights = 0;
     g_pictures.row = 5;
     g_clouds = {}, g_clouds.pictures[0] = &games, g_clouds.frame = 41;
-    gs::eyes::Clouds left(c, Base()), right(c, Base());
-    left.Swap();
-    Check(!g_clouds.pictures[0] && !g_clouds.frame && g_clouds.before == 7 && g_clouds.after == 8, "an eye's first view has no clouds from before");
-    g_clouds.pictures[1] = &lefts[0], g_clouds.pictures[3] = &lefts[1], g_clouds.frame = 42;
-    left.Swap(), right.Swap();
-    Check(!g_clouds.pictures[1] && !g_clouds.frame, "and the other eye's are its own");
-    g_clouds.pictures[1] = &rights;
-    right.Swap();
-    Check(g_clouds.pictures[0] == &games && !g_clouds.pictures[1] && g_clouds.frame == 41, "the game keeps what it had");
-    left.Swap();
-    Check(g_clouds.pictures[1] == &lefts[0] && g_clouds.frame == 42, "an eye's next view goes on from its last");
-    left.Swap();
+    Renderer renderer;
+    auto* const at = reinterpret_cast<std::uint8_t*>(&renderer);
+    gs::eyes::Kept left(c, Base()), right(c, Base());
+    // A view the way the engine goes about one: it has what was kept in its place in the list, and what is left goes back there.
+    void* place[2][3] = {{&gamesView, nullptr, nullptr}, {}};
+    const auto draw = [&](gs::eyes::Kept& eye, int index, void* cloud, void* next, void*& hadCloud, void*& had) {
+        std::copy_n(place[index], 3, renderer.last), std::fill_n(renderer.next, 3, nullptr);
+        eye.Before(at);
+        hadCloud = g_clouds.pictures[1], had = renderer.last[2];
+        const bool fresh = !g_clouds.pictures[0] && !renderer.last[0];
+        g_clouds.pictures[1] = cloud, g_clouds.frame = 42, renderer.next[2] = next;
+        eye.After(at);
+        std::copy_n(renderer.next, 3, place[index]);
+        return fresh;
+    };
+    void *cloud = nullptr, *had = nullptr;
+    Check(draw(left, 0, &clouds[0], &view[0], cloud, had) && !cloud && !had, "an eye's first view has nothing from before");
+    Check(draw(right, 1, &rights, &rights, cloud, had) && !cloud && !had, "and nothing of the other eye's");
+    Check(g_clouds.pictures[0] == &games && !g_clouds.pictures[1] && g_clouds.frame == 41 && place[0][0] == &gamesView && !place[0][2] && !place[1][2], "the game keeps what it had");
+    draw(left, 0, &clouds[1], &view[1], cloud, had);
+    Check(cloud == &clouds[0] && had == &view[0], "an eye's next view goes on from its last");
+    Check(g_clouds.before == 7 && g_clouds.after == 8 && renderer.before == 7 && renderer.after == 8, "and nothing next to it is touched");
     left.LetGo(3);
-    Check(g_given == std::vector<std::pair<int, void*>>{{3, &lefts[0]}, {3, &lefts[1]}} && g_pictures.row == 5, "the engine has its pictures back on the row they are of");
-    left.Swap();
-    Check(!g_clouds.pictures[1] && !g_clouds.pictures[3] && !g_clouds.frame, "and no view comes back to them");
-    left.Swap();
+    Check(g_given == std::vector<std::pair<int, void*>>{{3, &clouds[1]}, {3, &view[1]}} && g_pictures.row == 5, "the engine has its pictures back on the row they are of");
+    Check(draw(left, 0, nullptr, nullptr, cloud, had) && !cloud && !had, "and no view comes back to them");
     right.LetGo(-1);
-    Check(g_given.size() == 2, "a row that is gone took its pictures with it");
-    c.cloudsFrom = c.cloudsTo = c.clouds = 0;
-    gs::eyes::Clouds none(c, Base());
-    none.Swap(), none.LetGo(3);
-    Check(g_given.size() == 2 && g_clouds.pictures[0] == &games, "and an engine that keeps none is left alone");
+    Check(g_given.size() == 2 && draw(right, 1, nullptr, nullptr, cloud, had) && !cloud && !had, "a row that is gone took its pictures with it");
+}
+
+void MadeAnew() {
+    const gs::EyesCode c = Found();
+    const auto anew = [&] { g_pictures.all = {{1920, 1080, 1, 0, {0, 0}}}, g_pictures.rows = g_pictures.all.data(), g_pictures.count = 1; };
+    anew();
+    Check(!gs::eyes::RowsGone(c, Base()), "with none added none are gone");
+    for (int time = 0; time < 4; ++time) {
+        gs::eyes::RowFor(c, Base(), 2000, 2040, 0), gs::eyes::RowFor(c, Base(), 2000, 2040, 1);
+        if (!time) Check(!gs::eyes::RowsGone(c, Base()), "nor while the engine has them");
+        anew();
+        if (!time) Check(gs::eyes::RowsGone(c, Base()), "it is noticed that the engine made all its pictures anew");
+        else gs::eyes::RowsGone(c, Base());
+    }
+    g_pictures.all.push_back({2000, 2040, 9, 0, {0, 0}}), g_pictures.rows = g_pictures.all.data(), g_pictures.count = 2;
+    gs::eyes::DropRows(c, Base(), 0, 0);
+    Check(g_pictures.count == 2, "as often as it does, and what is of an eye's size by then is not taken for one of ours");
 }
 
 }  // namespace
@@ -290,6 +319,7 @@ int main() {
     saber_test::Run("another size", AnotherSize);
     saber_test::Run("another queue", OtherQueue);
     saber_test::Run("sets of pictures", Rows);
-    saber_test::Run("clouds", KeepsClouds);
+    saber_test::Run("kept for the next frame", Keeps);
+    saber_test::Run("made anew", MadeAnew);
     return saber_test::Summary("gs_eye_pictures");
 }

@@ -62,10 +62,12 @@ struct EyesCode {
     // renderer, and GivePicture(pictures, picture) takes it back.
     unsigned takePicture = 0, givePicture = 0, finishes = 0, finish = 0;
 
-    // Where the engine draws clouds and fog a part at a time, a global object keeps the pictures of the last view for the next, each
-    // from the row that its view was drawn on: four pointers at cloudsFrom, and which are which and of what frame up to cloudsTo.
-    // 0 in an engine without them.
+    // Some of a row's pictures are kept for the next frame. Clouds and fog are drawn a part at a time, and a global object has those of
+    // the last view of all: four pointers at cloudsFrom, and which are which and of what frame up to cloudsTo.
     unsigned clouds = 0, cloudsFrom = 0, cloudsTo = 0;
+    // The rest are kept for each place in the list of views. DrawView finds what the view had a frame ago at `last` in the
+    // renderer and leaves what it is to have next at `next`: pointers, as many as go in between.
+    unsigned last = 0, next = 0;
 
     // The Direct3D 12 commands being recorded.
     unsigned context = 0;     // global, a pointer

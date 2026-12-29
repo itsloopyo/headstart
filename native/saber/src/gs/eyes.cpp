@@ -78,7 +78,7 @@ std::uint8_t g_noSmallPictures = 0;
 class Eyes {
 public:
     Eyes(const DiscoveryResult& camera, const EyesCode& code, const SightCode& sight, std::uintptr_t base, const std::wstring& settingsFile)
-        : camera_(camera), code_(code), sight_(sight), base_(base), presenter_(settingsFile, {false, false}, &view::PresentOurOwn), presenter12_(presenter_), pictures_(code, base), clouds_{Clouds(code, base), Clouds(code, base)} {
+        : camera_(camera), code_(code), sight_(sight), base_(base), presenter_(settingsFile, {false, false}, &view::PresentOurOwn), presenter12_(presenter_), pictures_(code, base), kept_{Kept(code, base), Kept(code, base)} {
         cameras_[kLeft].resize(camera.camera_size), cameras_[kRight].resize(camera.camera_size);
         keptRight_.resize(code.hasKept - code.kept + 1);
         list_.resize(kListed + code.viewSize * kMostViews + kListRoom);
@@ -182,7 +182,7 @@ private:
     Tag tag_;            // and what goes with it
     std::vector<std::uint8_t> cells_;  // the engine's for a view of another size, for an eye's
     EyePictures pictures_;
-    std::array<Clouds, 2> clouds_;
+    std::array<Kept, 2> kept_;
     std::mutex wholeLock_;
     std::optional<Tag> whole_;  // both eyes were drawn since the last Present
     std::pair<int, int> drawnAt_{0, 0};  // the size of an eye
@@ -439,9 +439,10 @@ int Eyes::Row(int eye) const {
 // Before anything of a frame is drawn. The rows that the eyes were on go where they are of another size, and what is kept of
 // them first: the engine would come back to pictures that are no more.
 void Eyes::DrawOn(std::pair<int, int> size, bool sized) {
+    if (RowsGone(code_, base_)) kept_[kLeft].LetGo(-1), kept_[kRight].LetGo(-1);
     if (drawnAt_ == size && sized_ == sized) return;
     for (const int eye : {kLeft, kRight})
-        clouds_[eye].LetGo(!sized_ && eye == kLeft ? 0 : FindRow(code_, base_, drawnAt_.first, drawnAt_.second, sized_ ? eye : 0));
+        kept_[eye].LetGo(!sized_ && eye == kLeft ? 0 : FindRow(code_, base_, drawnAt_.first, drawnAt_.second, sized_ ? eye : 0));
     drawnAt_ = size, sized_ = sized;
     DropRows(code_, base_, size.first, size.second);
 }
@@ -483,7 +484,7 @@ void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
     const int was = Read<int>(pictures, code_.row);
     Write(pictures, code_.row, sized_ ? 0 : row);
     if (sized_) SwapRows(code_, base_, row);
-    clouds_[eye].Swap();
+    kept_[eye].Before(renderer);
     drawingOn_ = GetCurrentThreadId(), drawing_ = eye;
     float* const step = At<float>(code_.timeStep);
     const float seconds = *step;
@@ -492,7 +493,7 @@ void Eyes::DrawView(std::uint8_t* renderer, std::uint64_t options, int index) {
     else drawView(renderer, options, index);
     if (eye == kRight) *step = seconds;
     drawing_ = -1;
-    clouds_[eye].Swap();
+    kept_[eye].After(renderer);
     if (sized_) SwapRows(code_, base_, row);
     Write(pictures, code_.row, was);
     Reached(eye == kLeft ? kDrawnLeft : kDrawnRight, eye == kLeft ? "the left eye is drawn" : "the right eye is drawn");

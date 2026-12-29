@@ -260,6 +260,28 @@ void FindSmallViews(const Image& image, EyesCode& out) {
             givers.insert(Target(i));
     }
     out.givePicture = Only(givers, "what gives a picture back");
+
+    // movups [renderer + last], xmm0 ... call DrawView; movups xmm0, [renderer + next] ... add kept, next - last
+    std::set<std::pair<unsigned, unsigned>> kept;
+    for (auto at = scene.begin(); at != scene.end(); ++at) {
+        if (!at->second.Call() || Target(at->second) != out.drawView) continue;
+        const auto moves = [](const Instruction& i, unsigned way) { return Is(i, 0x0f) && i.h.opcode2 == way && !i.h.p_rep && !i.h.p_66 && IsMemory(i) && i.Base() >= 0 && i.Disp() > 0x80; };
+        unsigned last = 0, next = 0;
+        auto to = at;
+        for (int left = 20; left-- > 0 && to != scene.begin();) {
+            --to;
+            if (to->second.Call()) break;
+            if (moves(to->second, 0x11)) last = static_cast<unsigned>(to->second.Disp());
+        }
+        to = std::next(at);
+        for (int left = 50; left-- > 0 && to != scene.end(); ++to) {
+            const Instruction& i = to->second;
+            if (!next && moves(i, 0x10)) next = static_cast<unsigned>(i.Disp());
+            if (last && next > last && Group1(i, 0) && i.h.rex_w && i.h.modrm_mod == 3 && i.Immediate() == static_cast<int>(next - last)) kept.emplace(last, next);
+        }
+    }
+    Require(kept.size() == 1 && (kept.begin()->second - kept.begin()->first) % sizeof(void*) == 0, "what a view keeps for the next frame was not found");
+    std::tie(out.last, out.next) = *kept.begin();
 }
 
 // The one function that asks how large the game's own row is for this has the clouds begin a view: it notes the size with the
@@ -272,7 +294,6 @@ void FindClouds(const Image& image, EyesCode& out) {
         const auto* b = image.Bytes() + at;
         if (b[0] == 0x48 && b[1] == 0x8b && b[2] == 0x91 && image.Read<unsigned>(at + 3) == out.rows && std::equal(std::begin(kAsks), std::end(kAsks), b + 7)) askers.insert(at);
     }
-    if (askers.empty()) return;
     const unsigned begins = Only(image.Referencing(Only(askers, "how large the clouds are")), "what begins the clouds of a view");
     const Code& code = Whole(image, begins, "what begins the clouds of a view");
     std::set<unsigned> pictures, last;

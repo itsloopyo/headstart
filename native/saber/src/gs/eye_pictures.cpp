@@ -98,20 +98,43 @@ void SwapRows(const EyesCode& code, std::uintptr_t base, int row) {
     std::swap_ranges(games, games + code.rowSize, games + static_cast<std::size_t>(row) * code.rowSize);
 }
 
-void Clouds::Swap() {
-    std::swap_ranges(kept_.begin(), kept_.end(), reinterpret_cast<std::uint8_t*>(base_ + code_.clouds + code_.cloudsFrom));
+bool RowsGone(const EyesCode& code, std::uintptr_t base) {
+    for (const auto& [w, h] : g_added) {
+        const auto alike = static_cast<int>(std::count(g_added.begin(), g_added.end(), std::pair(w, h)));
+        if (FindRow(code, base, w, h, alike - 1) > 0) continue;
+        g_added.clear();
+        return true;
+    }
+    return false;
 }
 
-void Clouds::LetGo(int row) {
-    auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base_ + code_.pictures));
-    const int was = Read<int>(pictures, code_.row);
-    if (row >= 0 && !kept_.empty()) {
+void Kept::SwapClouds() { std::swap_ranges(clouds_.begin(), clouds_.end(), reinterpret_cast<std::uint8_t*>(base_ + code_.clouds + code_.cloudsFrom)); }
+
+// While an eye is drawn, view_ has what the game's own view is to find again.
+void Kept::Before(std::uint8_t* renderer) {
+    SwapClouds();
+    std::swap_ranges(view_.begin(), view_.end(), reinterpret_cast<void**>(renderer + code_.last));
+}
+
+void Kept::After(std::uint8_t* renderer) {
+    SwapClouds();
+    std::swap_ranges(view_.begin(), view_.end(), reinterpret_cast<void**>(renderer + code_.next));
+}
+
+void Kept::LetGo(int row) {
+    if (row >= 0) {
+        auto* const pictures = Read<std::uint8_t*>(reinterpret_cast<const void*>(base_ + code_.pictures));
+        const auto give = [&](void* picture) {
+            if (picture) reinterpret_cast<GivePictureFn>(base_ + code_.givePicture)(pictures, picture);
+        };
+        const int was = Read<int>(pictures, code_.row);
         Write(pictures, code_.row, row);
-        for (int k = 0; k < 4; ++k)
-            if (void* const picture = Read<void*>(kept_.data(), sizeof(void*) * k)) reinterpret_cast<GivePictureFn>(base_ + code_.givePicture)(pictures, picture);
+        for (std::size_t k = 0; k < 4; ++k) give(Read<void*>(clouds_.data(), sizeof(void*) * k));
+        for (void* const picture : view_) give(picture);
         Write(pictures, code_.row, was);
     }
-    std::fill(kept_.begin(), kept_.end(), std::uint8_t{0});
+    std::fill(clouds_.begin(), clouds_.end(), std::uint8_t{0});
+    std::fill(view_.begin(), view_.end(), nullptr);
 }
 
 std::uint8_t* EyePictures::BackBuffer() const {

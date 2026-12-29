@@ -38,6 +38,7 @@ struct Faults {
     bool noCells = false;        // nothing is sized for a view of another size
     bool noMeasure = false;      // the shadows' measure is read and never taken
     bool noClouds = false;       // nothing is kept of the last view's clouds
+    bool noKept = false;         // nor of anything else of a view
     bool otherClouds = false;    // they are kept in some other way
     unsigned shift = 0;          // members that much further on
 };
@@ -177,7 +178,11 @@ struct Fixture {
         Emit({0x39, 0xb1}), Dword(0x2ad78 + f.shift + (f.otherCount ? 8 : 0));              // cmp [rcx + count], esi
         Emit({0x48, 0x8b, 0x84, 0x0e}), Dword(0x178);                                       // mov rax, [rsi + rcx + views]
         Emit({0x48, 0xa9}), Dword(0x50000044);                                              // test rax, flags
+        Emit({0x0f, 0x10, 0x06, 0x0f, 0x11, 0x83}), Dword(0x178 + f.shift);                 // movups xmm0, [rsi]; movups [rbx + last], xmm0
+        Emit({0x0f, 0x10, 0x4e, 0x10, 0x0f, 0x11, 0x8b}), Dword(0x188 + f.shift);           // movups xmm1, [rsi + 16]; movups [rbx + last + 16], xmm1
         Call("draw view");
+        Emit({0x0f, 0x10, 0x83}), Dword(0x1d0 + f.shift), Emit({0x0f, 0x11, 0x06});         // movups xmm0, [rbx + next]; movups [rsi], xmm0
+        Emit({0x49, 0x83, 0xc6, f.noKept ? 0x60 : 0x58});                                   // add r14, next - last
         Emit({0x48, 0x81, 0xc6}), Dword(0xab0 + f.shift);                                   // add rsi, size
         End("draw scene");
     }
@@ -278,6 +283,7 @@ void Finds(unsigned shift) {
     Check(c.cells == at("cells") && c.sizeCells == at("size cells") && c.ownCells == at("own cells") && c.cellSize == 0x1c8 + shift && c.cellsOn == 0x200 + shift,
           "the buffers for a view of another size");
     Check(c.clouds == at("clouds") && c.cloudsFrom == 0x20 && c.cloudsTo == 0x64, "what is kept of the last view's clouds");
+    Check(c.last == 0x178 + shift && c.next == 0x1d0 + shift, "and of the rest of a view");
     Check(c.takePicture == at("take picture") && c.givePicture == at("give picture") && c.finishes == 0x128 + shift && c.finish == 0x37, "the picture a view is finished with");
     Check(c.context == at("context") && c.transition == at("transition") && c.commands == at("commands"), "the commands being recorded");
     Check(c.queues == 0x38 && c.queueDepth == 0x40 && c.barriers == 0x24e48 + shift && c.barrierContext == 0x24ed8 + shift, "their queue and barriers");
@@ -296,12 +302,9 @@ void Rejects(const Faults& faults, const char* why, const char* what) {
 int main() {
     saber_test::Run("found", [] { Finds(0); });
     saber_test::Run("found with other members", [] { Finds(0x48); });
-    saber_test::Run("found without clouds", [] {
-        const Fixture f({.noClouds = true});
-        gs::EyesCode c;
-        Check(gs::DiscoverEyes(f.View(), c) && !c.clouds && c.cloudsFrom == c.cloudsTo, "an engine that keeps no clouds has the rest");
-    });
     saber_test::Run("refused", [] {
+        Rejects({.noClouds = true}, "how large the clouds are was not found", "an engine whose clouds are not found is refused");
+        Rejects({.noKept = true}, "what a view keeps for the next frame was not found", "and one whose views keep nothing");
         Rejects({.otherClouds = true}, "the clouds' pictures were not found", "clouds that are kept in some other way are refused");
         Rejects({.twoDrawers = true}, "the function that draws a view is ambiguous", "two functions that draw views are refused");
         Rejects({.otherCount = true}, "the frame's views are not the list that the game made", "so is a frame that is not the list");
