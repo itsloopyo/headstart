@@ -4,7 +4,14 @@ about = "Fallout 3 and Fallout: New Vegas: camera, menus and settings found by c
 dll_x86 = "UniversalHeadTracking.Gamebryo.x86.dll"
 # It refuses a game no profile names, so Headstart offers it nothing else.
 needs_profile = true
+stereo = true
 
 [[game]]
 detector = "creation-engine"
-exe = ["FalloutNV.exe", "Fallout3.exe"]
+exe = ["FalloutNV.exe"]
+
+[[game]]
+detector = "creation-engine"
+# Off until it has been seen working in 3D and VR.
+exe = ["Fallout3.exe"]
+stereo = false
