@@ -22,6 +22,7 @@
 #include <string>
 
 #include "cry_discovery.h"
+#include "cry_eye_sites.h"
 #include "cry_game.h"
 #include "map_image.h"
 #include <cameraunlock/memory/process_memory.h>
@@ -62,6 +63,12 @@ int wmain(int argc, wchar_t** argv) {
         for (const std::string& line : uht::cry::Describe(*r.found, base)) std::printf("%s\n", line.c_str());
         const uht::cry::Game game = uht::cry::DiscoverGame(mem, module.Map(), module, *r.found, profile);
         for (const std::string& line : uht::cry::Describe(game, base)) std::printf("%s\n", line.c_str());
+        try {
+            const std::vector<uht::cry::Code> code = uht::cry::ReadCode(mem, module.Map());
+            for (const std::string& line : uht::cry::eye_sites::Describe(uht::cry::eye_sites::Find({mem, module.Map(), module, code}), base)) std::printf("%s\n", line.c_str());
+        } catch (const std::runtime_error& e) {
+            std::printf("two eyes: %s\n", e.what());
+        }
         if (split) {
             const cameraunlock::memory::LoadedModule action(actionBase, cameraunlock::memory::Pages::Copied);
             std::printf("-- the game framework's module\n");

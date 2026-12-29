@@ -24,7 +24,8 @@ void Install(const std::optional<cry::Console>& console, const std::vector<cry::
 // camera is placed and then left to the game. `fovScale` is tan(fov / 2) of the
 // last frame drawn over the game's own (GameFov; 1 at the game's own), which a
 // `fov` hold draws the FOV it follows at, and is held while that is not 1
-// whether tracking is on or not.
-void Update(bool tracking, bool placed, double fovScale);
+// whether tracking is on or not. A hold with `eyes` goes by `eyes`, what the
+// game is drawn for now, and not by tracking.
+void Update(bool tracking, bool placed, double fovScale, cry::profile::Eyes eyes);
 
 }  // namespace uht::crycvars

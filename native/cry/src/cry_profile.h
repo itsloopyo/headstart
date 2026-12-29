@@ -125,14 +125,25 @@ struct HudProjectionRecipe {
 // to it (a book read close up narrowing the FOV) still happen. With `fov` the
 // followed value is a vertical FOV in degrees and is held as GameFov draws it,
 // at the same tangent ratio the view is drawn at against the game's own: a lens
-// of the game's own (Prey's weapon) kept matching the world's.
+// of the game's own (Prey's weapon) kept matching the world's. With `eyes` it is
+// held while the game is drawn for two eyes instead, whether tracking is on or
+// not: "both" in 3D and VR, "vr" in VR alone.
+enum class Eyes { Flat, Stereo, Vr };
 struct CVarHold {
     std::string name;
     std::optional<double> value;
     std::string follow;
     bool once = false;
     bool fov = false;
+    Eyes eyes = Eyes::Flat;  // the least it is held for; Flat goes by tracking
 };
+
+// Whether a hold that is not a `once` one holds now: `fovScale` is as crycvars::Update has it, `eyes` what the game is drawn for.
+bool Holds(const CVarHold& hold, bool tracking, double fovScale, Eyes eyes);
+
+// What a hold gives back, now that the variable reads `now` and `wrote` is what the hold last left it at. A setting that is held
+// for the eyes is the player's to change meanwhile. What a hold for tracking gives back is what it found.
+float Saved(const CVarHold& hold, bool holding, float saved, float wrote, float now);
 
 // The largest CCamera the backend keeps copies of (KCD2's is 0x310).
 inline constexpr std::uint32_t kMaxCameraSize = 0x400;
@@ -184,6 +195,8 @@ struct Profile : uht::profile::Shared<Path> {
     std::map<std::string, Recipe> recipes;
     std::optional<BodyTurn> body;
     std::vector<CVarHold> cvars;
+    // [stereo] off: why the game is not drawn for two eyes.
+    std::string stereoOff;
     // [collision] enabled and radius_cm: the lean is kept out of walls by a
     // sphere of the physical world's ray queries (cry_lean.h). The radius must
     // exceed the camera's near clip.

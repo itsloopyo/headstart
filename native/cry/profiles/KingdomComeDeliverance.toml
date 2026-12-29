@@ -111,3 +111,6 @@ pass_info = true
 [magnetism]
 width = "wh_player_InteractorMagnetismWidth"
 height = "wh_player_InteractorMagnetismHeight"
+
+[stereo]
+off = "3D and VR have not been tried in this game"

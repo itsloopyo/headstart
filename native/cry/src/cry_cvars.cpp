@@ -34,6 +34,7 @@ struct Live {
     bool holding = false;  // set by us, with the game's value in `saved`
     bool set = false;      // a `once` hold that has been set
     float saved = 0;
+    float wrote = 0;
 };
 std::vector<Live> g_live;
 
@@ -81,6 +82,11 @@ float Drawn(float deg, double scale) {
     return static_cast<float>(std::atan(std::tan(deg * kHalfDegToRad) * scale) / kHalfDegToRad);
 }
 
+const char* While(const cry::profile::CVarHold& h) {
+    if (h.eyes == cry::profile::Eyes::Flat) return "tracking is on";
+    return h.eyes == cry::profile::Eyes::Vr ? "VR is on" : "3D or VR is on";
+}
+
 void Hold(Live& l, double fovScale) {
     float target = l.follow ? FVal(l.follow) : static_cast<float>(*l.hold.value);
     // A variable followed before the game has registered its value reads zero.
@@ -92,9 +98,9 @@ void Hold(Live& l, double fovScale) {
         if (l.hold.once) l.set = true;
         return;
     }
-    if (!l.holding && !l.hold.once) l.saved = now;
+    if (!l.hold.once) l.saved = Saved(l.hold, l.holding, l.saved, l.wrote, now);
     Set(l.cvar, target);
-    const float after = FVal(l.cvar);
+    const float after = l.wrote = FVal(l.cvar);
     if (std::fabs(after - target) >= kSame) {
         log::Line("cvar: %s did not take %s (it reads %s), so that hold stands aside", l.hold.name.c_str(),
                   Number(target).c_str(), Number(after).c_str());
@@ -108,8 +114,7 @@ void Hold(Live& l, double fovScale) {
         return;
     }
     if (!l.holding)
-        log::Line("cvar: %s was %s, held at %s while tracking is on", l.hold.name.c_str(), Number(l.saved).c_str(),
-                  Number(target).c_str());
+        log::Line("cvar: %s was %s, held at %s while %s", l.hold.name.c_str(), Number(l.saved).c_str(), Number(target).c_str(), While(l.hold));
     l.holding = true;
 }
 
@@ -122,7 +127,7 @@ void Install(const std::optional<cry::Console>& console, const std::vector<cry::
         log::Line("cvar: discovery found no console, so the profile's %zu [[cvar]] hold(s) stand aside", holds.size());
 }
 
-void Update(bool tracking, bool placed, double fovScale) {
+void Update(bool tracking, bool placed, double fovScale, cry::profile::Eyes eyes) {
     if (!g_console.global || g_live.empty()) return;
     void* console = reinterpret_cast<void*>(g_mem.Ptr(g_console.global));
     if (!console) return;
@@ -132,15 +137,13 @@ void Update(bool tracking, bool placed, double fovScale) {
             if (placed && Resolve(console, l)) Hold(l, fovScale);
             continue;
         }
-        // A fov hold keeps the weapon's lens with the world's while GameFov is
-        // drawn, which it is whether tracking is on or not.
-        if (tracking || (l.hold.fov && fovScale != 1)) {
+        if (Holds(l.hold, tracking, fovScale, eyes)) {
             if (Resolve(console, l)) Hold(l, fovScale);
         } else if (l.holding) {
             Set(l.cvar, l.saved);
             l.holding = false;
-            log::Line("cvar: %s given back its %s (it now reads %s), tracking is off", l.hold.name.c_str(),
-                      Number(l.saved).c_str(), Number(FVal(l.cvar)).c_str());
+            log::Line("cvar: %s given back its %s (it now reads %s), no longer held while %s", l.hold.name.c_str(),
+                      Number(l.saved).c_str(), Number(FVal(l.cvar)).c_str(), While(l.hold));
         }
     }
 }

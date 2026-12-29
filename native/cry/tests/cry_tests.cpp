@@ -18,6 +18,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <thread>
 #include <vector>
 
 #include "check.h"
@@ -25,6 +26,11 @@
 #include "cry_body_math.h"
 #include "cry_code.h"
 #include "cry_discovery.h"
+#include "cry_eye_lens.h"
+#include "cry_eye_sites.h"
+#include "cry_eyes_math.h"
+#include "cry_eyes_switch.h"
+#include "cry_screen_stub.h"
 #include "cry_frame.h"
 #include "cry_game.h"
 #include "cry_hud_place.h"
@@ -1495,6 +1501,10 @@ void ProfileTests() {
             CHECK(p.cvars[2].once && p.cvars[2].value == 80.0);
         }
     }
+    CHECK(cry::profile::Parse("schema = 1\n", "x.toml").stereoOff.empty());
+    CHECK(cry::profile::Parse("schema = 1\n[stereo]\noff = \"why\"\n", "x.toml").stereoOff == "why");
+    CHECK(refuses("schema = 1\n[stereo]\noff = \" \"\n", "[stereo] off must say why"));
+    CHECK(refuses("schema = 1\n[stereo]\n", "[stereo] off must say why"));
     CHECK(refuses("schema = 1\n[[cvar]]\nname = \"x\"\n", "needs one of value and follow"));
     CHECK(refuses("schema = 1\n[[cvar]]\nname = \"x\"\nvalue = 1\nfollow = \"y\"\n", "needs one of value and follow"));
     CHECK(refuses("schema = 1\n[[cvar]]\nname = \"x y\"\nvalue = 1\n", "needs a name"));
@@ -1502,6 +1512,25 @@ void ProfileTests() {
     CHECK(refuses("schema = 1\n[[cvar]]\nname = \"x\"\nvalue = 1\nfov = true\n", "fov draws a followed FOV"));
     CHECK(refuses("schema = 1\n[[cvar]]\nname = \"x\"\nvalue = 1\n[[cvar]]\nname = \"X\"\nvalue = 2\n", "two [[cvar]] tables hold"));
     CHECK(refuses("schema = 1\n[[cvar]]\nname = \"x\"\nvalu = 1\nvalue = 1\n", "valu"));
+    CHECK(refuses("schema = 1\n[[cvar]]\nname = \"x\"\nvalue = 1\neyes = \"3d\"\n", "eyes is"));
+    CHECK(refuses("schema = 1\n[[cvar]]\nname = \"x\"\nvalue = 1\neyes = \"vr\"\nonce = true\n", "eyes holds it"));
+    {
+        using cry::profile::Eyes;
+        const auto p = cry::profile::Parse("schema = 1\n[[cvar]]\nname = \"a\"\nvalue = 0\n[[cvar]]\nname = \"b\"\nvalue = 0\neyes = \"both\"\n"
+                                           "[[cvar]]\nname = \"c\"\nvalue = 0\neyes = \"vr\"\n[[cvar]]\nname = \"d\"\nfollow = \"e\"\nfov = true\n",
+                                           "x.toml");
+        const auto holds = [&](bool tracking, double scale, Eyes eyes) {
+            std::string names;
+            for (const auto& h : p.cvars) if (cry::profile::Holds(h, tracking, scale, eyes)) names += h.name;
+            return names;
+        };
+        CHECK(holds(true, 1, Eyes::Flat) == "ad" && holds(false, 1, Eyes::Flat).empty() && holds(false, 1.5, Eyes::Flat) == "d");
+        CHECK(holds(false, 1, Eyes::Stereo) == "b" && holds(false, 1, Eyes::Vr) == "bc" && holds(true, 1, Eyes::Vr) == "abcd");
+        // What a hold gives back: what it found, or for the eyes what the player set since.
+        CHECK(cry::profile::Saved(p.cvars[0], false, 0, 0, 2) == 2 && cry::profile::Saved(p.cvars[1], false, 0, 0, 2) == 2);
+        CHECK(cry::profile::Saved(p.cvars[1], true, 2, 0, 0) == 2 && cry::profile::Saved(p.cvars[1], true, 2, 0, 1) == 1);
+        CHECK(cry::profile::Saved(p.cvars[0], true, 2, 0, 1) == 2);
+    }
     CHECK(refuses("schema = 1\n[magnetism]\nwidth = \"w\"\nheight = \"h\"\n[view]\ntracked = { name = \"n\", callers = 2 }\n",
                   "which a tracked call works out"));
     CHECK(refuses("schema = 1\n[magnetism]\nwidth = \"w\"\n", "[magnetism] needs width and height"));
@@ -1868,6 +1897,98 @@ void LensCamera(float out[cry::lens::kWindow], float fov, std::size_t at) {
     const float nearM = 0.25f, farM = 1024;
     const float edges[9] = {-nearM * ratio * t, nearM, nearM * t, -960, 540 / t, 540, -farM * ratio * t, farM, farM * t};
     for (int i = 0; i < 9; ++i) out[at + i] = edges[i];
+}
+
+// The edges of the picture that Kingdom Come's renderer makes of a camera, one metre ahead (cry_eye_lens.h).
+uht::vr::Edges DrawnEdges(const float* cam, const cry::lens::EyeLayout& at) {
+    const float nearM = cam[at.lens.edges[0] + 1], up = nearM * std::tan(cam[at.lens.fov] * 0.5f);
+    const float across = up * cam[at.lens.ratio], *offsets = cam + at.offsets;
+    return {(-across + offsets[0]) / nearM, (across + offsets[1]) / nearM, (up + offsets[3]) / nearM, (-up + offsets[2]) / nearM};
+}
+
+void EyeLensTests() {
+    std::printf("eye lens\n");
+    float cam[cry::lens::kWindow], before[cry::lens::kWindow];
+    std::string why;
+    LensCamera(cam, 65 * 3.14159265f / 180, 0x50 / 4);
+    std::memcpy(before, cam, sizeof(cam));
+    const std::optional<cry::lens::Layout> found = cry::lens::Find(cam, cry::lens::kWindow, kLensFov, kLensRatio, why);
+    CHECK(found.has_value());
+    if (!found) return;
+    const cry::lens::EyeLayout at{*found, 0x74 / 4};
+    const cry::lens::SavedEye saved = cry::lens::SaveEye(cam, at);
+
+    // Lenses that reach farther out than in, and farther down than up or up than down, as a headset's do.
+    for (const uht::vr::Edges want : {uht::vr::Edges{-1.38f, 0.93f, 0.97f, -1.43f}, uht::vr::Edges{-0.93f, 1.38f, 1.2f, -0.8f}}) {
+        cry::lens::DrawEye(cam, at, want);
+        const uht::vr::Edges got = DrawnEdges(cam, at);
+        CHECK(Near(got.left, want.left, 1e-5) && Near(got.right, want.right, 1e-5) && Near(got.up, want.up, 1e-5) &&
+              Near(got.down, want.down, 1e-5));
+        // The planes that UpdateFrustum has from each of the three edges hold all of it.
+        for (const std::size_t i : found->edges) {
+            const float* e = cam + i;
+            CHECK(e[0] / e[1] <= want.left + 1e-5f && -e[0] / e[1] >= want.right - 1e-5f);
+            CHECK(e[2] / e[1] >= want.up - 1e-5f && -e[2] / e[1] <= want.down + 1e-5f);
+        }
+        // The near and far planes stay where the game has them, and the projection plane keeps its height in pixels.
+        CHECK(cam[0x54 / 4] == 0.25f && cam[0x6C / 4] == 1024 && cam[0x64 / 4] == 540);
+    }
+
+    // The game's own lens, drawn as an eye's, is the game's own camera.
+    const float t = std::tan(before[kLensFov] * 0.5f), across = t * before[kLensRatio];
+    cry::lens::DrawEye(cam, at, {-across, across, t, -t});
+    for (std::size_t i = 0; i < cry::lens::kWindow; ++i) CHECK(Near(cam[i], before[i], 1e-5 * std::max(1.0f, std::fabs(before[i]))));
+
+    // Put back to the bit, with what the game had in the four floats.
+    cry::lens::PutEye(cam, at, saved);
+    CHECK(std::memcmp(cam, before, sizeof(cam)) == 0);
+    for (std::size_t i = 0; i < 4; ++i) cam[at.offsets + i] = 0.01f * static_cast<float>(i + 1);
+    std::memcpy(before, cam, sizeof(cam));
+    const cry::lens::SavedEye uneven = cry::lens::SaveEye(cam, at);
+    cry::lens::DrawEye(cam, at, {-1, 1, 1, -1});
+    cry::lens::PutEye(cam, at, uneven);
+    CHECK(std::memcmp(cam, before, sizeof(cam)) == 0);
+
+    // To its own right, and no turn: two eyes 64 mm apart, with what is ahead of the camera as far ahead of each.
+    float left[12], right[12];
+    std::memcpy(left, cam, sizeof(left));
+    std::memcpy(right, cam, sizeof(right));
+    cry::lens::Aside(left, -0.032f);
+    cry::lens::Aside(right, 0.032f);
+    double along[3]{};
+    for (int row = 0; row < 3; ++row)
+        for (int axis = 0; axis < 3; ++axis) {
+            CHECK(right[row * 4 + axis] == cam[row * 4 + axis]);
+            along[axis] += (static_cast<double>(right[row * 4 + 3]) - left[row * 4 + 3]) * cam[row * 4 + axis];
+        }
+    // 1000 and 2000 metres out a float has steps of 0.1 mm.
+    CHECK(Near(along[0], 0.064, 3e-4) && Near(along[1], 0, 3e-4) && Near(along[2], 0, 3e-4));
+}
+
+void EyesSwitchTests() {
+    std::printf("eyes switch\n");
+    using Step = cry::eyes::Switch::Step;
+    constexpr int frames = cry::eyes::Switch::kFrames;
+    const auto runs = [](cry::eyes::Switch& s, bool wanted, Step step, int count) {
+        for (int i = 0; i < count; ++i)
+            if (s.Tick(wanted) != step) return false;
+        return true;
+    };
+    cry::eyes::Switch s;
+    CHECK(runs(s, false, Step::Off, 3));
+    // On and off, and on again: what the eyes need is there for a while before and after they are drawn.
+    for (int again = 0; again < 3; ++again) {
+        CHECK(runs(s, true, Step::Starting, frames) && runs(s, true, Step::On, 50));
+        CHECK(runs(s, false, Step::Stopping, frames) && runs(s, false, Step::Off, 2));
+    }
+    // Turned off before a frame had the eyes: none ever has.
+    CHECK(runs(s, true, Step::Starting, 3) && runs(s, false, Step::Stopping, frames) && s.Tick(false) == Step::Off);
+    // Turned on again while it is let go: it is let go to the end first.
+    CHECK(runs(s, true, Step::Starting, frames) && s.Tick(true) == Step::On && s.Tick(false) == Step::Stopping);
+    CHECK(runs(s, true, Step::Stopping, frames - 1) && s.Tick(true) == Step::Off && s.Tick(true) == Step::Starting);
+    // Asked for in every other frame, it never draws them.
+    cry::eyes::Switch flicker;
+    for (int i = 0; i < 200; ++i) CHECK(flicker.Tick(i % 2 == 0) != Step::On);
 }
 
 // The screens crosshairs are checked at: 16:9, 21:9 and 32:9 filled by the picture,
@@ -4532,6 +4653,39 @@ void SplitBuildTests() {
     }
 }
 
+// The places that drawing the world twice takes (cry_eye_sites.h).
+void EyeSitesTests() {
+    std::printf("eye sites\n");
+    const auto why = [](const Image& img, const char* shape) -> std::string {
+        const std::vector<cry::Code> code = cry::ReadCode(img, img.module);
+        try {
+            cry::eye_sites::Only({img, img.module, img, code}, shape, "the thing");
+        } catch (const std::runtime_error& e) {
+            return e.what();
+        }
+        return "";
+    };
+    Image img;
+    const std::uintptr_t at = img.Function({0x48, 0x48, 0x8B, 0x0D, 1, 2, 3, 4, 0xC3});
+    const std::vector<cry::Code> code = cry::ReadCode(img, img.module);
+    CHECK(cry::eye_sites::Only({img, img.module, img, code}, "48 8B 0D ? ? ? ? C3", "the thing") == at + 1);
+    CHECK(why(img, "48 8B 0E ? ? ? ? C3") == "nothing in the game looks like the thing");
+    // A shape that would run past the end of the code is not looked for there.
+    img.Put(Image::kBase + Image::kCode - 3, {0x48, 0x8B, 0x0D});
+    CHECK(why(img, "48 8B 0D ? ? ? ? C3").empty());
+    img.Function({0x48, 0x8B, 0x0D, 9, 9, 9, 9, 0xC3});
+    CHECK(why(img, "48 8B 0D ? ? ? ? C3") == "more than one place looks like the thing");
+    // An engine with none of it says what is missing first, and nothing is drawn twice.
+    const std::vector<cry::Code> all = cry::ReadCode(img, img.module);
+    std::string first;
+    try {
+        cry::eye_sites::Find({img, img.module, img, all});
+    } catch (const std::runtime_error& e) {
+        first = e.what();
+    }
+    CHECK(first == "nothing draws the world by its name");
+}
+
 struct InstalledBuild {
     const char* game;
     std::uint32_t timeDateStamp, sizeOfImage;
@@ -4682,6 +4836,24 @@ void InstalledGame(const std::string& path) {
     CHECK(g.occlusionPrep == b->occlusionPrep);
     CHECK(g.hudProjection == b->hudProjection);
     CHECK((core.found->body ? core.found->body->viewCameraReturn - base : 0) == b->cleanReader);
+    const std::vector<cry::Code> code = cry::ReadCode(mem, module.Map());
+    std::string eyes;
+    try {
+        const cry::eye_sites::Sites s = cry::eye_sites::Find({mem, module.Map(), module, code});
+        for (const std::string& line : cry::eye_sites::Describe(s, base)) std::printf("   %s\n", line.c_str());
+        CHECK(b->hudProjection && s.renderer - base == b->hudProjection->renderer);
+        // Read by hand in the Steam build, and what the world was drawn a second time through in it (2026-12-29).
+        if (b->timeDateStamp == 0x6A350E20)
+            CHECK(s.drawWorld - base == 0x43EBC8 && s.makePass - base == 0x43E940 && s.giveOutput - base == 0x864A30 && s.copyShared - base == 0x39AE88 &&
+                  s.lookAtOutput - base == 0xC1931C && s.sizeView - base == 0xC19470 && s.viewport - base == 0x4E88F8 && s.drawView - base == 0x864728 &&
+                  s.step - base == 0x749774 && s.askScreen - base == 0x8968C8 && s.makeEffects - base == 0x747590 && s.effectsOwner - base == 0x547DB60 &&
+                  s.culls - base == 0x42F5C4 && s.screenOf - base == 0x4E8BB0 && s.askedToWait - base == 0x4E6115 && s.jobs - base == 0x492D928 && s.objects - base == 0x5496FB0 && s.resize - base == 0xC1A0B4 && s.upscales - base == 0xC18E74 && s.drawnWidth - base == 0x547DB50 && s.drawnHeight - base == 0x547DB54 && s.keepDrawn - base == 0x43FEA4 && s.beginPipeline - base == 0xC17A1C && s.lightDone - base == 0x491D2E8 && s.copyCamera - base == 0x4FC660 && s.assignCamera - base == 0x426E80 && s.makeTexture - base == 0x89135C &&
+                  s.makeOutput - base == 0x1DEFB30 && s.newPipeline == 0x118 && s.sizePipeline == 0x120 && s.pipelineOf == 0x140);
+    } catch (const std::runtime_error& e) {
+        eyes = e.what();
+        std::printf("   two eyes: %s\n", e.what());
+    }
+    CHECK(eyes.empty() == (std::string(b->profile) == "KingdomComeDeliverance2.toml"));
 }
 
 // Every shipped profile parses and names its game and executable.
@@ -4721,6 +4893,100 @@ void ShippedProfileTests() {
 
 }  // namespace
 
+// The head's place, the lens around both eyes, and the panel that the HUD hangs on, by numbers worked out by hand.
+// The engine's callers go on with the rcx, rdx, r8 and r9 that they had before the call.
+void ScreenStubTests() {
+    // mov rax, rcx; ret, as the renderer's own answer: of what it is given.
+    // Then: mov rdx, r9; mov r8, r9; call [stub]; cmp rdx, r9; jne; cmp r8, r9; jne; ret; and 0 where one was written.
+    auto* const at = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    const cry::ScreenDetour detour = cry::ScreenDetour::Make();
+    const std::uint8_t own[] = {0x48, 0x89, 0xC8, 0xC3};
+    std::vector<std::uint8_t> caller = {0x48, 0x83, 0xEC, 0x28, 0x4C, 0x89, 0xCA, 0x4D, 0x89, 0xC8, 0x49, 0xBA};
+    for (int i = 0; i < 8; ++i) caller.push_back(static_cast<std::uint8_t>(reinterpret_cast<std::uintptr_t>(detour.code) >> (8 * i)));
+    for (const int b : {0x41, 0xFF, 0xD2, 0x48, 0x83, 0xC4, 0x28, 0x4C, 0x39, 0xCA, 0x75, 0x06, 0x4D, 0x39, 0xC8, 0x75, 0x01, 0xC3, 0x31, 0xC0, 0xC3})
+        caller.push_back(static_cast<std::uint8_t>(b));
+    std::memcpy(at, own, sizeof own);
+    std::memcpy(at + 0x100, caller.data(), caller.size());
+    detour.data->original = at;
+    const auto ask = reinterpret_cast<void*(__fastcall*)(const void*, void*, void*, std::uintptr_t)>(at + 0x100);
+    int theirs = 0, ours = 0;
+    CHECK(ask(&theirs, nullptr, nullptr, 0x1122334455667788) == &theirs);
+    detour.data->screen = &ours;
+    CHECK(ask(&theirs, nullptr, nullptr, 0x1122334455667788) == &theirs);
+    detour.data->thread = GetCurrentThreadId();
+    CHECK(ask(&theirs, nullptr, nullptr, 0x1122334455667788) == &ours);
+    void* elsewhere = nullptr;
+    std::thread([&] { elsewhere = ask(&theirs, nullptr, nullptr, 0x1122334455667788); }).join();
+    CHECK(elsewhere == &theirs);
+    detour.data->thread = 0;
+    CHECK(ask(&theirs, nullptr, nullptr, 0x1122334455667788) == &theirs);
+    VirtualFree(at, 0, MEM_RELEASE);
+}
+
+void EyesMathTests() {
+    namespace eyes = cry::eyes;
+    const auto near2 = [](double a, double b) { return std::fabs(a - b) < 1e-3; };
+    vr::View v;
+    v.id = 1;
+    v.head.turn[3] = v.eyes[0].fromHead.turn[3] = v.eyes[1].fromHead.turn[3] = 1;
+    v.eyes[0].fromHead.at[0] = -0.032f;
+    v.eyes[1].fromHead.at[0] = 0.032f;
+    const auto edge = [](double tangent) { return static_cast<float>(std::atan(tangent)); };
+    v.eyes[0].fov = {edge(-1.2), edge(0.9), edge(1.0), edge(-1.1)};
+    v.eyes[1].fov = {edge(-0.9), edge(1.2), edge(1.0), edge(-1.1)};
+    const vr::Edges around = eyes::Around(v);
+    CHECK(near2(around.left, -1.2) && near2(around.right, 1.2) && near2(around.up, 1.1) && near2(around.down, -1.1));
+
+    // Two and a half metres east and up of the origin, facing north as an unturned CryEngine camera does.
+    float north[12]{1, 0, 0, 2.5f, 0, 1, 0, 0, 0, 0, 1, 2.5f};
+    Vec3 eye;
+    Rot facing;
+    cry::frame::FromMatrix(north, eye, facing);
+    const ::cameraunlock::unreal::FQuat4d base = headset::Base({facing.pitch, facing.yaw, facing.roll});
+    const headset::Place head = headset::Head(v, base, {eye.x, eye.y, eye.z}, headset::Lean(v, base, 100));
+    const eyes::Matrix middle = eyes::MatrixOf(head);
+    for (std::size_t i = 0; i < 12; ++i) CHECK(near2(middle[i], north[i]));
+    // The right eye is to the right, which is east here.
+    CHECK(near2(eyes::MatrixOf(headset::EyeOf(v, 0, head, 100))[3], 2.5 - 0.032));
+    CHECK(near2(eyes::MatrixOf(headset::EyeOf(v, 1, head, 100))[3], 2.5 + 0.032));
+
+    CHECK((eyes::Drawn(2000, 1000, false, 0.5f, 0.5f) == std::array{2000, 1000}));
+    CHECK((eyes::Drawn(2001, 1000, true, 0.5f, 0.5f) == std::array{1001, 500}));
+
+    // Neither the left eye's number nor the one it had in the frame before.
+    CHECK(eyes::RightNumber(1001) != 1001 && eyes::RightNumber(1001) != 1000);
+
+    // An eye in an eye, as a view that draws another would have it: each goes back to what was there before it.
+    int width = 1280, height = 720;
+    {
+        const eyes::SizeHeld large(width, height, {2064, 2208});
+        CHECK(width == 2064 && height == 2208);
+        {
+            const eyes::SizeHeld smaller(width, height, {1032, 1104});
+            CHECK(width == 1032 && height == 1104);
+        }
+        CHECK(width == 2064 && height == 2208);
+    }
+    CHECK(width == 1280 && height == 720);
+
+    // What is straight ahead is at the panel's middle, and what is right of it and above it lies right and high.
+    const eyes::Panel panel = eyes::PanelOf(v, base, head, 16.0f / 9);
+    float x = 0, y = 0;
+    const float ahead[3] = {2.5f, 10, 2.5f}, off[3] = {3.5f, 10, 3.0f}, behind[3] = {2.5f, -10, 2.5f};
+    CHECK(eyes::OnPanel(panel, ahead, x, y) && near2(x, 0.5) && near2(y, 0.5));
+    CHECK(eyes::OnPanel(panel, off, x, y) && x > 0.5f && y < 0.5f);
+    CHECK(!eyes::OnPanel(panel, behind, x, y));
+
+    // PointAt is the way back through an even lens.
+    const float fov = 1.0f, ratio = 2.0f, up = std::tan(fov / 2);
+    const eyes::Panel lens{middle, {-up * ratio, up * ratio, up, -up}};
+    for (const auto& [px, py] : {std::pair{0.5f, 0.5f}, std::pair{0.1f, 0.8f}, std::pair{0.95f, 0.2f}}) {
+        float point[3];
+        eyes::PointAt(middle.data(), fov, ratio, px, py, 10, point);
+        CHECK(eyes::OnPanel(lens, point, x, y) && near2(x, px) && near2(y, py));
+    }
+}
+
 int main() {
     // A crash part way through would otherwise take the buffered FAIL lines with it.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -4742,6 +5008,11 @@ int main() {
     run("AimTests", AimTests);
     run("CrosshairAtEveryShapeTests", CrosshairAtEveryShapeTests);
     run("LensTests", LensTests);
+    run("EyeLensTests", EyeLensTests);
+    run("EyesSwitchTests", EyesSwitchTests);
+    run("ScreenStubTests", ScreenStubTests);
+    run("EyesMathTests", EyesMathTests);
+    run("EyeSitesTests", EyeSitesTests);
     run("BodyTests", BodyTests);
     run("LightTests", LightTests);
     run("ValueTests", ValueTests);

@@ -50,6 +50,11 @@ CVarHold ParseCVar(uht::profile::Reader& r, const toml::table& t) {
     h.follow = r.String(t, "follow").value_or(std::string{});
     h.once = r.Bool(t, "once").value_or(false);
     h.fov = r.Bool(t, "fov").value_or(false);
+    if (const auto eyes = r.String(t, "eyes")) {
+        if (*eyes != "both" && *eyes != "vr") r.Fail(at + " eyes is \"both\" (3D and VR) or \"vr\"");
+        if (h.once || h.fov) r.Fail(at + " eyes holds it while two eyes are drawn, which once and fov do not go by");
+        h.eyes = *eyes == "vr" ? Eyes::Vr : Eyes::Stereo;
+    }
     if (h.value.has_value() == !h.follow.empty()) r.Fail(at + " needs one of value and follow");
     if (!h.follow.empty() && !CVarName(h.follow)) r.Fail(at + " follow must name a console variable");
     if (h.once && !h.follow.empty()) r.Fail(at + " once sets a value, and follow is held");
@@ -264,6 +269,18 @@ void RefuseUnknownValues(Reader& r, const Profile& p) {
 
 }  // namespace
 
+float Saved(const CVarHold& hold, bool holding, float saved, float wrote, float now) {
+    if (!holding) return now;
+    return hold.eyes != Eyes::Flat && now != wrote ? now : saved;
+}
+
+bool Holds(const CVarHold& hold, bool tracking, double fovScale, Eyes eyes) {
+    if (hold.eyes != Eyes::Flat) return eyes >= hold.eyes;
+    // A fov hold keeps the weapon's lens with the world's while GameFov is
+    // drawn, which it is whether tracking is on or not.
+    return tracking || (hold.fov && fovScale != 1);
+}
+
 bool IsEngineValue(const std::string& name) {
     for (const char* v : kEngineValues)
         if (name == v) return true;
@@ -302,6 +319,10 @@ Profile Parse(const std::string& text, const std::string& source) {
     if (const toml::table* t = r.Section("light")) ReadLight(r, *t, p);
     if (const toml::table* t = r.Section("flash_reticle")) p.flashReticle = ReadFlashReticle(r, *t);
     if (const toml::table* t = r.Section("head")) ReadHead(r, *t, p);
+    if (const toml::table* t = r.Section("stereo")) {
+        p.stereoOff = r.String(*t, "off").value_or(std::string{});
+        if (p.stereoOff.find_first_not_of(" \t") == std::string::npos) r.Fail("[stereo] off must say why 3D is not drawn in this game");
+    }
     if (const toml::table* t = r.Section("body")) p.body = ReadBody(r, *t);
     if (const toml::table* t = r.Section("view")) ReadView(r, *t, p);
     if (const toml::table* t = r.Section("magnetism")) p.magnetism = ReadMagnetism(r, *t);

@@ -99,3 +99,35 @@ modes = [1, 2]
 # given no [hud_projection].
 [hud_projection]
 classes = ["wh::guimodule::C_UIHudBubbles"]
+
+# In VR a turn of the head is not blurred, and in 3D the engine's own blur is not known to be right for both eyes.
+[[cvar]]
+name = "r_MotionBlur"
+value = 0
+eyes = "both"
+
+# What belongs to a camera's lens, and not to an eye's.
+[[cvar]]
+name = "r_DepthOfField"
+value = 0
+eyes = "vr"
+
+[[cvar]]
+name = "r_HDRVignetting"
+value = 0
+eyes = "vr"
+
+[[cvar]]
+name = "r_HDRGrainAmount"
+value = 0
+eyes = "vr"
+
+[[cvar]]
+name = "r_Flares"
+value = 0
+eyes = "vr"
+
+[[cvar]]
+name = "r_ChromaticAberration"
+value = 0
+eyes = "vr"

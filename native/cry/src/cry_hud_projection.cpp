@@ -19,6 +19,7 @@
 
 
 #include "cry_aim.h"
+#include "cry_eyes.h"
 #include <cameraunlock/memory/process_memory.h>
 
 namespace uht::cryhudprojection {
@@ -68,6 +69,11 @@ bool __fastcall ProjectDetour(void* renderer, float x, float y, float z, float* 
                       static_cast<unsigned long long>(from - g_base), GetCurrentThreadId());
         return g_project(renderer, x, y, z, sx, sy, sz);
     }
+    const float point[3] = {x, y, z};
+    float carried[3];
+    const std::uintptr_t system = g_mem.Ptr(g_base + g_projection.system);
+    if (cryeyes::ThroughPanel(reinterpret_cast<const float*>(system + g_cameraOffset), point, carried))
+        return g_project(renderer, carried[0], carried[1], carried[2], sx, sy, sz);
     float lastClean[12], lastTracked[12], scale = 1;
     {
         std::lock_guard<std::mutex> hold(g_lock);
@@ -76,11 +82,8 @@ bool __fastcall ProjectDetour(void* renderer, float x, float y, float z, float* 
         std::memcpy(lastTracked, g_lastTracked, sizeof(lastTracked));
         scale = g_lastScale;
     }
-    const std::uintptr_t system = g_mem.Ptr(g_base + g_projection.system);
     float now[12];
     std::memcpy(now, reinterpret_cast<const void*>(system + g_cameraOffset), sizeof(now));
-    const float point[3] = {x, y, z};
-    float carried[3];
     cry::aim::IntoDrawnView(now, lastClean, lastTracked, point, carried, scale);
     static std::atomic<bool> said{false};
     if (!said.exchange(true))

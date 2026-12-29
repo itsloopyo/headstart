@@ -23,6 +23,7 @@
 #include "cry_aim.h"
 #include "cry_body.h"
 #include "cry_cvars.h"
+#include "cry_eyes.h"
 #include "cry_flash_reticle.h"
 #include "cry_frame.h"
 #include "cry_head.h"
@@ -306,10 +307,21 @@ void Unposed(const float clean[12]) {
 bool Prepare(void* system, float clean[12], float tracked[12], float& fov) {
     float* m = CameraMatrix(system);
     std::memcpy(clean, m, sizeof(float) * 12);
+    cryeyes::Outside();
     if (!Finite(clean)) return false;
     const bool placed = Placed(clean);
     NoteUnplaced(!placed);
     if (!placed) return false;
+    if (cryeyes::HeadsetUp() && cryeyes::Stand(m, LensFound(m) ? &*g_lens : nullptr, HeldBy().empty(), *g_applier, g_lean, tracked)) {
+        fov = m[g_fovField / sizeof(float)];
+        g_lastScale = 1;
+        if (g_marker) view::PublishAimMarker(false, 0, 0, 0);
+        if (g_head) cryhead::Update(clean, tracked);
+        std::memcpy(g_lastClean, clean, sizeof(g_lastClean));
+        std::memcpy(g_lastTracked, tracked, sizeof(g_lastTracked));
+        g_lastTrackedValid = g_lastDrawn = true;
+        return true;
+    }
 
     Vec3 location{};
     Rot rotation{};
@@ -429,6 +441,7 @@ void __fastcall OcclusionPrepDetour(void* cullThread, void* camera, void* a3, vo
         return g_occlusionPrep(cullThread, camera, a3, a4);
     }
     if (g_poseIn.load(std::memory_order_acquire)) return g_occlusionPrep(cullThread, camera, a3, a4);
+    cryeyes::Begin(system);
     if (!PreparedFor(static_cast<const float*>(camera))) {
         g_prepared = Prepare(system, g_preparedClean, g_preparedTracked, g_preparedFov);
         g_preparedGameFov = static_cast<const float*>(camera)[g_fovField / sizeof(float)];
@@ -436,8 +449,8 @@ void __fastcall OcclusionPrepDetour(void* cullThread, void* camera, void* a3, vo
     }
     std::uint8_t* copy = Copy(camera);
     std::memcpy(copy, g_preparedTracked, sizeof(g_preparedTracked));
-    if (float* lens = reinterpret_cast<float*>(copy); Widens(lens, g_preparedFov))
-        cry::lens::Draw(lens, *g_lens, g_preparedFov);
+    if (float* lens = reinterpret_cast<float*>(copy); cryeyes::Inside()) cryeyes::PutCulling(lens);
+    else if (Widens(lens, g_preparedFov)) cry::lens::Draw(lens, *g_lens, g_preparedFov);
     g_updateFrustum(copy);
     static std::atomic<bool> said{false};
     if (!said.exchange(true)) log::Line("view: the coverage buffer prep was first handed the head's camera");
@@ -464,7 +477,9 @@ void PutPose(void* system, const float clean[12], const float tracked[12], float
     std::memcpy(g_poseTracked, tracked, sizeof(g_poseTracked));
     g_poseFov = fov;
     std::memcpy(m, tracked, sizeof(float) * 12);
-    if (Widens(m, fov)) {
+    if (cryeyes::Inside()) {
+        cryeyes::PutLeft(m);
+    } else if (Widens(m, fov)) {
         g_lensSaved = cry::lens::Save(m, *g_lens);
         cry::lens::Draw(m, *g_lens, fov);
         g_lensIn = true;
@@ -487,6 +502,7 @@ void Restore(void* system, const float clean[12]) {
     if (g_hudProjection) cryhudprojection::PoseIn(false);
     if (g_body) crybody::PoseOut();
     float* m = CameraMatrix(system);
+    if (cryeyes::Inside()) cryeyes::GiveBack(m);
     std::memcpy(m, clean, sizeof(float) * 12);
     if (g_lensIn) {
         cry::lens::Put(m, *g_lens, g_lensSaved);
@@ -574,7 +590,9 @@ void __fastcall RenderDetour(void* system, void* a2, void* a3, void* a4) {
     g_system.store(system, std::memory_order_relaxed);
     g_renderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
     float* camera = CameraMatrix(system);
-    crycvars::Update(view::TrackingEnabled(), Finite(camera) && Placed(camera), g_lastScale);
+    cryeyes::Begin(system);
+    struct EyesEnd { ~EyesEnd() { cryeyes::End(); } } eyesEnd;
+    crycvars::Update(view::TrackingEnabled(), Finite(camera) && Placed(camera), g_lastScale, cryeyes::Drawing());
     float clean[12], tracked[12];
     float fov = 0;
     const bool prepared = PreparedFor(camera);
@@ -589,6 +607,7 @@ void __fastcall RenderDetour(void* system, void* a2, void* a3, void* a4) {
         g_lastDrawn = false;
         g_lastScale = 1;
         if (g_hudProjection) cryhudprojection::Update(system, clean, nullptr, 1);
+        if (Finite(clean) && Placed(clean)) cryeyes::Depth(clean, clean, camera[g_fovField / sizeof(float)], camera[g_ratioField / sizeof(float)]);
         g_render(system, a2, a3, a4);
     } else if (g_passInfo) {
         if (g_hudProjection) cryhudprojection::Update(system, clean, tracked, g_lastScale);
@@ -605,6 +624,7 @@ void __fastcall RenderDetour(void* system, void* a2, void* a3, void* a4) {
         if (g_renderingCamera) std::memcpy(g_renderingCamera, camera, g_cameraSize);
     } else {
         if (g_hudProjection) cryhudprojection::Update(system, clean, tracked, g_lastScale);
+        if (!cryeyes::Inside()) cryeyes::Depth(clean, tracked, fov, camera[g_ratioField / sizeof(float)]);
         PutPose(system, clean, tracked, fov);
         RenderTracked(system, a2, a3, a4, clean);
     }
@@ -799,7 +819,7 @@ void Install(const cry::Discovery& discovery, const cry::Game& game, const Modul
     InstallLeanCheck(discovery, modules.physics, profile);
     crystate::Install(modules.framework.base, modules.framework, profile, game.values, game.missing, discovery.multiplayer,
                       discovery.multiplayerEnv, modules.code);
-    g_heldBy = HeldBy;
+    g_heldBy = [] { return cryeyes::HeldBy(HeldBy()); };
     if (crystate::AdsReady()) {
         g_ads = true;
         g_aiming = crystate::Aiming;

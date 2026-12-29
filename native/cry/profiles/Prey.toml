@@ -89,3 +89,6 @@ fov = true
 [body]
 near_m = 0.90
 far_m = 1.10
+
+[stereo]
+off = "3D and VR have not been tried in this game"

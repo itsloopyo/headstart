@@ -58,6 +58,7 @@ bool g_flatArgs = false;
 cam::LineSweep g_sweep;
 cameraunlock::memory::ModuleMap g_module;
 bool g_refused = false;
+double g_radiusCm = 0;
 
 constexpr char kNameTag[] = "RayWorldIntersection(HeadTracking)";
 
@@ -85,7 +86,7 @@ bool ReadWorld(void** world, std::uintptr_t* vtable) {
 
 bool Finite(const math::Vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
-cam::LineHit Cast(void*, const math::Vec3& start, const math::Vec3& direction, float length) {
+cam::LineHit CastAt(std::int32_t kinds, const math::Vec3& start, const math::Vec3& direction, float length) {
     cam::LineHit out;
     if (g_refused) return out;
     // A NaN or infinite line is never handed to the physics; the sweep goes
@@ -134,7 +135,7 @@ cam::LineHit Cast(void*, const math::Vec3& start, const math::Vec3& direction, f
     const float d[3] = {static_cast<float>(dir.X), static_cast<float>(dir.Y), static_cast<float>(dir.Z)};
     std::memcpy(params + kOrg, o, sizeof(o));
     std::memcpy(params + kDir, d, sizeof(d));
-    std::memcpy(params + kObjTypes, &kObjTypesValue, sizeof(std::int32_t));
+    std::memcpy(params + kObjTypes, &kinds, sizeof(std::int32_t));
     std::memcpy(params + kFlags, &kFlagsValue, sizeof(std::int32_t));
     void* hits = hit;
     std::memcpy(params + kHits, &hits, sizeof(hits));
@@ -142,7 +143,7 @@ cam::LineHit Cast(void*, const math::Vec3& start, const math::Vec3& direction, f
     std::memcpy(params + kMaxHits, &one, sizeof(one));
 
     const int count = g_flatArgs ? reinterpret_cast<FlatRayWorldIntersectionFn>(query)(
-                                       world, o, d, kObjTypesValue, static_cast<unsigned>(kFlagsValue), hit, 1, nullptr,
+                                       world, o, d, kinds, static_cast<unsigned>(kFlagsValue), hit, 1, nullptr,
                                        0, nullptr, 0, kNameTag, nullptr, g_caller)
                                  : reinterpret_cast<RayWorldIntersectionFn>(query)(world, params, kNameTag, g_caller);
     out.queried = true;
@@ -154,7 +155,22 @@ cam::LineHit Cast(void*, const math::Vec3& start, const math::Vec3& direction, f
     return out;
 }
 
+cam::LineHit Cast(void*, const math::Vec3& start, const math::Vec3& direction, float length) { return CastAt(kObjTypesValue, start, direction, length); }
+
 }  // namespace
+
+double AimDistance(const Vec3& eye, const Vec3& direction, double most) {
+    constexpr std::int32_t kLiving = 8;
+    constexpr double kOwnBodyCm = 50;
+    if (!g_global) return most;
+    const math::Vec3 start{static_cast<float>(eye.x + direction.x * kOwnBodyCm), static_cast<float>(eye.y + direction.y * kOwnBodyCm),
+                           static_cast<float>(eye.z + direction.z * kOwnBodyCm)};
+    const cam::LineHit hit = CastAt(kObjTypesValue | kLiving, start, {static_cast<float>(direction.x), static_cast<float>(direction.y), static_cast<float>(direction.z)},
+                                    static_cast<float>(most * 100 - kOwnBodyCm));
+    return hit.hit ? (hit.distance + kOwnBodyCm) / 100 : most;
+}
+
+void Widen(double cm) { g_sweep.settings.radius = static_cast<float>(g_radiusCm + cm); }
 
 view::LeanQuery Install(const cameraunlock::memory::ModuleMap& module, const cry::PhysicalWorld& world, double radiusCm) {
     g_module = module;
@@ -164,7 +180,8 @@ view::LeanQuery Install(const cameraunlock::memory::ModuleMap& module, const cry
     g_envOffset = world.envOffset;
     g_flatArgs = world.flatArgs;
     g_sweep.cast = &Cast;
-    g_sweep.settings.radius = static_cast<float>(radiusCm);
+    g_radiusCm = radiusCm;
+    Widen(0);
     return {&cam::LineSweepTravelQuery, &g_sweep};
 }
 

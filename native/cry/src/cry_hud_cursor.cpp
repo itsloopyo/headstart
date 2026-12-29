@@ -6,6 +6,7 @@
 #include <Windows.h>
 #include <intrin.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <mutex>
@@ -16,6 +17,7 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "aim_hold.h"
+#include "cry_eyes.h"
 #include "cry_hud_place.h"
 #include "game_screen.h"
 #include "hud_shape.h"
@@ -59,7 +61,7 @@ bool g_held = false;
 // space is laid over the screen is seen only at 16:9, so it is placed on only while
 // it, the picture and the window are one shape (hud_shape.h). Why it cannot be, or
 // empty when it can; checked at each crosshair the HUD places, posed or not.
-std::string HudSize(float& width, float& height) {
+std::string HudSize(float& width, float& height, bool onPanel = false) {
     void* renderer = *reinterpret_cast<void**>(g_base + g_cursor.renderer);
     if (!renderer) return "the renderer the HUD reads its size from is not there yet";
     void** vtable = *reinterpret_cast<void***>(renderer);
@@ -74,7 +76,8 @@ std::string HudSize(float& width, float& height) {
     height = static_cast<float>(h);
     double screenW = 0, screenH = 0;
     if (!screen::GameWindowSize(screenW, screenH)) return "the game window's size does not read";
-    return hud::UnknownScalingUnsettled(width, height, g_ratio.load(std::memory_order_relaxed), screenW, screenH);
+    // In VR the HUD is on a panel of the window's shape, whatever the eyes are drawn at.
+    return hud::UnknownScalingUnsettled(width, height, onPanel ? screenW / screenH : g_ratio.load(std::memory_order_relaxed), screenW, screenH);
 }
 
 bool AimOffset(float width, float height, float& dx, float& dy) {
@@ -118,6 +121,15 @@ bool PlacesACrosshair(std::uintptr_t returnRva) {
 
 void __fastcall SetCursorDetour(void* self, void* element, const float* pixels, int mode) {
     const std::uintptr_t from = reinterpret_cast<std::uintptr_t>(_ReturnAddress()) - g_base;
+    if (float x = 0, y = 0; pixels && PlacesACrosshair(from) && cryeyes::AimOnPanel(x, y)) {
+        float width = 0, height = 0;
+        if (const std::string why = HudSize(width, height, true); !why.empty()) {
+            hold::HoldBriefly("crosshair", why, kFreshMs);
+            return g_setCursor(self, element, pixels, mode);
+        }
+        const float on[2] = {std::clamp(x * width, kEdgeMargin, std::max(kEdgeMargin, width - kEdgeMargin)), std::clamp(y * height, kEdgeMargin, std::max(kEdgeMargin, height - kEdgeMargin))};
+        return g_setCursor(self, element, on, mode);
+    }
     if (!pixels || !PlacesACrosshair(from) || !(g_ratio.load(std::memory_order_relaxed) > 0))
         return g_setCursor(self, element, pixels, mode);
     float width = 0, height = 0;

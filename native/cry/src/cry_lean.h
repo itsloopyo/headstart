@@ -21,4 +21,11 @@ namespace uht::crylean {
 // through anything else is refused and the lean left as asked.
 view::LeanQuery Install(const cameraunlock::memory::ModuleMap& module, const cry::PhysicalWorld& world, double radiusCm);
 
+// How many metres ahead of `eye`, up to `most`, the unit `direction` meets something that a shot would, once Install has run.
+// `most` where it meets nothing. The player's own body is not looked for within half a metre.
+double AimDistance(const Vec3& eye, const Vec3& direction, double most);
+
+// The sweep holds this many centimetres more off the walls than Install was told, until it is said again.
+void Widen(double cm);
+
 }  // namespace uht::crylean

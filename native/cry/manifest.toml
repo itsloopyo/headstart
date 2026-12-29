@@ -4,6 +4,7 @@ about = "ISystem::Render view camera, found without per-build data"
 dll = "UniversalHeadTracking.Cry.dll"
 # The 32-bit build is CryEngine 1's (src/cry1).
 dll_x86 = "UniversalHeadTracking.Cry.x86.dll"
+stereo = true
 
 [[game]]
 label = "CryEngine"
@@ -15,3 +16,4 @@ modules = ["WHGame.dll", "PreyDll.dll"]
 [[game]]
 label = "CryEngine"
 modules = ["CrySystem.dll"]
+stereo = false

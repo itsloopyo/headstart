@@ -74,6 +74,7 @@ add_library(uht_cry_discovery STATIC
     src/cry_cursor_sites.cpp
     src/cry_discovery.cpp
     src/cry_expansion.cpp
+    src/cry_eye_sites.cpp
     src/cry_framework.cpp
     src/cry_game.cpp
     src/cry_named.cpp
@@ -94,13 +95,14 @@ add_library(UniversalHeadTracking.Cry SHARED
     src/cry_state.cpp
     src/cry_head.cpp
     src/cry_cvars.cpp
+    src/cry_eyes.cpp
     src/cry_lean.cpp
     src/cry_flash_reticle.cpp
     src/cry_body.cpp
 )
 uht_backend_entry(UniversalHeadTracking.Cry uht)
-target_include_directories(UniversalHeadTracking.Cry PRIVATE ${CORE_DIR}/include)
-target_link_libraries(UniversalHeadTracking.Cry PRIVATE uht_cry_discovery uht_common uht_common_marker cameraunlock cameraunlock_hooks minhook ws2_32 psapi version)
+target_include_directories(UniversalHeadTracking.Cry PRIVATE ${CORE_DIR}/include ${CORE_DIR}/../vendor/minhook/src)
+target_link_libraries(UniversalHeadTracking.Cry PRIVATE uht_cry_discovery uht_common uht_common_marker uht_common_stereo cameraunlock cameraunlock_hooks minhook ws2_32 psapi version)
 target_link_options(UniversalHeadTracking.Cry PRIVATE /MAP)
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)
 if(UHT_DEV_INPUT)
@@ -125,4 +127,5 @@ add_test(NAME cry COMMAND uht_cry_tests)
 
 # Offline: discovery against a game DLL on disk (see tools/cry_scan.cpp).
 add_executable(cry_scan tools/cry_scan.cpp tools/map_image.cpp)
+target_include_directories(cry_scan PRIVATE ${CORE_DIR}/../vendor/minhook/src)
 target_link_libraries(cry_scan PRIVATE uht_cry_discovery)

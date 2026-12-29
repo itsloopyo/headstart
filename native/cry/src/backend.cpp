@@ -19,6 +19,7 @@
 
 #include "config.h"
 #include "cry_discovery.h"
+#include "cry_eyes.h"
 #include "cry_game.h"
 #include "cry_profile.h"
 #include "profile_shared.h"
@@ -27,6 +28,7 @@
 #include "cry_dev_shot.h"
 #include "dev_input.h"
 #endif
+#include "feature_log.h"
 #include "hotkeys.h"
 #include <cameraunlock/memory/process_memory.h>
 #include "trackers.h"
@@ -362,6 +364,14 @@ void RunBackend(HMODULE self) {
     ::cameraunlock::diagnostics::InstallCrashHandler();
     g_trackers = std::make_unique<view::Trackers>(config);
     cryview::Install(engine.discovery, game, modules, g_trackers->Of(0), config, gameProfile);
+    // Last, as it looks through all of the engine's code, and head tracking need not wait for that.
+    if (gameProfile.stereoOff.empty()) {
+        const std::vector<cry::Code> code = cry::ReadCode(g_mem, g_module->Map());
+        cryeyes::Install({g_mem, g_module->Map(), *g_module, code}, engine.discovery, self);
+    } else {
+        log::Line("3D: the game stays flat: %s", gameProfile.stereoOff.c_str());
+        feature::Off("stereo", gameProfile.stereoOff);
+    }
 #ifdef UHT_DEV_INPUT
     dev::StartIsolatedInputIfAsked(dir);
     cry::dev::StartShots();
