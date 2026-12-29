@@ -21,9 +21,13 @@
 #include <stdexcept>
 #include <string>
 
+#include <cameraunlock/hooks/hook_manager.h>
+
+#include "backend_fatal.h"
 #include "check.h"
 #include "cockpit.h"
 #include "crosshair_offset.h"
+#include "dev_voice.h"
 #include "discovery.h"
 #include "eyes_discovery.h"
 #include "eyes_math.h"
@@ -55,6 +59,23 @@ bool Refuses(const std::string& text, const char* what) {
     }
     std::printf("  did not throw \"%s\"\n", what);
     return false;
+}
+
+__declspec(noinline) bool SetsVoiceUp() { return GetTickCount64() != 0; }
+__declspec(noinline) bool Drawn() { return GetCurrentProcessId() != 0; }
+bool NotDrawn() { return false; }
+
+// What keeps the game off the microphone stays when the backend itself cannot start.
+void VoiceStaysOffWithoutTheBackend() {
+    bool (*volatile voice)() = &SetsVoiceUp;
+    bool (*volatile drawn)() = &Drawn;
+    CHECK(voice() && drawn());
+    static bool (*original)() = nullptr;
+    cameraunlock::hooks::InstallHookOrThrow(reinterpret_cast<std::uintptr_t>(&Drawn), &NotDrawn, &original, "a detour of the backend's");
+    dev::MakeRefuse(reinterpret_cast<void*>(&SetsVoiceUp));
+    CHECK(!voice() && !drawn());
+    uht::BackendFatal(std::runtime_error("the profile did not load"));
+    CHECK(!voice() && drawn());
 }
 
 void ProfileRefusals() {
@@ -593,6 +614,7 @@ void ShippedProfile() {
 }  // namespace
 
 int main() {
+    uht::test::Run("VoiceStaysOffWithoutTheBackend", [] { VoiceStaysOffWithoutTheBackend(); });
     uht::test::Run("ProfileRefusals", [] { ProfileRefusals(); });
     uht::test::Run("ShippedProfile", [] { ShippedProfile(); });
     uht::test::Run("Levels", [] { Levels(); });

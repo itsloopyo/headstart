@@ -67,6 +67,7 @@ target_link_libraries(UniversalHeadTracking.Respawn PRIVATE
 target_link_options(UniversalHeadTracking.Respawn PRIVATE /MAP)
 option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backend (never for release)" OFF)
 if(UHT_DEV_INPUT)
+    target_sources(UniversalHeadTracking.Respawn PRIVATE src/dev_voice.cpp)
     target_link_libraries(UniversalHeadTracking.Respawn PRIVATE uht_common_dev_input)
 endif()
 # The backend reads profiles/ from beside itself. The build folder is laid out
@@ -77,8 +78,8 @@ add_custom_command(TARGET UniversalHeadTracking.Respawn POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.Respawn>/manifest.toml)
 
 enable_testing()
-add_executable(uht_respawn_tests tests/respawn_tests.cpp)
+add_executable(uht_respawn_tests tests/respawn_tests.cpp src/dev_voice.cpp)
 target_include_directories(uht_respawn_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
-target_link_libraries(uht_respawn_tests PRIVATE uht_respawn_discovery)
+target_link_libraries(uht_respawn_tests PRIVATE uht_respawn_discovery cameraunlock_hooks)
 target_compile_definitions(uht_respawn_tests PRIVATE UHT_RESPAWN_PROFILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/profiles")
 add_test(NAME respawn COMMAND uht_respawn_tests)

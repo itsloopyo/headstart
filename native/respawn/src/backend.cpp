@@ -14,6 +14,7 @@
 #include "config.h"
 #ifdef UHT_DEV_INPUT
 #include "dev_input.h"
+#include "dev_voice.h"
 #endif
 #include "discovery.h"
 #include "eyes.h"
@@ -211,6 +212,9 @@ void LogFeatures(const profile::Profile& prof, const view::Setup& setup, const s
 }  // namespace
 
 void RunBackend(HMODULE self) {
+#ifdef UHT_DEV_INPUT
+    dev::KeepVoiceOff();
+#endif
     const std::wstring dir = cameraunlock::os::SelfModuleDirectory(self);
     const profile::Profile prof = LoadProfile(dir);
     const Config config = LoadConfig(dir, prof);
