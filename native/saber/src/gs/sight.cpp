@@ -89,7 +89,9 @@ void FindFollow(const Image& image, SightCode& out) {
     }
     if (tables.size() != 1) throw Rejected(tables.empty() ? "what the HUD's marks see through was not found" : "what the HUD's marks see through is ambiguous");
     out.follow = image.Pointer(*tables.begin() + 8);
-    Require(image.Root(out.follow) == out.follow, "how the HUD's marks get their camera was not found");
+    // mov [this + followed], camera
+    const auto keeps = [&](const auto& x) { return x.second.h.opcode == 0x89 && x.second.h.rex_w && x.second.h.modrm_mod == 1 && x.second.Base() >= 0 && x.second.Disp() == static_cast<int>(out.followed); };
+    Require(image.Root(out.follow) == out.follow && std::ranges::any_of(image.Code(out.follow).code, keeps), "how the HUD's marks get their camera was not found");
 }
 
 }  // namespace

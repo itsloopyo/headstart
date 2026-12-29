@@ -707,7 +707,14 @@ void Eyes::Follow(std::uint8_t* sight) {
     void* const camera = Read<void*>(sight, sight_.followed);
     if (!camera) return;
     const std::lock_guard<std::mutex> hold(followLock_);
-    Write(sight, sight_.followed, ForHud(camera, followed_[sight]));
+    // Another thread may be reading the one that this object was given before.
+    std::vector<std::uint8_t> made;
+    void* const seen = ForHud(camera, made);
+    if (seen == camera) return;
+    std::vector<std::uint8_t>& kept = followed_[sight];
+    kept.resize(made.size());
+    std::memcpy(kept.data(), made.data(), made.size());
+    Write<void*>(sight, sight_.followed, kept.data());
 }
 
 std::optional<basis::Basis> Eyes::HeadFrom(const basis::Basis& clean) {

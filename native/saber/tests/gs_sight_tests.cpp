@@ -29,6 +29,7 @@ struct Faults {
     bool oneBack = false;   // only one goes the other way
     bool noMarks = false;   // no object that the HUD's marks see through
     bool twoMarks = false;
+    bool keepsNone = false;  // its second method does not keep the camera
     bool apart = false;     // one of its methods passes on to something else than the camera
     unsigned shift = 0;     // members that much further on
 };
@@ -87,7 +88,7 @@ struct Fixture {
     // What the HUD's marks see through: Follow is its second method, the window's corners the ninth, and then three pass on.
     unsigned Marks(unsigned table, const Faults& f) {
         const int camera = 0x20 + static_cast<int>(f.shift);
-        const unsigned gets = Function([] {});
+        const unsigned gets = Function([&] { Bytes({0x48, 0x89, 0x43, f.keepsNone ? camera + 8 : camera}); });  // mov [rbx + camera], rax
         at = (at + 15) & ~15u;
         const unsigned corners = at;
         // mov rdx, [rcx + camera]; xor ecx, ecx; test rdx, rdx; lea rax, [rdx + corners]; cmove rax, rcx; ret
@@ -154,6 +155,7 @@ int main() {
         Rejects({.oneBack = true}, "what finds a place under the screen was found 1 times", "and only one way back");
         Rejects({.noMarks = true}, "what the HUD's marks see through was not found", "nothing that the HUD's marks see through");
         Rejects({.apart = true}, "what the HUD's marks see through was not found", "one that asks two cameras");
+        Rejects({.keepsNone = true}, "how the HUD's marks get their camera was not found", "one whose second method is something else");
         Rejects({.twoMarks = true}, "what the HUD's marks see through is ambiguous", "and two of them");
     });
     saber_test::Run("through the panel", [] {
