@@ -207,6 +207,9 @@ void* (*g_drawMesh)(void* mesh, void* bindings, const MeshDraw* draw) = nullptr;
 
 // The list of the HUD's meshes: its entries, and how many.
 constexpr std::size_t kMeshes = 0x28, kMeshCount = 0x30;
+// Which layer a mesh goes into, a via.gui.RenderLayerType.
+constexpr std::size_t kMeshLayer = 0x40;
+constexpr std::int32_t kInOverlay = 0;
 void (*g_meshLayers)(std::uint8_t* list) = nullptr;
 
 void OnMeshLayers(std::uint8_t* list) {
@@ -221,7 +224,11 @@ void OnMeshLayers(std::uint8_t* list) {
         std::memcpy(&entries, list + kMeshes, sizeof entries);
         std::memcpy(&count, list + kMeshCount, sizeof count);
         const std::array<void*, 2> scenes{g_eyeScenes[0].load(std::memory_order_acquire), g_eyeScenes[1].load(std::memory_order_acquire)};
-        count = static_cast<std::uint32_t>(eyes::MeshIntoEachHud(std::span(entries, count), scenes, huds, outputs));
+        count = static_cast<std::uint32_t>(eyes::MeshIntoEachHud(std::span(entries, count), scenes, huds, outputs, [](void* mesh) {
+            std::int32_t layer;
+            std::memcpy(&layer, static_cast<std::uint8_t*>(mesh) + kMeshLayer, sizeof layer);
+            return layer == kInOverlay;
+        }));
         std::memcpy(list + kMeshCount, &count, sizeof count);
     }
     g_meshLayers(list);

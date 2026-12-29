@@ -73,18 +73,24 @@ struct HudMesh {
 static_assert(sizeof(HudMesh) == 0x40);
 // The eyes' overlays are off, so both eyes' meshes would go into the first of the HUD's two and none into the other. This
 // hands the left eye's to the HUD on black and the right eye's to the one on white, and leaves each mesh in each of them
-// once. Said again, it changes nothing. Answers how many entries are left.
-inline std::size_t MeshIntoEachHud(std::span<HudMesh> entries, const std::array<void*, 2>& eyes, const std::array<void*, 2>& huds,
-                                   const std::array<void*, 2>& outputs) {
+// once. `inOverlay` answers whether a mesh goes into the overlay: the others go into a layer of their eye's scene, and the
+// HUD's outputs have none for them. Said again, it changes nothing. Answers how many entries are left.
+template <typename InOverlay>
+std::size_t MeshIntoEachHud(std::span<HudMesh> entries, const std::array<void*, 2>& eyes, const std::array<void*, 2>& huds, const std::array<void*, 2>& outputs,
+                            InOverlay inOverlay) {
     std::size_t kept = 0;
     for (HudMesh e : entries) {
-        for (int i = 0; i < 2; ++i)
-            if (e.scene && e.scene == eyes[i]) {
-                e.scene = huds[i];
-                e.output = outputs[i];
-            }
+        if (inOverlay(e.mesh)) {
+            for (int i = 0; i < 2; ++i)
+                if (e.scene && e.scene == eyes[i]) {
+                    e.scene = huds[i];
+                    e.output = outputs[i];
+                }
+        } else if (e.scene && (e.scene == huds[0] || e.scene == huds[1])) {
+            continue;
+        }
         const auto before = entries.first(kept);
-        if (std::ranges::any_of(before, [&](const HudMesh& k) { return k.world == e.world && k.mesh == e.mesh && k.scene == e.scene; })) continue;
+        if (std::ranges::any_of(before, [&](const HudMesh& k) { return k.world == e.world && k.view == e.view && k.mesh == e.mesh && k.scene == e.scene; })) continue;
         entries[kept++] = e;
     }
     return kept;

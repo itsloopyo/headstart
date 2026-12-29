@@ -96,20 +96,31 @@ void TestLent() {
 
 void TestMeshIntoEachHud() {
     // Layers: 0 and 3 the HUD's, 1 and 2 the eyes', 4 one of the game's own.
-    char layers[5], outs[3], mesh[2];
-    const auto entry = [&](int m, int layer) { return eyes::HudMesh{nullptr, nullptr, &mesh[m], &outs[2], layer < 0 ? nullptr : &layers[layer], {}}; };
-    const std::array<void*, 2> eyes{&layers[1], &layers[2]}, huds{&layers[0], &layers[3]}, outputs{&outs[0], &outs[1]};
+    char layers[5], outs[3], mesh[3], views[2];
+    const auto entry = [&](int m, int layer, int view = 0) {
+        return eyes::HudMesh{nullptr, &views[view], &mesh[m], &outs[2], layer < 0 ? nullptr : &layers[layer], {}};
+    };
+    const std::array<void*, 2> scenes{&layers[1], &layers[2]}, huds{&layers[0], &layers[3]}, outputs{&outs[0], &outs[1]};
+    // The third is drawn in the scene.
+    const auto inOverlay = [&](void* m) { return m != &mesh[2]; };
     // The visor went into the HUD on white alone and was black (run x30).
     std::vector<eyes::HudMesh> list{entry(0, 1), entry(1, 1), entry(0, 2), entry(1, 2), entry(0, 3), entry(0, 4), entry(1, -1)};
-    const std::size_t left = eyes::MeshIntoEachHud(std::span(list), eyes, huds, outputs);
+    const std::size_t left = eyes::MeshIntoEachHud(std::span(list), scenes, huds, outputs, inOverlay);
     CHECK(left == 6);
     for (int m = 0; m < 2; ++m)
         for (int h = 0; h < 2; ++h)
             CHECK(std::count_if(list.begin(), list.begin() + left, [&](const eyes::HudMesh& e) { return e.mesh == &mesh[m] && e.scene == huds[h] && e.output == outputs[h]; }) == 1);
     CHECK(list[4].scene == &layers[4] && list[4].output == &outs[2]);
     CHECK(!list[5].scene && list[5].output == &outs[2]);
-    CHECK(eyes::MeshIntoEachHud(std::span(list).first(left), eyes, huds, outputs) == left);
-    CHECK(eyes::MeshIntoEachHud(std::span(list).first(0), eyes, huds, outputs) == 0);
+    CHECK(eyes::MeshIntoEachHud(std::span(list).first(left), scenes, huds, outputs, inOverlay) == left);
+    CHECK(eyes::MeshIntoEachHud(std::span(list).first(0), scenes, huds, outputs, inOverlay) == 0);
+
+    std::vector<eyes::HudMesh> world{entry(2, 1), entry(2, 2), entry(2, 0), entry(2, 3)};
+    CHECK(eyes::MeshIntoEachHud(std::span(world), scenes, huds, outputs, inOverlay) == 2);
+    CHECK(world[0].scene == &layers[1] && world[1].scene == &layers[2] && world[0].output == &outs[2]);
+
+    std::vector<eyes::HudMesh> twice{entry(0, 1, 0), entry(0, 1, 1)};
+    CHECK(eyes::MeshIntoEachHud(std::span(twice), scenes, huds, outputs, inOverlay) == 2);
 }
 
 void TestBody() {
