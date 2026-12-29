@@ -824,8 +824,9 @@ bool FindScreenSize(const Image& img, const Analysis& an, std::uint32_t frame, S
 
 // How a Scaleform movie is told which part of the game's picture is its own. `get`, void(movie, viewport*), is the one virtual
 // that copies its 0x34 bytes out, `set`, void(movie, const viewport*), the one before it, and `shown` the one that IMenu calls
-// for a menu's movie in each frame. `cursor` is the global that the menus' pointer is kept in, with x, y, the least of both and
-// the most of both as floats from `cursorAt` on. 0 where it was not found.
+// for a menu's movie in each frame: in Skyrim it takes nothing else, and in Fallout 4 it is float(movie, float seconds, unsigned
+// catchUp, bool capture), which moves the movie on by that time. `cursor` is the global that the menus' pointer is kept in, with
+// x, y, the least of both and the most of both as floats from `cursorAt` on. 0 where it was not found.
 // Fallout 4 keeps x and y as whole numbers of its window's, and hands them on: `tells`, message*(queue, int type, int button,
 // int x, int y, float wheel, int key), makes what the menus are told of the pointer, and `ray`, bool(camera, int x, int y,
 // float from[3], float way[3], float width, float height), finds what of a 3D menu is under it. 0 where not found.

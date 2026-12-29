@@ -190,9 +190,20 @@ void MakeScreen(int w, int h) {
 }
 
 // The menus: a movie's viewport, and what the pointer is told and looks along.
-__declspec(noinline) void GetView(const void*, Movies::Viewport* view) { *view = {}; }
+// A call takes the register that a second argument is in when it is a float.
+volatile float g_spoilt = 0;
+__declspec(noinline) void Spoil(int, float with) { g_spoilt = with; }
+void (*volatile g_spoil)(int, float) = &Spoil;
+__declspec(noinline) void GetView(const void*, Movies::Viewport* view) {
+    *view = {};
+    g_spoil(0, 1000);
+}
 __declspec(noinline) void SetView(void*, const Movies::Viewport*) {}
-__declspec(noinline) std::uint64_t EngineMovie(void* movie, std::uint64_t, std::uint64_t, std::uint64_t) { return reinterpret_cast<std::uintptr_t>(movie) + 1; }
+// Fallout 4's: the time that the movie is moved on by.
+__declspec(noinline) float EngineMovie(void* movie, float seconds, std::uint32_t catchUp, bool capture) {
+    return movie && catchUp == 2 && capture ? seconds : -1;
+}
+float (*volatile g_movie)(void*, float, std::uint32_t, bool) = &EngineMovie;
 std::array<std::int32_t, 6> g_toldPointer{};
 float g_toldWheel = 0;
 __declspec(noinline) void* EnginePointer(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key) {
@@ -585,6 +596,8 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
         return std::array{g_toldPointer[2], g_toldPointer[3]};
     };
     CHECK((pointer(0, 0) == std::array{0, 8}) && (pointer(128, 32) == std::array{64, 24}) && (pointer(-1, -1) == std::array{-1, -1}));
+    // Without its time a menu stands still: no page of the Pip-Boy, and nothing that is pressed does anything.
+    CHECK(g_movie(&queue, 0.25f, 2, true) == 0.25f);
     float from[3], way[3]{};
     // The pointer in the window's pixels with the size of the back buffer, and the middle of that where there is no pointer.
     CHECK(g_ray(g_camera.raw.data(), 128, 0, from, way, kW, kH) && way[0] == 2 && way[1] == 0.5f && g_camera.raw == camera.raw);

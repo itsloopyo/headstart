@@ -57,7 +57,7 @@ using SearchFn = void (*)(void* manager, void* camera);
 using HudFn = void (*)(int target);
 using SignalFn = std::uintptr_t (*)(std::uint32_t event);
 using SafeFn = std::uintptr_t (*)(bool drawing);
-using MovieFn = std::uint64_t (*)(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c);
+using MovieFn = float (*)(void* movie, float seconds, std::uint32_t catchUp, bool capture);
 using PointerFn = void* (*)(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key);
 using RayFn = bool (*)(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height);
 using HistoryFn = std::uintptr_t (*)(void* effect, std::uintptr_t from, std::uintptr_t to);
@@ -320,9 +320,9 @@ std::uintptr_t SignalDetour(std::uint32_t event) { return g->Holds(false, event)
 
 std::uintptr_t SafeDetour(bool drawing) { return g->Holds(true, drawing) ? 0 : g->safeOriginal(drawing); }
 
-std::uint64_t MovieDetour(void* movie, std::uint64_t a, std::uint64_t b, std::uint64_t c) {
+float MovieDetour(void* movie, float seconds, std::uint32_t catchUp, bool capture) {
     g->MovieShown(movie);
-    return g->movieOriginal(movie, a, b, c);
+    return g->movieOriginal(movie, seconds, catchUp, capture);
 }
 
 void* PointerDetour(void* queue, std::int32_t type, std::int32_t button, std::int32_t x, std::int32_t y, float wheel, std::int32_t key) {
