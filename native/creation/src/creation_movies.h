@@ -41,6 +41,8 @@ public:
     void Shown(void* movie);
     // Whether a movie may still be as another size left it.
     bool Changed() const { return changed_; }
+    // Where the movies are in the game's picture: left, top, right and bottom. The thread that draws only.
+    std::array<int, 4> Inside() const;
 
 private:
     // The middle of a picture that is of the window's shape.

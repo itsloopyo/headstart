@@ -156,6 +156,10 @@ void TestEachEyeHasItsOwnLastPicture() {
     CHECK(again == right && againFlip == 1 - rightFlip);
     CHECK(frame(0).second == 0);
     CHECK(t.effect[3] == 7);
+    // A scope's view has pictures of its own beside both.
+    const auto scope = frame(2).first;
+    for (const std::size_t at : {6, 8, 9, 12, 14, 15}) CHECK(scope[at] && scope[at] != engines[at] && scope[at] != right[at]);
+    CHECK(frame(2).first == scope);
 
     // Flat frames in between turn the engine's own, and the left eye goes on from there.
     CHECK(frame(1).second != againFlip);
@@ -509,6 +513,7 @@ void TestMenusFillTheHeadsetsPictureInTheWindowsShape() {
 
     movies.SizeIs(headset, window);
     movies.Shown(&hud), movies.Shown(&part), movies.Shown(&own);
+    CHECK((movies.Inside() == std::array{0, 524, 2064, 1685}));
     CHECK(movies.Changed() && is(hud, headset, {0, 523}, {2064, 1161}) && is(part, headset, {1032, 1104}, {516, 290}));
     // One that draws into a picture of its own keeps it.
     CHECK(own.set == 0);
@@ -796,7 +801,7 @@ void TestEachEyeHasItsOwnVolumetricLight() {
         as->GetResource(&resource);
         return resource;
     };
-    grids.Before(g_device.Get(), g_context.Get());
+    grids.Before(1, g_device.Get(), g_context.Get());
     const auto rights = entries;
     CHECK(rights[0][0] != engines[0][0] && rights[1] == engines[1]);
     CHECK(of(rights[0][1]).Get() == rights[0][0] && of(rights[0][2]).Get() == rights[0][0]);
@@ -807,13 +812,17 @@ void TestEachEyeHasItsOwnVolumetricLight() {
     grids.After();
     CHECK(entries == engines);
     // The same pair in the next frame, or nothing would add up.
-    grids.Before(g_device.Get(), g_context.Get());
+    grids.Before(1, g_device.Get(), g_context.Get());
     CHECK(entries == rights);
     grids.After();
+    grids.Before(2, g_device.Get(), g_context.Get());
+    CHECK(entries[0][0] != engines[0][0] && entries[0][0] != rights[0][0]);
+    grids.After();
+    CHECK(entries == engines);
     // The engine has made its own anew, at another size.
     const ComPtr<IUnknown> old = texture;
     entries[0] = make(8);
-    grids.Before(g_device.Get(), g_context.Get());
+    grids.Before(1, g_device.Get(), g_context.Get());
     D3D11_TEXTURE3D_DESC desc{};
     static_cast<ID3D11Texture3D*>(entries[0][0])->GetDesc(&desc);
     CHECK(desc.Width == 8 && entries[0][0] != texture.Get());
@@ -838,24 +847,29 @@ void TestTheRightEyeHasALightContextOfItsOwn() {
     found.open = 8, found.context = 16, found.version = 7;
     LightShafts light(found, reinterpret_cast<std::uintptr_t>(&exe) - 8);
     // None while the game's volumetric light is off.
-    light.Before(g_device.Get(), g_context.Get());
+    light.Before(1, g_device.Get(), g_context.Get());
     light.After();
     CHECK(g_opened == 0 && !exe.context);
     exe.context = &engines;
     for (int i = 0; i < 2; ++i) {
-        light.Before(g_device.Get(), g_context.Get());
+        light.Before(1, g_device.Get(), g_context.Get());
         CHECK(g_opened == 1 && exe.context == &g_opened);
         light.After();
         CHECK(exe.context == &engines);
         light.After();
         CHECK(exe.context == &engines);
     }
+    // What a scope magnifies has another.
+    light.Before(2, g_device.Get(), g_context.Get());
+    CHECK(g_opened == 2 && exe.context == &g_opened);
+    light.After();
+    CHECK(exe.context == &engines);
     // Refused, the engine keeps its own.
     LightShafts refused(found, reinterpret_cast<std::uintptr_t>(&exe) - 8);
     g_opened = -5;
     bool threw = false;
     try {
-        refused.Before(g_device.Get(), g_context.Get());
+        refused.Before(1, g_device.Get(), g_context.Get());
     } catch (const std::runtime_error&) {
         threw = true;
     }

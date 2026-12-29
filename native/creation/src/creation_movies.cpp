@@ -15,6 +15,13 @@ Movies::Box Movies::In(const Size& picture) const {
     return {{(width - size[0]) / 2, (height - size[1]) / 2}, size};
 }
 
+std::array<int, 4> Movies::Inside() const {
+    if (!changed_) return {0, 0, picture_[0], picture_[1]};
+    const Box box = In(picture_);
+    const auto edge = [](double at) { return static_cast<int>(std::lround(at)); };
+    return {edge(box.at[0]), edge(box.at[1]), edge(box.at[0] + box.size[0]), edge(box.at[1] + box.size[1])};
+}
+
 void Movies::SizeIs(const Size& picture, const Size& window) {
     const std::lock_guard<std::mutex> hold(lock_);
     if (picture == picture_ || window[0] <= 0 || window[1] <= 0) return;

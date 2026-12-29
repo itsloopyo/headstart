@@ -25,6 +25,10 @@ struct Standing {
     // The same eyes in cm and the shared axes, and the clean eye and the way it is aimed.
     std::array<headset::Place, 2> places;
     cameraunlock::unreal::FVector from, way;
+    // The same way with its sides, and where the head is.
+    cameraunlock::unreal::FQuat4d turn;
+    cameraunlock::unreal::FVector head;
+    double times = 1;  // that the game's scope magnifies, 1 while the player looks through none
 };
 
 // The game thread, from the player camera's update. Whether VR is up, in which case the frame is drawn for the headset.

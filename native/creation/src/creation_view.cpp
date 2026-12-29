@@ -91,6 +91,8 @@ struct Globals {
     std::optional<std::pair<std::array<float, 4>, std::array<float, 4>>> ownEdges;
     std::uintptr_t edgesOf = 0;
     headset::FlatFor flatFor;
+    vr::Zoom zoom;
+    double mostTimes = 1;  // that the scope which is up has magnified, or 1
     cameraunlock::camera::LeanClamp standingLean;
     double stoodAtMs = 0;
 };
@@ -264,9 +266,19 @@ cameraunlock::unreal::FVector StandingLean(const Vec3& from, const cameraunlock:
     return {allowed.x, allowed.y, allowed.z};
 }
 
+// How many times the scope that the player looks through magnifies, or 1. `fov` is the game's own, across.
+double Magnifies(double fov, bool through) {
+    const double times = g->zoom.Update(fov, through, SightsUp(), static_cast<double>(uht::view::SteadyNowUs()) / 1000);
+    if (times > 1 && g->mostTimes == 1)
+        log::Line("vr: the player looks through a scope: the game's view is %.1f degrees, and %.1f without the zoom", fov, g->zoom.Unzoomed());
+    if (times == 1 && g->mostTimes > 1) log::Line("vr: the scope is down, after magnifying %.1f times at most", g->mostTimes);
+    g->mostTimes = times > 1 ? std::max(g->mostTimes, times) : 1;
+    return times;
+}
+
 // The frame of a player who stands inside the game, whose clean eye is at `eye` and aims along `rot`. Both come back as
 // where the head is and faces.
-ThroughPanel StandIn(const vr::View& lenses, const Transform& clean, const uht::view::LeanQuery& query, Vec3& eye, Rot& rot) {
+ThroughPanel StandIn(const vr::View& lenses, const Transform& clean, const uht::view::LeanQuery& query, double times, Vec3& eye, Rot& rot) {
     namespace cu = cameraunlock::unreal;
     constexpr double kCm = 100;
     const Orientation o = g->d.orientation;
@@ -286,7 +298,10 @@ ThroughPanel StandIn(const vr::View& lenses, const Transform& clean, const uht::
     eyes::Standing s;
     s.clean = clean;
     s.from = from;
-    s.way = cu::QuatRotateVec(cu::QuatFromEulerDeg(faces.Pitch, faces.Yaw, faces.Roll), {1, 0, 0});
+    s.turn = cu::QuatFromEulerDeg(faces.Pitch, faces.Yaw, faces.Roll);
+    s.way = cu::QuatRotateVec(s.turn, {1, 0, 0});
+    s.head = head.at;
+    s.times = times;
     for (std::size_t i = 0; i < 2; ++i) {
         s.places[i] = headset::EyeOf(lenses, i, head, kCm);
         s.eyes[i] = {placed(s.places[i]), edges(headset::EdgesOf(lenses.eyes[i].fov))};
@@ -386,7 +401,7 @@ void Apply(std::uintptr_t camera) {
         held = g->flatFor.Tell(!lenses, GetTickCount64()) ? headset::kInsideFlat : headset::kInside;
         if (lenses && L.frustum) {
             eye = {eye.x - hadRig.x, eye.y - hadRig.y, eye.z - hadRig.z};
-            panel = StandIn(*lenses, eyeClean, lean, eye, rot);
+            panel = StandIn(*lenses, eyeClean, lean, Magnifies(fov, !stock.empty()), eye, rot);
         }
     }
     if (!panel) {

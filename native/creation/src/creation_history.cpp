@@ -35,7 +35,7 @@ ComPtr<ID3D11Texture2D> Like(ID3D11Texture2D* of, ID3D11Device* device, ID3D11De
     D3D11_TEXTURE2D_DESC desc;
     of->GetDesc(&desc);
     ComPtr<ID3D11Texture2D> made;
-    Check(device->CreateTexture2D(&desc, nullptr, &made), "CreateTexture2D (the right eye's last picture)");
+    Check(device->CreateTexture2D(&desc, nullptr, &made), "CreateTexture2D (another view's last picture)");
     context->CopyResource(made.Get(), of);
     return made;
 }
@@ -57,17 +57,17 @@ void Histories::Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11De
         D3D11_SHADER_RESOURCE_VIEW_DESC desc;
         view->GetDesc(&desc);
         ID3D11Texture2D* const from = IsOf(view, of.texture) ? twin.texture.Get() : twin.copy.Get();
-        Check(device->CreateShaderResourceView(from, &desc, &out), "CreateShaderResourceView (the right eye's last picture)");
+        Check(device->CreateShaderResourceView(from, &desc, &out), "CreateShaderResourceView (another view's last picture)");
     };
     reads(of.read, twin.read);
     reads(of.readCopy, twin.readCopy);
     D3D11_RENDER_TARGET_VIEW_DESC draw;
     of.draw->GetDesc(&draw);
-    Check(device->CreateRenderTargetView(twin.texture.Get(), &draw, &twin.draw), "CreateRenderTargetView (the right eye's last picture)");
+    Check(device->CreateRenderTargetView(twin.texture.Get(), &draw, &twin.draw), "CreateRenderTargetView (another view's last picture)");
     if (of.write) {
         D3D11_UNORDERED_ACCESS_VIEW_DESC write;
         of.write->GetDesc(&write);
-        Check(device->CreateUnorderedAccessView(twin.texture.Get(), &write, &twin.write), "CreateUnorderedAccessView (the right eye's last picture)");
+        Check(device->CreateUnorderedAccessView(twin.texture.Get(), &write, &twin.write), "CreateUnorderedAccessView (another view's last picture)");
     }
     twin.own = {twin.texture.Get(), twin.copy.Get(), twin.draw.Get(), twin.read.Get(), twin.readCopy.Get(), twin.write.Get()};
     twin.of = of;
@@ -75,15 +75,16 @@ void Histories::Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11De
 }
 
 void Histories::Before(void* effect, std::size_t eye, ID3D11Device* device, ID3D11DeviceContext* context) {
-    if (eye == 1) {
+    if (eye > 0) {
+        auto& twins = twins_[eye - 1];
         for (const std::uint32_t target : found_.targets) {
             // The engine has made its own anew since, at another size.
-            if (std::memcmp(&twins_[target].of, &At(target), sizeof(Entry)) != 0) Make(twins_[target], At(target), device, context);
+            if (std::memcmp(&twins[target].of, &At(target), sizeof(Entry)) != 0) Make(twins[target], At(target), device, context);
         }
-        for (auto& [target, twin] : twins_) At(target) = twin.own;
-        swapped_ = true;
-        if (flips_[1])
-            for (const auto& [at, value] : *flips_[1]) Flip(effect, at) = value;
+        for (auto& [target, twin] : twins) At(target) = twin.own;
+        swapped_ = eye - 1;
+        if (flips_[eye])
+            for (const auto& [at, value] : *flips_[eye]) Flip(effect, at) = value;
     }
 }
 
@@ -91,19 +92,24 @@ void Histories::After(void* effect, std::size_t eye) {
     flips_[eye].emplace();
     for (const std::uint32_t at : found_.flips) (*flips_[eye])[at] = Flip(effect, at);
     // What the engine counts goes on as the left eye's, which its own pictures are.
-    if (eye == 1 && flips_[0])
+    if (eye > 0 && flips_[0])
         for (const auto& [at, value] : *flips_[0]) Flip(effect, at) = value;
     PutBack();
 }
 
 void Histories::PutBack() {
-    if (std::exchange(swapped_, false))
-        for (auto& [target, twin] : twins_) At(target) = twin.of;
+    if (const auto whose = std::exchange(swapped_, std::nullopt))
+        for (auto& [target, twin] : twins_[*whose]) At(target) = twin.of;
 }
 
 void Histories::LetGo() {
-    twins_.clear();
+    twins_ = {};
     flips_ = {};
+}
+
+void Histories::LetGo(std::size_t view) {
+    twins_[view - 1].clear();
+    flips_[view].reset();
 }
 
 ID3D11ShaderResourceView* Histories::Depth(UINT width, UINT height) const {
@@ -131,7 +137,7 @@ void LightGrids::Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11D
     if (FAILED(of[0]->QueryInterface(IID_PPV_ARGS(&from)))) throw std::runtime_error("the engine's volumetric light is not laid out as expected");
     D3D11_TEXTURE3D_DESC desc;
     from->GetDesc(&desc);
-    Check(device->CreateTexture3D(&desc, nullptr, &made), "CreateTexture3D (the right eye's volumetric light)");
+    Check(device->CreateTexture3D(&desc, nullptr, &made), "CreateTexture3D (another view's volumetric light)");
     context->CopyResource(made.Get(), from.Get());
     for (std::size_t i = 1; i < of.size(); ++i) {
         ComPtr<ID3D11ShaderResourceView> read;
@@ -141,13 +147,13 @@ void LightGrids::Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11D
             D3D11_SHADER_RESOURCE_VIEW_DESC view;
             read->GetDesc(&view);
             read.Reset();
-            Check(device->CreateShaderResourceView(made.Get(), &view, &read), "CreateShaderResourceView (the right eye's volumetric light)");
+            Check(device->CreateShaderResourceView(made.Get(), &view, &read), "CreateShaderResourceView (another view's volumetric light)");
             twin.own[i] = read;
         } else if (SUCCEEDED(of[i]->QueryInterface(IID_PPV_ARGS(&write)))) {
             D3D11_UNORDERED_ACCESS_VIEW_DESC view;
             write->GetDesc(&view);
             write.Reset();
-            Check(device->CreateUnorderedAccessView(made.Get(), &view, &write), "CreateUnorderedAccessView (the right eye's volumetric light)");
+            Check(device->CreateUnorderedAccessView(made.Get(), &view, &write), "CreateUnorderedAccessView (another view's volumetric light)");
             twin.own[i] = write;
         } else {
             throw std::runtime_error("the engine's volumetric light is not laid out as expected");
@@ -158,20 +164,21 @@ void LightGrids::Make(Twin& twin, const Entry& of, ID3D11Device* device, ID3D11D
     twin.held = of[0];
 }
 
-void LightGrids::Before(ID3D11Device* device, ID3D11DeviceContext* context) {
+void LightGrids::Before(std::size_t view, ID3D11Device* device, ID3D11DeviceContext* context) {
     for (std::size_t i = 0; i < entries_.size(); ++i) {
         Entry& entry = *entries_[i];
         // There are none while the game's volumetric light is off.
         if (!entry[0]) continue;
-        if (twins_[i].of != entry) Make(twins_[i], entry, device, context);
-        for (std::size_t k = 0; k < entry.size(); ++k) entry[k] = twins_[i].own[k].Get();
-        swapped_[i] = true;
+        Twin& twin = twins_[view - 1][i];
+        if (twin.of != entry) Make(twin, entry, device, context);
+        for (std::size_t k = 0; k < entry.size(); ++k) entry[k] = twin.own[k].Get();
+        swapped_[i] = &twin.of;
     }
 }
 
 void LightGrids::After() {
     for (std::size_t i = 0; i < entries_.size(); ++i)
-        if (std::exchange(swapped_[i], false)) *entries_[i] = twins_[i].of;
+        if (const Entry* const engines = std::exchange(swapped_[i], nullptr)) *entries_[i] = *engines;
 }
 
 void LightGrids::LetGo() { twins_ = {}; }
@@ -180,15 +187,16 @@ LightShafts::LightShafts(const code::LightShafts& found, std::uintptr_t base)
     : open_(*reinterpret_cast<const OpenFn*>(base + found.open)), version_(found.version),
       at_(reinterpret_cast<void**>(base + found.context)) {}
 
-void LightShafts::Before(ID3D11Device* device, ID3D11DeviceContext*) {
+void LightShafts::Before(std::size_t view, ID3D11Device* device, ID3D11DeviceContext*) {
     if (!*at_) return;
-    if (!own_) {
+    void*& own = own_[view - 1];
+    if (!own) {
         void* made = nullptr;
         if (const int status = open_(version_, &made, device, 0, nullptr); status != 0 || !made)
-            throw std::runtime_error("GFSDK_GodraysLib gave no second context (" + std::to_string(status) + ")");
-        own_ = made;
+            throw std::runtime_error("GFSDK_GodraysLib gave no other context (" + std::to_string(status) + ")");
+        own = made;
     }
-    engines_ = std::exchange(*at_, own_);
+    engines_ = std::exchange(*at_, own);
 }
 
 void LightShafts::After() {

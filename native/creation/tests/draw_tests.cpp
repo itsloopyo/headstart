@@ -18,6 +18,7 @@ void NoOverlay(ComposeD3D11) {}
 
 #include "check.h"
 #include "gpu.h"
+#include "vr_blocks.h"
 
 namespace uht::creation::view {
 namespace {
@@ -82,6 +83,7 @@ constexpr std::uint32_t kSafe = 1000;
 
 struct Drawn {
     float camera, arms, sky;  // along the camera's right, which is Z here
+    float edge;               // the camera's own to the right
     std::uint32_t lastFrames;
     int marker;
     void* list = nullptr;
@@ -106,6 +108,7 @@ __declspec(noinline) std::uintptr_t EngineSafe(bool drawing) {
 }
 std::uintptr_t (*volatile g_safe)(bool) = &EngineSafe;
 bool g_drawThrows = false;
+std::size_t g_throwAt = 1;  // the view of the frame
 bool g_onceAFrame = false;
 
 // Fallout 4's way: the world is drawn into a target of the engine's own, and brought to the back buffer after it.
@@ -153,7 +156,7 @@ void (*volatile g_finish)() = &EngineFinish;
 __declspec(noinline) void EngineDraw(void*, int marker) {
     g_signal(5);
     g_setFrustum(g_armsCamera, 1, 1, 100, 0, 0, 0, 0, 0);
-    g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_matrices[0], marker, g_list[0], g_count[0]});
+    g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_camera.F(kFrustum + 4), g_matrices[0], marker, g_list[0], g_count[0]});
     g_matrices[0] = static_cast<std::uint32_t>(100 + g_drawn.size());
     const float colour[2][4] = {{1, 0, 0, 1}, {0, 0, 1, 1}};
     ID3D11RenderTargetView* const to = g_ownTarget ? g_ownTarget.Get() : g_target.Get();
@@ -162,7 +165,7 @@ __declspec(noinline) void EngineDraw(void*, int marker) {
     if (g_onceAFrame && g_drawn.size() == 1) g_signal(11);
     g_signal(7);
     g_safe(false);
-    if (std::exchange(g_drawThrows, false)) throw std::runtime_error("a test's");
+    if (g_drawn.size() == g_throwAt && std::exchange(g_drawThrows, false)) throw std::runtime_error("a test's");
 }
 void (*volatile g_draw)(void*, int) = &EngineDraw;
 __declspec(noinline) std::uintptr_t EngineFrame(void*, int window) { return 7 + static_cast<std::uintptr_t>(window); }
@@ -185,14 +188,26 @@ void MakeScreen(int w, int h) {
 
 struct FakeSwap {
     void** methods;
-    std::array<void*, 18> own{};
+    std::array<void*, 41> own{};
 };
 HRESULT STDMETHODCALLTYPE GetBuffer(IDXGISwapChain*, UINT, REFIID as, void** out) { return g_screen->QueryInterface(as, out); }
+HRESULT STDMETHODCALLTYPE Query(IUnknown* swap, REFIID, void** out) {
+    *out = swap;
+    return S_OK;
+}
+ULONG STDMETHODCALLTYPE Release(IUnknown*) { return 1; }
+HWND g_window = nullptr;  // never seen
+std::uint32_t g_size[2];  // that the engine draws at
+HRESULT STDMETHODCALLTYPE GetDesc(IDXGISwapChain*, DXGI_SWAP_CHAIN_DESC* desc) {
+    *desc = {};
+    desc->BufferDesc.Width = kW, desc->BufferDesc.Height = kH, desc->OutputWindow = g_window;
+    return S_OK;
+}
 
 struct Game {
     std::filesystem::path file = std::filesystem::temp_directory_path() / ("uht-creation-draw-" + std::to_string(GetCurrentProcessId()) + ".settings");
     FakeSwap swap;
-    void* renderer[1] = {&swap};
+    void* renderer[2] = {&swap, nullptr};  // and the size it draws at
     std::unique_ptr<eyes::Eyes> eyes;
 
     explicit Game(const char* settings, bool finishes = false) {
@@ -217,7 +232,8 @@ struct Game {
         const cameraunlock::memory::ProcessMemory mem;
         ReadTransform(mem, g_camera.At(kWorld), Storage::Packed, view::g_shot.clean);
         view::g_shot.view = view::g_shot.clean;
-        swap.own[9] = reinterpret_cast<void*>(&GetBuffer), swap.methods = swap.own.data();
+        swap.own[0] = reinterpret_cast<void*>(&Query), swap.own[2] = reinterpret_cast<void*>(&Release);
+        swap.own[9] = reinterpret_cast<void*>(&GetBuffer), swap.own[12] = reinterpret_cast<void*>(&GetDesc), swap.methods = swap.own.data();
         MakeScreen(kW, kH);
         if (finishes) {
             g_own = g_gpu->Texture(test::Image(kW, kH));
@@ -241,7 +257,7 @@ struct Game {
             found.hud = code::HudCalls{{Rva(&g_hud[0]), Rva(&g_hud[1]), Rva(&g_hud[2])}, Rva(&g_finalTarget)};
         }
         p.armsEye = Rva(g_armsEye), p.armsCamera = Rva(&g_armsCamera), p.viewState = Rva(&g_views), p.viewBytes = 4;
-        found.screen.frame = p.frame, found.screen.resize = Rva(reinterpret_cast<const void*>(&EngineResize));
+        found.screen.size = Rva(g_size), found.screen.windowAt = sizeof(void*), found.screen.frame = p.frame, found.screen.resize = Rva(reinterpret_cast<const void*>(&EngineResize));
         std::ofstream(file, std::ios::binary | std::ios::trunc) << settings;
         eyes = std::make_unique<eyes::Eyes>(layout, Orientation::AxesInColumns, found, reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)), 70.0, file.wstring());
         eyes::g = eyes.get();
@@ -406,6 +422,107 @@ void TestBothEyesDrawFromTheFramesOneSearch() {
     CHECK(g_hud[0] == &EngineHud<1> && g_hud[1] == &EngineHud<2> && g_hud[2] == &EngineHud<3>);
 }
 
+// In VR a scope is one more view, from the game's own camera, and the round glass before both eyes has it.
+void TestAScopeMagnifiesInItsGlassAlone() {
+    test::App app(GetCurrentProcessId());
+    Game game("Enabled=false\nHeadset=true\n", true);
+    game.eyes->Look();
+    const Node camera = g_camera;
+    eyes::Standing stands;
+    stands.clean = view::g_shot.clean;
+    // The head is 30 cm to the right, and what is aimed at is far off.
+    stands.way = {1, 0, 0}, stands.turn = {0, 0, 0, 1}, stands.head = {0, 30, 0};
+    for (int i = 0; i < 2; ++i) {
+        const double aside = i ? 3 : -3;
+        stands.places[i] = {{0, 30 + aside, 0}, {0, 0, 0, 1}};
+        stands.eyes[i] = {stands.clean, {-1.03f, 1.03f, 1.03f, -1.03f}};
+        stands.eyes[i].at.t[2] += aside * 0.7;
+    }
+    std::array<float, 33> numbers{};
+    numbers[6] = numbers[13] = numbers[24] = numbers[32] = 1;
+    for (const int eye : {14, 25}) numbers[eye] = numbers[eye + 3] = -0.8f, numbers[eye + 1] = numbers[eye + 2] = 0.8f;
+    std::uint64_t id = 0;
+    const auto frames = [&](double times) {
+        for (int i = 0; i < 4; ++i) {
+            app.Write(1, ++id, numbers, kW, kH);
+            if (game.eyes->FrameBegins()) stands.times = times, game.eyes->Stand(stands);
+            game.Frame();
+        }
+    };
+    const test::Gpu headset;
+    // How much of each eye's picture is what the second view of the frame drew, and how far to the right that is.
+    std::array<double, 2> middle{};
+    const auto blue = [&] {
+        const test::Shown block;
+        // A frame goes by while the headset has none of the pictures back.
+        for (int tries = 0; tries < 10 && test::U64(block.at, 48) != id; ++tries) {
+            if (tries) frames(stands.times);
+            for (int i = 0; i < 100 && test::U64(block.at, 48) != id; ++i) Sleep(5);
+        }
+        CHECK(test::U64(block.at, 48) == id);
+        ComPtr<ID3D11Texture2D> picture;
+        if (FAILED(headset.device->OpenSharedResource(reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(test::U64(block.at, 24))), IID_PPV_ARGS(&picture))))
+            throw std::runtime_error("OpenSharedResource");
+        const test::Image shown = const_cast<test::Gpu&>(headset).Read(picture.Get());
+        std::array<int, 2> count{};
+        middle = {};
+        for (int y = 0; y < shown.h; ++y)
+            for (int x = 0; x < shown.w; ++x)
+                if (test::Same(shown.At(x, y), kBlue, 8)) ++count[x * 2 / shown.w], middle[x * 2 / shown.w] += x % kW + 0.5;
+        for (int i = 0; i < 2; ++i) middle[i] /= count[i];
+        return count;
+    };
+    // All of it but the aim's mark.
+    const auto theRights = [](const std::array<int, 2>& count) { return count[0] == 0 && count[1] > kW * kH * 9 / 10; };
+    frames(1);
+    CHECK(g_drawn.size() == 2);
+    CHECK(theRights(blue()));
+
+    frames(4);
+    CHECK(g_drawn.size() == 3 && g_finishes == 3);
+    if (g_drawn.size() != 3) return;
+    CHECK(std::abs(g_drawn[0].camera + 2.1f) < 1e-4f && g_drawn[1].camera == 0 && std::abs(g_drawn[2].camera - 2.1f) < 1e-4f);
+    CHECK(g_drawn[0].edge == 1.03f && std::abs(g_drawn[1].edge - std::tan(15 * 3.14159265f / 180) / 4) < 1e-5f && g_drawn[2].edge == 1.03f);
+    // Each view finds its own matrices of the frame before, and the engine's threads are told once, by the last.
+    CHECK(g_drawn[0].lastFrames == 101 && g_drawn[1].lastFrames == 102 && g_drawn[2].lastFrames == 103);
+    CHECK((g_told == std::vector<Told>{{5, 2, g_drawn[2].camera}, {7, 3, g_drawn[2].camera}, {kSafe, 3, g_drawn[2].camera}}));
+    CHECK(g_huds == (std::vector<int>{242, 342}) && g_camera.raw == camera.raw);
+    const std::array<int, 2> glass = blue();
+    CHECK(glass[0] > 40 && glass[0] < 200 && glass[1] > 40 && glass[1] < 200);
+    // Straight ahead at a metre, 3 cm to the side of each eye.
+    const double off = 0.03 / std::tan(0.8) * kW / 2;
+    CHECK(std::abs(middle[0] - kW / 2 - off) < 0.5 && std::abs(middle[1] - kW / 2 + off) < 0.5);
+    // The search sees what is magnified where that is to the side, and the eyes alone where no camera sees both.
+    const auto sees = [&](double turn) {
+        for (Lens& eye : stands.eyes) {
+            SetAxis(eye.at.rot, Orientation::AxesInColumns, 0, {std::cos(turn), 0, std::sin(turn)});
+            SetAxis(eye.at.rot, Orientation::AxesInColumns, 2, {-std::sin(turn), 0, std::cos(turn)});
+        }
+        frames(4);
+        return g_searched.empty() ? 0 : std::atan(g_searched[0].right) - std::atan(g_searched[0].left);
+    };
+    CHECK(sees(0) < 1.7 && sees(1.0) > 1.8 && sees(1.5) < 1.7);
+    sees(0);
+    // One that only the first view of a frame sets is not lost.
+    g_onceAFrame = true;
+    frames(4);
+    g_onceAFrame = false;
+    CHECK(g_told.size() == 4 && g_told[3].with == 11);
+
+    frames(1);
+    CHECK(g_drawn.size() == 2 && theRights(blue()));
+    CHECK(g_gpu->Complaints() == 0);
+
+    // Given up as the scope's view is drawn, nobody is left waiting for what the left eye alone set.
+    stands.times = 4;
+    g_onceAFrame = g_drawThrows = true, g_throwAt = 2;
+    app.Write(1, ++id, numbers, kW, kH);
+    if (game.eyes->FrameBegins()) game.eyes->Stand(stands);
+    game.Frame();
+    g_onceAFrame = false, g_throwAt = 1;
+    CHECK(g_drawn.size() == 2 && g_told.size() == 4 && !g_drawThrows);
+}
+
 ULONG References(IUnknown* of) {
     of->AddRef();
     return of->Release();
@@ -440,13 +557,16 @@ void TestAnotherSizeLetsGoOfTheLastOnesPictures() {
 int main() {
     test::Gpu gpu;
     g_gpu = &gpu;
+    g_window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, kW, kH, nullptr, nullptr, nullptr, nullptr);
     cameraunlock::hooks::InitializeHooksOrThrow();
     test::Run("nothing of the game is hooked until 3D is wanted", TestNothingIsHookedUntilItIsWanted);
     test::Run("both eyes are drawn and everything is put back", TestBothEyesAreDrawnAndEverythingIsPutBack);
     test::Run("the engine's threads are told by the second eye", TestTheEnginesThreadsAreToldByTheSecondEye);
     test::Run("each eye is brought to the back buffer", TestEachEyeIsBroughtToTheBackBuffer);
     test::Run("both eyes draw from the frame's one search", TestBothEyesDrawFromTheFramesOneSearch);
+    test::Run("a scope magnifies in its glass alone", TestAScopeMagnifiesInItsGlassAlone);
     test::Run("another size lets go of the last one's pictures", TestAnotherSizeLetsGoOfTheLastOnesPictures);
     g_screen.Reset(), g_target.Reset();
+    DestroyWindow(g_window);
     return test::Tally();
 }

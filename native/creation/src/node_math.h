@@ -233,8 +233,8 @@ inline cu::FVector Unit(const double v[3]) {
 
 // One camera that has in view all that either of two has, up to five degrees short of a half turn. It faces between the two,
 // from behind the middle of them.
+inline constexpr double kWidestCover = 11.4;
 inline Lens CoverOf(const std::array<Lens, 2>& eyes, Orientation o) {
-    constexpr double kWidest = 11.4;
     Lens cover{eyes[0].at, {0, 0, 0, 0}};
     double axes[3][3];
     for (int axis = 0; axis < 3; ++axis) {
@@ -262,7 +262,7 @@ inline Lens CoverOf(const std::array<Lens, 2>& eyes, Orientation o) {
                 Rotate(eyes[i].at.rot, o, corner, world);
                 RotateInverse(cover.at.rot, o, world, seen);
                 const auto slope = [&](double aside) {
-                    return static_cast<float>(seen[0] * kWidest <= std::fabs(aside) ? std::copysign(kWidest, aside) : aside / seen[0]);
+                    return static_cast<float>(seen[0] * kWidestCover <= std::fabs(aside) ? std::copysign(kWidestCover, aside) : aside / seen[0]);
                 };
                 cover.edges = {std::fmin(cover.edges[0], slope(seen[2])), std::fmax(cover.edges[1], slope(seen[2])), std::fmax(cover.edges[2], slope(seen[1])),
                                std::fmin(cover.edges[3], slope(seen[1]))};

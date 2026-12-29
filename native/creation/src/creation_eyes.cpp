@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <mutex>
@@ -60,6 +61,8 @@ using HistoryFn = std::uintptr_t (*)(void* effect, std::uintptr_t from, std::uin
 
 // Nothing nearer than this along the aim is what it lands on: it is the player's own hands.
 constexpr double kNearestAimMetres = 0.75;
+// The view after the two eyes', of what a scope magnifies.
+constexpr std::size_t kGlass = 2;
 
 void Check(HRESULT hr, const char* what) {
     if (FAILED(hr)) throw std::runtime_error(std::string("3D: ") + what + " failed (" + std::to_string(static_cast<unsigned long>(hr)) + ")");
@@ -169,8 +172,8 @@ private:
     };
     // Around the drawing of both eyes, whether or not something is refused half way. The engine lets its other threads change
     // the world as soon as it is done with drawing it, by events that it sets on its way through: after the first eye, things
-    // would be taken from one node and hung under another while the second eye is culled, and one that is met twice ends in a
-    // list of passes that has no end. So what the first eye tells them is kept, and the second eye tells them as it goes on.
+    // would be taken from one node and hung under another while the next view is culled, and one that is met twice ends in a
+    // list of passes that has no end. So what the views before the last tell them is kept, and the last tells them as it goes on.
     class Borrowed {
     public:
         Borrowed(Eyes& eyes, const Camera& camera) : eyes_(eyes), camera_(camera) {}
@@ -189,7 +192,9 @@ private:
     bool DrawDeep(void* self, int marker);
     bool DrawInside(void* self, int marker);
     void DrawEye(void* self, int marker, std::size_t eye, const Camera& camera, const Eye& drawn);
+    void DrawGlass(void* self, int marker, const Camera& camera, double along);
     void PutBack(const Camera& camera);
+    void KeepBefore();
     void TellHeld();
     void HudFromHere();
     // How far along the clean aim what it meets was drawn, in the game's units, with a look at it in the picture just drawn.
@@ -203,6 +208,8 @@ private:
     void KeepViews(std::size_t eye);
     void PutViews(std::size_t eye);
     void Take(UINT eye);
+    void TakeGlass();
+    void LetGoOfGlass();
     void Say(const Transform& clean);
 
     const Layout L_;
@@ -233,15 +240,19 @@ private:
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11Texture2D> eyes_;
     ComPtr<ID3D11RenderTargetView> eyesView_;
-    std::array<std::vector<std::uint8_t>, 2> kept_;
+    // What a scope magnifies, as large as it was drawn and half as large.
+    ComPtr<ID3D11Texture2D> glassDrawn_, glass_;
+    ComPtr<ID3D11ShaderResourceView> glassRead_;
+    std::array<std::vector<std::uint8_t>, 1 + kMoreViews> kept_;
     std::optional<Histories> histories_;
     std::optional<LightGrids> lightGrids_;
     std::optional<LightShafts> lightShafts_;
     struct Told {
         bool isSafe;
         std::uint32_t with;
+        bool operator==(const Told&) const = default;
     };
-    std::vector<Told> held_;
+    std::vector<Told> held_, before_;  // of the views so far, and of the left eye while the scope's is drawn
     std::optional<Movies> movies_;
     bool movieStays_ = false;  // its hook is in while 3D and VR are off
     Screen size_;
@@ -255,11 +266,12 @@ private:
     AimDepth aimDepth_;
     bool looks_ = true;
     vr::AimDepth aimEase_;
+    vr::GlassDepth glassEase_;
     std::optional<Standing> standing_;
     int slot_ = 0;
     bool begun_ = false, inside_ = false;  // of this frame
     bool wasInside_ = false;               // of the last
-    bool twice_ = false, said_ = false;
+    bool twice_ = false, said_ = false, noGlassLight_ = false;
     bool reached_ = false;  // the engine has drawn a world for this view
     bool finished_ = false;  // both eyes are on the back buffer, ahead of the engine bringing its picture there
     double apart_ = 0;       // the eyes of the last frame in 3D, in the game's units; 0 where there was none
@@ -509,9 +521,24 @@ bool Eyes::DrawInside(void* self, int marker) {
     const double along = AimedAt(*camera, s.eyes[0].at, s.eyes[0].edges, s.clean) * cm;
     headset_.MarkAt(slot_, headset::AimMarks(s.places, s.from, s.way, 100, along, aimEase_, static_cast<double>(uht::view::SteadyNowUs()) / 1000));
     headset_.InsideAt(slot_, {0, 0, static_cast<int>(screenDesc_.Width), static_cast<int>(screenDesc_.Height)});
+    if (headset_.KeepsGlass(s.times > 1)) DrawGlass(self, marker, *camera, along);
     eye(1);
     HudFromHere();
     return true;
+}
+
+// What the scope magnifies, from the game's own camera, which the head has no part in. `along` in cm.
+void Eyes::DrawGlass(void* self, int marker, const Camera& camera, double along) {
+    const Standing& s = *standing_;
+    const double depth = glassEase_.Update(static_cast<float>(along / 100), static_cast<double>(uht::view::SteadyNowUs()) / 1000) * 100.0;
+    const cameraunlock::unreal::FVector aimed{s.from.X + s.way.X * depth, s.from.Y + s.way.Y * depth, s.from.Z + s.way.Z * depth};
+    headset_.GlassAt(slot_, headset::GlassAt(s.places, s.head, aimed, s.turn, 100));
+    if (!headset_.ThroughGlass(slot_)) return;
+    // The game's own scope is black round its middle, and is known by its corners.
+    if (movies_) headset_.InsideAt(slot_, movies_->Inside());
+    const float lens = vr::GlassLens(s.times);
+    const std::array<float, 4> edges{-lens, lens, lens, -lens};
+    DrawEye(self, marker, kGlass, camera, {&s.clean, {}, &edges});
 }
 
 void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera, const Eye& drawn) {
@@ -529,21 +556,29 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     const bool own = histories_ && histories_->OverView();
     if (own) histories_->Before(nullptr, eye, device_.Get(), context_);
     const auto ownLight = [&](auto& light) {
-        if (!light || eye != 1) return;
+        if (!light || eye == 0 || (eye == kGlass && noGlassLight_)) return;
         try {
-            light->Before(device_.Get(), context_);
+            light->Before(eye, device_.Get(), context_);
         } catch (const std::exception& e) {
             light->After();
+            if (eye == kGlass) {
+                noGlassLight_ = true;
+                log::Line("3d: what a scope magnifies has no volumetric light of its own: %s", e.what());
+                return;
+            }
             light.reset();
-            log::Line("3d: the right eye has no volumetric light of its own (%s), so shafts of light mix the two eyes; turn it off in the game", e.what());
+            log::Line("3d: only the left eye has volumetric light of its own (%s), so shafts of light mix the two eyes; turn it off in the game", e.what());
         }
     };
     ownLight(lightGrids_), ownLight(lightShafts_);
     reached_ = true;
-    (eye == 0 ? holder_ : teller_) = GetCurrentThreadId();
+    // The scope's view comes between the eyes' and tells again what the left one did.
+    if (eye == kGlass) before_ = std::exchange(held_, {});
+    (eye == 1 ? teller_ : holder_) = GetCurrentThreadId();
     drawOriginal(self, marker);
     if (finishOriginal) Finish();
     holder_ = 0;
+    KeepBefore();
     // What the second had no cause to tell again, of something that is done once a frame.
     if (eye == 1) TellHeld();
     if (lightGrids_) lightGrids_->After();
@@ -551,7 +586,7 @@ void Eyes::DrawEye(void* self, int marker, std::size_t eye, const Camera& camera
     if (own) histories_->After(nullptr, eye);
     KeepViews(eye);
     ArmsBack();
-    Take(static_cast<UINT>(eye));
+    eye == kGlass ? TakeGlass() : Take(static_cast<UINT>(eye));
 }
 
 void Eyes::PutBack(const Camera& camera) {
@@ -570,8 +605,14 @@ void Eyes::PutBack(const Camera& camera) {
     UpdateNode(update_, camera.node);
 }
 
+void Eyes::KeepBefore() {
+    for (const Told& t : std::exchange(before_, {}))
+        if (std::find(held_.begin(), held_.end(), t) == held_.end()) held_.push_back(t);
+}
+
 void Eyes::TellHeld() {
     holder_ = teller_ = 0;
+    KeepBefore();
     for (const Told& t : held_) t.isSafe ? safeOriginal(t.with != 0) : signalOriginal(t.with);
     held_.clear();
 }
@@ -709,7 +750,13 @@ void Eyes::SetSearch(void* manager, void* camera) {
         for (int k = 0; k < 3; ++k) (*eyes)[1].at.t[k] += right[k] * apart_;
     }
     if (!eyes) return searchOriginal(manager, camera);
-    const Lens cover = CoverOf(*eyes, o_);
+    Lens cover = CoverOf(*eyes, o_);
+    if (Up() && standing_->times > 1) {
+        const float lens = vr::GlassLens(standing_->times);
+        const Lens all = CoverOf({cover, Lens{standing_->clean, {-lens, lens, lens, -lens}}}, o_);
+        // With the head turned too far from the aim no one camera sees both, and the eyes come first.
+        if (std::ranges::all_of(all.edges, [](float edge) { return std::fabs(edge) < static_cast<float>(kWidestCover); })) cover = all;
+    }
     const bool sees = view::WriteTransform(node + L_.world, cover.at, L_.storage) &&
                       cameraunlock::memory::SafeWriteBytes(node + L_.frustum, cover.edges.data(), sizeof cover.edges);
     searchOriginal(manager, camera);
@@ -727,6 +774,35 @@ void Eyes::ArmsBack() {
 void Eyes::Take(UINT eye) {
     const D3D11_BOX all{0, 0, 0, screenDesc_.Width, screenDesc_.Height, 1};
     context_->CopySubresourceRegion(eyes_.Get(), 0, eye * screenDesc_.Width, 0, 0, screen_, 0, &all);
+}
+
+// Half as large, by the average of four: it is seen much smaller than an eye's whole picture, and would shimmer.
+void Eyes::TakeGlass() {
+    D3D11_TEXTURE2D_DESC have{};
+    if (glassDrawn_) glassDrawn_->GetDesc(&have);
+    if (have.Width != screenDesc_.Width || have.Height != screenDesc_.Height || have.Format != screenDesc_.Format) {
+        glassRead_.Reset(), glassDrawn_.Reset(), glass_.Reset();
+        const CD3D11_TEXTURE2D_DESC drawn(screenDesc_.Format, screenDesc_.Width, screenDesc_.Height, 1, 2, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
+                                          D3D11_USAGE_DEFAULT, 0, 1, 0, D3D11_RESOURCE_MISC_GENERATE_MIPS);
+        const CD3D11_TEXTURE2D_DESC half(screenDesc_.Format, screenDesc_.Width / 2, screenDesc_.Height / 2, 1, 1, D3D11_BIND_SHADER_RESOURCE);
+        Check(device_->CreateTexture2D(&drawn, nullptr, &glassDrawn_), "CreateTexture2D (what a scope magnifies)");
+        Check(device_->CreateShaderResourceView(glassDrawn_.Get(), nullptr, &glassRead_), "CreateShaderResourceView (what a scope magnifies)");
+        Check(device_->CreateTexture2D(&half, nullptr, &glass_), "CreateTexture2D (half of what a scope magnifies)");
+    }
+    const D3D11_BOX all{0, 0, 0, screenDesc_.Width, screenDesc_.Height, 1};
+    context_->CopySubresourceRegion(glassDrawn_.Get(), 0, 0, 0, 0, screen_, 0, &all);
+    context_->GenerateMips(glassRead_.Get());
+    context_->CopySubresourceRegion(glass_.Get(), 0, 0, 0, 0, glassDrawn_.Get(), 1, nullptr);
+}
+
+// It is drawn from the left eye's last matrices and pictures when it comes back, which are of the same frame. Only Fallout 4's
+// shafts of light go on from where the last glass left them, since a context of that library's cannot be started again.
+void Eyes::LetGoOfGlass() {
+    if (!glassDrawn_) return;
+    glassRead_.Reset(), glassDrawn_.Reset(), glass_.Reset();
+    kept_[kGlass].clear();
+    if (histories_) histories_->LetGo(kGlass);
+    if (lightGrids_) lightGrids_->LetGo(kGlass);
 }
 
 void Eyes::Say(const Transform& clean) {
@@ -779,7 +855,7 @@ bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
             if (!headset_.Shows()) presenter_.LetGo();
             // One that was still drawn in 3D as VR came up goes by, and the headset keeps what it has.
             if (!frame) headset_.Show(device, screen, frame, 0);
-            else if (inside) headset_.Show(device, screen, frame, slot_);
+            else if (inside) headset_.Show(device, screen, frame, slot_, headset_.ThroughGlass(slot_) ? glass_.Get() : nullptr);
         } else {
             headset_.Down();
             if (frame && !inside) presenter_.TookAll(device, context, frame->eyes, frame->hud, slot_);
@@ -792,6 +868,7 @@ bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
         if (over) presenter_.LetGo();
         drawn = !over && presenter_.Present(device, context, screen, mark);
     }
+    if (!inside || !headset_.ThroughGlass(slot_)) LetGoOfGlass();
     split_.Presented();
     if (screen != notShown_.Get()) notShown_.Reset();
     if (screen != windows && !notShown_) {
