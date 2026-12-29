@@ -12,6 +12,7 @@
 #include "eyes_discovery.h"
 #include "view_types.h"
 #include "vr/vr_view.h"
+#include "vr/window_cut.h"
 
 // What each eye's CViewSetup says. The engine culls by the field of view and the shape alone, so both eyes have the one
 // symmetric view that holds all that either lens shows, and each is drawn through its own part of it.
@@ -105,16 +106,7 @@ inline double WeaponSeparation(double separation, double worldFovDeg, double wea
     return separation * std::tan(weaponFovDeg * kHalf) / std::tan(worldFovDeg * kHalf);
 }
 
-// The middle of an eye's picture `width` x `height`, which shows `shape` times as wide as high, as much of it as has the
-// window's own shape. Its pixels are not square.
-struct Cut {
-    long left = 0, top = 0, right = 0, bottom = 0;
-};
-inline Cut CutForWindow(long width, long height, double shape) {
-    const double window = static_cast<double>(width) / height;
-    const long w = shape > window ? std::lround(width * window / shape) : width, h = shape > window ? height : std::lround(height * shape / window);
-    const long x = (width - w) / 2, y = (height - h) / 2;
-    return {x, y, x + w, y + h};
-}
+using vr::Cut;
+using vr::CutForWindow;
 
 }  // namespace uht::source
