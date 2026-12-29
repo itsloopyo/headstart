@@ -30,6 +30,8 @@
 #include "cry_eye_lens.h"
 #include "cry_eye_sites.h"
 #include "cry_eyes_math.h"
+#include "cry_eye_fog.h"
+#include "cry_kept_registers.h"
 #include "cry_near_numbers.h"
 #include "cry_eyes_switch.h"
 #include "cry_screen_stub.h"
@@ -4851,7 +4853,7 @@ void InstalledGame(const std::string& path) {
             CHECK(s.drawWorld - base == 0x43EBC8 && s.makePass - base == 0x43E940 && s.giveOutput - base == 0x864A30 && s.copyShared - base == 0x39AE88 &&
                   s.lookAtOutput - base == 0xC1931C && s.sizeView - base == 0xC19470 && s.viewport - base == 0x4E88F8 && s.drawView - base == 0x864728 &&
                   s.step - base == 0x749774 && s.askScreen - base == 0x8968C8 && s.makeEffects - base == 0x747590 && s.effectsOwner - base == 0x547DB60 &&
-                  s.culls - base == 0x42F5C4 && s.askedToWait - base == 0x4E6115 && s.jobs - base == 0x492D928 && s.objects - base == 0x5496FB0 && s.screenOf - base == 0x4E8BB0 && s.lightReads[0][0] - base == 0x57829D && s.lightReads[1][1] - base == 0x57A927 && s.lightReads[2][1] - base == 0x57C22B && s.resize - base == 0xC1A0B4 && s.upscales - base == 0xC18E74 && s.drawnWidth - base == 0x547DB50 && s.drawnHeight - base == 0x547DB54 && s.keepDrawn - base == 0x43FEA4 && s.beginPipeline - base == 0xC17A1C && s.lightDone - base == 0x491D2E8 && s.copyCamera - base == 0x4FC660 && s.assignCamera - base == 0x426E80 && s.makeTexture - base == 0x89135C &&
+                  s.culls - base == 0x42F5C4 && s.askedToWait - base == 0x4E6115 && s.addFog - base == 0x65ABC4 && s.fogOf - base == 0x576200 && s.jobs - base == 0x492D928 && s.objects - base == 0x5496FB0 && s.screenOf - base == 0x4E8BB0 && s.lightReads[0][0] - base == 0x57829D && s.lightReads[1][1] - base == 0x57A927 && s.lightReads[2][1] - base == 0x57C22B && s.resize - base == 0xC1A0B4 && s.upscales - base == 0xC18E74 && s.drawnWidth - base == 0x547DB50 && s.drawnHeight - base == 0x547DB54 && s.keepDrawn - base == 0x43FEA4 && s.beginPipeline - base == 0xC17A1C && s.lightDone - base == 0x491D2E8 && s.copyCamera - base == 0x4FC660 && s.assignCamera - base == 0x426E80 && s.makeTexture - base == 0x89135C &&
                   s.makeOutput - base == 0x1DEFB30 && s.newPipeline == 0x118 && s.sizePipeline == 0x120 && s.pipelineOf == 0x140);
     } catch (const std::runtime_error& e) {
         eyes = e.what();
@@ -4959,6 +4961,59 @@ void AimMarkTests() {
 }
 
 // mov eax, [number]; ret: it reads another number once it is told to.
+// A thing that both eyes share has the place that the eye drawn last gave it. It is to be good for the other eye as well.
+void FogListTests() {
+    using namespace cry::eyes;
+    const auto fog = [](int n) { return Fog{static_cast<float>(n), 1, 2, 0.5f}; };
+    auto list = std::make_unique<FogList>();
+    list->Next();
+    std::uint16_t thing = list->Add(fog(1).data());
+    const std::uint16_t left = thing;
+    // The right eye has more in it than the left.
+    for (int n = 2; n < 40; ++n) thing = list->Add(fog(n).data());
+    CHECK(FogList::Has(left) && FogList::Has(thing) && thing != left);
+    CHECK(list->At(left) == fog(1) && list->At(thing) == fog(39));
+    // The renderer reads them up to three frames later.
+    for (std::uint32_t frame = 1; frame < FogList::kFrames; ++frame) {
+        list->Next();
+        const std::uint16_t other = list->Add(fog(100).data());
+        CHECK(other != left && list->At(other) == fog(100) && list->At(left) == fog(1) && list->At(thing) == fog(39));
+    }
+    list->Next();
+    std::uint16_t last = 0;
+    for (std::uint32_t n = 0; n < FogList::kMost; ++n) last = list->Add(fog(7).data());
+    CHECK(FogList::Has(last) && list->At(last) == fog(7) && list->Add(fog(8).data()) == 0);
+    CHECK(list->Next() && !list->Next());
+    // Whatever a place says, it is one in the list.
+    CHECK((list->At(0xFFFF), true) && (0xFFFF & ~FogList::kOurs) < static_cast<int>(FogList::kFrames * FogList::kMost));
+    CHECK(!InList(0, 5) && InList(1, 5) && InList(5, 5) && !InList(6, 5) && !InList(1, 0));
+}
+
+// What is detoured to writes every register that a function may. Its caller still has all but rax.
+void KeptRegistersTests() {
+    auto* const at = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    // rcx, rdx, r8 to r11 and xmm0 to xmm5 at 0, and 0x1234 back.
+    const std::uint8_t writes[] = {0x31, 0xC9, 0x31, 0xD2, 0x45, 0x31, 0xC0, 0x45, 0x31, 0xC9, 0x45, 0x31, 0xD2, 0x45, 0x31, 0xDB, 0x0F, 0x57, 0xC0, 0x0F, 0x57, 0xC9,
+                                   0x0F, 0x57, 0xD2, 0x0F, 0x57, 0xDB, 0x0F, 0x57, 0xE4, 0x0F, 0x57, 0xED, 0xB8, 0x34, 0x12, 0, 0, 0xC3};
+    std::memcpy(at, writes, sizeof writes);
+    const auto asks = [at](const void* function, std::size_t to) {
+        // Puts its fourth argument in rbx, rcx, rdx, r8 to r11, xmm0 and xmm5, and calls.
+        std::vector<std::uint8_t> c = {0x53, 0x48, 0x83, 0xEC, 0x20, 0x4C, 0x89, 0xCB, 0x4D, 0x89, 0xCA, 0x4D, 0x89, 0xCB, 0x4C, 0x89, 0xC9, 0x4C, 0x89, 0xCA,
+                                       0x4D, 0x89, 0xC8, 0x66, 0x49, 0x0F, 0x6E, 0xC1, 0x66, 0x49, 0x0F, 0x6E, 0xE9, 0x48, 0xB8};
+        for (int i = 0; i < 8; ++i) c.push_back(static_cast<std::uint8_t>(reinterpret_cast<std::uintptr_t>(function) >> (8 * i)));
+        // rax as it came back, or 0 if any of those is not what rbx has.
+        for (const int b : {0xFF, 0xD0, 0x48, 0x31, 0xD9, 0x48, 0x31, 0xDA, 0x49, 0x31, 0xD8, 0x49, 0x31, 0xD9, 0x49, 0x31, 0xDA, 0x49, 0x31, 0xDB, 0x48, 0x09, 0xD1,
+                            0x4C, 0x09, 0xC1, 0x4C, 0x09, 0xC9, 0x4C, 0x09, 0xD1, 0x4C, 0x09, 0xD9, 0x66, 0x48, 0x0F, 0x7E, 0xC2, 0x48, 0x31, 0xDA, 0x48, 0x09, 0xD1,
+                            0x66, 0x48, 0x0F, 0x7E, 0xEA, 0x48, 0x31, 0xDA, 0x48, 0x09, 0xD1, 0x48, 0x85, 0xC9, 0x74, 0x02, 0x31, 0xC0, 0x48, 0x83, 0xC4, 0x20, 0x5B, 0xC3})
+            c.push_back(static_cast<std::uint8_t>(b));
+        std::memcpy(at + to, c.data(), c.size());
+        return reinterpret_cast<int(__fastcall*)(void*, void*, void*, std::uint64_t)>(at + to)(nullptr, nullptr, nullptr, 0x1122334455667788);
+    };
+    CHECK(asks(at, 0x100) == 0);
+    CHECK(asks(cry::KeepingRegisters(at), 0x200) == 0x1234);
+    VirtualFree(at, 0, MEM_RELEASE);
+}
+
 void NearNumbersTests() {
     auto* const code = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
     const std::uint8_t reads[] = {0x8B, 0x05, 0xFA, 0x07, 0, 0, 0xC3};
@@ -5076,6 +5131,8 @@ int main() {
     run("EyesMathTests", EyesMathTests);
     run("AimMarkTests", AimMarkTests);
     run("NearNumbersTests", NearNumbersTests);
+    run("FogListTests", FogListTests);
+    run("KeptRegistersTests", KeptRegistersTests);
     run("EyeSitesTests", EyeSitesTests);
     run("BodyTests", BodyTests);
     run("LightTests", LightTests);

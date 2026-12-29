@@ -38,6 +38,8 @@ struct Sites {
     std::uintptr_t askedToWait = 0;  // where the scene's drawing goes on from asking `culls`, to wait for its jobs if it does
     std::uintptr_t jobs = 0;         // global: a pointer to the job manager, which waits for a state at +0x18
     std::uintptr_t objects = 0;      // global: a pointer to what has the state of the jobs that draw characters, at +0xAC0
+    std::uintptr_t addFog = 0;        // (view, 4 floats, pass) -> the place of that fog in the view's list, from 1
+    std::uintptr_t fogOf = 0;         // (view, place, out 4 floats), on the thread that draws
     std::uintptr_t screenOf = 0;      // (renderer) -> the screen it draws for
     std::uintptr_t resize = 0;        // (pipeline, width, height): all of its stages
     std::uintptr_t upscales = 0;      // (upscaler, its settings, out across, out down): how large it makes a picture and what of

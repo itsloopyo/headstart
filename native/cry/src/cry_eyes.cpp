@@ -31,7 +31,9 @@
 #include "cry_eye_sites.h"
 #include "cry_eyes_math.h"
 #include "cry_screen_stub.h"
+#include "cry_eye_fog.h"
 #include "cry_eyes_switch.h"
+#include "cry_kept_registers.h"
 #include "cry_lean.h"
 #include "cry_near_numbers.h"
 #include "feature_log.h"
@@ -53,7 +55,7 @@ using cry::eye_sites::Sites;
 
 // Where the engine keeps what. Each is in the code that eye_sites::Find goes by, or is named there.
 constexpr std::size_t kPassFlags = 0x4, kPassFrame = 0xC, kPassCamera = 0x18, kPassView = 0x20;
-constexpr std::size_t kViewOutput = 0x8D78, kViewPipeline = 0x8D60;
+constexpr std::size_t kViewOutput = 0x8D78, kViewPipeline = 0x8D60, kViewFogs = 0x8C28;
 constexpr std::size_t kPipelineView = 0x1978, kStagePipeline = 0x8;
 constexpr std::uint32_t kTakeSettings = 0x10;                                    // of a pipeline's function table
 constexpr std::size_t kPipelineSnow = 0x1488 + 0x3AC;
@@ -183,6 +185,8 @@ struct State {
     int* lightSize = nullptr;  // across and down, for the engine's code
     bool lightNamed = false;   // that code was told to read them. The renderer's thread
     std::atomic<bool> hdr{false};
+    eyes::FogList fog;
+    std::atomic<bool> fogOurs{false};
 
     std::mutex lock;  // guards the three below
     struct Going { void* view = nullptr; int slot = 0; };
@@ -213,6 +217,8 @@ void(__fastcall* g_drawWorld)(void*, void*, const char*) = nullptr;
 void(__fastcall* g_step)(void*) = nullptr;
 void(__fastcall* g_keepDrawn)(void*, int) = nullptr;
 bool(__fastcall* g_culls)(void*) = nullptr;
+std::uint16_t(__fastcall* g_addFog)(void*, const float*, void*) = nullptr;
+void(__fastcall* g_fogOf)(void*, std::uint16_t, float*) = nullptr;
 void(__fastcall* g_resize)(void*, int, int) = nullptr;
 bool(__fastcall* g_upscales)(void*, void*, float*, float*) = nullptr;
 void(__fastcall* g_beginPipeline)(void*, void*, const int*) = nullptr;
@@ -275,6 +281,19 @@ bool __fastcall Culls(void* engine) {
         Slot<void(void*, void*, bool)>(jobs, 0x18)(jobs, objects + 0xAC0, true);
     }
     return false;
+}
+
+std::uint16_t __fastcall AddFog(void* view, const float* fog, void* pass) noexcept {
+    if (g->fogOurs.load(std::memory_order_relaxed)) return g->fog.Add(fog);
+    const std::uint16_t place = g_addFog(view, fog, pass);
+    return eyes::FogList::Has(place) ? 0 : place;
+}
+
+void __fastcall FogOf(void* view, std::uint16_t place, float* out) noexcept {
+    if (eyes::FogList::Has(place)) std::ranges::copy(g->fog.At(place), out);
+    // As two eyes go on or off a thing can still have its place in another view's list.
+    else if (eyes::InList(place, Get<std::uint32_t>(view, kViewFogs))) g_fogOf(view, place, out);
+    else std::ranges::copy(eyes::kNoFog, out);
 }
 
 void* ScreenOf(void* renderer) {
@@ -786,6 +805,8 @@ void Hook() {
         {s.resize, reinterpret_cast<void*>(&Resize), reinterpret_cast<void**>(&g_resize), "what sizes a pipeline's stages"},
         {s.upscales, reinterpret_cast<void*>(&Upscales), reinterpret_cast<void**>(&g_upscales), "what sizes an upscaler"},
         {s.culls, reinterpret_cast<void*>(&Culls), reinterpret_cast<void**>(&g_culls), "whether the world is culled by what stands before it"},
+        {s.addFog, cry::KeepingRegisters(reinterpret_cast<void*>(&AddFog)), reinterpret_cast<void**>(&g_addFog), "how a view keeps the fog on a thing"},
+        {s.fogOf, cry::KeepingRegisters(reinterpret_cast<void*>(&FogOf)), reinterpret_cast<void**>(&g_fogOf), "where the fog on a thing is read"},
         {s.beginPipeline, reinterpret_cast<void*>(&BeginPipeline), reinterpret_cast<void**>(&g_beginPipeline), "what a frame begins with"},
         {s.lookAtOutput, reinterpret_cast<void*>(&LookAtOutput), reinterpret_cast<void**>(&g_lookAtOutput), "how a view is sized by its output"},
         {s.askScreen, reinterpret_cast<void*>(&AskScreen), reinterpret_cast<void**>(&g_askScreen), "the stage that asks for the screen"},
@@ -895,6 +916,9 @@ void Begin(void* system) {
     // VR takes a pipeline more than 3D, and other sizes.
     if (std::exchange(s.wasVr, vr) != vr) s.ready = false;
     const eyes::Switch::Step was = s.on.Now(), step = s.on.Tick(wanted && !s.hdr && (!vr || now));
+    s.fogOurs.store(step != eyes::Switch::Step::Off, std::memory_order_relaxed);
+    static bool full = false;
+    if (s.fog.Next() && !std::exchange(full, true)) log::Line("eyes: a frame had more fog on things than there is room for, and the rest had none");
     if (step == eyes::Switch::Step::Stopping && was != step) {
         s.ready = false;
         s.pair = nullptr;

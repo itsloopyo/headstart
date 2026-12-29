@@ -199,6 +199,12 @@ Sites Find(const Module& m) {
     s.copyCamera = Named(m, last + 18);
     s.assignCamera = Named(m, last + 31);
 
+    // The view's list of what fog there is on a thing: at +0x8BD0, with how many it was given at +0x8C28.
+    s.addFog = Entry(m, Vtable(m, "CRenderView"), 0x148);
+    const std::uint8_t* const kept = At(m.code, s.addFog + 0x25, 8);
+    if (!kept || std::memcmp(kept, "\xF0\x0F\xC1\x81\x28\x8C\x00\x00", 8)) Fail("a view does not keep the fog on things the way that is known");
+    s.fogOf = Only(m, "48 83 EC 28 4D 8B C8 66 85 D2 0F 84 ? ? ? ? 0F B7 D2 48 81 C1 D0 8B 00 00 FF CA E8", "where the fog on a thing is read");
+
     s.makeTexture = Only(m, "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 41 56 41 57 48 83 EC 40 40 8A BC 24 90 00 00 00", "what makes a texture to draw into");
     // mov rdx, [texture+0x80]; mov rax, [rdx+0x8]; mov rax, [rax+0x70]: the Direct3D picture.
     Only(m, "48 8B 90 80 00 00 00 48 8B 42 08 48 8B 40 70", "where a texture has its Direct3D picture");
@@ -227,7 +233,7 @@ std::vector<std::string> Describe(const Sites& s, std::uintptr_t base) {
     const std::pair<const char*, std::uintptr_t> all[] = {
         {"drawWorld", s.drawWorld}, {"makePass", s.makePass}, {"renderer", s.renderer}, {"giveOutput", s.giveOutput}, {"copyShared", s.copyShared},
         {"lookAtOutput", s.lookAtOutput}, {"sizeView", s.sizeView}, {"viewport", s.viewport}, {"drawView", s.drawView}, {"step", s.step},
-        {"keepDrawn", s.keepDrawn}, {"askScreen", s.askScreen}, {"makeEffects", s.makeEffects}, {"effectsOwner", s.effectsOwner}, {"culls", s.culls}, {"askedToWait", s.askedToWait}, {"jobs", s.jobs}, {"objects", s.objects}, {"screenOf", s.screenOf}, {"resize", s.resize}, {"upscales", s.upscales}, {"beginPipeline", s.beginPipeline}, {"lightDone", s.lightDone}, {"drawnWidth", s.drawnWidth}, {"drawnHeight", s.drawnHeight},
+        {"keepDrawn", s.keepDrawn}, {"askScreen", s.askScreen}, {"makeEffects", s.makeEffects}, {"effectsOwner", s.effectsOwner}, {"culls", s.culls}, {"askedToWait", s.askedToWait}, {"jobs", s.jobs}, {"objects", s.objects}, {"addFog", s.addFog}, {"fogOf", s.fogOf}, {"screenOf", s.screenOf}, {"resize", s.resize}, {"upscales", s.upscales}, {"beginPipeline", s.beginPipeline}, {"lightDone", s.lightDone}, {"drawnWidth", s.drawnWidth}, {"drawnHeight", s.drawnHeight},
         {"copyCamera", s.copyCamera}, {"assignCamera", s.assignCamera}, {"makeTexture", s.makeTexture}, {"makeOutput", s.makeOutput}};
     std::vector<std::string> lines;
     for (const auto& [name, at] : all) lines.push_back(std::string("two eyes: ") + name + " at RVA " + Hex(at - base));
