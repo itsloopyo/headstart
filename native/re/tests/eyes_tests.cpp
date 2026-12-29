@@ -107,6 +107,30 @@ void TestLent() {
     CHECK(!o.right && !o.huds);
 }
 
+void TestSteady() {
+    eyes::Steady s;
+    std::uint64_t now = 10000;
+    // 11 ms a frame. Answers whether every one of them said `stands`.
+    const auto frames = [&](int n, bool followed, bool stands) {
+        bool all = true;
+        for (; n; --n) all &= s.Frame(followed, now += 11) == stands;
+        return all;
+    };
+    CHECK(frames(100, true, true));
+    CHECK(frames(40, false, true));
+    CHECK(frames(1, true, true));
+    CHECK(frames(45, false, true));
+    CHECK(frames(1, false, false));
+    // One followed frame does not bring the player back.
+    CHECK(frames(1, true, false) && frames(1, false, false));
+    CHECK(frames(45, true, false));
+    CHECK(frames(100, true, true));
+    // Nor does the first frame after a loading screen throw the player out.
+    now += 5000;
+    CHECK(frames(40, false, true));
+    CHECK(eyes::Steady().Frame(false, 10000));
+}
+
 void TestMeshIntoEachHud() {
     // Layers: 0 and 3 the HUD's, 1 and 2 the eyes', 4 one of the game's own.
     char layers[5], outs[3], mesh[3], views[2];
@@ -208,6 +232,7 @@ void RunEyesTests() {
     TestEdges();
     TestMeasured();
     TestLent();
+    TestSteady();
     TestMeshIntoEachHud();
     TestBody();
     TestMarks();

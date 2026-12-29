@@ -888,7 +888,10 @@ bool TwoEyes::Tell(bool drawn) {
 }
 
 bool TwoEyes::CanStandInside() {
-    return !Refused() && (!split_.Lost() || Tell(false));
+    if (Refused()) return false;
+    if (stands_.Frame(!pictures_[0] || split_.Ready(), GetTickCount64())) return true;
+    flatFor_ = "its frames are not followed to the headset";
+    return Tell(false);
 }
 
 bool TwoEyes::Depth(const Shot& shot, double screenM, double scaleX) {

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "re_frame.h"
@@ -51,6 +52,26 @@ void SetEdges(Mat4& projection, const vr::Edges& edges);
 // Whether the automatic exposure takes in the picture of `owner`: 1 for the left eye, 2 for the right, 0 and 3 for the HUD's
 // two and -1 for a layer of the game's. A resize only makes its buffers anew, for every one.
 constexpr bool Measured(int owner, bool resized) { return resized || owner < 0 || owner == 1; }
+
+// Whether the player stands inside the picture, from whether its frames are followed to the headset. It changes only once
+// they have been otherwise for `kFor` ms, so that a frame or two does not throw the player out of the game and back. A gap
+// of more than `kGap` ms between two frames, as in a loading screen, says nothing about them.
+class Steady {
+public:
+    static constexpr std::uint64_t kFor = 500, kGap = 100;
+    bool Frame(bool followed, std::uint64_t now) {
+        if (followed == stands_ || now - std::exchange(asked_, now) > kGap) agreed_ = now;
+        else if (now - agreed_ >= kFor) {
+            stands_ = followed;
+            agreed_ = now;
+        }
+        return stands_;
+    }
+
+private:
+    bool stands_ = true;
+    std::uint64_t agreed_ = 0, asked_ = 0;
+};
 
 // Which of our outputs are lent the game's camera for a frame, and whether it is drawn in 3D. An output without a camera
 // loses its layer. The HUD's two end on the screen, so they have it only while frames are followed there. The right eye's

@@ -195,6 +195,7 @@ private:
     bool drawing_ = false;
     bool turnsOnly_ = false;  // the frame is flat, and its two scenes take turns
     int starting_ = 0;        // flat frames since the last one in 3D that a layer was missing for
+    eyes::Steady stands_;
     int slot_ = 0;
     int unseen_ = 0;
     const char* flatFor_ = "";
