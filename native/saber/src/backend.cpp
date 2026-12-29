@@ -27,6 +27,7 @@
 #include "gs/discovery.h"
 #include "gs/eyes.h"
 #include "gs/hook.h"
+#include "gs/sight.h"
 #include "hotkeys.h"
 #include "paths.h"
 #include "profile.h"
@@ -166,7 +167,9 @@ void StartGs(x64::ImageView image, const std::wstring& stereoSettings, std::chro
     gs::Install(found, static_cast<std::uintptr_t>(image.base), gameProfile, trackers);
     if (gs::EyesCode code; gs::DiscoverEyes(image, code)) {
         log::Line("3d: views are made by RVA 0x%x, drawn by 0x%x and put on the screen by 0x%x", code.makeView, code.drawView, code.toScreen);
-        gs::eyes::Install(found, code, static_cast<std::uintptr_t>(image.base), stereoSettings);
+        gs::SightCode sight;
+        if (!gs::DiscoverSight(image, sight)) log::Line("3d: in VR the HUD's marks are not over what they are of: %s", sight.error.c_str());
+        gs::eyes::Install(found, code, sight, static_cast<std::uintptr_t>(image.base), stereoSettings);
         feature::On("stereo");
     } else {
         feature::Off("stereo", code.error);

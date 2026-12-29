@@ -55,6 +55,8 @@ using ToScreenFn = void(__fastcall*)(std::uint8_t* picture, void* view, bool);
 using StepLightFn = void(__fastcall*)(void* light, void* context, void* view, float seconds);
 using SimulatesFn = bool(__fastcall*)();
 using SmoothingFn = int(__fastcall*)(const void* settings);
+using OnScreenFn = bool(__fastcall*)(void* camera, const float* place, float* point);
+using FromScreenFn = void(__fastcall*)(void* camera, float x, float y, float* place);
 
 // Goes with a frame from the thread that builds it to the one that draws it, in the place of the last view that a list has
 // room for.
@@ -96,8 +98,8 @@ std::uint8_t g_noSmallPictures = 0;
 
 class Eyes {
 public:
-    Eyes(const DiscoveryResult& camera, const EyesCode& code, std::uintptr_t base, const std::wstring& settingsFile)
-        : camera_(camera), code_(code), base_(base), presenter_(settingsFile, {false, false}, &view::PresentOurOwn), presenter12_(presenter_), pictures_(code, base) {
+    Eyes(const DiscoveryResult& camera, const EyesCode& code, const SightCode& sight, std::uintptr_t base, const std::wstring& settingsFile)
+        : camera_(camera), code_(code), sight_(sight), base_(base), presenter_(settingsFile, {false, false}, &view::PresentOurOwn), presenter12_(presenter_), pictures_(code, base) {
         cameras_[kLeft].resize(camera.camera_size), cameras_[kRight].resize(camera.camera_size);
         keptRight_.resize(code.hasKept - code.kept + 1);
         list_.resize(kListed + code.viewSize * kMostViews + kListRoom);
@@ -113,6 +115,9 @@ public:
     void Refuse(const std::string& why);
     std::optional<basis::Basis> HeadFrom(const basis::Basis& clean);
     int Smoothing(const void* from, const void* settings) const;
+    // The camera that the HUD is to place its marks by and find what is under them: `camera`, or in VR one in `own` that sees
+    // the HUD's panel as the player does.
+    void* ForHud(void* camera, std::vector<std::uint8_t>& own);
     // Whether this thread draws the right eye.
     bool DrawingRight() const { return drawing_ == kRight && GetCurrentThreadId() == drawingOn_; }
 
@@ -123,13 +128,17 @@ public:
     StepLightFn stepLight = nullptr;
     SimulatesFn simulates = nullptr;
     SmoothingFn smoothing = nullptr;
+    OnScreenFn onScreen = nullptr;
+    std::array<FromScreenFn, 2> fromScreen{};
 
 private:
     template <class T>
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
-    std::array<unsigned, 8> Hooked() const {
-        return {code_.buildFrame, code_.makeView, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.smoothing, code_.smallPictures};
+    std::vector<unsigned> Hooked() const {
+        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.smoothing, code_.smallPictures};
+        if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1]});
+        return all;
     }
 
     void PutIn();
@@ -143,12 +152,13 @@ private:
     std::uint8_t* TagIn(std::uint8_t* list, unsigned views) const { return list + views + code_.viewSize * (kMostViews - 1); }
     int Row(std::uint8_t* pictures, int eye, const Tag& tag);
     // Each stage that a frame of both eyes comes to is said the first time.
-    enum Stage { kPlanned, kWorkedOut, kDrawnLeft, kDrawnRight, kWhole, kPresented, kShown, kStages };
+    enum Stage { kPlanned, kWorkedOut, kDrawnLeft, kDrawnRight, kWhole, kPresented, kShown, kMarked, kStages };
     void Reached(Stage stage, const char* what) {
         if (!reached_[stage].exchange(true)) log::Line("3d: %s", what);
     }
     const DiscoveryResult camera_;
     const EyesCode code_;
+    const SightCode sight_;
     const std::uintptr_t base_;
     stereo::PresenterD3D11 presenter_;
     stereo::PresenterD3D12 presenter12_;
@@ -202,6 +212,11 @@ void __fastcall StepLightDetour(void* light, void* context, void* view, float se
 }
 bool __fastcall SimulatesDetour() { return !g->DrawingRight() && g->simulates(); }
 int __fastcall SmoothingDetour(const void* settings) { return g->Smoothing(_ReturnAddress(), settings); }
+// The HUD's marks are placed on more than one thread.
+thread_local std::vector<std::uint8_t> t_forHud;
+bool __fastcall OnScreenDetour(void* camera, const float* place, float* point) { return g->onScreen(g->ForHud(camera, t_forHud), place, point); }
+template <std::size_t K>
+void __fastcall FromScreenDetour(void* camera, float x, float y, float* place) { g->fromScreen[K](g->ForHud(camera, t_forHud), x, y, place); }
 bool PresentFrame(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) { return g->Present(device, queue, screen, mark); }
 
 DWORD WINAPI Watching(LPVOID) {
@@ -233,6 +248,11 @@ void Eyes::Make() {
     hooks::CreateHookOrThrow(At<void>(code_.stepLight), reinterpret_cast<void*>(&StepLightDetour), &stepLight, "the step of the bounced light");
     hooks::CreateHookOrThrow(At<void>(code_.simulates), reinterpret_cast<void*>(&SimulatesDetour), &simulates, "the simulation on the graphics card");
     hooks::CreateHookOrThrow(At<void>(code_.smoothing), reinterpret_cast<void*>(&SmoothingDetour), &smoothing, "how edges are smoothed");
+    if (sight_.toScreen) {
+        hooks::CreateHookOrThrow(At<void>(sight_.toScreen), reinterpret_cast<void*>(&OnScreenDetour), &onScreen, "what puts a place on the screen");
+        hooks::CreateHookOrThrow(At<void>(sight_.fromScreen[0]), reinterpret_cast<void*>(&FromScreenDetour<0>), &fromScreen[0], "what finds a place under the screen");
+        hooks::CreateHookOrThrow(At<void>(sight_.fromScreen[1]), reinterpret_cast<void*>(&FromScreenDetour<1>), &fromScreen[1], "what finds a place under the screen");
+    }
     // Where the engine asks whether a list is to have its small pictures.
     MakeSkip(At<void>(code_.smallPictures), At<void>(code_.noSmallPictures), &g_noSmallPictures, "the small pictures");
     view::ComposeD3D12Frames(&PresentFrame);
@@ -481,6 +501,23 @@ int Eyes::Smoothing(const void* from, const void* settings) const {
     return both_ && drawing ? 0 : smoothing(settings);
 }
 
+void* Eyes::ForHud(void* camera, std::vector<std::uint8_t>& own) {
+    const std::optional<vr::View> view = [&] {
+        const std::lock_guard<std::mutex> hold(viewLock_);
+        return view_;
+    }();
+    if (!view || !IsPlayers(camera)) return camera;
+    const std::optional<Live> live = LiveView();
+    if (!live) return camera;
+    own.resize(camera_.camera_size);
+    std::memcpy(own.data(), camera, own.size());
+    const combine::eyes::PanelSight panel = combine::eyes::ThroughPanel(live->clean, *view, Read<float>(camera, sight_.width) / Read<float>(camera, sight_.height));
+    Place(own.data(), panel.from);
+    LookThrough(own.data(), sight_, panel.edges);
+    Reached(kMarked, "the HUD's marks are placed on its panel");
+    return own.data();
+}
+
 std::optional<basis::Basis> Eyes::HeadFrom(const basis::Basis& clean) {
     const std::lock_guard<std::mutex> hold(viewLock_);
     if (!view_) return std::nullopt;
@@ -534,8 +571,8 @@ bool Eyes::Present(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resour
 
 std::optional<basis::Basis> HeadFrom(const basis::Basis& clean) { return g ? g->HeadFrom(clean) : std::nullopt; }
 
-void Install(const DiscoveryResult& camera, const EyesCode& code, std::uintptr_t moduleBase, const std::wstring& settingsFile) {
-    g = new Eyes(camera, code, moduleBase, settingsFile);
+void Install(const DiscoveryResult& camera, const EyesCode& code, const SightCode& sight, std::uintptr_t moduleBase, const std::wstring& settingsFile) {
+    g = new Eyes(camera, code, sight, moduleBase, settingsFile);
     const HANDLE thread = CreateThread(nullptr, 0, &Watching, nullptr, 0, nullptr);
     if (!thread) throw std::runtime_error("CreateThread failed, error " + std::to_string(GetLastError()));
     CloseHandle(thread);

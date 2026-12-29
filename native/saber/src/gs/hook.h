@@ -27,6 +27,9 @@ struct Live {
 };
 std::optional<Live> LiveView();
 
+// Whether a camera is where the player's was last put for a headset: it or a copy of it. Any thread.
+bool IsPlayers(const void* camera);
+
 // Puts a camera object, or a copy of one, at `at` as the engine does, which works out the rest from its lens. It is not
 // taken for the game's own doing.
 void Place(void* camera, const basis::Basis& at);

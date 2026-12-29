@@ -9,6 +9,7 @@
 #include "basis.h"
 #include "discovery.h"
 #include "eyes_discovery.h"
+#include "sight.h"
 
 // 3D and VR in RoadCraft. The engine draws a frame from a list of views, and is given a second full one: the player's from
 // where the other eye is. Both are of one moment, as the game has moved on by then and nothing moves in the second. The HUD
@@ -19,7 +20,7 @@ namespace uht::saber::gs::eyes {
 // Nothing while the game is not drawn for a headset. Any thread.
 std::optional<basis::Basis> HeadFrom(const basis::Basis& clean);
 
-// Once per process.
-void Install(const DiscoveryResult& camera, const EyesCode& code, std::uintptr_t moduleBase, const std::wstring& settingsFile);
+// Once per process. With no `sight` the HUD's marks stay where a flat screen has them.
+void Install(const DiscoveryResult& camera, const EyesCode& code, const SightCode& sight, std::uintptr_t moduleBase, const std::wstring& settingsFile);
 
 }  // namespace uht::saber::gs::eyes

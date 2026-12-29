@@ -17,6 +17,7 @@
 #include "combine/eyes_discovery.h"
 #include "gs/discovery.h"
 #include "gs/eyes_discovery.h"
+#include "gs/sight.h"
 
 namespace {
 
@@ -125,6 +126,11 @@ int main(int argc, char** argv) {
                 o.camera_set_transform_rva, o.camera_system_return_a_rva, o.camera_system_return_b_rva,
                 o.camera_horizontal_fov, o.camera_vertical_fov, r.camera_aspect, r.camera_size);
     std::printf("loading screen global 0x%X\n", o.loading_screen_global_rva);
+    uht::saber::gs::SightCode s;
+    if (!uht::saber::gs::DiscoverSight(view, s)) std::printf("sight: rejected after %lld ms: %s\n", ms(), s.error.c_str());
+    else
+        std::printf("on the screen 0x%X, from it 0x%X 0x%X; near +0x%X, left +0x%X, bottom +0x%X, tall +0x%X, scale +0x%X +0x%X, screen +0x%X +0x%X; %lld ms\n", s.toScreen,
+                    s.fromScreen[0], s.fromScreen[1], s.nearPlane, s.left, s.bottom, s.tall, s.scaleX, s.scaleY, s.width, s.height, ms());
     uht::saber::gs::EyesCode e;
     if (!uht::saber::gs::DiscoverEyes(view, e)) {
         std::printf("eyes: rejected after %lld ms: %s\n", ms(), e.error.c_str());

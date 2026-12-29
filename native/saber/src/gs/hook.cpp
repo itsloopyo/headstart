@@ -6,8 +6,10 @@
 #include <Windows.h>
 #include <intrin.h>
 
+#include <array>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -52,6 +54,7 @@ std::atomic<bool> g_menuStateKnown{false};
 std::mutex g_cleanLock;
 std::optional<basis::Basis> g_clean;
 ULONGLONG g_cleanAt = 0;
+std::array<std::uint8_t, 0x40> g_placed{};  // the player's camera as it was last put for a headset: its axes and its place
 
 int __fastcall SetStateDetour(std::uint32_t group, std::uint32_t state) {
     if (group == g.menuGroup) {
@@ -123,7 +126,11 @@ void __fastcall SetTransformDetour(void* camera, const float* position, const fl
         const std::lock_guard<std::mutex> hold(g_cleanLock);
         g_clean = clean, g_cleanAt = GetTickCount64();
     }
-    if (const std::optional<basis::Basis> head = eyes::HeadFrom(clean)) return Place(camera, *head);
+    if (const std::optional<basis::Basis> head = eyes::HeadFrom(clean)) {
+        Place(camera, *head);
+        const std::lock_guard<std::mutex> hold(g_cleanLock);
+        return void(std::memcpy(g_placed.data(), camera, g_placed.size()));
+    }
     basis::Neutral n = basis::ToNeutral(clean);
     g.applier->Compute(reinterpret_cast<std::uintptr_t>(camera), n.location, n.rotation, *fov,
                        HeldBy, {});
@@ -140,6 +147,11 @@ std::optional<Live> LiveView() {
     const std::lock_guard<std::mutex> hold(g_cleanLock);
     if (!g_clean || GetTickCount64() - g_cleanAt > kStaleMs) return std::nullopt;
     return Live{*g_clean};
+}
+
+bool IsPlayers(const void* camera) {
+    const std::lock_guard<std::mutex> hold(g_cleanLock);
+    return std::memcmp(g_placed.data(), camera, g_placed.size()) == 0;
 }
 
 void Place(void* camera, const basis::Basis& at) { g_setTransform(camera, at.eye, at.up, at.right, at.forward); }
