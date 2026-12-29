@@ -36,6 +36,10 @@ inline Draw HowToDraw(const Tag& tag, unsigned run, bool both, int index) {
     return index == 0 && both && tag.both ? Draw::AsAnEye : Draw::AsTheGame;
 }
 
+// The sun's shadows are drawn from views of their own, made with the place in the list of the view that they are for as their
+// slot. What casts them is there for the player's slot alone.
+inline int SlotFor(const Tag& tag, unsigned run, int slot) { return tag.Of(run) && tag.right > 0 && slot == tag.right ? 0 : slot; }
+
 // The hooks may come out once this many frames in a row had no right eye's view in them.
 constexpr int kQuietFrames = 8;
 inline int Quiet(int before, const Tag& tag, unsigned run) { return tag.Of(run) ? 0 : before + 1; }

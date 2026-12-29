@@ -68,6 +68,7 @@ using ToScreenFn = void(__fastcall*)(std::uint8_t* picture, void* view, bool);
 using StepLightFn = void(__fastcall*)(void* light, void* context, void* view, float seconds);
 using SimulatesFn = bool(__fastcall*)();
 using MeasureShadowsFn = void(__fastcall*)(std::uint8_t* shadows, void* view, void* depth);
+using ReadyLightsFn = void(__fastcall*)(std::uint8_t* shadows, int view, bool again, std::uint8_t player);
 using SmoothingFn = int(__fastcall*)(const void* settings);
 using FileResultsFn = std::uint64_t(__fastcall*)(void* device);
 using AddResultFn = void(__fastcall*)(std::uint8_t* table, std::uint64_t lightAndView, int count);
@@ -113,6 +114,7 @@ public:
     std::uint64_t FileResults(void* device) const;
     void* CreateNamed(const void* from, void* all, const Name* name, std::uint64_t flags, bool a, std::uint64_t b) const;
     void MeasureShadows(std::uint8_t* shadows, void* view, void* depth);
+    void ReadyLights(std::uint8_t* shadows, int view, bool again, std::uint8_t player) const;
     // The camera that the HUD is to place its marks by and find what is under them: `camera`, or in VR one in `own` that sees
     // the HUD's panel as the player does.
     void* ForHud(void* camera, std::vector<std::uint8_t>& own);
@@ -127,6 +129,7 @@ public:
     StepLightFn stepLight = nullptr;
     SimulatesFn simulates = nullptr;
     MeasureShadowsFn measureShadows = nullptr;
+    ReadyLightsFn readyLights = nullptr;
     SmoothingFn smoothing = nullptr;
     SequenceFn sequence = nullptr;
     FileResultsFn fileResults = nullptr;
@@ -139,7 +142,7 @@ private:
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
     std::vector<unsigned> Hooked() const {
-        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.smoothing, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
+        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.readyLights, code_.smoothing, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
         if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1]});
         return all;
     }
@@ -231,6 +234,7 @@ void __fastcall StepLightDetour(void* light, void* context, void* view, float se
 }
 bool __fastcall SimulatesDetour() { return !g->DrawingRight() && g->simulates(); }
 void __fastcall MeasureShadowsDetour(std::uint8_t* shadows, void* view, void* depth) { g->MeasureShadows(shadows, view, depth); }
+void __fastcall ReadyLightsDetour(std::uint8_t* shadows, int view, bool again, std::uint8_t player) { g->ReadyLights(shadows, view, again, player); }
 int __fastcall SmoothingDetour(const void* settings) { return g->Smoothing(_ReturnAddress(), settings); }
 float __fastcall SequenceDetour(unsigned frame, int down) { return g->Sequence(frame, down); }
 std::uint64_t __fastcall FileResultsDetour(void* device) { return g->FileResults(device); }
@@ -275,6 +279,7 @@ void Eyes::Make() {
     hooks::CreateHookOrThrow(At<void>(code_.stepLight), reinterpret_cast<void*>(&StepLightDetour), &stepLight, "the step of the bounced light");
     hooks::CreateHookOrThrow(At<void>(code_.simulates), reinterpret_cast<void*>(&SimulatesDetour), &simulates, "the simulation on the graphics card");
     hooks::CreateHookOrThrow(At<void>(code_.measureShadows), reinterpret_cast<void*>(&MeasureShadowsDetour), &measureShadows, "what measures the shadows");
+    hooks::CreateHookOrThrow(At<void>(code_.readyLights), reinterpret_cast<void*>(&ReadyLightsDetour), &readyLights, "what makes the lights of a view ready");
     hooks::CreateHookOrThrow(At<void>(code_.smoothing), reinterpret_cast<void*>(&SmoothingDetour), &smoothing, "how edges are smoothed");
     hooks::CreateHookOrThrow(At<void>(code_.sequence), reinterpret_cast<void*>(&SequenceDetour), &sequence, "what moves a view for smoothing");
     hooks::CreateHookOrThrow(At<void>(code_.fileResults), reinterpret_cast<void*>(&FileResultsDetour), &fileResults, "what files how much of a light is seen");
@@ -428,7 +433,13 @@ int Eyes::MakeView(const void* from, std::uint8_t* list, void* camera, std::uint
     const auto pass = [&](void* with, std::uint64_t as) { return passAt(with, as, slot); };
     // The right eye's view is in there.
     if (second_ && list == list_.data()) return 0;
-    if (from != At<void>(code_.playerViewReturn) || !building_ || !in_ || refused_) return pass(camera, flags);
+    if (from != At<void>(code_.playerViewReturn) || !building_ || !in_ || refused_) {
+        const int own = in_ ? SlotFor(Read<Tag>(TagIn(list, kListed)), run_, slot) : slot;
+        const int made = passAt(camera, flags, own);
+        // The engine tells what each view shows by a name that has the slot in it, and the left eye's shadows have that one.
+        if (own != slot) Write(list, kListed + code_.viewSize * made + code_.viewName, slot);
+        return made;
+    }
     if (Read<int>(list, code_.listCount) != 0) return Alone("the player's view is not the first"), pass(camera, flags);
     std::memcpy(gameCamera_.data(), camera, kPlaced);
     try {
@@ -632,7 +643,7 @@ std::uint64_t Eyes::FileResults(void* device) const {
     std::uint8_t* const table = Global(code_.results);
     const std::vector<LightResult> others = OthersResults(table, code_.resultMarks, drawing_);
     const std::uint64_t answer = fileResults(device);
-    for (const LightResult& r : others) reinterpret_cast<AddResultFn>(base_ + code_.addResult)(table, r.lightAndView, r.count);
+    for (const LightResult& r : NotCounted(others, table, code_.resultMarks)) reinterpret_cast<AddResultFn>(base_ + code_.addResult)(table, r.lightAndView, r.count);
     return answer;
 }
 
@@ -644,6 +655,12 @@ void Eyes::MeasureShadows(std::uint8_t* shadows, void* view, void* depth) {
     if (!both_) return measureShadows(shadows, view, depth);
     Write(shadows, code_.cascades, std::uint8_t{0});
     Write(shadows, code_.measured, 0);
+}
+
+// Without it the right eye's shadows of the sun are cast from the middle of the world, where nothing is.
+void Eyes::ReadyLights(std::uint8_t* shadows, int view, bool again, std::uint8_t player) const {
+    readyLights(shadows, view, again, player);
+    if (view == kRight) ShareSun(shadows, code_.sun);
 }
 
 void* Eyes::ForHud(void* camera, std::vector<std::uint8_t>& own) {

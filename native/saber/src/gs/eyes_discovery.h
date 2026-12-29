@@ -5,6 +5,7 @@
 #include <array>
 #include <string>
 
+#include "sun.h"
 #include "x64/image.h"
 
 // What 3D and VR need of the gs engine (RoadCraft), found like the camera is: from strings, shapes of code and what the
@@ -20,6 +21,8 @@ struct EyesCode {
     unsigned listCount = 0;  // in the list
     // How many slots its views were given. A slot is a view's place among what is made ready for the game's full views.
     unsigned listSlots = 0;
+    // In a view: the 16 bytes that it is known by from frame to frame, the first four of them its slot.
+    unsigned viewName = 0;
     // BuildFrame(scene, list) makes the player's view with that call, and has the first in the list go on from what it keeps of
     // the last frame's in the scene, from `kept` to the byte `hasKept` that says it does.
     unsigned buildFrame = 0;
@@ -45,6 +48,10 @@ struct EyesCode {
     // many cascades as the view's sun has. A view that no sun was put to yet has -1 of them, which the shader counts up to.
     unsigned measureShadows = 0;
     unsigned cascades = 0, measured = 0;  // in the shadows: how many are being measured, a byte, and were, an int
+
+    // ReadyLights(shadows, view, ...) makes the lights ready that cast shadows in a view of the list.
+    unsigned readyLights = 0;
+    eyes::SunShape sun;
 
     // At the end of a view FileResults(device) empties the table of how much of each light a view shows, whose marks of which entries
     // are in use are last, and has AddResult(table, light and view, count) put in what the graphics card has counted for this one.

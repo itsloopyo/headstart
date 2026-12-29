@@ -7,6 +7,7 @@
 #include "gs/frame_tag.h"
 #include "gs/jitter.h"
 #include "gs/light_results.h"
+#include "gs/sun.h"
 
 #include "test_support.h"
 
@@ -73,6 +74,37 @@ int main() {
         };
         Check(is(OthersResults(table.data(), kMarks, 0), {{0x1001, 60}, {0x2001, 0}}), "what the right eye saw outlasts the left one's view, and a light it saw nothing of");
         Check(is(OthersResults(table.data(), kMarks, 1), {{0x1000, 50}, {0x1002, 7}, {0x3000, 9}, {0x5003, 4}}), "and everything else the right one's");
+        const std::vector<LightResult> others = OthersResults(table.data(), kMarks, 1);
+        std::fill(table.begin(), table.end(), std::uint8_t{0});
+        put(3, 0x1000, {8, 9}), put(40, 0x3000, {-1, 5});
+        Check(is(NotCounted(others, table.data(), kMarks), {{0x1002, 7}, {0x3000, 9}, {0x5003, 4}}), "a tree that the left eye saw nothing of is there for the right one, which did");
+    });
+    saber_test::Run("the sun", [] {
+        const SunShape shape{.count = 0x10, .viewSize = 0x400, .first = 0x20, .lightSize = 0x100, .kind = 0xa4, .place = 0x80};
+        std::vector<std::uint8_t> shadows(0x800);
+        const auto light = [&](int view, int k, int kind, std::uint8_t with) {
+            std::uint8_t* const at = shadows.data() + shape.first + shape.viewSize * view + shape.lightSize * k;
+            std::memset(at, with, shape.lightSize), std::memcpy(at + shape.kind, &kind, sizeof kind);
+            const int count = k + 1;
+            std::memcpy(shadows.data() + shape.count + shape.viewSize * view, &count, sizeof count);
+            return at;
+        };
+        light(0, 0, 2, 1);
+        const std::uint8_t* const left = light(0, 1, kSun, 2);
+        Check(!ShareSun(shadows.data(), shape), "a view that no sun is put to is left alone");
+        const std::uint8_t* const right = light(1, 0, kSun, 3);
+        const std::uint8_t* const lamp = light(1, 1, 3, 4);
+        Check(ShareSun(shadows.data(), shape) && !std::memcmp(right, left, 0x40) && !std::memcmp(right + 0x80, left + 0x80, 12), "the right eye's sun stands as the left one's");
+        Check(right[0x40] == 3 && right[0x7f] == 3 && right[0x8c] == 3 && lamp[0] == 4 && lamp[0x80] == 4, "and nothing else of it is changed, nor another light");
+    });
+    saber_test::Run("slots", [] {
+        Tag tag;
+        tag.mark = Tag::kMark, tag.run = 3, tag.right = 1;
+        Check(SlotFor(tag, 3, 1) == 0, "the right eye's shadows are cast by what casts the left one's");
+        Check(SlotFor(tag, 3, 0) == 0 && SlotFor(tag, 3, 2) == 2 && SlotFor(tag, 3, -1) == -1, "every other view has the slot it asks for");
+        Check(SlotFor(tag, 4, 1) == 1 && SlotFor(Tag{}, 0, 1) == 1, "and so has each where there is no right eye");
+        tag.right = 0;
+        Check(SlotFor(tag, 3, 0) == 0 && SlotFor(tag, 3, 1) == 1, "or where it was not made");
     });
     saber_test::Run("quiet", [] {
         Tag tag;

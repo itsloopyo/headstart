@@ -38,6 +38,7 @@ struct Faults {
     bool noCells = false;        // nothing is sized for a view of another size
     bool noMeasure = false;      // the shadows' measure is read and never taken
     bool noSlots = false;        // the views are given slots that are not counted
+    bool noName = false;         // or no name to know them by
     bool noClouds = false;       // nothing is kept of the last view's clouds
     bool noKept = false;         // nor of anything else of a view
     bool otherClouds = false;    // they are kept in some other way
@@ -47,6 +48,8 @@ struct Faults {
     bool oneName = false;        // only one picture of a set is made by its name
     bool noLights = false;       // nothing is filed of the lights that a view shows
     bool otherLights = false;    // or in a table of another kind
+    bool noCaster = false;       // no function has the views of all three kinds of light made
+    bool anyView = false;        // how the sun stands is worked out for every view
     unsigned shift = 0;          // members that much further on
 };
 
@@ -256,6 +259,29 @@ struct Fixture {
         End("a view's clouds");
     }
 
+    void Sun(const Faults& f) {
+        Begin("how the sun stands");
+        Emit({0x4d, 0x8b, 0xf0});                                               // mov r14, r8
+        Emit({0x49, 0x8d, 0x9e}), Dword(0x80 + f.shift);                        // lea rbx, [r14 + place]
+        Emit({0x4d, 0x8d, 0xae}), Dword(0x8c + f.shift);                        // lea r13, [r14 + direction]
+        End("how the sun stands");
+        Begin("ready lights");
+        Call("name");
+        if (!f.anyView) Emit({0x83, 0xbc, 0x24}), Dword(0x88), Emit({0x00, 0x75, 0x05});  // cmp dword [rsp + view], 0; jne
+        Call("how the sun stands");
+        End("ready lights");
+        for (const char* name : {"sun's views", "lamp's views", "bulb's views"}) Begin(name), Call("make view"), End(name);
+        Begin("cast");
+        Emit({0x49, 0x8d, 0xbe}), Dword(0x90 + f.shift);  // lea rdi, [r14 + count]
+        Call("ready lights");
+        Emit({0x83, 0x3f, 0x00, 0x7e, 0x02, 0x33, 0xc0});  // cmp dword [rdi], 0; jle; xor eax, eax
+        Emit({0x48, 0x83, 0xc7, 0x10, 0x8b, 0x87}), Dword(0xa4 + f.shift);  // add rdi, 16; mov eax, [rdi + kind]
+        Call("sun's views"), Call("lamp's views");
+        if (!f.noCaster) Call("bulb's views");
+        Emit({0x48, 0x81, 0xc7}), Dword(0xfb0 + f.shift), Emit({0x48, 0x81, 0xc7}), Dword(0x3ed0 + f.shift);  // add rdi, a light; add rdi, a view
+        End("cast");
+    }
+
     void MakeView(const Faults& f) {
         Begin("make view");
         Emit({0x48, 0x8d, 0x05}), To("full");
@@ -263,6 +289,9 @@ struct Fixture {
         Emit({0x83, 0xff, 0xff, 0x75, 0x0f});                                 // cmp edi, -1; jne
         Emit({0x8b, 0xb9}), Dword(0x2af18 + f.shift), Emit({0x8d, 0x47, 0x01});  // mov edi, [rcx + slots]; lea eax, [rdi + 1]
         Emit({0x89, 0x81}), Dword(0x2af18 + f.shift + (f.noSlots ? 4 : 0));     // mov [rcx + slots], eax
+        Emit({0x48, 0xc1, 0xe1, 0x20, 0x48, 0x0b, 0xc8});                    // shl rcx, 32; or rcx, rax
+        if (!f.noName) Emit({0x48, 0x89, 0x4d, 0xf0});                       // mov [rbp - 0x10], rcx
+        Emit({0x48, 0x8d, 0x55, 0xe0, 0x41, 0xb8}), Dword(0xab0 + f.shift);  // lea rdx, [rbp - 0x20]; mov r8d, size
         End("make view");
         Begin("small picture");
         Emit({0x48, 0x8d, 0x05}), To("full");
@@ -312,7 +341,7 @@ struct Fixture {
         AddRow(f), Commands(f), TakePicture(f), LightResults(f), Names(f);
         DrawView(f, "draw view");
         if (f.twoDrawers) DrawView(f, "draw view too");
-        DrawScene(f), MakeView(f);
+        DrawScene(f), MakeView(f), Sun(f);
         if (!f.noClouds) Clouds(f);
         for (const auto& [where, target] : fixups) Put(where, labels.at(target.second) - target.first);
         unsigned record = kFunctions;
@@ -329,12 +358,15 @@ void Finds(unsigned shift) {
     if (!Check(gs::DiscoverEyes(f.View(), c), "everything is found")) return void(std::printf("  %s\n", c.error.c_str()));
     Check(c.makeView == at("make view") && c.buildFrame == at("build") && c.playerViewReturn == at("made") && c.playerViewFlags == 0x3f7c013,
           "the call that makes the player's view, and not the one for a small picture");
-    Check(c.listCount == 0x2ac08 + shift && c.listSlots == 0x2af18 + shift && c.kept == 0x408 + shift && c.hasKept == 0x654 + shift, "the list, and what is kept of the last frame's");
+    Check(c.listCount == 0x2ac08 + shift && c.listSlots == 0x2af18 + shift && c.viewName == 0x10 && c.kept == 0x408 + shift && c.hasKept == 0x654 + shift, "the list, and what is kept of the last frame's");
     Check(c.cameraCallbacks == at("callbacks") && c.smallPictures == at("small") && c.noSmallPictures == at("none"), "where the small pictures are left out");
     Check(c.drawView == at("draw view") && c.drawScene == at("draw scene") && c.toScreen == at("to screen"), "what draws a view and puts it on the screen");
     Check(c.frame == at("frame") && c.views == 0x178 && c.viewCount == 0x2ad78 + shift && c.viewSize == 0xab0 + shift, "the frame's views");
     Check(c.timeStep == at("step") && c.stepLight == at("light step") && c.simulates == at("gate"), "what moves on by a frame");
     Check(c.measureShadows == at("measure") && c.cascades == 0x204b0 + shift && c.measured == 0x2036c + shift, "how the shadows are measured");
+    Check(c.readyLights == at("ready lights") && c.sun.count == 0x90 + shift && c.sun.first == 0xa0 + shift && c.sun.kind == 0xa4 + shift && c.sun.place == 0x80 + shift &&
+              c.sun.lightSize == 0xfb0 + shift && c.sun.viewSize == 0x3ed0 + shift,
+          "the sun of each view");
     Check(c.createNamed == at("create named") && c.namedReturns[0] == at("named") && c.namedReturns[1] == at("named again"), "how the pictures of a set are named");
     Check(c.fileResults == at("file results") && c.addResult == at("add result") && c.results == at("results") && c.resultMarks == (0x2010 + shift) * 8 * 0x28, "how much of each light a view shows");
     Check(c.smoothing == at("smoothing") && c.settings == at("settings"), "how edges are smoothed");
@@ -368,6 +400,7 @@ int main() {
     saber_test::Run("found with other members", [] { Finds(0x48); });
     saber_test::Run("refused", [] {
         Rejects({.noSlots = true}, "the count of the views' slots was not found", "an engine that does not count the slots of its views is refused");
+        Rejects({.noName = true}, "what a view is known by was not found", "and one that does not tell its views apart by their slots");
         Rejects({.noClouds = true}, "how large the clouds are was not found", "an engine whose clouds are not found is refused");
         Rejects({.oneName = true}, "what makes a picture by its name was not found", "and one that names the pictures of a set in some other way");
         Rejects({.noLights = true}, "what files how much of a light is seen was not found", "and one that files nothing of the lights that a view shows");
@@ -386,6 +419,8 @@ int main() {
         Rejects({.noEnlarging = true}, "whether some pictures are of another size was not found", "and one that does not say how large its pictures are");
         Rejects({.noCells = true}, "what sizes the cells of a view's picture was not found", "and one with no buffers for a view of another size");
         Rejects({.noMeasure = true}, "what measures the shadows was not found", "and one whose shadows are measured somewhere else");
+        Rejects({.noCaster = true}, "what casts the shadows was not found", "and one whose lights' views are made somewhere else");
+        Rejects({.anyView = true}, "how the sun stands was not found", "and one that works out for each view how the sun stands");
         Rejects({.noSmoothing = true}, "how edges are smoothed was not found", "and one that never asks how to smooth edges");
         Rejects({.noRemoving = true}, "the function that takes a size of pictures away was not found", "and one that never takes a set of pictures away");
         Rejects({.noFlush = true}, "the engine's command list was not found", "and one whose commands are not found");

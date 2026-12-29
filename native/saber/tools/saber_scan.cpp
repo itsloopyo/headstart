@@ -137,8 +137,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::printf("eyes in %lld ms\n", ms());
-    std::printf("make view 0x%X, the player's returns to 0x%X with flags 0x%X, count +0x%X and slots +0x%X in the list\n", e.makeView, e.playerViewReturn,
-                e.playerViewFlags, e.listCount, e.listSlots);
+    std::printf("make view 0x%X, the player's returns to 0x%X with flags 0x%X, count +0x%X and slots +0x%X in the list, its name +0x%X\n", e.makeView, e.playerViewReturn,
+                e.playerViewFlags, e.listCount, e.listSlots, e.viewName);
     std::printf("draw scene 0x%X, draw view 0x%X, to screen 0x%X, step light 0x%X, time step 0x%X\n", e.drawScene, e.drawView, e.toScreen,
                 e.stepLight, e.timeStep);
     std::printf("enlarges +0x%X; cells 0x%X, size 0x%X, own 0x%X, +0x%X to +0x%X; take 0x%X, give 0x%X, finish 0x%X at +0x%X\n", e.enlarges, e.cells, e.sizeCells, e.ownCells,
@@ -149,6 +149,8 @@ int main(int argc, char** argv) {
     std::printf("pictures are made by name at 0x%X, for a set to 0x%X and 0x%X\n", e.createNamed, e.namedReturns[0], e.namedReturns[1]);
     std::printf("lights seen: filed by 0x%X, noted by 0x%X, table 0x%X, marks +0x%X\n", e.fileResults, e.addResult, e.results, e.resultMarks);
     std::printf("measure shadows 0x%X, cascades +0x%X, measured +0x%X\n", e.measureShadows, e.cascades, e.measured);
+    std::printf("lights made ready 0x%X, count +0x%X, first +0x%X, kind +0x%X, place +0x%X, each 0x%X, of a view 0x%X\n", e.readyLights, e.sun.count, e.sun.first, e.sun.kind, e.sun.place,
+                e.sun.lightSize, e.sun.viewSize);
     std::printf("frame 0x%X, views +0x%X, count +0x%X, each 0x%X bytes\n", e.frame, e.views, e.viewCount, e.viewSize);
     std::printf("pictures 0x%X, rows +0x%X, count +0x%X, in use +0x%X, each 0x%X bytes, add 0x%X\n", e.pictures, e.rows, e.rowCount, e.row,
                 e.rowSize, e.addRow);

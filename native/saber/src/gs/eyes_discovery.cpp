@@ -20,7 +20,7 @@ using namespace x64;
 using Code = std::map<unsigned, Instruction>;
 using At = Code::const_iterator;
 
-constexpr unsigned kRcx = 1, kRdx = 2, kR8 = 8;
+constexpr unsigned kRcx = 1, kRdx = 2, kRsp = 4, kR8 = 8;
 constexpr unsigned kPictureInPicture = 1u << 6, kPlayers = 1u << 4, kToScreen = 1u << 14;
 
 unsigned Only(const std::set<unsigned>& found, const char* what) {
@@ -112,6 +112,21 @@ void FindPlayersView(const Image& image, EyesCode& out) {
         }
     }
     out.listSlots = Only(slots, "the count of the views' slots");
+    // It is made on the stack, and put in the list by copy(to, view, size). shl name, 32; or name, slot; mov [view + viewName], name
+    std::set<unsigned> views, names;
+    for (auto at = maker.begin(); at != maker.end(); ++at) {
+        const Instruction& i = at->second;
+        if (SetsImmediate(i) && SetReg(i) == kR8 && i.Immediate() == static_cast<int>(out.viewSize)) {
+            const auto from = Before(maker, at, 3, [](const Instruction& b) { return Is(b, 0x8d) && b.h.rex_w && b.Reg() == kRdx && b.Base() >= 0; });
+            if (from) views.insert(static_cast<unsigned>(from->Disp()));
+        }
+        if (!Is(i, 0xc1) || !i.h.rex_w || i.h.modrm_reg != 4 || i.h.imm.imm8 != 32) continue;
+        int steps = 0;
+        for (auto next = std::next(at); next != maker.end() && steps < 4; ++next, ++steps)
+            if (Is(next->second, 0x89) && next->second.h.rex_w && IsMemory(next->second)) names.insert(static_cast<unsigned>(next->second.Disp()));
+    }
+    out.viewName = Only(names, "what a view is known by") - Only(views, "where a view is made");
+    Require(out.viewName < out.viewSize, "what a view is known by is not in it");
     for (const unsigned caller : image.Referencing(out.makeView)) {
         const Code& code = Whole(image, caller, "a caller of the function that makes a view");
         for (auto at = code.begin(); at != code.end(); ++at) {
@@ -659,6 +674,57 @@ void FindLightResults(const Image& image, EyesCode& out) {
     out.addResult = Only(adds, "what notes how much of a light is seen");
 }
 
+// Three functions make the views that lights of three kinds see. What calls them all goes through the views of a list, has the
+// lights of each made ready and then goes through those.
+void FindSun(const Image& image, EyesCode& out) {
+    std::map<unsigned, int> makes;
+    for (const unsigned maker : image.Referencing(out.makeView))
+        for (const unsigned caller : image.Referencing(maker)) ++makes[caller];
+    std::set<unsigned> casters;
+    for (const auto& [caller, many] : makes)
+        if (many == 3) casters.insert(caller);
+    const Code& cast = Whole(image, Only(casters, "what casts the shadows"), "what casts the shadows");
+
+    // call; cmp dword [lights], 0; ... add lights, first; mov kind, [lights + kind]; ... add lights, a light; ... add lights, a view
+    std::set<unsigned> readies, counts, firsts, kinds, strides;
+    unsigned lights = 0;
+    for (auto at = cast.begin(); at != cast.end(); ++at) {
+        const auto next = std::next(at);
+        if (next == cast.end() || !at->second.Call()) continue;
+        const Instruction& many = next->second;
+        if (Group1(many, 7) && !many.h.rex_w && IsMemory(many) && many.Base() >= 0 && !many.Disp() && !many.Immediate()) readies.insert(Target(at->second)), lights = static_cast<unsigned>(many.Base());
+    }
+    out.readyLights = Only(readies, "what makes the lights of a view ready");
+    for (const auto& [at, i] : cast) {
+        if (Group1(i, 0) && i.h.rex_w && i.h.modrm_mod == 3 && i.Rm() == lights) (i.Immediate() > 0x40 ? strides : firsts).insert(static_cast<unsigned>(i.Immediate()));
+        if (Is(i, 0x8d) && i.Reg() == lights && i.Base() >= 0 && i.Disp() > 0) counts.insert(static_cast<unsigned>(i.Disp()));
+        if (Is(i, 0x8b) && !i.h.rex_w && i.Base() == static_cast<int>(lights) && i.Disp() > 0) kinds.insert(static_cast<unsigned>(i.Disp()));
+    }
+    out.sun.count = Only(counts, "how many lights cast shadows");
+    out.sun.first = out.sun.count + Only(firsts, "the lights that cast shadows");
+    out.sun.kind = Only(kinds, "the kinds of the lights that cast shadows");
+    if (strides.size() != 2) throw Rejected("how large what is kept of a light is was not found");
+    out.sun.lightSize = *strides.begin(), out.sun.viewSize = *strides.rbegin();
+
+    // cmp dword [rsp + view], 0; jne; ... call: for the first view alone
+    std::set<unsigned> stands, places;
+    const Code& ready = Whole(image, out.readyLights, "what makes the lights of a view ready");
+    for (auto at = ready.begin(); at != ready.end(); ++at)
+        if (at->second.Call() && Before(ready, at, 14, [](const Instruction& i) { return Group1(i, 7) && !i.h.rex_w && IsMemory(i) && i.Base() == static_cast<int>(kRsp) && !i.Immediate(); }))
+            stands.insert(Target(at->second));
+    // mov light, r8; ... lea place, [light + X]; ... lea direction, [light + X + 12]
+    const Code& stand = Whole(image, Only(stands, "how the sun stands"), "how the sun stands");
+    for (const auto& [at, i] : stand) {
+        if (!Is(i, 0x8b) || !i.h.rex_w || i.h.modrm_mod != 3 || i.Rm() != kR8) continue;
+        std::set<unsigned> parts;
+        for (const auto& [from, p] : stand)
+            if (Is(p, 0x8d) && p.Base() == static_cast<int>(i.Reg()) && p.Disp() > 0) parts.insert(static_cast<unsigned>(p.Disp()));
+        for (const unsigned part : parts)
+            if (parts.contains(part + eyes::kSunPlace)) places.insert(part);
+    }
+    out.sun.place = Only(places, "the sun's place");
+}
+
 }  // namespace
 
 bool DiscoverEyes(ImageView view, EyesCode& result) {
@@ -680,6 +746,7 @@ bool DiscoverEyes(ImageView view, EyesCode& result) {
         FindNames(image, out);
         FindJitter(image, out);
         FindLightResults(image, out);
+        FindSun(image, out);
         result = out;
         return true;
     } catch (const Rejected& e) {
