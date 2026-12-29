@@ -179,6 +179,7 @@ Stereo::Stereo(const ue::Discovery& discovery, const cu::Reflection& refl, const
                const std::atomic<HWND>& window, AimFn aim, SeenFn seen, headset::Headset& headset, bool eyeByEye,
                std::vector<std::string> engineLimits, std::vector<std::string> flatUntilPlay)
     : d_(discovery), refl_(refl), code_(code), screenCm_(screenM * 100), window_(window), aim_(std::move(aim)), seenFrom_(std::move(seen)), headset_(headset),
+      lights_(*discovery.objects.mem, code),
       // Slate blends the cover it draws into alpha as it does its colours, in the values the screen shows.
       presenter_(stereo::SettingsFile(paths::ForModule(Self())), {false, false}, &view::PresentOurOwn), held_(*this, kHeldSettings), pace_(*this, kHeldPace), plain_(*this, kHeldInside), made_(*this, kHeldMade, true),
       grows_(*this, kHeldEyeByEye), apart_(*this, kHeldApart), engineLimits_(std::move(engineLimits)), menus_(std::move(flatUntilPlay)) {
@@ -1318,6 +1319,7 @@ void* Stereo::CalcFrame(CalcFn original, std::uintptr_t player, void* family, vo
         const auto l = reinterpret_cast<std::uintptr_t>(left), r = reinterpret_cast<std::uintptr_t>(right);
         CheckViews(l, r);
         ShareExposure(l, r);
+        lights_.Hold();
         try {
             if (eyeByEye_) eyeByEye_->Next(reinterpret_cast<std::uintptr_t>(family), l, r, RightApart());
         } catch (const std::exception& e) {

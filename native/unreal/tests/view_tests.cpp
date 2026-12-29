@@ -28,6 +28,7 @@
 #include "body_copy_tries.h"
 #include "com_object.h"
 #include "eye_by_eye.h"
+#include "particle_lights.h"
 #include "first_person_hide.h"
 #include "first_person_hold.h"
 #include "vr/headset.h"
@@ -352,6 +353,113 @@ struct OwnMemory : cameraunlock::memory::Memory {
         return true;
     }
 };
+
+// Particle lights that a frame of two eyes leaves without a word whose places are whose are gathered again for one of them.
+void TestParticleLights() {
+    std::printf("-- particle lights\n");
+    using Code = std::vector<std::uint8_t>;
+    // mov rax, [rdi] | lea r8, [rsi+10h] | lea rdx, [r14+10h] | mov rcx, [rax+10h] | mov rax, [rcx] | call [rax+80h] | lea rdi, [rdi+8]
+    const Code loop{0x48, 0x8b, 0x07, 0x4c, 0x8d, 0x46, 0x10, 0x49, 0x8d, 0x56, 0x10, 0x48, 0x8b, 0x48, 0x10,
+                    0x48, 0x8b, 0x01, 0xff, 0x90, 0x80, 0, 0, 0, 0x48, 0x8d, 0x7f, 0x08};
+    const auto is = [](Code code, std::size_t at) {
+        code.resize(code.size() + 16, 0xcc);
+        return eyes::GathersLights(code, at);
+    };
+    const auto with = [&](std::size_t at, std::uint8_t byte) {
+        Code code = loop;
+        code[at] = byte;
+        return code;
+    };
+    CHECK(is(loop, 15) == 0x10u);
+    // mov rax, [r12] | mov rdx, r15 | lea r8, [r12+10h] | mov rcx, [rax+8] | mov rax, [rcx] | call [rax+78h] | add r12, 8
+    CHECK(is({0x49, 0x8b, 0x04, 0x24, 0x49, 0x8b, 0xd7, 0x4d, 0x8d, 0x44, 0x24, 0x10, 0x48, 0x8b, 0x48, 0x08,
+              0x48, 0x8b, 0x01, 0xff, 0x50, 0x78, 0x49, 0x83, 0xc4, 0x08}, 16) == 0x10u);
+    // Another register stepped, a step of 16, the object from another place than the item, no list, and a call on the item itself.
+    CHECK(!is(with(26, 0x76), 15) && !is(with(27, 0x10), 15) && !is(with(13, 0x4b), 15) && !is(with(3, 0x48), 15) && !is(with(14, 0), 15));
+    // The list on the stack: lea r8, [rbp+10h].
+    CHECK(!is(with(5, 0x45), 15));
+
+    // The search over a module: nothing, one, and one more in another function, each with where its list is.
+    struct Functions final : cameraunlock::memory::CodeMap {
+        std::uintptr_t first, second;
+        cameraunlock::memory::Range PartAt(std::uintptr_t) const override { return {}; }
+        std::uintptr_t RootOf(std::uintptr_t at) const override { return at >= second ? second : first; }
+        std::vector<cameraunlock::memory::Range> Parts(std::uintptr_t) const override { return {}; }
+    };
+    std::vector<std::uint8_t> code(0x400, 0xcc);
+    Functions functions;
+    functions.first = reinterpret_cast<std::uintptr_t>(code.data()), functions.second = functions.first + 0x200;
+    cameraunlock::memory::ModuleMap module;
+    module.base = functions.first, module.end = module.base + code.size(), module.code = {{module.base, module.end}};
+    const auto gatherers = [&] { return eyes::LightGatherers(OwnMemory{}, functions, module); };
+    CHECK(gatherers().empty());
+    std::copy(loop.begin(), loop.end(), code.begin() + 0x80);
+    CHECK((gatherers() == std::set<eyes::LightGatherer>{{functions.first, 0x10}}));
+    std::copy(loop.begin(), loop.end(), code.begin() + 0x280);
+    CHECK(gatherers().size() == 2);
+
+    // A renderer whose frame is at +10h, as Unreal 4 has it, with two views that say they are that frame's.
+    alignas(8) std::array<std::uintptr_t, 0x240 / 8> renderer{};
+    std::uintptr_t left[4]{}, right[4]{};
+    std::uintptr_t views[2] = {reinterpret_cast<std::uintptr_t>(left), reinterpret_cast<std::uintptr_t>(right)};
+    const auto at = reinterpret_cast<std::uintptr_t>(renderer.data());
+    auto& list = *reinterpret_cast<eyes::FrameViewList*>(&renderer[2]);
+    list = {views, 2, 2};
+    CHECK(!eyes::FrameOfTwoIn(OwnMemory{}, at));
+    // Dead Island 2's views say it in their third field, and two views that say it in different ones are something else.
+    left[2] = right[1] = at + 0x10;
+    CHECK(!eyes::FrameOfTwoIn(OwnMemory{}, at));
+    right[2] = at + 0x10;
+    CHECK(eyes::FrameOfTwoIn(OwnMemory{}, at) == 0x10u);
+    std::fill_n(left, 4, 0), std::fill_n(right, 4, 0);
+    left[0] = right[0] = at + 0x10;
+    CHECK(eyes::FrameOfTwoIn(OwnMemory{}, at) == 0x10u);
+
+    int asked = 0;
+    const auto frame = [&] { return ++asked, at + 0x10; };
+    // Two emitters with a light each. Cascade's own gives every view a place, and says whose only in a list where that is begun.
+    eyes::LightList lights{};
+    int gathered = 0;
+    const auto cascade = [&] {
+        ++gathered;
+        for (int light = 0; light < 2; ++light) {
+            if (lights.whose.num) ++lights.whose.num;
+            lights.places.num += list.num;
+            ++lights.lights.num;
+        }
+    };
+    CHECK(eyes::GatherReadable(lights, frame, cascade));
+    CHECK(gathered == 2 && lights.lights.num == 2 && lights.places.num == 2 && !lights.whose.num && !lights.Unreadable() && list.num == 2);
+    // A list that says whose they are, one without lights, and a frame of one view or three: gathered once and left as it is.
+    lights = {{}, {}, {0, 1, 1}}, gathered = 0;
+    asked = 0;
+    CHECK(!eyes::GatherReadable(lights, frame, cascade) && gathered == 1 && lights.places.num == 4);
+    CHECK(!asked);
+    lights = {}, gathered = 0;
+    CHECK(!eyes::GatherReadable(lights, [] { return std::uintptr_t{}; }, cascade) && gathered == 1 && lights.places.num == 4);
+    // One begun after a light that says nothing: the table is shorter than the lights, and what is gathered again starts from nothing.
+    lights = {}, gathered = 0;
+    CHECK(eyes::GatherReadable(lights, frame, [&] {
+        ++gathered, lights.lights.num += 2, lights.places.num += list.num + 1, ++lights.whose.num;
+    }));
+    CHECK(gathered == 2 && lights.lights.num == 2 && lights.places.num == 2 && lights.whose.num == 1 && !lights.Unreadable());
+    lights = {}, gathered = 0;
+    CHECK(!eyes::GatherReadable(lights, frame, [&] { ++gathered; }) && gathered == 1);
+    for (const std::int32_t other : {1, 3}) {
+        list.num = other, list.max = 4, lights = {}, gathered = 0;
+        CHECK(!eyes::GatherReadable(lights, frame, cascade) && gathered == 1 && list.num == other && lights.places.num == 2 * other);
+    }
+
+    // Unreal 5.7's frame, which has a vtable before its views.
+    renderer.fill(0);
+    renderer[2] = 0x7ff612345678;
+    auto& after = *reinterpret_cast<eyes::FrameViewList*>(&renderer[3]);
+    after = {views, 2, 2};
+    CHECK(eyes::FrameOfTwoIn(OwnMemory{}, at) == 0x10u);
+    lights = {};
+    CHECK(eyes::GatherReadable(lights, frame, [&] { ++lights.lights.num, lights.places.num += after.num; }));
+    CHECK(lights.lights.num == 1 && lights.places.num == 1 && after.num == 2 && renderer[2] == 0x7ff612345678);
+}
 
 void TestHeadlessMap() {
     using Map = std::vector<std::int32_t>;
@@ -2450,6 +2558,7 @@ int main() {
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
     uht::test::Run("TestUnderDraw", [] { TestUnderDraw(); });
     uht::test::Run("TestOneByOne", [] { TestOneByOne(); });
+    uht::test::Run("TestParticleLights", [] { TestParticleLights(); });
     uht::test::Run("TestGamesBetweenOurs", [] { TestGamesBetweenOurs(); });
     uht::test::Run("TestEmptyEngineField", [] { TestEmptyEngineField(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });

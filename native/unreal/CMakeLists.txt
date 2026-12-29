@@ -121,6 +121,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/stereo_view.cpp
         src/stereo_detour.cpp
         src/eye_by_eye.cpp
+        src/particle_lights.cpp
         src/eye_copy.cpp
         src/scope_capture.cpp
         src/own_scope.cpp
@@ -168,7 +169,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     add_test(NAME discovery COMMAND uht_unreal_tests)
 
     # The view hook's own arithmetic, which needs no engine.
-    add_executable(uht_unreal_view_tests tests/view_tests.cpp src/view_scene.cpp src/stereo_detour.cpp)
+    add_executable(uht_unreal_view_tests tests/view_tests.cpp src/view_scene.cpp src/stereo_detour.cpp src/particle_lights.cpp)
     target_include_directories(uht_unreal_view_tests PRIVATE ${CORE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
     target_link_libraries(uht_unreal_view_tests PRIVATE uht_unreal_discovery uht_common_marker uht_common_stereo)
     add_test(NAME view COMMAND uht_unreal_view_tests)

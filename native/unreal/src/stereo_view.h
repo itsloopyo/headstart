@@ -25,6 +25,7 @@
 
 #include "discovery.h"
 #include "eye_by_eye.h"
+#include "particle_lights.h"
 #include "eye_copy.h"
 #include "vr/headset.h"
 #include "headset_effects.h"
@@ -374,6 +375,7 @@ private:
     std::map<std::wstring, bool> has_;
     std::map<std::wstring, int> sets_;  // how often each was said to be set, and to have stayed as it was
     std::optional<EyeByEye> eyeByEye_;
+    ParticleLights lights_;
     std::optional<EyeCopy> copy_;
     HeldSettings grows_, apart_;
     std::vector<std::string> engineLimits_;  // those that the engine is still to be told
