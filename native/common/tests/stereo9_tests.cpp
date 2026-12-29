@@ -23,8 +23,10 @@
 #include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
+#include <cameraunlock/logging/file_log.h>
 
 #include "check.h"
+#include "d3d9_reset.h"
 #include "gpu9.h"
 #include "stereo/d3d9_bridge.h"
 #include "stereo/d3d9_check.h"
@@ -2395,6 +2397,37 @@ void TestBridgeStopsSharing() {
     publisher.Show({}, {wide.Get()});
 }
 
+volatile HRESULT g_resetReturns = D3D_OK;
+int g_heardResets = 0;
+
+__declspec(noinline) HRESULT STDMETHODCALLTYPE GameReset(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*) { return g_resetReturns; }
+
+void TestResetFailureIsLogged() {
+    std::printf("-- a Direct3D 9 Reset that fails is written down once, and so is the one that works after it\n");
+    void* methods[uht::d3d9_reset::kResetSlot + 1]{};
+    methods[uht::d3d9_reset::kResetSlot] = reinterpret_cast<void*>(&GameReset);
+    void** object = methods;
+    auto* const device = reinterpret_cast<IDirect3DDevice9*>(&object);
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / ("uht_reset_" + std::to_string(GetCurrentProcessId()) + ".log");
+    cameraunlock::logging::Open(file.wstring());
+    uht::d3d9_reset::Listen(device, [](IDirect3DDevice9*, D3DPRESENT_PARAMETERS*) { ++g_heardResets; });
+    const auto reset = [&](HRESULT returns) {
+        g_resetReturns = returns;
+        CHECK((*reinterpret_cast<HRESULT(STDMETHODCALLTYPE* volatile*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*)>(&methods[uht::d3d9_reset::kResetSlot]))(device, nullptr) == returns);
+    };
+    for (const HRESULT returns : {D3D_OK, D3DERR_INVALIDCALL, D3DERR_INVALIDCALL, D3DERR_DEVICELOST, D3D_OK, D3D_OK, D3DERR_INVALIDCALL}) reset(returns);
+    cameraunlock::logging::Close();
+    CHECK(g_heardResets == 7);
+    std::ifstream in(file);
+    std::vector<std::string> said;
+    for (std::string line; std::getline(in, line);)
+        if (const auto at = line.find("d3d9: "); at != std::string::npos) said.push_back(line.substr(at, line.find_last_not_of("\r\n") + 1 - at));
+    in.close();
+    std::filesystem::remove(file);
+    CHECK((said == std::vector<std::string>{"d3d9: Reset returned 0x8876086C", "d3d9: Reset returned 0x88760868", "d3d9: Reset works again",
+                                            "d3d9: Reset returned 0x8876086C"}));
+}
+
 }  // namespace
 
 int main() {
@@ -2407,6 +2440,7 @@ int main() {
     Run("TestStateKept", TestStateKept);
     Run("TestNextDraw", TestNextDraw);
     Run("TestReset", TestReset);
+    Run("TestResetFailureIsLogged", TestResetFailureIsLogged);
     Run("TestPresenter", TestPresenter);
     Run("TestPresenterReset", TestPresenterReset);
     Run("TestLostDevice", TestLostDevice);

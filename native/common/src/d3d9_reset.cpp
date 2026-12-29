@@ -11,6 +11,7 @@
 #include <utility>
 
 #include <cameraunlock/hooks/hook_manager.h>
+#include <cameraunlock/logging/file_log.h>
 
 namespace uht::d3d9_reset {
 namespace {
@@ -24,6 +25,8 @@ std::array<void*, kKinds> g_targets{};
 std::array<ResetFn, kKinds> g_originals{};
 std::mutex g_adding;
 std::array<std::atomic<Before>, 4> g_listeners{};
+// What the last Reset returned when it failed: a game may ask again every frame until one works.
+std::atomic<HRESULT> g_failed{D3D_OK};
 
 // One detour per hooked Reset, so each knows its own original without asking
 // the device's vtable, which another mod may have pointed elsewhere.
@@ -32,7 +35,13 @@ template <std::size_t I>
 HRESULT STDMETHODCALLTYPE Reset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params) noexcept {
     for (const std::atomic<Before>& listener : g_listeners)
         if (const Before before = listener.load(std::memory_order_acquire)) before(device, params);
-    return g_originals[I](device, params);
+    const HRESULT result = g_originals[I](device, params);
+    const HRESULT before = g_failed.exchange(FAILED(result) ? result : D3D_OK);
+    if (FAILED(result) && result != before)
+        cameraunlock::logging::Line("d3d9: Reset returned 0x%08lX", static_cast<unsigned long>(result));
+    else if (SUCCEEDED(result) && FAILED(before))
+        cameraunlock::logging::Line("d3d9: Reset works again");
+    return result;
 }
 
 template <std::size_t... I>
