@@ -95,32 +95,32 @@ reason = "a conversation"
 [[gate]]
 kind = "while_true"
 path = "menu.BarterMenu"
-reason = "a trader's goods"
+reason = "a menu is up"
 
 [[gate]]
 kind = "while_true"
 path = "menu.RepairServicesMenu"
-reason = "a repair"
+reason = "a menu is up"
 
 [[gate]]
 kind = "while_true"
 path = "menu.ContainerMenu"
-reason = "a companion's goods"
+reason = "a menu is up"
 
 [[gate]]
 kind = "while_true"
 path = "menu.CaravanMenu"
-reason = "a game of Caravan"
+reason = "a menu is up"
 
 [[gate]]
 kind = "while_true"
 path = "menu.RaceSexMenu"
-reason = "a new face"
+reason = "a menu is up"
 
 [[gate]]
 kind = "while_true"
 path = "menu.MessageMenu"
-reason = "a message"
+reason = "a menu is up"
 
 [[gate]]
 kind = "while_true"
