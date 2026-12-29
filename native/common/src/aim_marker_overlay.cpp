@@ -37,6 +37,7 @@ std::atomic<int> g_choice{kUnchosen};
 std::atomic<bool> g_installStarted{false};
 std::atomic<bool> g_installed{false};
 std::atomic<bool> g_settled{false};
+std::atomic<bool> g_ownPresents9{false};
 
 // Written by the thread that builds the view, read in Present. With `g_slope`
 // the aim is a marker::Slope seen through a marker::Lens, else NDC.
@@ -155,6 +156,10 @@ bool PutUnder(Call& original, Call& next, Call ours) {
 }
 
 bool PutSyncIn() {
+    if (g_ownPresents9.load(std::memory_order_acquire)) {
+        d3d9::PaceOwn(g_unsynced);
+        return true;
+    }
     if (g_choice.load(std::memory_order_acquire) == kD3D9) return AimMarkerDraws() && d3d9::PutPaceIn(g_unsynced);
     if (g_choice.load(std::memory_order_acquire) != kD3D12) return PutUnder(cr::detail::State().origPresent, g_synced, &SyncedOrNot);
     // Under FollowD3D12's too, which puts back what it found when it goes.
@@ -435,6 +440,15 @@ void PresentUnsynced(bool on) {
     if (on && !g_putIn) Wanted();
     g_unsynced.store(on && g_putIn, std::memory_order_release);
 }
+
+void OwnPresents9() {
+    if (g_installStarted.exchange(true, std::memory_order_acq_rel)) throw std::logic_error("the overlay went in before OwnPresents9");
+    g_ownPresents9.store(true, std::memory_order_release);
+    g_choice.store(kD3D9, std::memory_order_release);
+    g_settled.store(true, std::memory_order_release);
+}
+
+bool LeavesOut9(IDirect3DDevice9* device) { return d3d9::LeavesOut(device); }
 
 std::optional<Renderer> OverlayRenderer() {
     switch (g_choice.load(std::memory_order_acquire)) {

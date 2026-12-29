@@ -27,5 +27,8 @@ void ReadFrames(void (*read)(void* device));
 // Puts under the overlay's hooks what leaves out the frames the monitor would hold the game up for, while `on`. Once and
 // for good; false while the overlay is not in.
 bool PutPaceIn(const std::atomic<bool>& on);
+// The same for a backend with its own hook on Present, which asks LeavesOut.
+void PaceOwn(const std::atomic<bool>& on);
+bool LeavesOut(IDirect3DDevice9* device);
 
 }  // namespace uht::view::d3d9

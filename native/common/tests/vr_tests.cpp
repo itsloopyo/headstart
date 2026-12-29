@@ -1548,6 +1548,37 @@ HRESULT __stdcall ChainPresent9(IDirect3DSwapChain9*, const RECT*, const RECT*, 
     return S_PRESENT_OCCLUDED;
 }
 
+// The same for a backend with a hook of its own on Present: the overlay never goes in, and it is asked about each frame.
+void TestOwnPresents9() {
+    std::printf("-- a Direct3D 9 backend's own hook on Present\n");
+    if (uht::test::SkippedUnderWine("it has no Direct3D 9 on Direct3D 12")) return;
+    Gpu9 game;
+    IDirect3DDevice9* const device = game.device.Get();
+    uht::view::OwnPresents9();
+    CHECK(uht::view::AimMarkerSettled() && uht::view::OverlayRenderer() == uht::view::Renderer::D3D9);
+    constexpr int kFrames = 200;
+    const auto left = [&] {
+        int n = 0;
+        for (int i = 0; i < kFrames; ++i) n += uht::view::LeavesOut9(device);
+        return n;
+    };
+    CHECK(left() == 0);
+    uht::view::PresentUnsynced(true);
+    CHECK(left() > kFrames / 2);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK(!uht::view::LeavesOut9(device));
+    uht::view::PresentUnsynced(false);
+    CHECK(left() == 0);
+    CHECK(!uht::view::AimMarkerDraws());
+    bool threw = false;
+    try {
+        uht::view::OwnPresents9();
+    } catch (const std::logic_error&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
 // A Direct3D 9 game with vsync on goes on at the headset's pace, and is held to the monitor's again after it.
 void TestPresentUnsynced9() {
     std::printf("-- a Direct3D 9 game's vsync\n");
@@ -2255,6 +2286,10 @@ int main(int argc, char** argv) {
     }
     if (argc > 1 && std::strcmp(argv[1], "d3d9-vsync") == 0) {
         Run("TestPresentUnsynced9", TestPresentUnsynced9);
+        return uht::test::Tally();
+    }
+    if (argc > 1 && std::strcmp(argv[1], "d3d9-own") == 0) {
+        Run("TestOwnPresents9", TestOwnPresents9);
         return uht::test::Tally();
     }
     if (argc > 1 && std::strcmp(argv[1], "d3d12-moved") == 0) {

@@ -49,7 +49,7 @@ bool TooSoon(IDirect3DSwapChain9* chain) {
     return !pace.Shows(now, is.PresentationInterval, hz);
 }
 
-bool LeavesOut(IDirect3DDevice9* device, IDirect3DSwapChain9* presents) {
+bool LeavesOutOf(IDirect3DDevice9* device, IDirect3DSwapChain9* presents) {
     if (!g_unsynced->load(std::memory_order_acquire) || Deciding()) return false;
     Microsoft::WRL::ComPtr<IDirect3DSwapChain9> own;
     if (FAILED(device->GetSwapChain(0, &own)) || (presents && presents != own.Get())) return false;
@@ -58,7 +58,7 @@ bool LeavesOut(IDirect3DDevice9* device, IDirect3DSwapChain9* presents) {
 }
 
 HRESULT __stdcall PresentOrNot(IDirect3DDevice9* device, const RECT* from, const RECT* to, HWND window, const RGNDATA* dirty) {
-    if (LeavesOut(device, nullptr)) return D3D_OK;
+    if (LeavesOutOf(device, nullptr)) return D3D_OK;
     const bool outer = std::exchange(Deciding(), true);
     const HRESULT hr = g_present(device, from, to, window, dirty);
     Deciding() = outer;
@@ -67,7 +67,7 @@ HRESULT __stdcall PresentOrNot(IDirect3DDevice9* device, const RECT* from, const
 
 HRESULT __stdcall ChainPresentOrNot(IDirect3DSwapChain9* chain, const RECT* from, const RECT* to, HWND window, const RGNDATA* dirty, DWORD flags) {
     Microsoft::WRL::ComPtr<IDirect3DDevice9> device;
-    if (SUCCEEDED(chain->GetDevice(&device)) && LeavesOut(device.Get(), chain)) return D3D_OK;
+    if (SUCCEEDED(chain->GetDevice(&device)) && LeavesOutOf(device.Get(), chain)) return D3D_OK;
     const bool outer = std::exchange(Deciding(), true);
     const HRESULT hr = g_chainPresent(chain, from, to, window, dirty, flags);
     Deciding() = outer;
@@ -100,6 +100,10 @@ bool PutPaceIn(const std::atomic<bool>& on) {
     put(s.origSwapChainPresent, &ChainPresentOrNot);
     return true;
 }
+
+void PaceOwn(const std::atomic<bool>& on) { g_unsynced = &on; }
+
+bool LeavesOut(IDirect3DDevice9* device) { return g_unsynced && LeavesOutOf(device, nullptr); }
 
 void ReadFrames(void (*read)(void* device)) { cr::SetDX9BeforePresentCallback(read); }
 

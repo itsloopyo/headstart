@@ -88,6 +88,12 @@ void FollowD3D12(const Follow12* follow);
 // The overlay goes in now, as for WatchPresents, and until it is in the game waits, so it is to be called each frame.
 void PresentUnsynced(bool on);
 
+// For a Direct3D 9 backend with a hook of its own on Present, beside which the overlay's cannot go in: the overlay stays out,
+// and the backend asks LeavesOut9 before it passes on a Present of the game's. Before anything else of this file is used.
+void OwnPresents9();
+// Whether that frame is to be left out, as PresentUnsynced has it.
+bool LeavesOut9(IDirect3DDevice9* device);
+
 // The renderer the overlay was chosen for; nothing before it is known. Any thread.
 std::optional<Renderer> OverlayRenderer();
 
