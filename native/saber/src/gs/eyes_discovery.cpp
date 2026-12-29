@@ -731,6 +731,24 @@ void FindSun(const Image& image, EyesCode& out) {
     out.sun.place = Only(places, "the sun's place");
 }
 
+void FindHud(const Image& image, EyesCode& out) {
+    const Code &view = Whole(image, out.drawView, "what draws a view"), &scene = Whole(image, out.drawScene, "what draws the scene");
+    std::set<unsigned> after;
+    for (const auto& [at, i] : scene)
+        if (i.Call()) after.insert(Target(i));
+    // shr flags, the player's; test; je; mov rcx, [settings]; call
+    std::set<unsigned> found;
+    for (auto at = view.begin(); at != view.end(); ++at) {
+        if (!at->second.Call() || at == view.begin()) continue;
+        const Instruction& load = std::prev(at)->second;
+        if (!LoadsGlobal(load, kRcx) || Global(load) != out.settings) continue;
+        if (!Before(view, at, 4, [](const Instruction& i) { return Is(i, 0xc0) && i.h.modrm_reg == 5 && 1u << i.h.imm.imm8 == kPlayers; })) continue;
+        for (const unsigned caller : image.Referencing(Target(at->second)))
+            if (caller != out.drawView && after.contains(caller)) found.insert(Target(at->second));
+    }
+    out.hudIsEarly = Only(found, "when the HUD is drawn");
+}
+
 }  // namespace
 
 bool DiscoverEyes(ImageView view, EyesCode& result) {
@@ -753,6 +771,7 @@ bool DiscoverEyes(ImageView view, EyesCode& result) {
         FindJitter(image, out);
         FindLightResults(image, out);
         FindSun(image, out);
+        FindHud(image, out);
         result = out;
         return true;
     } catch (const Rejected& e) {

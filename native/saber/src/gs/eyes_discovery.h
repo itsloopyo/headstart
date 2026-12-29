@@ -58,6 +58,10 @@ struct EyesCode {
     unsigned fileResults = 0, addResult = 0;
     unsigned results = 0, resultMarks = 0;  // global, a pointer
 
+    // HudIsEarly(settings): whether the HUD is drawn by another thread from the middle of the player's view on. If not, it is
+    // drawn once the views of the frame are.
+    unsigned hudIsEarly = 0;
+
     // CreateNamed(all, {name, its length}, ...) answers the picture that has the name already, or makes it. The pictures of a set are
     // named for what they are and their size, by the two calls that return to namedReturns.
     unsigned createNamed = 0;

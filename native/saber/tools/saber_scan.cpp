@@ -149,6 +149,7 @@ int main(int argc, char** argv) {
     std::printf("pictures are made by name at 0x%X, for a set to 0x%X and 0x%X\n", e.createNamed, e.namedReturns[0], e.namedReturns[1]);
     std::printf("lights seen: filed by 0x%X, noted by 0x%X, table 0x%X, marks +0x%X\n", e.fileResults, e.addResult, e.results, e.resultMarks);
     std::printf("measure shadows 0x%X, cascades +0x%X, measured +0x%X\n", e.measureShadows, e.cascades, e.measured);
+    std::printf("the HUD is early 0x%X\n", e.hudIsEarly);
     std::printf("lights made ready 0x%X, count +0x%X, first +0x%X, kind +0x%X, place +0x%X, each 0x%X, of a view 0x%X\n", e.readyLights, e.sun.count, e.sun.first, e.sun.kind, e.sun.place,
                 e.sun.lightSize, e.sun.viewSize);
     std::printf("frame 0x%X, views +0x%X, count +0x%X, each 0x%X bytes\n", e.frame, e.views, e.viewCount, e.viewSize);

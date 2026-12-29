@@ -51,6 +51,7 @@ struct Faults {
     bool otherLights = false;    // or in a table of another kind
     bool noCaster = false;       // no function has the views of all three kinds of light made
     bool anyView = false;        // how the sun stands is worked out for every view
+    bool noHud = false;          // the HUD is never left until after the views
     unsigned shift = 0;          // members that much further on
 };
 
@@ -171,6 +172,7 @@ struct Fixture {
         Emit({0x48, 0x8b, 0x0d}), To("shadows"), Call("measure"), Emit({0x48, 0x8b, 0x0d}), To("shadows"), Call("read");
         Emit({0x48, 0x8b, 0x3d}), To("context"), Emit({0x48, 0x63, 0x4f, 0x40});  // mov rdi, [context]; movsxd rcx, dword [rdi + depth]
         Emit({0x48, 0xc1, 0xe9, 0x0e, 0xf6, 0xc1, 0x01});                          // shr rcx, 14; test cl, 1
+        Emit({0xc0, 0xe9, 0x04, 0xf6, 0xc1, 0x01, 0x74, 0x0c, 0x48, 0x8b, 0x0d}), To("settings"), Call("hud is early");  // shr cl, 4; test cl, 1; je; mov rcx, [settings]
         Emit({0x0f, 0xb6, 0x08, 0x80, 0xe1, f.noLights ? 0x40 : 0x42, 0x80, 0xf9, 0x02, 0x75, 0x0c});  // movzx ecx, byte [rax]; and cl, 0x42; cmp cl, 2; jne
         Emit({0x48, 0x8b, 0x0d}), To("device"), Call("file results");                                  // mov rcx, [device]
         Call("name"), Emit({0x41, 0xb0, 0x01}), Call("to screen");                                     // mov r8b, 1
@@ -194,6 +196,7 @@ struct Fixture {
         Emit({0x0f, 0x10, 0x06, 0x0f, 0x11, 0x83}), Dword(0x178 + f.shift);                 // movups xmm0, [rsi]; movups [rbx + last], xmm0
         Emit({0x0f, 0x10, 0x4e, 0x10, 0x0f, 0x11, 0x8b}), Dword(0x188 + f.shift);           // movups xmm1, [rsi + 16]; movups [rbx + last + 16], xmm1
         Call("draw view");
+        if (!f.noHud) Call("hud");
         Emit({0x0f, 0x10, 0x83}), Dword(0x1d0 + f.shift), Emit({0x0f, 0x11, 0x06});         // movups xmm0, [rbx + next]; movups [rsi], xmm0
         Emit({0x49, 0x83, 0xc6, f.noKept ? 0x60 : 0x58});                                   // add r14, next - last
         Emit({0x48, 0x81, 0xc6}), Dword(0xab0 + f.shift);                                   // add rsi, size
@@ -335,7 +338,8 @@ struct Fixture {
         String("full", "PIP camera cannot be created, because camList is full");
         for (const char* name : {"frame", "pictures", "context", "device", "light", "step", "other float", "simulation", "callbacks", "switch", "settings", "no upscaler", "shadows", "cells", "clouds", "results", "all pictures"}) Global(name);
         Leaves(f);
-        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "give picture", "sequence", "create named"}) Nothing(name);
+        for (const char* name : {"light step", "name", "to screen", "smoothing", "take measure", "give picture", "sequence", "create named", "hud is early"}) Nothing(name);
+        Begin("hud"), Emit({0x48, 0x8b, 0x0d}), To("settings"), Call("hud is early"), End("hud");
         Begin("read measure");
         Emit({0x4c, 0x8d, 0x43, 0x30, 0x49, 0x63, 0x80}), Dword(0x12c);  // lea r8, [rbx + 0x30]; movsxd rax, dword [r8 + X]
         Emit({0x33, 0xf6, 0x45, 0x89, 0x88}), Dword(0x12c);              // xor esi, esi; mov [r8 + X], r9d
@@ -369,6 +373,7 @@ void Finds(unsigned shift) {
     Check(c.readyLights == at("ready lights") && c.sun.count == 0x90 + shift && c.sun.first == 0xa0 + shift && c.sun.kind == 0xa4 + shift && c.sun.place == 0x80 + shift &&
               c.sun.lightSize == 0xfb0 + shift && c.sun.viewSize == 0x3ed0 + shift,
           "the sun of each view");
+    Check(c.hudIsEarly == at("hud is early"), "when the HUD is drawn");
     Check(c.createNamed == at("create named") && c.namedReturns[0] == at("named") && c.namedReturns[1] == at("named again"), "how the pictures of a set are named");
     Check(c.fileResults == at("file results") && c.addResult == at("add result") && c.results == at("results") && c.resultMarks == (0x2010 + shift) * 8 * 0x28, "how much of each light a view shows");
     Check(c.smoothing == at("smoothing") && c.settings == at("settings"), "how edges are smoothed");
@@ -422,6 +427,7 @@ int main() {
         Rejects({.noEnlarging = true}, "whether some pictures are of another size was not found", "and one that does not say how large its pictures are");
         Rejects({.noCells = true}, "what sizes the cells of a view's picture was not found", "and one with no buffers for a view of another size");
         Rejects({.noMeasure = true}, "what measures the shadows was not found", "and one whose shadows are measured somewhere else");
+        Rejects({.noHud = true}, "when the HUD is drawn was not found", "and one whose HUD is only drawn early");
         Rejects({.noCaster = true}, "what casts the shadows was not found", "and one whose lights' views are made somewhere else");
         Rejects({.anyView = true}, "how the sun stands was not found", "and one that works out for each view how the sun stands");
         Rejects({.noSmoothing = true}, "how edges are smoothed was not found", "and one that never asks how to smooth edges");
