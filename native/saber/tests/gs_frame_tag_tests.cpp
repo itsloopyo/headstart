@@ -77,7 +77,10 @@ int main() {
         const std::vector<LightResult> others = OthersResults(table.data(), kMarks, 1);
         std::fill(table.begin(), table.end(), std::uint8_t{0});
         put(3, 0x1000, {8, 9}), put(40, 0x3000, {-1, 5});
-        Check(is(NotCounted(others, table.data(), kMarks), {{0x1002, 7}, {0x3000, 9}, {0x5003, 4}}), "a tree that the left eye saw nothing of is there for the right one, which did");
+        Check(is(NotCounted(others, table.data(), kMarks), {{0x1002, 7}, {0x3000, 9}, {0x5003, 4}}), "what an eye has a count of itself is not counted over");
+        std::fill(table.begin(), table.end(), std::uint8_t{0});
+        put(5, 0x6000, {0, 0, 0}), put(6, 0x7000, {3});
+        Check(is(OthersResults(table.data(), kMarks, 1), {{0x6002, 0}, {0x7000, 3}}), "a tree that the left eye saw nothing of is not hidden from the right one");
     });
     saber_test::Run("the sun", [] {
         const SunShape shape{.count = 0x10, .viewSize = 0x400, .first = 0x20, .lightSize = 0x100, .kind = 0xa4, .place = 0x80};

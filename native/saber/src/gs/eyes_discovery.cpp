@@ -113,19 +113,25 @@ void FindPlayersView(const Image& image, EyesCode& out) {
     }
     out.listSlots = Only(slots, "the count of the views' slots");
     // It is made on the stack, and put in the list by copy(to, view, size). shl name, 32; or name, slot; mov [view + viewName], name
-    std::set<unsigned> views, names;
+    std::map<int, std::set<unsigned>> views;  // by the register that they are at
+    std::set<unsigned> names;
     for (auto at = maker.begin(); at != maker.end(); ++at) {
         const Instruction& i = at->second;
         if (SetsImmediate(i) && SetReg(i) == kR8 && i.Immediate() == static_cast<int>(out.viewSize)) {
             const auto from = Before(maker, at, 3, [](const Instruction& b) { return Is(b, 0x8d) && b.h.rex_w && b.Reg() == kRdx && b.Base() >= 0; });
-            if (from) views.insert(static_cast<unsigned>(from->Disp()));
+            if (from) views[from->Base()].insert(static_cast<unsigned>(from->Disp()));
         }
+    }
+    Require(views.size() == 1, "where a view is made was not found");
+    const auto& [madeAt, made] = *views.begin();
+    for (auto at = maker.begin(); at != maker.end(); ++at) {
+        const Instruction& i = at->second;
         if (!Is(i, 0xc1) || !i.h.rex_w || i.h.modrm_reg != 4 || i.h.imm.imm8 != 32) continue;
         int steps = 0;
         for (auto next = std::next(at); next != maker.end() && steps < 4; ++next, ++steps)
-            if (Is(next->second, 0x89) && next->second.h.rex_w && IsMemory(next->second)) names.insert(static_cast<unsigned>(next->second.Disp()));
+            if (Is(next->second, 0x89) && next->second.h.rex_w && IsMemory(next->second) && next->second.Base() == madeAt) names.insert(static_cast<unsigned>(next->second.Disp()));
     }
-    out.viewName = Only(names, "what a view is known by") - Only(views, "where a view is made");
+    out.viewName = Only(names, "what a view is known by") - Only(made, "where a view is made");
     Require(out.viewName < out.viewSize, "what a view is known by is not in it");
     for (const unsigned caller : image.Referencing(out.makeView)) {
         const Code& code = Whole(image, caller, "a caller of the function that makes a view");

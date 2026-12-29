@@ -11,9 +11,11 @@
 namespace uht::saber::gs::eyes {
 
 // The engine has the graphics card count how much of each light a view shows, and gives a view shadows from the lights that it
-// has a count of. It counts large things such as trees and hills too, and leaves out of a view what it saw nothing of there.
-// Those counts say 0 for the view of either eye, as both are the player's. The counts are in one table: entries of the light and a count for each of eight views, -1 for none, and after
-// them a bit for each entry that is in use.
+// has a count of. It counts large things such as trees and hills too, and leaves out of a view what it saw nothing of there. A
+// light is filed under the place of its view in the list, and a large thing under twice the view's slot, or one more in the
+// view's second pass. Both eyes have the player's slot, so what either saw of a tree is filed under view 0.
+// The counts are in one table: entries of the light and a count for each of eight views, -1 for none, and after them a bit for
+// each entry that is in use.
 constexpr std::size_t kViewsOfALight = 8, kLightEntry = sizeof(std::uint64_t) + kViewsOfALight * sizeof(int);
 
 struct LightResult {
@@ -42,12 +44,13 @@ inline std::vector<LightResult> Filed(const std::uint8_t* table, std::size_t mar
 }
 
 // What of the table is to outlast the filing of an eye's counts, for which the engine empties it: the other views'. Of the left
-// eye's only the right one's is, as the engine files the small views' again with it.
+// eye's only the right one's is, as the engine files the small views' again with it. That the left eye saw nothing of a tree
+// does not outlast the right one's: it would hide the tree from an eye that may see it.
 inline std::vector<LightResult> OthersResults(const std::uint8_t* table, std::size_t marks, int eye) {
     std::vector<LightResult> others = Filed(table, marks);
     std::erase_if(others, [eye](const LightResult& r) {
         const std::uint64_t view = r.lightAndView % kViewsOfALight;
-        return eye == 0 ? view != 1 : view == 1;
+        return eye == 0 ? view != 1 : view == 1 || (view == 0 && r.count == 0);
     });
     return others;
 }

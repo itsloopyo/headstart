@@ -37,8 +37,12 @@ inline Draw HowToDraw(const Tag& tag, unsigned run, bool both, int index) {
 }
 
 // The sun's shadows are drawn from views of their own, made with the place in the list of the view that they are for as their
-// slot. What casts them is there for the player's slot alone.
+// slot. What casts them is there for the player's slot alone, so any view that is asked for with the right eye's has that one.
 inline int SlotFor(const Tag& tag, unsigned run, int slot) { return tag.Of(run) && tag.right > 0 && slot == tag.right ? 0 : slot; }
+
+// The engine has room to light this many views of a list. The right eye's can be one more than it counts on, and then the last
+// of its small pictures is left as it was.
+constexpr int kLitViews = 4;
 
 // The hooks may come out once this many frames in a row had no right eye's view in them.
 constexpr int kQuietFrames = 8;

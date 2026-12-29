@@ -39,6 +39,7 @@ struct Faults {
     bool noMeasure = false;      // the shadows' measure is read and never taken
     bool noSlots = false;        // the views are given slots that are not counted
     bool noName = false;         // or no name to know them by
+    bool nameElsewhere = false;  // or it is written somewhere else than where the view is made
     bool noClouds = false;       // nothing is kept of the last view's clouds
     bool noKept = false;         // nor of anything else of a view
     bool otherClouds = false;    // they are kept in some other way
@@ -290,7 +291,8 @@ struct Fixture {
         Emit({0x8b, 0xb9}), Dword(0x2af18 + f.shift), Emit({0x8d, 0x47, 0x01});  // mov edi, [rcx + slots]; lea eax, [rdi + 1]
         Emit({0x89, 0x81}), Dword(0x2af18 + f.shift + (f.noSlots ? 4 : 0));     // mov [rcx + slots], eax
         Emit({0x48, 0xc1, 0xe1, 0x20, 0x48, 0x0b, 0xc8});                    // shl rcx, 32; or rcx, rax
-        if (!f.noName) Emit({0x48, 0x89, 0x4d, 0xf0});                       // mov [rbp - 0x10], rcx
+        if (f.nameElsewhere) Emit({0x48, 0x89, 0x4e, 0xf0});                 // mov [rsi - 0x10], rcx
+        else if (!f.noName) Emit({0x48, 0x89, 0x4d, 0xf0});                       // mov [rbp - 0x10], rcx
         Emit({0x48, 0x8d, 0x55, 0xe0, 0x41, 0xb8}), Dword(0xab0 + f.shift);  // lea rdx, [rbp - 0x20]; mov r8d, size
         End("make view");
         Begin("small picture");
@@ -401,6 +403,7 @@ int main() {
     saber_test::Run("refused", [] {
         Rejects({.noSlots = true}, "the count of the views' slots was not found", "an engine that does not count the slots of its views is refused");
         Rejects({.noName = true}, "what a view is known by was not found", "and one that does not tell its views apart by their slots");
+        Rejects({.nameElsewhere = true}, "what a view is known by was not found", "nor one that writes that somewhere else than in the view");
         Rejects({.noClouds = true}, "how large the clouds are was not found", "an engine whose clouds are not found is refused");
         Rejects({.oneName = true}, "what makes a picture by its name was not found", "and one that names the pictures of a set in some other way");
         Rejects({.noLights = true}, "what files how much of a light is seen was not found", "and one that files nothing of the lights that a view shows");

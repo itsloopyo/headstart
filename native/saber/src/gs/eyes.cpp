@@ -196,6 +196,7 @@ private:
     bool building_ = false;
     Jitter jitter_;
     std::atomic<Jitter::Size> eyesSize_{};  // what the last frame's eyes were drawn at
+    std::atomic<bool> sharesSun_{false};  // the second view of the last list is the right eye's
     std::atomic<DWORD> moving_{0};  // the thread, while it works out the eyes' views
     std::array<std::uint8_t, kPlaced> gameCamera_{};
     std::string alone_;  // why one eye is drawn
@@ -417,7 +418,11 @@ void Eyes::Build(std::uint8_t* scene, std::uint8_t* list) {
     building_ = true;
     build(scene, list);
     building_ = false;
-    if (next_ && right_ == kRight) MovedInEyesPixels(list), KeepCameraOf(kLeft, scene), Second(scene, list);
+    const bool two = next_ && right_ == kRight;
+    if (two)
+        for (const unsigned count : {code_.listCount, code_.listSlots}) Write(list, count, std::min(Read<int>(list, count), kLitViews));
+    sharesSun_ = two;
+    if (two) MovedInEyesPixels(list), KeepCameraOf(kLeft, scene), Second(scene, list);
     else std::fill(keptRight_.begin(), keptRight_.end(), std::uint8_t{0});
     moving_ = 0;
     Tag tag = next_ && right_ > 0 ? *next_ : Tag{};
@@ -434,7 +439,7 @@ int Eyes::MakeView(const void* from, std::uint8_t* list, void* camera, std::uint
     // The right eye's view is in there.
     if (second_ && list == list_.data()) return 0;
     if (from != At<void>(code_.playerViewReturn) || !building_ || !in_ || refused_) {
-        const int own = in_ ? SlotFor(Read<Tag>(TagIn(list, kListed)), run_, slot) : slot;
+        const int own = SlotFor(Read<Tag>(TagIn(list, kListed)), run_, slot);
         const int made = passAt(camera, flags, own);
         // The engine tells what each view shows by a name that has the slot in it, and the left eye's shadows have that one.
         if (own != slot) Write(list, kListed + code_.viewSize * made + code_.viewName, slot);
@@ -660,7 +665,7 @@ void Eyes::MeasureShadows(std::uint8_t* shadows, void* view, void* depth) {
 // Without it the right eye's shadows of the sun are cast from the middle of the world, where nothing is.
 void Eyes::ReadyLights(std::uint8_t* shadows, int view, bool again, std::uint8_t player) const {
     readyLights(shadows, view, again, player);
-    if (view == kRight) ShareSun(shadows, code_.sun);
+    if (view == kRight && !again && sharesSun_) ShareSun(shadows, code_.sun);
 }
 
 void* Eyes::ForHud(void* camera, std::vector<std::uint8_t>& own) {
