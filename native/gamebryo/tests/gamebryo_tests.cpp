@@ -796,9 +796,9 @@ void TestProfiles() {
     const Request request = profile::DiscoveryRequest(nv);
     CHECK(request.fovSetting == "fDefaultWorldFOV:Display");
     for (const char* menu : {"LoadingMenu", "InventoryMenu", "StatsMenu", "MapMenu", "DialogMenu", "VATSMenu", "StartMenu",
-                             "CharGenMenu"})
+                             "CharGenMenu", "BarterMenu", "RepairServicesMenu", "ContainerMenu", "CaravanMenu", "RaceSexMenu", "MessageMenu"})
         CHECK(std::find(request.menus.begin(), request.menus.end(), menu) != request.menus.end());
-    CHECK(request.menus.size() == 8);
+    CHECK(request.menus.size() == 14);
     CHECK(nv.collision && nv.zoom.enabled);
     CHECK(nv.ads && nv.ads->aiming.size() == 1 && nv.ads->aiming[0].kind == profile::Path::Kind::Aiming);
     CHECK(nv.hotkeys.toggle == "End, Shift+Alt+Y" && nv.hotkeys.aimMode == "Insert, Shift+Alt+U");

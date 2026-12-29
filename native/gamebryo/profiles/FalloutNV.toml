@@ -90,6 +90,38 @@ kind = "while_true"
 path = "menu.DialogMenu"
 reason = "a conversation"
 
+# A conversation opens these over itself, and stays_in keeps the player inside
+# it: they are flat in VR as every other menu is.
+[[gate]]
+kind = "while_true"
+path = "menu.BarterMenu"
+reason = "a trader's goods"
+
+[[gate]]
+kind = "while_true"
+path = "menu.RepairServicesMenu"
+reason = "a repair"
+
+[[gate]]
+kind = "while_true"
+path = "menu.ContainerMenu"
+reason = "a companion's goods"
+
+[[gate]]
+kind = "while_true"
+path = "menu.CaravanMenu"
+reason = "a game of Caravan"
+
+[[gate]]
+kind = "while_true"
+path = "menu.RaceSexMenu"
+reason = "a new face"
+
+[[gate]]
+kind = "while_true"
+path = "menu.MessageMenu"
+reason = "a message"
+
 [[gate]]
 kind = "while_true"
 path = "menu.VATSMenu"
