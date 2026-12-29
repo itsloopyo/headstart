@@ -494,6 +494,8 @@ void Eyes::Draw(void* self, int marker) {
     twice_ = false;
     if (!drawn) drawOriginal(self, marker);
     drawer_ = 0;
+    // The game's own thread may have set its camera while this one put it back, and does not set it again until it moves.
+    if (const std::uintptr_t node = in_ && !refused_ && Up() ? view::Node() : 0; node && view::EdgesAreSet(node)) UpdateNode(update_, node);
 }
 
 // The picture of both eyes, once a Present has shown what the game draws with.

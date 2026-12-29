@@ -5,6 +5,7 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -609,6 +610,10 @@ bool EdgesAreSet(std::uintptr_t node) {
     // This may be a thread that something which holds the lock waits for. The game sets them again in the next frame.
     const std::unique_lock<std::recursive_mutex> lock(g_cameraLock, std::try_to_lock);
     if (!lock) return false;
+    std::array<float, 4> edges;
+    if (!g->d.layout.frustum || !g_mem.Read(node + g->d.layout.frustum, edges.data(), sizeof edges)) return false;
+    const auto windows = eyes::WindowsEdges(edges);
+    if (!windows || std::ranges::equal(*windows, edges, [](float a, float b) { return std::fabs(a - b) <= 1e-4f * std::fabs(a); })) return false;
     g->ownEdges.reset();
     return HudsEdges(node, std::nullopt) && g->ownEdges;
 }

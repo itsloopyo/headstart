@@ -24,14 +24,20 @@ namespace uht::creation::view {
 namespace {
 Shot g_shot;
 std::uintptr_t g_node = 0;
-bool g_flat = false;
-int g_edgesSet = 0;
+bool g_flat = false, g_drawing = false;
+int g_edgesSet = 0;  // in the drawing
+constexpr std::size_t kEdgesAt = 0xB0;
 }  // namespace
 Shot LastShot() { return g_shot; }
 std::uintptr_t Node() { return g_node; }
 bool EdgesAreSet(std::uintptr_t node) {
-    ++g_edgesSet;
-    return g_flat && node == g_node;
+    g_edgesSet += g_drawing;
+    if (!g_flat || node != g_node) return false;
+    // Twice as wide as the game sets them.
+    auto* const edges = reinterpret_cast<float*>(node + kEdgesAt);
+    const bool own = edges[1] <= 2 * edges[2];
+    if (own) edges[0] *= 2, edges[1] *= 2;
+    return own;
 }
 bool WriteTransform(std::uintptr_t at, const Transform& t, Storage s) {
     for (int r = 0; r < 3; ++r) {
@@ -100,7 +106,11 @@ std::vector<Drawn> g_drawn;
 
 const void* g_updated = nullptr;
 std::vector<const void*> g_updates;
-__declspec(noinline) void EngineUpdate(void* node, float*) { g_updates.push_back(g_updated = node); }
+void (*g_inUpdate)() = nullptr;
+__declspec(noinline) void EngineUpdate(void* node, float*) {
+    g_updates.push_back(g_updated = node);
+    if (g_inUpdate) g_inUpdate();
+}
 __declspec(noinline) void EngineFrustum(void* camera, float fov, float, float, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t) {
     const float edges[4] = {-fov, fov, fov / 2, -fov / 2};
     std::memcpy(static_cast<Node*>(camera)->raw.data() + kFrustum, edges, sizeof edges);
@@ -164,6 +174,7 @@ __declspec(noinline) void EngineFinish() {
 void (*volatile g_finish)() = &EngineFinish;
 
 __declspec(noinline) void EngineDraw(void*, int marker) {
+    view::g_drawing = true;
     g_signal(5);
     g_setFrustum(g_armsCamera, 1, 1, 100, 0, 0, 0, 0, 0);
     g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_camera.F(kFrustum + 4), g_matrices[0], marker, g_list[0], g_count[0],
@@ -174,6 +185,7 @@ __declspec(noinline) void EngineDraw(void*, int marker) {
     g_gpu->context->OMSetRenderTargets(1, &to, nullptr);
     g_gpu->context->ClearRenderTargetView(to, colour[g_drawn.size() % 2 ? 0 : 1]);
     if (g_onceAFrame && g_drawn.size() == 1) g_signal(11);
+    view::g_drawing = false;
     g_signal(7);
     g_safe(false);
     if (g_drawn.size() == g_throwAt && std::exchange(g_drawThrows, false)) throw std::runtime_error("a test's");
@@ -737,6 +749,19 @@ void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
         return std::exchange(view::g_flat, false), g_updated == node.raw.data();
     };
     CHECK(sets(g_camera, true) && !sets(g_camera, false) && !sets(g_arms, true));
+    g_camera.raw = camera.raw;
+    // Nor do those stay that it sets on another thread while its camera is put back.
+    app.Write(1, 7, numbers, kW, kH);
+    CHECK(game.eyes->FrameBegins());
+    view::g_flat = true;
+    g_inUpdate = [] {
+        if (g_updated != &g_camera || g_drawn.empty() || view::g_drawing) return;
+        g_inUpdate = nullptr;
+        g_setFrustum(&g_camera, 0.5f, 1, 100, 0, 0, 0, 0, 0);
+    };
+    game.Frame();
+    g_inUpdate = nullptr, view::g_flat = false;
+    CHECK(g_camera.F(kFrustum + 4) == 1 && g_camera.F(kFrustum + 8) == 0.25f);
     g_camera.raw = camera.raw;
     // That is asked for between the frames alone.
     view::g_edgesSet = 0;
