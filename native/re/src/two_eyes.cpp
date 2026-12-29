@@ -62,6 +62,9 @@ constexpr int kLeast = 256;
 constexpr int kDepthSlots = stereo::FramePlans::kSlots;
 // Frames in a row whose layers were not both seen before 3D goes off.
 constexpr int kMostUnseen = 120;
+// Frames since the last one in 3D that were followed to the screen, and flat as a layer was missing, before 3D goes off. A
+// start takes two of them.
+constexpr int kMostStarting = 2000;
 // The HUD's two in SplitD3D12::WatchAlso, where the right eye's is 0.
 constexpr int kFirstHud = 1;
 
@@ -82,6 +85,8 @@ struct Table {
     alignas(16) std::uint8_t bytes[kBefore + kBytes]{};
     void** Functions() { return reinterpret_cast<void**>(bytes + kBefore); }
 };
+
+std::mutex g_tablesLock;  // held around every use of Tables
 
 // Made once for each class and eye and never freed: a layer that the engine has let go of may still be destroyed by it.
 std::vector<Table*>& Tables() {
@@ -119,6 +124,8 @@ Frame g_frame;
 // draws. The left eye's is answered.
 std::atomic<void*> g_hudOutputs[2]{}, g_eyeScenes[2]{};
 std::atomic<bool> g_inTwo{false};  // the frame is drawn in 3D
+// By owner: the outputs that draw with the game's camera in this frame, its own among them.
+std::atomic<void*> g_lent[kOwners]{};
 void* (*g_sceneAbove)(void* layer) = nullptr;
 
 // The first layer of an output, over all it draws, or null. Asked of the output each time: the engine makes its layer and
@@ -306,6 +313,15 @@ void* OnLayer(void* self, void* a, void* b, void* c) {
     return answer;
 }
 
+// The engine makes an output's layer in the first frame the output has a camera, and draws with it in that frame. It takes
+// turns from its first draw only if it is ours before that, and this comes between the two.
+void (*g_layerList)(void* renderer, void* outputLayer, int* count) = nullptr;
+
+void OnLayerList(void* renderer, void* outputLayer, int* count) {
+    g_eyes->TakeNew();
+    g_layerList(renderer, outputLayer, count);
+}
+
 // The HUD goes into pictures of its own while the frame is drawn in 3D, and not into the eyes'.
 bool OnEnabled(void* self) {
     if (g_inTwo.load(std::memory_order_acquire)) return false;
@@ -425,7 +441,7 @@ void (*g_clear)(void* list, void* target, const float* colour, bool whole) = nul
 
 void OnClear(void* list, void* target, const float* colour, bool whole) {
     bool white = false;
-    if (t_owner == kHud || t_owner == kHudOnWhite) {
+    if (g_inTwo.load(std::memory_order_acquire) && (t_owner == kHud || t_owner == kHudOnWhite)) {
         const std::lock_guard<std::mutex> hold(g_huds.lock);
         ID3D12Resource* const picture = g_huds.width ? g_huds.path.Picture(reinterpret_cast<std::uintptr_t>(target), g_huds.width, g_huds.height) : nullptr;
         if (picture && picture->GetDesc().Format == kHudFormat) {
@@ -563,7 +579,27 @@ void* TwoEyes::LayerOf(void* output) const {
     return first && rt::Scene::IsA(*first, layerType_) ? *first : nullptr;
 }
 
+void TwoEyes::TakeNew() {
+    try {
+        for (int owner = 0; owner < kOwners; ++owner)
+            if (void* const output = g_lent[owner].load(std::memory_order_acquire))
+                if (void* const layer = LayerOf(output)) {
+                    // The engine may have made the game's own anew as well.
+                    if (owner == 1) left_ = layer;
+                    if (IsEye(owner)) g_eyeScenes[owner - 1].store(layer, std::memory_order_release);
+                    Wrap(layer, owner);
+                }
+    } catch (const std::exception& e) {
+        Refuse(e.what());
+    }
+}
+
 void TwoEyes::Wrap(void* layer, int eye) {
+    const std::lock_guard<std::mutex> hold(g_tablesLock);
+    WrapAll(layer, eye);
+}
+
+void TwoEyes::WrapAll(void* layer, int eye) {
     void* const now = *static_cast<void**>(layer);
     const bool off = IsEye(eye) && rt::Scene::IsA(layer, overlayLayer_);
     const Table* const has = TableOf(layer);
@@ -591,12 +627,17 @@ void TwoEyes::Wrap(void* layer, int eye) {
         }
         *static_cast<void**>(layer) = (*t)->Functions();
     }
-    for (void* child : Children(layer)) Wrap(child, eye);
+    for (void* child : Children(layer)) WrapAll(child, eye);
 }
 
 void TwoEyes::Unwrap(void* layer) {
+    const std::lock_guard<std::mutex> hold(g_tablesLock);
+    UnwrapAll(layer);
+}
+
+void TwoEyes::UnwrapAll(void* layer) {
     if (const Table* t = TableOf(layer)) *static_cast<void**>(layer) = t->was;
-    for (void* child : Children(layer)) Unwrap(child);
+    for (void* child : Children(layer)) UnwrapAll(child);
 }
 
 void* TwoEyes::MakeTexture() {
@@ -672,6 +713,7 @@ void TwoEyes::HookCamera(void* layer) {
     void* const drawMesh = reinterpret_cast<void*>(code::FindMeshDraw(typeOf(layer)));
     void* const meshTargets = reinterpret_cast<void*>(code::FindMeshTargets(reinterpret_cast<std::uintptr_t>(above)));
     void* const meshLayers = reinterpret_cast<void*>(code::FindMeshLayers());
+    void* const layerList = reinterpret_cast<void*>(code::FindLayerList());
     void* const overScene = reinterpret_cast<void*>(code::FindOverScene());
     void* const metering = reinterpret_cast<void*>(code::FindMetering());
     void* const clear = reinterpret_cast<void*>(code::FindClear());
@@ -683,13 +725,14 @@ void TwoEyes::HookCamera(void* layer) {
         MH_CreateHook(drawMesh, reinterpret_cast<void*>(&OnDrawMesh), reinterpret_cast<void**>(&g_drawMesh)) != MH_OK || MH_QueueEnableHook(drawMesh) != MH_OK ||
         MH_CreateHook(meshTargets, reinterpret_cast<void*>(&OnMeshTargets), reinterpret_cast<void**>(&g_meshTargets)) != MH_OK || MH_QueueEnableHook(meshTargets) != MH_OK ||
         MH_CreateHook(meshLayers, reinterpret_cast<void*>(&OnMeshLayers), reinterpret_cast<void**>(&g_meshLayers)) != MH_OK || MH_QueueEnableHook(meshLayers) != MH_OK ||
+        MH_CreateHook(layerList, reinterpret_cast<void*>(&OnLayerList), reinterpret_cast<void**>(&g_layerList)) != MH_OK || MH_QueueEnableHook(layerList) != MH_OK ||
         MH_CreateHook(overScene, reinterpret_cast<void*>(&OnOverScene), reinterpret_cast<void**>(&g_overScene)) != MH_OK || MH_QueueEnableHook(overScene) != MH_OK ||
         MH_CreateHook(metering, reinterpret_cast<void*>(&OnMetering), reinterpret_cast<void**>(&g_metering)) != MH_OK || MH_QueueEnableHook(metering) != MH_OK ||
         MH_CreateHook(clear, reinterpret_cast<void*>(&OnClear), reinterpret_cast<void**>(&g_clear)) != MH_OK || MH_QueueEnableHook(clear) != MH_OK ||
         MH_QueueEnableHook(view) != MH_OK || MH_QueueEnableHook(projection) != MH_OK || MH_ApplyQueued() != MH_OK)
-        throw std::runtime_error("the functions a scene layer has its camera's view and projection from, or the ones that fill in its matrices, answer the scene above a layer, draw a mesh, choose its layer and make its targets, finish the scene under an overlay, measure a picture and clear a target, could not be hooked");
+        throw std::runtime_error("the functions a scene layer has its camera's view and projection from, or the ones that fill in its matrices, answer the scene above a layer, draw a mesh, choose its layer and make its targets, list the layers, finish the scene under an overlay, measure a picture and clear a target, could not be hooked");
     const auto from = [](void* f) { return static_cast<unsigned long long>(reinterpret_cast<std::uintptr_t>(f) - rt::Game().base); };
-    log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx, the scene above a layer is answered at exe+%llx, a mesh is drawn at exe+%llx into targets made at exe+%llx and layers chosen at exe+%llx, the scene under an overlay is finished at exe+%llx, a picture is measured at exe+%llx, and a target is cleared at exe+%llx", from(view), from(projection), from(above), from(drawMesh), from(meshTargets), from(meshLayers), from(overScene), from(metering), from(clear));
+    log::Line("3d: a scene layer has its camera's view from exe+%llx and its projection from exe+%llx, the scene above a layer is answered at exe+%llx, a mesh is drawn at exe+%llx into targets made at exe+%llx and layers chosen at exe+%llx, the layers are listed at exe+%llx, the scene under an overlay is finished at exe+%llx, a picture is measured at exe+%llx, and a target is cleared at exe+%llx", from(view), from(projection), from(above), from(drawMesh), from(meshTargets), from(meshLayers), from(layerList), from(overScene), from(metering), from(clear));
 }
 
 void TwoEyes::LetGo() {
@@ -733,6 +776,13 @@ void TwoEyes::Prepare(const Shot& shot, void* layer, int width, int height) {
     if (split_.Ready() && Make(shot.ctx, right_, false) && LayerOf(right_.output) && Make(shot.ctx, hud_, true)) Make(shot.ctx, hudOnWhite_, true);
 }
 
+void TwoEyes::OneScene() {
+    g_inTwo.store(false, std::memory_order_release);
+    for (std::atomic<void*>& output : g_lent) output.store(nullptr, std::memory_order_release);
+    turnsOnly_ = false;
+    FreeLeft();
+}
+
 void TwoEyes::NameHuds() {
     g_hudOutputs[0].store(hud_.output, std::memory_order_release);
     g_hudOutputs[1].store(hudOnWhite_.output, std::memory_order_release);
@@ -768,7 +818,7 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
     Prepare(shot, left, width, height);
     if (!right_.output) return false;
     void* const other = LayerOf(right_.output);
-    const eyes::Lent lent = eyes::LentTo(split_.Ready(), other, hud_.output && LayerOf(hud_.output) && hudOnWhite_.output && LayerOf(hudOnWhite_.output));
+    const eyes::Lent lent = eyes::LentTo(split_.Ready(), split_.Lost(), other, hud_.output && LayerOf(hud_.output) && hudOnWhite_.output && LayerOf(hudOnWhite_.output));
     auto* const main = static_cast<std::uint8_t*>(own);
     auto* const right = static_cast<std::uint8_t*>(right_.output);
     if (lent.right) Write(right + kObject, &shot.object, sizeof(void*));
@@ -782,18 +832,32 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
     g_eyeScenes[0].store(left, std::memory_order_release);
     g_eyeScenes[1].store(other, std::memory_order_release);
     NameHuds();
-    if (lent.turns) {
+    if (lent.right) {
         if (left_ != left) FreeLeft();
         left_ = left;
         Wrap(left, 1);
-        Wrap(other, 2);
+    }
+    g_lent[1].store(lent.right ? own : nullptr, std::memory_order_release);
+    g_lent[2].store(lent.right ? right_.output : nullptr, std::memory_order_release);
+    g_lent[kHud].store(lent.huds ? hud_.output : nullptr, std::memory_order_release);
+    g_lent[kHudOnWhite].store(lent.huds ? hudOnWhite_.output : nullptr, std::memory_order_release);
+    // The stage gives a camera whose output has a target of its own no turn on the screen, and the engine then has no
+    // main camera in the next frame. It is left with what a frame on the screen gives it.
+    if (lent.right) {
+        auto* const turn = static_cast<std::uint8_t*>(shot.camera) + kTurn;
+        std::int32_t is;
+        std::memcpy(&is, turn, sizeof is);
+        if (is > 0) {
+            is += kTurnOfAFrame;
+            std::memcpy(turn, &is, sizeof is);
+            Write(turn, &is, sizeof is);
+        }
     }
     g_inTwo.store(lent.drawn, std::memory_order_release);
     if (!lent.drawn) {
         g_frame = {};
-        turnsOnly_ = lent.turns;
-        starting_ = lent.turns ? starting_ + 1 : 0;
-        if (starting_ == kMostUnseen) throw std::runtime_error("the engine did not make the layers for the HUD");
+        turnsOnly_ = lent.right;
+        if (split_.Ready() && ++starting_ == kMostStarting) throw std::runtime_error("the engine did not keep the layers for the right eye and the HUD");
         return false;
     }
     starting_ = 0;
@@ -802,20 +866,8 @@ bool TwoEyes::Draw(const Shot& shot, int width, int height, const std::array<Eye
         g_frame.view[i] = eyes[i].fromCamera;
         g_frame.edges[i] = eyes[i].edges;
     }
-    Wrap(LayerOf(hud_.output), kHud);
-    Wrap(LayerOf(hudOnWhite_.output), kHudOnWhite);
     Write(main + kRegion, all, sizeof all);
     Write(main + kTarget, &targets_[0], sizeof(void*));
-    // The stage gives a camera whose output has a target of its own no turn on the screen, and the engine then has no
-    // main camera in the next frame. It is left with what a frame on the screen gives it.
-    auto* const turn = static_cast<std::uint8_t*>(shot.camera) + kTurn;
-    std::int32_t is;
-    std::memcpy(&is, turn, sizeof is);
-    if (is > 0) {
-        is += kTurnOfAFrame;
-        std::memcpy(turn, &is, sizeof is);
-        Write(turn, &is, sizeof is);
-    }
     for (std::atomic<int>& s : g_seen) s.store(0, std::memory_order_relaxed);
     slot_ = slot;
     drawing_ = true;
@@ -828,8 +880,7 @@ bool TwoEyes::Tell(bool drawn) {
         return true;
     }
     // The game's own layer would go on drawing with the left eye's lens.
-    g_inTwo.store(false, std::memory_order_release);
-    if (!std::exchange(turnsOnly_, false)) FreeLeft();
+    if (!std::exchange(turnsOnly_, false)) OneScene();
     const char* const lost = split_.Lost();
     const std::uint64_t now = GetTickCount64();
     if (lost ? waiting_.Tell(now) : waiting_.Frame(now)) log::Line("3d: the game is flat for now: %s", lost ? lost : flatFor_);
@@ -889,15 +940,12 @@ bool TwoEyes::Inside(const Shot& shot) {
 
 void TwoEyes::Fail(const std::string& why) {
     Drawn();
-    g_inTwo.store(false, std::memory_order_release);
-    turnsOnly_ = false;
-    FreeLeft();
+    OneScene();
     Refuse(why);
 }
 
 void TwoEyes::Flat(void* ctx) {
-    g_inTwo.store(false, std::memory_order_release);
-    FreeLeft();
+    OneScene();
     for (std::atomic<void*>& hud : g_hudOutputs) hud.store(nullptr, std::memory_order_release);
     Destroy(ctx, right_);
     Destroy(ctx, hud_);

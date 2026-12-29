@@ -218,6 +218,13 @@ std::uintptr_t FindMeshLayers() {
     return found.front();
 }
 
+std::uintptr_t FindLayerList() {
+    const std::vector<std::uintptr_t> found = rt::ScanAll(
+        "4C 89 44 24 18 48 89 4C 24 08 53 55 56 57 41 54 41 55 41 56 41 57 B8 28 10 00 00 E8 ? ? ? ? 48 2B E0 BF 01 00 00 00 48 89 94 24 20 08 00 00");
+    if (found.size() != 1) throw std::runtime_error("the function that lists the layers of an output was found " + std::to_string(found.size()) + " times");
+    return found.front();
+}
+
 std::uintptr_t FindOverScene() {
     // The last thing but one an overlay layer's update calls, with the layer, the list and the scene.
     constexpr std::size_t kCall = 20;

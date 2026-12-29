@@ -76,6 +76,8 @@ public:
     void Flat(void* ctx);
     // At the end of the stage.
     void Drawn();
+    // The engine has made the layers of a frame and draws none yet: those of our outputs become ours.
+    void TakeNew();
 
     // While the frame is in 3D: where the crosshair is in the left eye's picture, 0 to 1 from the top left, and how far off
     // what it is on is, in metres.
@@ -132,6 +134,8 @@ private:
     void Look(void* ctx);
     void NameHuds();
     void FreeLeft();
+    // The game draws one scene again, in its own layer.
+    void OneScene();
     void CheckPlaces(void* ctx, void* output);
     void* MakeTexture();
     void Load(void* texture, int width, int height);
@@ -141,7 +145,9 @@ private:
     void* OutputOf(void* ctx, void* object);
     std::vector<void*> Children(void* layer) const;
     void Wrap(void* layer, int eye);
+    void WrapAll(void* layer, int eye);
     void Unwrap(void* layer);
+    void UnwrapAll(void* layer);
     void Write(void* at, const void* value, std::size_t size);
     static bool Compose12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
     bool Present12(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark);
@@ -188,7 +194,7 @@ private:
     bool composes_ = false;
     bool drawing_ = false;
     bool turnsOnly_ = false;  // the frame is flat, and its two scenes take turns
-    int starting_ = 0;        // such frames in a row
+    int starting_ = 0;        // flat frames since the last one in 3D that a layer was missing for
     int slot_ = 0;
     int unseen_ = 0;
     const char* flatFor_ = "";

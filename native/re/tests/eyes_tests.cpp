@@ -76,22 +76,35 @@ void TestMeasured() {
     CHECK(eyes::Measured(2, true));
 }
 
+// The engine's part: an output that has a camera has a layer from the next frame on, and one that has none loses it.
+struct Outputs {
+    bool right = false, huds = false;
+    eyes::Lent Frame(bool followed, bool lost = false) {
+        const eyes::Lent l = eyes::LentTo(followed, lost, right, huds);
+        // Over a flat picture the HUD's would be all there is to see.
+        CHECK(followed || !l.huds);
+        CHECK(!l.drawn || (l.right && l.huds && right && huds));
+        right = l.right;
+        huds = l.huds;
+        return l;
+    }
+};
+
 void TestLent() {
-    for (const bool followed : {false, true})
-        for (const bool right : {false, true})
-            for (const bool huds : {false, true}) {
-                const eyes::Lent l = eyes::LentTo(followed, right, huds);
-                CHECK(l.drawn == (followed && right && huds));
-                // Two scenes with one camera and no turns end the game. In the frame that makes the right eye's layer there
-                // is none to take turns with yet.
-                CHECK(!(right && l.right) || l.turns);
-                // Over a flat picture they would be all there is to see.
-                CHECK(followed || !l.huds);
-                CHECK(!l.drawn || (l.huds && l.right));
-            }
+    Outputs o;
+    CHECK(!o.Frame(false).right);
     // Without the camera the right eye's layer went while the HUD's were made, and 3D never came on (run x31).
-    CHECK(eyes::LentTo(true, false, false).right && eyes::LentTo(true, true, false).right);
-    CHECK(eyes::LentTo(true, true, false).huds);
+    CHECK(!o.Frame(true).drawn);
+    CHECK(!o.Frame(true).drawn);
+    for (int i = 0; i < 3; ++i) CHECK(o.Frame(true).drawn);
+    // One frame that is not followed is flat, and costs the right eye no layer.
+    CHECK(!o.Frame(false).drawn);
+    CHECK(o.right && !o.huds);
+    CHECK(!o.Frame(true).drawn);
+    CHECK(o.Frame(true).drawn);
+    // Frames that are not followed for long leave nothing of ours in the game.
+    CHECK(!o.Frame(false, true).right);
+    CHECK(!o.right && !o.huds);
 }
 
 void TestMeshIntoEachHud() {

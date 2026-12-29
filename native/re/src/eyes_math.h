@@ -52,16 +52,16 @@ void SetEdges(Mat4& projection, const vr::Edges& edges);
 // two and -1 for a layer of the game's. A resize only makes its buffers anew, for every one.
 constexpr bool Measured(int owner, bool resized) { return resized || owner < 0 || owner == 1; }
 
-// Which of our outputs are lent the game's camera for a frame. An output without one loses its layer, so once frames are
-// followed to the screen the right eye's keeps it while the HUD's two, which end on the screen, are still made. Two scenes
-// that are drawn with one camera share what its post effects draw with, so they take turns from when there are two
-// (`turns`), and not only in a frame drawn in 3D.
+// Which of our outputs are lent the game's camera for a frame, and whether it is drawn in 3D. An output without a camera
+// loses its layer. The HUD's two end on the screen, so they have it only while frames are followed there. The right eye's
+// keeps it through a frame that was not followed, until that has lasted (`lost`). Two scenes that are drawn with one camera
+// share what its post effects draw with, so the game's layer takes turns whenever `right`.
 struct Lent {
-    bool drawn, right, huds, turns;
+    bool drawn, right, huds;
 };
-constexpr Lent LentTo(bool followed, bool rightHasLayer, bool hudsHaveLayers) {
+constexpr Lent LentTo(bool followed, bool lost, bool rightHasLayer, bool hudsHaveLayers) {
     const bool two = followed && rightHasLayer;
-    return {two && hudsHaveLayers, followed, two, two};
+    return {two && hudsHaveLayers, followed || (rightHasLayer && !lost), two};
 }
 
 // The engine's list of the meshes a HUD has, one entry for each scene layer they are seen through. It then draws one into

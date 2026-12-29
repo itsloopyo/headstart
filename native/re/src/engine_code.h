@@ -40,6 +40,10 @@ std::uintptr_t FindMeshTargets(std::uintptr_t above);
 // (their list). Throws where not exactly one is found.
 std::uintptr_t FindMeshLayers();
 
+// The engine's function that lists an output's layers in the order they draw in: (renderer, output's layer, int* count).
+// They have been made and resized by then, and none has drawn. Throws where not exactly one is found.
+std::uintptr_t FindLayerList();
+
 // The engine's function that corrects the colours of the scene under an overlay layer and smooths it:
 // (layer, list, scene). Throws where not exactly one is found.
 std::uintptr_t FindOverScene();
