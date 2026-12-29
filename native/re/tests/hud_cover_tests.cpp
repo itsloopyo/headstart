@@ -47,7 +47,7 @@ void TestCover() {
     CHECK(gpu.Complaints() == 0);
 }
 
-// The player's brightness reaches the HUD's own colour, and leaves how much it covers alone.
+// The player's brightness reaches the HUD's own colour, and leaves how much a bright one covers nearly alone.
 void TestLevels() {
     constexpr Drawn kHud[] = {{{200, 40, 10}, 255}, {{200, 40, 10}, 128}, {{0, 0, 0}, 0}};
     constexpr uht::re::ScreenLevels kLevels = {0.9f, 0.02f, 0.95f};
@@ -58,8 +58,30 @@ void TestLevels() {
     const auto b = gpu.Texture(black, kCopied), w = gpu.Texture(white, kCopied);
     const Image hud = gpu.Read(cover.Take(gpu.device.Get(), gpu.queue.Get(), {b.Get(), kCopied}, {w.Get(), kCopied}, kLevels), HudCover12::kState);
     CHECK(Same(hud.At(0, 0), {Encoded(200, kLevels), Encoded(40, kLevels), Encoded(10, kLevels)}, 2));
-    CHECK(Same(hud.At(1, 0), {Encoded(200, kLevels, 0.5), Encoded(40, kLevels, 0.5), Encoded(10, kLevels, 0.5)}, 3) && std::abs(hud.At(1, 0).a - 128) <= 2);
+    CHECK(Same(hud.At(1, 0), {Encoded(200, kLevels, 0.5), Encoded(40, kLevels, 0.5), Encoded(10, kLevels, 0.5)}, 3) && std::abs(hud.At(1, 0).a - 128) <= 3);
     CHECK(hud.px[2] == Image::Bytes({0, 0, 0, 0}));
+    CHECK(gpu.Complaints() == 0);
+}
+
+// Resident Evil 3's pause menu is a black of nine tenths over the game. With the owner's brightness what showed through it was
+// 35 of 255 darker than flat (run r6).
+void TestThrough() {
+    constexpr uht::re::ScreenLevels kLevels = {0.65f, 0.078f, 0.94f};
+    constexpr int kCovers[] = {64, 128, 230};
+    constexpr int kWide = static_cast<int>(std::size(kCovers));
+    Image black(kWide, 1), white(kWide, 1);
+    for (int x = 0; x < kWide; ++x) black.Set(x, 0, Over({{}, kCovers[x]}, 0)), white.Set(x, 0, Over({{}, kCovers[x]}, 255));
+    Gpu12 gpu;
+    HudCover12 cover;
+    const auto b = gpu.Texture(black, kCopied), w = gpu.Texture(white, kCopied);
+    const Image hud = gpu.Read(cover.Take(gpu.device.Get(), gpu.queue.Get(), {b.Get(), kCopied}, {w.Get(), kCopied}, kLevels), HudCover12::kState);
+    const auto light = [](int seen) { return seen <= 10 ? seen / 255.0 / 12.92 : std::pow((seen / 255.0 + 0.055) / 1.055, 2.4); };
+    for (int x = 0; x < kWide; ++x)
+        for (const int scene : {40, 100, 200}) {
+            const double shown = light(hud.At(x, 0).r) + light(Encoded(scene, kLevels)) * (255 - hud.At(x, 0).a) / 255;
+            const int is = Encoded(static_cast<int>(std::lround(255 * shown))), flat = Encoded(static_cast<int>(std::lround(scene * (255 - kCovers[x]) / 255.0)), kLevels);
+            CHECK(std::abs(is - flat) <= 9);
+        }
     CHECK(gpu.Complaints() == 0);
 }
 
@@ -80,5 +102,6 @@ void TestNothing() {
 void RunHudCoverTests() {
     TestCover();
     TestLevels();
+    TestThrough();
     TestNothing();
 }
