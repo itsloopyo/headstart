@@ -548,7 +548,7 @@ void PoseFrame() {
     if (g.sights) aiming = [ctx] { return g.sights->Up(ctx); };
     const Vec3 eye = location;
     const bool up = g.headset.Up();
-    const bool inside = up && g.headset.Now() && !g.eyes->Refused() && heldBy().empty();
+    const bool inside = up && g.headset.Now() && g.eyes->CanStandInside() && heldBy().empty();
     g.lastDrawn = State::Drawn{key, location, rotation, drawnFov, g.clean};
     const view::LeanQuery lean = g.lean ? g.lean->Query(ctx) : view::LeanQuery{};
     if (inside) {

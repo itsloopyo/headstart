@@ -57,6 +57,8 @@ public:
     bool VrOn() { return presenter_.VrOn(); }
     // The shape of the picture the HUD is drawn in, once one was shown.
     static std::optional<float> HudAspect();
+    // Whether the player can stand inside the picture: the eyes can be drawn, and the frames are followed to the screen.
+    bool CanStandInside();
     // From here on, with VR up, what the game shows reaches the headset, if only as a flat picture.
     void Compose();
 

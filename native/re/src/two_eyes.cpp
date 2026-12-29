@@ -246,6 +246,7 @@ void* OnProjection(void* camera, void* out, void* c, void* d) {
 
 void (*g_matrices)(void* layer) = nullptr;
 OffCentre g_offCentre;  // within an eye's turn
+std::size_t g_layerFloats = 0;  // how much of a scene layer it is shown
 
 void OnMatrices(void* layer) {
     t_view.reset();
@@ -253,7 +254,7 @@ void OnMatrices(void* layer) {
     g_matrices(layer);
     if (!t_eye || !t_view || !t_projection) return;
     const bool looked = g_offCentre.Looked();
-    g_offCentre.Give({static_cast<float*>(layer), OffCentre::kFloats}, t_eye - 1, *t_view, *t_projection);
+    g_offCentre.Give({static_cast<float*>(layer), g_layerFloats}, t_eye - 1, *t_view, *t_projection);
     if (!looked && g_offCentre.Looked())
         log::Line("vr: the engine leaves the off-centre part of an eye's picture out of %zu of a scene layer's matrices, and is given it back%s", g_offCentre.Places(),
                   g_offCentre.Places() ? "" : ". With none found, its TAA leaves halos");
@@ -437,6 +438,7 @@ void TwoEyes::Find() {
     if (rt::Tdb::Get().Version() != 70) throw std::runtime_error("the engine's render layers are known for type database 70 alone");
     outputType_ = &TypeNamed("via.render.RenderOutput");
     sceneLayer_ = &TypeNamed("via.render.layer.Scene");
+    g_layerFloats = std::min(OffCentre::kFloats, rt::Tdb::Get().Size(*sceneLayer_) / sizeof(float));
     overlayLayer_ = &TypeNamed("via.render.layer.Overlay");
     layerType_ = &TypeNamed("via.render.RenderLayer");
     compositeKind_ = static_cast<std::int32_t>(rt::Tdb::Get().EnumConstant(TypeNamed("via.render.RenderOutput.OutputType"), "Composite"));
@@ -779,6 +781,10 @@ bool TwoEyes::Tell(bool drawn) {
     const std::uint64_t now = GetTickCount64();
     if (lost ? waiting_.Tell(now) : waiting_.Frame(now)) log::Line("3d: the game is flat for now: %s", lost ? lost : flatFor_);
     return false;
+}
+
+bool TwoEyes::CanStandInside() {
+    return !Refused() && (!split_.Lost() || Tell(false));
 }
 
 bool TwoEyes::Depth(const Shot& shot, double screenM, double scaleX) {
