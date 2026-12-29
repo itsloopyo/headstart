@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -50,6 +51,44 @@ void SetEdges(Mat4& projection, const vr::Edges& edges);
 // Whether the automatic exposure takes in the picture of `owner`: 1 for the left eye, 2 for the right, 0 and 3 for the HUD's
 // two and -1 for a layer of the game's. A resize only makes its buffers anew, for every one.
 constexpr bool Measured(int owner, bool resized) { return resized || owner < 0 || owner == 1; }
+
+// Which of our outputs are lent the game's camera for a frame. An output without one loses its layer, so once frames are
+// followed to the screen the right eye's keeps it while the HUD's two, which end on the screen, are still made. Two scenes
+// that are drawn with one camera share what its post effects draw with, so they take turns from when there are two
+// (`turns`), and not only in a frame drawn in 3D.
+struct Lent {
+    bool drawn, right, huds, turns;
+};
+constexpr Lent LentTo(bool followed, bool rightHasLayer, bool hudsHaveLayers) {
+    const bool two = followed && rightHasLayer;
+    return {two && hudsHaveLayers, followed, two, two};
+}
+
+// The engine's list of the meshes a HUD has, one entry for each scene layer they are seen through. It then draws one into
+// the first overlay layer that comes after its scene among all the layers of the frame.
+struct HudMesh {
+    void *world, *view, *mesh, *output, *scene;
+    void* into[3];
+};
+static_assert(sizeof(HudMesh) == 0x40);
+// The eyes' overlays are off, so both eyes' meshes would go into the first of the HUD's two and none into the other. This
+// hands the left eye's to the HUD on black and the right eye's to the one on white, and leaves each mesh in each of them
+// once. Said again, it changes nothing. Answers how many entries are left.
+inline std::size_t MeshIntoEachHud(std::span<HudMesh> entries, const std::array<void*, 2>& eyes, const std::array<void*, 2>& huds,
+                                   const std::array<void*, 2>& outputs) {
+    std::size_t kept = 0;
+    for (HudMesh e : entries) {
+        for (int i = 0; i < 2; ++i)
+            if (e.scene && e.scene == eyes[i]) {
+                e.scene = huds[i];
+                e.output = outputs[i];
+            }
+        const auto before = entries.first(kept);
+        if (std::ranges::any_of(before, [&](const HudMesh& k) { return k.world == e.world && k.mesh == e.mesh && k.scene == e.scene; })) continue;
+        entries[kept++] = e;
+    }
+    return kept;
+}
 
 // The camera that sees a point of the world where a player does through the HUD's panel, for a HUD that places its marks
 // with the game's own projection, whose first two scales are `scaleX` and `scaleY`, onto a picture of shape `aspect`: the

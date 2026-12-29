@@ -41,7 +41,7 @@
 // hooked, and answer for the eye whose layer asks.
 //
 // All that is changed of the game's own is put back at the end of the stage, but for the tables of functions of its
-// layers, which go back with the first flat frame.
+// layers, which go back with the first flat frame after 3D.
 namespace uht::re {
 
 class TwoEyes {
@@ -114,13 +114,15 @@ private:
 
     void Find();
     void Refuse(const std::string& why);
+    // On the game thread, in a frame that could not be drawn in 3D: the game's own things go back, and 3D is refused.
+    void Fail(const std::string& why);
     bool Draw(const Shot& shot, int width, int height, const std::array<Eye, 2>& eyes, int slot);
-    // After a frame that is not drawn in 3D the game's layer is its own again. Says why the frames are flat once that has
-    // lasted. Answers `drawn`.
+    // After a frame that is not drawn in 3D the game's layer is its own again, unless it takes turns. Says why the
+    // frames are flat once that has lasted. Answers `drawn`.
     bool Tell(bool drawn);
     // The pictures are drawn into no more.
     void LetGo();
-    bool Prepare(const Shot& shot, void* layer, int width, int height);
+    void Prepare(const Shot& shot, void* layer, int width, int height);
     void HookCamera(void* layer);
     // Whether what was made of it is still the engine's. Forgets it if not.
     bool Alive(void* ctx, Extra& extra);
@@ -185,6 +187,8 @@ private:
     HeadsetEffects effects_;
     bool composes_ = false;
     bool drawing_ = false;
+    bool turnsOnly_ = false;  // the frame is flat, and its two scenes take turns
+    int starting_ = 0;        // such frames in a row
     int slot_ = 0;
     int unseen_ = 0;
     const char* flatFor_ = "";

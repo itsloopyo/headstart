@@ -211,6 +211,13 @@ std::uintptr_t FindMeshTargets(std::uintptr_t above) {
     return found.front();
 }
 
+std::uintptr_t FindMeshLayers() {
+    const std::vector<std::uintptr_t> found = rt::ScanAll(
+        "48 89 4C 24 08 53 48 83 EC 60 83 79 30 00 48 8B D9 0F 84 ? ? ? ? 48 89 7C 24 48 48 8B 3D ? ? ? ? 4C 89 64 24 40 48 8B CF 4C 89 74 24 30");
+    if (found.size() != 1) throw std::runtime_error("the function that settles which layers the HUD's meshes are drawn into was found " + std::to_string(found.size()) + " times");
+    return found.front();
+}
+
 std::uintptr_t FindOverScene() {
     // The last thing but one an overlay layer's update calls, with the layer, the list and the scene.
     constexpr std::size_t kCall = 20;

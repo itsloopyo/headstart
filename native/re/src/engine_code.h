@@ -36,6 +36,10 @@ std::uintptr_t FindMeshDraw(const void* type);
 // FindLayerAbove found) answers: (layer, unsigned which). Throws where not exactly one is found.
 std::uintptr_t FindMeshTargets(std::uintptr_t above);
 
+// The engine's function that settles which layers the meshes of the HUD are drawn into, just before they are:
+// (their list). Throws where not exactly one is found.
+std::uintptr_t FindMeshLayers();
+
 // The engine's function that corrects the colours of the scene under an overlay layer and smooths it:
 // (layer, list, scene). Throws where not exactly one is found.
 std::uintptr_t FindOverScene();

@@ -76,6 +76,42 @@ void TestMeasured() {
     CHECK(eyes::Measured(2, true));
 }
 
+void TestLent() {
+    for (const bool followed : {false, true})
+        for (const bool right : {false, true})
+            for (const bool huds : {false, true}) {
+                const eyes::Lent l = eyes::LentTo(followed, right, huds);
+                CHECK(l.drawn == (followed && right && huds));
+                // Two scenes with one camera and no turns end the game. In the frame that makes the right eye's layer there
+                // is none to take turns with yet.
+                CHECK(!(right && l.right) || l.turns);
+                // Over a flat picture they would be all there is to see.
+                CHECK(followed || !l.huds);
+                CHECK(!l.drawn || (l.huds && l.right));
+            }
+    // Without the camera the right eye's layer went while the HUD's were made, and 3D never came on (run x31).
+    CHECK(eyes::LentTo(true, false, false).right && eyes::LentTo(true, true, false).right);
+    CHECK(eyes::LentTo(true, true, false).huds);
+}
+
+void TestMeshIntoEachHud() {
+    // Layers: 0 and 3 the HUD's, 1 and 2 the eyes', 4 one of the game's own.
+    char layers[5], outs[3], mesh[2];
+    const auto entry = [&](int m, int layer) { return eyes::HudMesh{nullptr, nullptr, &mesh[m], &outs[2], layer < 0 ? nullptr : &layers[layer], {}}; };
+    const std::array<void*, 2> eyes{&layers[1], &layers[2]}, huds{&layers[0], &layers[3]}, outputs{&outs[0], &outs[1]};
+    // The visor went into the HUD on white alone and was black (run x30).
+    std::vector<eyes::HudMesh> list{entry(0, 1), entry(1, 1), entry(0, 2), entry(1, 2), entry(0, 3), entry(0, 4), entry(1, -1)};
+    const std::size_t left = eyes::MeshIntoEachHud(std::span(list), eyes, huds, outputs);
+    CHECK(left == 6);
+    for (int m = 0; m < 2; ++m)
+        for (int h = 0; h < 2; ++h)
+            CHECK(std::count_if(list.begin(), list.begin() + left, [&](const eyes::HudMesh& e) { return e.mesh == &mesh[m] && e.scene == huds[h] && e.output == outputs[h]; }) == 1);
+    CHECK(list[4].scene == &layers[4] && list[4].output == &outs[2]);
+    CHECK(!list[5].scene && list[5].output == &outs[2]);
+    CHECK(eyes::MeshIntoEachHud(std::span(list).first(left), eyes, huds, outputs) == left);
+    CHECK(eyes::MeshIntoEachHud(std::span(list).first(0), eyes, huds, outputs) == 0);
+}
+
 void TestBody() {
     // 45 degrees to the left of the body and 20 to its right.
     const uht::vr::AimLimits limits{-45 * kDeg, 20 * kDeg};
@@ -147,6 +183,8 @@ void RunEyesTests() {
     TestEyeViews();
     TestEdges();
     TestMeasured();
+    TestLent();
+    TestMeshIntoEachHud();
     TestBody();
     TestMarks();
     TestPanel();
