@@ -27,6 +27,9 @@ struct Faults {
     bool two = false;       // two functions put a place on the screen
     bool noWindow = false;  // what does knows no window
     bool oneBack = false;   // only one goes the other way
+    bool noMarks = false;   // no object that the HUD's marks see through
+    bool twoMarks = false;
+    bool apart = false;     // one of its methods passes on to something else than the camera
     unsigned shift = 0;     // members that much further on
 };
 
@@ -70,7 +73,31 @@ struct Fixture {
             if (adds) Use(kAdd, 0x30), Use(kAdd, 0x34), Use(kAdd, 0x38);
         });
     }
-    unsigned put = 0, look = 0, place = 0;
+    void Bytes(std::initializer_list<int> all) {
+        for (const int b : all) bytes[at++] = static_cast<std::uint8_t>(b);
+    }
+    // mov rcx, [rcx + camera]; test rcx, rcx; jne `to`; ret
+    unsigned PassesOn(int camera, unsigned to) {
+        at = (at + 15) & ~15u;
+        const unsigned begin = at;
+        Bytes({0x48, 0x8b, 0x49, camera, 0x48, 0x85, 0xc9, 0x0f, 0x85}), Put(at, to - at - 4), at += 4;
+        Bytes({0xc3});
+        return begin;
+    }
+    // What the HUD's marks see through: Follow is its second method, the window's corners the ninth, and then three pass on.
+    unsigned Marks(unsigned table, const Faults& f) {
+        const int camera = 0x20 + static_cast<int>(f.shift);
+        const unsigned gets = Function([] {});
+        at = (at + 15) & ~15u;
+        const unsigned corners = at;
+        // mov rdx, [rcx + camera]; xor ecx, ecx; test rdx, rdx; lea rax, [rdx + corners]; cmove rax, rcx; ret
+        Bytes({0x48, 0x8b, 0x51, camera, 0x33, 0xc9, 0x48, 0x85, 0xd2, 0x48, 0x8d, 0x82}), Put(at, 0x88 + f.shift), at += 4;
+        Bytes({0x48, 0x0f, 0x44, 0xc1, 0xc3});
+        const unsigned methods[] = {put, gets, put, put, put, put, put, put, corners, PassesOn(camera, put), PassesOn(camera, look), PassesOn(f.apart ? camera + 8 : camera, put)};
+        for (const unsigned m : methods) Put<std::uint64_t>(table, 0x140000000 + m), table += 8;
+        return gets;
+    }
+    unsigned put = 0, look = 0, place = 0, follow = 0;
 
     explicit Fixture(const Faults& f) {
         Put<std::uint16_t>(0, 0x5a4d), Put<unsigned>(0x3c, 0x80), Put<unsigned>(0x80, 0x4550), Put<std::uint16_t>(0x84, 0x8664);
@@ -91,6 +118,8 @@ struct Fixture {
         if (f.two) ToScreen(f);
         look = FromScreen(f.shift, false);
         if (!f.oneBack) place = FromScreen(f.shift, true);
+        if (!f.noMarks) follow = Marks(kUnwind + 0x100, f);
+        if (f.twoMarks) Marks(kUnwind + 0x200, f);
         unsigned record = kFunctions;
         for (const auto& [begin, end] : functions) Put(record, begin), Put(record + 4, end), Put(record + 8, kUnwind), record += 12;
         Put<unsigned>(0x98 + 136, kFunctions), Put<unsigned>(0x98 + 140, record - kFunctions);
@@ -104,6 +133,7 @@ void Finds(unsigned shift) {
     if (!Check(gs::DiscoverSight(f.View(), c), "everything is found")) return void(std::printf("  %s\n", c.error.c_str()));
     Check(c.toScreen == f.put && c.fromScreen[0] == f.look && c.fromScreen[1] == f.place, "what puts a place on the screen, and both ways back");
     Check(c.nearPlane == 0x80 + shift && c.left == 0x12c + shift && c.bottom == 0x130 + shift && c.tall == 0x138 + shift, "the window");
+    Check(c.follow == f.follow && c.followed == 0x20 + shift && c.corners == 0x8c + shift, "how the HUD's marks get their camera, and the corners of its window");
     Check(c.scaleX == 0x2dc + shift && c.scaleY == 0x2e0 + shift && c.width == 0x144 + shift && c.height == 0x148 + shift, "the pixels to a unit of it, and the screen");
 }
 
@@ -122,10 +152,13 @@ int main() {
         Rejects({.two = true}, "what puts a place on the screen is ambiguous", "two that put a place on the screen are refused");
         Rejects({.noWindow = true}, "what puts a place on the screen was not found", "and one that knows no window");
         Rejects({.oneBack = true}, "what finds a place under the screen was found 1 times", "and only one way back");
+        Rejects({.noMarks = true}, "what the HUD's marks see through was not found", "nothing that the HUD's marks see through");
+        Rejects({.apart = true}, "what the HUD's marks see through was not found", "one that asks two cameras");
+        Rejects({.twoMarks = true}, "what the HUD's marks see through is ambiguous", "and two of them");
     });
     saber_test::Run("through the panel", [] {
-        const gs::SightCode c{.nearPlane = 0, .left = 4, .bottom = 8, .tall = 12, .scaleX = 16, .scaleY = 20, .width = 24, .height = 28};
-        float camera[8] = {0.1f, 0, 0, 0, 0, 0, 1920, 1080};
+        const gs::SightCode c{.nearPlane = 0, .left = 4, .bottom = 8, .tall = 12, .scaleX = 16, .scaleY = 20, .width = 24, .height = 28, .corners = 32};
+        float camera[16] = {0.1f, 0, 0, 0, 0, 0, 1920, 1080};
         const uht::vr::Edges panel = uht::vr::EdgesOfHud({0.25f, 0.1f, 0.5f}, 1920.0f / 1080);
         gs::LookThrough(reinterpret_cast<std::uint8_t*>(camera), c, panel);
         // As the engine does it: a place `x` to the right and `y` up, one unit ahead.
@@ -133,6 +166,9 @@ int main() {
         const auto is = [](std::pair<float, float> a, float x, float y) { return std::fabs(a.first - x) < 0.01f && std::fabs(a.second - y) < 0.01f; };
         Check(is(on(panel.left, panel.up), 0, 0), "the panel's upper left corner is the screen's");
         Check(is(on(panel.right, panel.down), 1920, 1080), "so is the lower right one");
+        Check(camera[8] == camera[1] && camera[9] == camera[2] && camera[10] - camera[8] > 0 && camera[11] == camera[9] && camera[12] == camera[10] &&
+                  std::fabs(camera[13] - camera[9] - camera[3]) < 1e-6f && camera[14] == camera[8] && camera[15] == camera[13],
+              "the window's corners go round from the lower left one");
         // The middle of the panel, from a head 25 cm to its right, 10 cm above and half a metre nearer than two.
         Check(is(on(-0.25f / 1.5f, -0.1f / 1.5f), 960, 540), "and its middle, from a head that leans");
     });

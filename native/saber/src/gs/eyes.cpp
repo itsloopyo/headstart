@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstring>
 #include <exception>
+#include <map>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -119,6 +120,7 @@ public:
     // The camera that the HUD is to place its marks by and find what is under them: `camera`, or in VR one in `own` that sees
     // the HUD's panel as the player does.
     void* ForHud(void* camera, std::vector<std::uint8_t>& own);
+    void Follow(std::uint8_t* sight);
     // Whether this thread draws the right eye.
     bool DrawingEye() const { return drawing_ >= 0 && GetCurrentThreadId() == drawingOn_; }
     bool DrawingRight() const { return drawing_ == kRight && GetCurrentThreadId() == drawingOn_; }
@@ -133,6 +135,7 @@ public:
     MeasureShadowsFn measureShadows = nullptr;
     ReadyLightsFn readyLights = nullptr;
     SmoothingFn smoothing = nullptr;
+    void(__fastcall* follow)(std::uint8_t* sight) = nullptr;
     HudIsEarlyFn hudIsEarly = nullptr;
     SequenceFn sequence = nullptr;
     FileResultsFn fileResults = nullptr;
@@ -146,7 +149,7 @@ private:
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
     std::vector<unsigned> Hooked() const {
         std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.measureShadows, code_.readyLights, code_.smoothing, code_.hudIsEarly, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
-        if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1]});
+        if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1], sight_.follow});
         return all;
     }
 
@@ -174,6 +177,8 @@ private:
     const DiscoveryResult camera_;
     const EyesCode code_;
     const SightCode sight_;
+    std::mutex followLock_;
+    std::map<const void*, std::vector<std::uint8_t>> followed_;  // the cameras that the HUD's marks are given
     const std::uintptr_t base_;
     stereo::PresenterD3D11 presenter_;
     stereo::PresenterD3D12 presenter12_;
@@ -251,6 +256,7 @@ void* __fastcall CreateNamedDetour(void* all, const Name* name, std::uint64_t fl
 // The HUD's marks are placed on more than one thread.
 thread_local std::vector<std::uint8_t> t_forHud;
 bool __fastcall OnScreenDetour(void* camera, const float* place, float* point) { return g->onScreen(g->ForHud(camera, t_forHud), place, point); }
+void __fastcall FollowDetour(std::uint8_t* sight) { g->Follow(sight); }
 template <std::size_t K>
 void __fastcall FromScreenDetour(void* camera, float x, float y, float* place) { g->fromScreen[K](g->ForHud(camera, t_forHud), x, y, place); }
 bool PresentFrame(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Resource* screen, const view::Mark& mark) { return g->Present(device, queue, screen, mark); }
@@ -296,6 +302,7 @@ void Eyes::Make() {
         hooks::CreateHookOrThrow(At<void>(sight_.toScreen), reinterpret_cast<void*>(&OnScreenDetour), &onScreen, "what puts a place on the screen");
         hooks::CreateHookOrThrow(At<void>(sight_.fromScreen[0]), reinterpret_cast<void*>(&FromScreenDetour<0>), &fromScreen[0], "what finds a place under the screen");
         hooks::CreateHookOrThrow(At<void>(sight_.fromScreen[1]), reinterpret_cast<void*>(&FromScreenDetour<1>), &fromScreen[1], "what finds a place under the screen");
+        hooks::CreateHookOrThrow(At<void>(sight_.follow), reinterpret_cast<void*>(&FollowDetour), &follow, "how the HUD's marks get their camera");
     }
     // Where the engine asks whether a list is to have its small pictures.
     MakeSkip(At<void>(code_.smallPictures), At<void>(code_.noSmallPictures), &g_noSmallPictures, "the small pictures");
@@ -690,6 +697,15 @@ void* Eyes::ForHud(void* camera, std::vector<std::uint8_t>& own) {
     LookThrough(own.data(), sight_, panel.edges);
     Reached(kMarked, "the HUD's marks are placed on its panel");
     return own.data();
+}
+
+// The camera of its own that it is given stays, as others may be asking it for something.
+void Eyes::Follow(std::uint8_t* sight) {
+    follow(sight);
+    void* const camera = Read<void*>(sight, sight_.followed);
+    if (!camera) return;
+    const std::lock_guard<std::mutex> hold(followLock_);
+    Write(sight, sight_.followed, ForHud(camera, followed_[sight]));
 }
 
 std::optional<basis::Basis> Eyes::HeadFrom(const basis::Basis& clean) {

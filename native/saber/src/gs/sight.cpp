@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -59,6 +60,38 @@ bool ComesFromScreen(const Function& f, const SightCode& code) {
            Has(u[kLoad], code.nearPlane) && Past(u[kSubtract], kTurnEnd).size() == 1;
 }
 
+// mov rcx, [rcx + followed]; test rcx, rcx; jne to the camera's own; ret
+std::optional<unsigned> PassesOn(const Image& image, unsigned at) {
+    if (!image.text.Contains(at, 32)) return std::nullopt;
+    const Instruction load = image.Decode(at), test = image.Decode(load.next), jump = image.Decode(test.next), end = image.Decode(jump.next);
+    if (load.h.opcode != 0x8b || !load.h.rex_w || load.Reg() != kRcx || load.Base() != kRcx || load.h.modrm_mod != 1) return std::nullopt;
+    if (test.h.opcode != 0x85 || !jump.Conditional() || end.h.opcode != 0xc3) return std::nullopt;
+    return static_cast<unsigned>(load.Disp());
+}
+
+// Its methods are asked for by their place: Follow is the second, the window's corners the ninth, and the three after that have the
+// camera turn a place its way, turn it back, and bring it to the window.
+void FindFollow(const Image& image, SightCode& out) {
+    std::set<unsigned> tables;
+    for (unsigned at = (image.rdata.begin + 7) & ~7u; image.rdata.Contains(at, 12 * 8); at += 8) {
+        const unsigned passes[] = {image.Pointer(at + 9 * 8), image.Pointer(at + 10 * 8), image.Pointer(at + 11 * 8)};
+        if (!std::ranges::all_of(passes, [&](unsigned p) { return p && image.text.Contains(p, 32); })) continue;
+        const auto followed = PassesOn(image, passes[0]);
+        if (!followed || PassesOn(image, passes[1]) != followed || PassesOn(image, passes[2]) != followed) continue;
+        // lea rax, [camera + X], where how many corners there are comes first
+        const Instruction load = image.Decode(image.Pointer(at + 8 * 8));
+        unsigned corners = 0;
+        Instruction i = load;
+        for (int left = 6; left-- > 0 && i.h.opcode != 0xc3; i = image.Decode(i.next))
+            if (i.h.opcode == 0x8d && i.h.rex_w && i.Base() >= 0) corners = static_cast<unsigned>(i.Disp()) + 4;
+        if (!corners) continue;
+        tables.insert(at), out.followed = *followed, out.corners = corners;
+    }
+    if (tables.size() != 1) throw Rejected(tables.empty() ? "what the HUD's marks see through was not found" : "what the HUD's marks see through is ambiguous");
+    out.follow = image.Pointer(*tables.begin() + 8);
+    Require(image.Root(out.follow) == out.follow, "how the HUD's marks get their camera was not found");
+}
+
 }  // namespace
 
 bool DiscoverSight(ImageView view, SightCode& result) {
@@ -92,6 +125,7 @@ bool DiscoverSight(ImageView view, SightCode& result) {
         const auto back = each(0x80, 0x300, window, [&](const Function& f) { return ComesFromScreen(f, out); });
         if (back.size() != 2) throw Rejected("what finds a place under the screen was found " + std::to_string(back.size()) + " times");
         std::ranges::copy(back, out.fromScreen.begin());
+        FindFollow(image, out);
         result = out;
         return true;
     } catch (const Rejected& e) {
@@ -111,6 +145,9 @@ void LookThrough(std::uint8_t* camera, const SightCode& code, const vr::Edges& e
     const float away = read(code.nearPlane), across = (edges.right - edges.left) * away, tall = (edges.up - edges.down) * away;
     write(code.left, edges.left * away), write(code.bottom, edges.down * away), write(code.tall, tall);
     write(code.scaleX, read(code.width) / across), write(code.scaleY, read(code.height) / tall);
+    const float left = edges.left * away, right = edges.right * away, bottom = edges.down * away, top = edges.up * away;
+    unsigned to = code.corners;
+    for (const float v : {left, bottom, right, bottom, right, top, left, top}) write(to, v), to += sizeof v;
 }
 
 }  // namespace uht::saber::gs

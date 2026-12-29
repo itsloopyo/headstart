@@ -129,8 +129,8 @@ int main(int argc, char** argv) {
     uht::saber::gs::SightCode s;
     if (!uht::saber::gs::DiscoverSight(view, s)) std::printf("sight: rejected after %lld ms: %s\n", ms(), s.error.c_str());
     else
-        std::printf("on the screen 0x%X, from it 0x%X 0x%X; near +0x%X, left +0x%X, bottom +0x%X, tall +0x%X, scale +0x%X +0x%X, screen +0x%X +0x%X; %lld ms\n", s.toScreen,
-                    s.fromScreen[0], s.fromScreen[1], s.nearPlane, s.left, s.bottom, s.tall, s.scaleX, s.scaleY, s.width, s.height, ms());
+        std::printf("on the screen 0x%X, from it 0x%X 0x%X; near +0x%X, left +0x%X, bottom +0x%X, tall +0x%X, scale +0x%X +0x%X, screen +0x%X +0x%X; marks follow 0x%X at +0x%X, corners +0x%X; %lld ms\n", s.toScreen,
+                    s.fromScreen[0], s.fromScreen[1], s.nearPlane, s.left, s.bottom, s.tall, s.scaleX, s.scaleY, s.width, s.height, s.follow, s.followed, s.corners, ms());
     uht::saber::gs::EyesCode e;
     if (!uht::saber::gs::DiscoverEyes(view, e)) {
         std::printf("eyes: rejected after %lld ms: %s\n", ms(), e.error.c_str());

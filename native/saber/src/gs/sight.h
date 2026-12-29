@@ -20,6 +20,10 @@ struct SightCode {
     // the pixels to a unit of that.
     unsigned nearPlane = 0, left = 0, bottom = 0, tall = 0, scaleX = 0, scaleY = 0;
     unsigned width = 0, height = 0;          // of the screen
+    // The HUD's marks see through an object that keeps the camera it follows at `followed`. Follow(object) gets that anew each time
+    // before they are placed, and all that the object is then asked for it reads from there.
+    unsigned follow = 0, followed = 0;
+    unsigned corners = 0;  // in the camera: the window's four, from the lower left one round by the lower right, two floats each
     std::string error;
 };
 
