@@ -39,10 +39,14 @@ public:
     using PresentFn = HRESULT (*)(IDXGISwapChain* swap);
     // Whether the game is in front.
     using FrontFn = bool (*)();
+    // How the picture's swap chain hands it to Windows. A copied one can stay black while Windows hardly composes
+    // the desktop (a PC left alone), though Present succeeds; Resident Evil 3's always did then. A flipped one
+    // showed all the same, and takes no sRGB format.
+    enum class Chain { Copied, Flipped };
 
     // `behind` puts it under every other window, for a test that runs while someone is at the machine.
     // Throws std::runtime_error naming what Windows or Direct3D refused.
-    OutputWindow(HWND game, UINT width, UINT height, PresentFn present, FrontFn front, bool behind);
+    OutputWindow(HWND game, UINT width, UINT height, PresentFn present, FrontFn front, bool behind, Chain chain = Chain::Copied);
     ~OutputWindow();
     OutputWindow(const OutputWindow&) = delete;
     OutputWindow& operator=(const OutputWindow&) = delete;
@@ -56,6 +60,7 @@ private:
     std::shared_ptr<Shared> shared_;
     UINT width_, height_;
     PresentFn present_;
+    Chain chain_;
     Microsoft::WRL::ComPtr<IDXGISwapChain> swap_;
     Microsoft::WRL::ComPtr<ID3D11Device> device_;
 };
@@ -63,12 +68,13 @@ private:
 // An OutputWindow for as long as there is a picture for it, over the game's window once that is there.
 class WideWindow {
 public:
-    explicit WideWindow(OutputWindow::PresentFn present) : present_(present) {}
+    explicit WideWindow(OutputWindow::PresentFn present, OutputWindow::Chain chain = OutputWindow::Chain::Copied) : present_(present), chain_(chain) {}
     void Show(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* picture, UINT width, UINT height);
     void Close() { window_.reset(); }
 
 private:
     const OutputWindow::PresentFn present_;
+    const OutputWindow::Chain chain_;
     std::unique_ptr<OutputWindow> window_;
     ULONGLONG lookAgain_ = 0;
     bool saidFullScreen_ = false;

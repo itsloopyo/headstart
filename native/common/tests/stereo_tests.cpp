@@ -11,6 +11,7 @@
 #include <d3d11sdklayers.h>
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
+#include <dwmapi.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 
@@ -41,6 +42,9 @@
 #include "stereo/stereo_settings.h"
 #include "stereo/stereo_split_d3d11.h"
 #include "stereo/stereo_split_d3d12.h"
+#include "wine.h"
+
+#pragma comment(lib, "dwmapi.lib")
 
 using namespace uht::stereo;
 using Microsoft::WRL::ComPtr;
@@ -341,6 +345,60 @@ void TestWindow() {
     }
     for (int n = 0; n < 100 && IsWindow(window); ++n) Sleep(20);
     CHECK(!IsWindow(window));
+    DestroyWindow(game);
+}
+
+// The colour in the middle of a window, whatever covers it.
+COLORREF MiddleOf(HWND window) {
+    RECT r{};
+    GetClientRect(window, &r);
+    const HDC screen = GetDC(nullptr), to = CreateCompatibleDC(screen);
+    const HBITMAP bitmap = CreateCompatibleBitmap(screen, r.right, r.bottom);
+    const HGDIOBJ was = SelectObject(to, bitmap);
+    PrintWindow(window, to, PW_RENDERFULLCONTENT);
+    const COLORREF middle = GetPixel(to, r.right / 2, r.bottom / 2);
+    SelectObject(to, was);
+    DeleteObject(bitmap);
+    DeleteDC(to);
+    ReleaseDC(nullptr, screen);
+    return middle;
+}
+
+UINT64 DesktopFrames() {
+    DWM_TIMING_INFO info{};
+    info.cbSize = sizeof info;
+    return SUCCEEDED(DwmGetCompositionTimingInfo(nullptr, &info)) ? info.cFrame : 0;
+}
+
+// Both kinds of swap chain show on the window that lets the mouse through. Windows takes a copied picture up as it
+// composes the desktop, which it hardly does with the screen asleep, so that kind is judged only while it does.
+void TestWindowShows() {
+    std::printf("-- the full width window shows the picture it is given\n");
+    if (uht::test::SkippedUnderWine("its PrintWindow does not read a swap chain's picture")) return;
+    const HWND game = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr);
+    for (const OutputWindow::Chain chain : {OutputWindow::Chain::Copied, OutputWindow::Chain::Flipped}) {
+        Gpu gpu;
+        const auto picture = gpu.Texture(Image(64, 18));
+        ComPtr<ID3D11RenderTargetView> view;
+        gpu.device->CreateRenderTargetView(picture.Get(), nullptr, &view);
+        constexpr float kPureGreen[4] = {0, 1, 0, 1};
+        gpu.context->ClearRenderTargetView(view.Get(), kPureGreen);
+        OutputWindow w(game, 64, 18, [](IDXGISwapChain* s) { return s->Present(0, 0); }, [] { return true; }, true, chain);
+        COLORREF shown = 0;
+        const UINT64 before = DesktopFrames();
+        for (int n = 0; n < 100 && shown != RGB(0, 255, 0); ++n) {
+            w.Show(gpu.device.Get(), gpu.context.Get(), picture.Get());
+            Sleep(20);
+            shown = MiddleOf(w.Window());
+        }
+        const UINT64 composed = DesktopFrames() - before;
+        if (chain == OutputWindow::Chain::Copied && shown != RGB(0, 255, 0) && composed < 20) {
+            std::printf("   the desktop was composed %llu times in 2 s, so the copied kind is not judged\n", composed);
+            continue;
+        }
+        CHECK(shown == RGB(0, 255, 0));
+        CHECK(gpu.Complaints() == 0);
+    }
     DestroyWindow(game);
 }
 
@@ -2017,6 +2075,7 @@ int main() {
     Run("TestPointerImage", TestPointerImage);
     Run("TestMultisampledSource", TestMultisampledSource);
     Run("TestWindow", TestWindow);
+    Run("TestWindowShows", TestWindowShows);
     Run("TestMark", TestMark);
     Run("TestTargets", TestTargets);
     Run("TestStateKept", TestStateKept);

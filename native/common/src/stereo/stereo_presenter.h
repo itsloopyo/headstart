@@ -33,8 +33,8 @@ public:
     enum class Step { Left, Hud, Right };
 
     // `present` shows a window of ours past the hook on Present.
-    PresenterD3D11(std::wstring settingsFile, HudLayer hud, OutputWindow::PresentFn present)
-        : FramePlans(std::move(settingsFile), hud), window_(present) {}
+    PresenterD3D11(std::wstring settingsFile, HudLayer hud, OutputWindow::PresentFn present, OutputWindow::Chain chain = OutputWindow::Chain::Copied)
+        : FramePlans(std::move(settingsFile), hud), window_(present, chain) {}
 
     // Before the first Present there is nothing to take the picture with, and the call does nothing.
     void Took(Step step, int slot);

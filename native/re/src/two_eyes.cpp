@@ -514,7 +514,7 @@ const rt::Type& TypeNamed(const char* name) {
 
 TwoEyes::TwoEyes(rt::Scene& scene, headset::Headset& headset)
     : scene_(scene), headset_(headset),
-      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {/*linear*/ true, false}, &view::PresentOurOwn) {
+      presenter_(stereo::SettingsFile(paths::ForModule(Self())), {/*linear*/ true, false}, &view::PresentOurOwn, stereo::OutputWindow::Chain::Flipped) {
     if (g_eyes) throw std::logic_error("a second TwoEyes");
     g_eyes = this;
     try {

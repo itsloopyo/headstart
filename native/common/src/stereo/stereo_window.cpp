@@ -147,8 +147,8 @@ struct OutputWindow::Shared {
     }
 };
 
-OutputWindow::OutputWindow(HWND game, UINT width, UINT height, PresentFn present, FrontFn front, bool behind)
-    : shared_(std::make_shared<Shared>()), width_(width), height_(height), present_(present) {
+OutputWindow::OutputWindow(HWND game, UINT width, UINT height, PresentFn present, FrontFn front, bool behind, Chain chain)
+    : shared_(std::make_shared<Shared>()), width_(width), height_(height), present_(present), chain_(chain) {
     std::future<void> made = shared_->made.get_future();
     std::thread([s = shared_, game, width, height, front, behind] { s->Run(game, width, height, front, behind); }).detach();
     made.get();
@@ -180,11 +180,11 @@ void OutputWindow::Show(ID3D11Device* device, ID3D11DeviceContext* context, ID3D
         chain.BufferDesc.Format = desc.Format;
         chain.SampleDesc.Count = 1;
         chain.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        chain.BufferCount = 1;
         chain.OutputWindow = shared_->picture;
         chain.Windowed = TRUE;
-        // Not a flip model one: those cannot be shown on a layered window.
-        chain.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+        // With two to flip between, the game could be held to the screen's refresh rate.
+        chain.BufferCount = chain_ == Chain::Flipped ? 3 : 1;
+        chain.SwapEffect = chain_ == Chain::Flipped ? DXGI_SWAP_EFFECT_FLIP_DISCARD : DXGI_SWAP_EFFECT_DISCARD;
         hr = factory->CreateSwapChain(device, &chain, &swap_);
         if (FAILED(hr)) Fail("CreateSwapChain", static_cast<DWORD>(hr));
         factory->MakeWindowAssociation(shared_->picture, DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER);
@@ -222,7 +222,7 @@ void WideWindow::Show(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11
         }
         const HWND game = GameWindow();
         if (!game) return;
-        window_ = std::make_unique<OutputWindow>(game, width, height, present_, &InFront, kWindowBehind);
+        window_ = std::make_unique<OutputWindow>(game, width, height, present_, &InFront, kWindowBehind, chain_);
     }
     window_->Show(device, context, picture);
 }
