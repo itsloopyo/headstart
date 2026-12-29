@@ -228,7 +228,8 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
     Microsoft::WRL::ComPtr<IDirect3DSurface9> back;
     if (SUCCEEDED(device_->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) back->GetDesc(&screen);
     headset_.InsideAt(slot, {0, 0, static_cast<int>(screen.Width), static_cast<int>(screen.Height)});
-    headset_.MarkAt(slot, headset::AimMarks(eyes, from, way, kCmPerMetre, along, aimDepth_, NowMs()));
+    // Nothing is aimed in a conversation, which the player stays inside for.
+    if (HeldBy(g->profile).empty()) headset_.MarkAt(slot, headset::AimMarks(eyes, from, way, kCmPerMetre, along, aimDepth_, NowMs()));
 
     std::uint8_t* const scope = crosshair::ScopeUp();
     const double setting = g->profile.zoom.base ? live::Number(*g->profile.zoom.base).value_or(0) : 0;

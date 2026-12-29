@@ -26,6 +26,7 @@
 #include "stereo/stereo_math.h"
 #include "trackers.h"
 #include "view_eyes.h"
+#include "view_gates.h"
 #include "view_state.h"
 #include "vr/vr_glass.h"
 #include "vr_blocks.h"
@@ -260,7 +261,10 @@ void TestInside(Game& game) {
     game.hud[0x1FC] = 0;
 
     std::printf("-- VR: the player stays inside in a conversation, and not in a menu over it\n");
+    // The aim mark goes with the first of the two, and the player's place with the second.
+    CHECK(view::HeldBy(view::g->profile).empty() && view::HeldInside(view::g->profile).empty());
     game.menus[1] = 1;
+    CHECK(view::HeldBy(view::g->profile) == "a conversation" && view::HeldInside(view::g->profile).empty());
     frame(0.25f, 30);
     uht::pose::HeadPose head;
     CHECK(game.drawn.size() == 2 && view::g->applier->Last(head) && std::fabs(head.yaw) > 29);
