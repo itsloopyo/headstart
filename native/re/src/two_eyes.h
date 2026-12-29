@@ -113,7 +113,8 @@ private:
     void Find();
     void Refuse(const std::string& why);
     bool Draw(const Shot& shot, int width, int height, const std::array<Eye, 2>& eyes, int slot);
-    // Says why the frames are flat once that has lasted. Answers `drawn`.
+    // After a frame that is not drawn in 3D the game's layer is its own again. Says why the frames are flat once that has
+    // lasted. Answers `drawn`.
     bool Tell(bool drawn);
     // The pictures are drawn into no more.
     void LetGo();
@@ -123,6 +124,10 @@ private:
     bool Alive(void* ctx, Extra& extra);
     bool Make(void* ctx, Extra& extra, bool hudOnly);
     void Destroy(void* ctx, Extra& extra);
+    // Forgets what went with a scene of the game's.
+    void Look(void* ctx);
+    void NameHuds();
+    void FreeLeft();
     void CheckPlaces(void* ctx, void* output);
     void* MakeTexture();
     void Load(void* texture, int width, int height);

@@ -70,6 +70,12 @@ void TestEdges() {
     CHECK(p.m[2][2] == -1.001f && p.m[3][2] == -0.05f && p.m[2][3] == -1);
 }
 
+void TestMeasured() {
+    CHECK(eyes::Measured(-1, false) && eyes::Measured(1, false));
+    CHECK(!eyes::Measured(2, false) && !eyes::Measured(0, false) && !eyes::Measured(3, false));
+    CHECK(eyes::Measured(2, true));
+}
+
 void TestBody() {
     // 45 degrees to the left of the body and 20 to its right.
     const uht::vr::AimLimits limits{-45 * kDeg, 20 * kDeg};
@@ -140,6 +146,7 @@ void RunEyesTests() {
     TestPlaced();
     TestEyeViews();
     TestEdges();
+    TestMeasured();
     TestBody();
     TestMarks();
     TestPanel();

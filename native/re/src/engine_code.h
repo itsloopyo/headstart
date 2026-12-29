@@ -36,6 +36,10 @@ std::uintptr_t FindMeshDraw(const void* type);
 // FindLayerAbove found) answers: (layer, unsigned which). Throws where not exactly one is found.
 std::uintptr_t FindMeshTargets(std::uintptr_t above);
 
+// The engine's function that corrects the colours of the scene under an overlay layer and smooths it:
+// (layer, list, scene). Throws where not exactly one is found.
+std::uintptr_t FindOverScene();
+
 // The engine's function that writes the clearing of a whole colour target to one colour into its list of commands:
 // (list, target, float[4] colour, bool). Throws where not exactly one is found.
 std::uintptr_t FindClear();

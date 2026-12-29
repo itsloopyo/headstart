@@ -47,6 +47,10 @@ Body BodyOf(const vr::Quat& clean, vr::AimLimits limits, const vr::Vec& previous
 // Gives a perspective projection the edges of an eye's picture. Its near and far planes stay.
 void SetEdges(Mat4& projection, const vr::Edges& edges);
 
+// Whether the automatic exposure takes in the picture of `owner`: 1 for the left eye, 2 for the right, 0 and 3 for the HUD's
+// two and -1 for a layer of the game's. A resize only makes its buffers anew, for every one.
+constexpr bool Measured(int owner, bool resized) { return resized || owner < 0 || owner == 1; }
+
 // The camera that sees a point of the world where a player does through the HUD's panel, for a HUD that places its marks
 // with the game's own projection, whose first two scales are `scaleX` and `scaleY`, onto a picture of shape `aspect`: the
 // engine may give the camera the shape of an eye's picture meanwhile. `level` is where the player stands and which way

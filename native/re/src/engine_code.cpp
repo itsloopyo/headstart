@@ -211,6 +211,14 @@ std::uintptr_t FindMeshTargets(std::uintptr_t above) {
     return found.front();
 }
 
+std::uintptr_t FindOverScene() {
+    // The last thing but one an overlay layer's update calls, with the layer, the list and the scene.
+    constexpr std::size_t kCall = 20;
+    const std::vector<std::uintptr_t> found = rt::ScanAll("48 8B D6 48 8B CF E8 ? ? ? ? 4D 8B C7 48 8B D6 48 8B CF E8 ? ? ? ? 80 BF 08 02 00 00 00");
+    if (found.size() != 1) throw std::runtime_error("the function that finishes the scene under an overlay was found " + std::to_string(found.size()) + " times");
+    return rt::RipTarget(found.front() + kCall + 1);
+}
+
 std::uintptr_t FindMetering() {
     // It looks at its mode and its last flag before anything else.
     const std::vector<std::uintptr_t> found = rt::ScanAll(
