@@ -617,6 +617,10 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
             feature::Off("stereo", noLists);
             return;
         }
+        std::string noTeller;
+        code::Fail tellerFail(noTeller);
+        if (code::FindSightTeller(img, an, *f.sight, f.sightTeller, tellerFail)) log::Line("3d: lamps are told whether they are in sight by RVA 0x%X", f.sightTeller);
+        else log::Line("3d: only the left eye has the light of lamps: %s", noTeller.c_str());
         if (code::FindSearch(img, an, e.draw, d.layout.frustum, translateAt, f.search, searchFail))
             log::Line("3d: the search for what is in sight is set going by RVA 0x%X", f.search);
         else

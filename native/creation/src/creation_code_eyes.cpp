@@ -662,6 +662,29 @@ bool FindSightLists(const Image& img, const Analysis& an, std::uint32_t begin, S
     return true;
 }
 
+bool FindSightTeller(const Image& img, const Analysis& an, const SightLists& lists, std::uint32_t& out, Fail& fail) {
+    std::set<std::uint32_t> called, found;
+    for (const auto* const globals : {&lists.lists, &lists.counts})
+        for (const std::uint32_t global : *globals)
+            for (const auto& ref : an.RipTo(global))
+                if (const std::uint32_t user = an.PrimaryOf(ref.site))
+                    for (const Insn& in : an.Function(user))
+                        if (in.map == 0 && (in.opcode == 0xE8 || in.opcode == 0xE9) && in.relative && img.Text().Contains(in.target) && an.PrimaryOf(in.target) == in.target && in.target != user)
+                            called.insert(in.target);
+    for (const std::uint32_t fn : called) {
+        int tells = 0;
+        bool answer = false;
+        for (const Insn& in : an.Function(fn)) {
+            if (in.map == 1 && in.opcode2 == 0x95 && in.mod == 3 && in.rm == kRdx) answer = true;  // setne dl
+            else if (insn::IsCall(in) || IsIndirectCall(in)) tells += std::exchange(answer, false) && IsIndirectCall(in) && in.mod == 3;
+        }
+        if (tells == 2) found.insert(fn);
+    }
+    if (found.size() != 1) return fail("two eyes: expected one function that tells what is in sight, found %zu (%s)", found.size(), List(found).c_str());
+    out = *found.begin();
+    return true;
+}
+
 bool FindSearch(const Image& img, const Analysis& an, std::uint32_t draw, std::uint64_t frustumAt, std::uint64_t translateAt, std::uint32_t& out, Fail& fail) {
     std::set<std::uint32_t> found;
     for (const std::uint32_t search : Callees(img, an.Function(draw)))

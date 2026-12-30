@@ -166,6 +166,11 @@ __declspec(noinline) void EngineSearch(void*, void* camera) {
 }
 void (*volatile g_search)(void*, void*) = &EngineSearch;
 
+// The one lamp is told whether the frame's search has found it, which is forgotten with that.
+bool g_lampInSight = true, g_lampFound = false, g_lampLit = false;
+std::vector<bool> g_lit;
+__declspec(noinline) void EngineTellSight() { g_lampLit = std::exchange(g_lampFound, false); }
+void (*volatile g_tellSight)() = &EngineTellSight;
 __declspec(noinline) void EngineFinish() {
     ++g_finishes;
     g_hud[1](1);
@@ -177,6 +182,8 @@ void (*volatile g_finish)() = &EngineFinish;
 __declspec(noinline) void EngineDraw(void*, int marker) {
     view::g_drawing = true;
     g_signal(5);
+    g_tellSight();
+    g_lit.push_back(g_lampLit);
     g_setFrustum(g_armsCamera, 1, 1, 100, 0, 0, 0, 0, 0);
     g_drawn.push_back({g_camera.F(kWorld + kPlace + 8), g_armsEye[2], g_root.F(kLocal + kPlace + 8), g_camera.F(kFrustum + 4), g_matrices[0], marker, g_list[0], g_count[0],
                        g_camera.F(kFrustum + 8), g_arms.F(kFrustum + 4), g_arms.F(kFrustum + 8)});
@@ -357,6 +364,7 @@ struct Game {
             found.sight = code::SightLists{Rva(reinterpret_cast<const void*>(&EngineRelease)), {Rva(&g_list[0]), Rva(&g_list[1]), Rva(&g_list[2])},
                                            {Rva(&g_count[0]), Rva(&g_count[1]), Rva(&g_count[2])}};
             found.search = Rva(reinterpret_cast<const void*>(&EngineSearch));
+            found.sightTeller = Rva(reinterpret_cast<const void*>(&EngineTellSight));
             found.hud = code::HudCalls{{Rva(&g_hud[0]), Rva(&g_hud[1]), Rva(&g_hud[2])}, Rva(&g_finalTarget)};
         }
         if (menus) {
@@ -379,7 +387,7 @@ struct Game {
         // There is one of these in a game, whose hooks stay made.
         for (void* const at : {reinterpret_cast<void*>(&EngineDraw), reinterpret_cast<void*>(&EngineFrustum), reinterpret_cast<void*>(&EngineFrame),
                                reinterpret_cast<void*>(&EngineSignal), reinterpret_cast<void*>(&EngineSafe), reinterpret_cast<void*>(&EngineFinish),
-                               reinterpret_cast<void*>(&EngineSearch), reinterpret_cast<void*>(&EngineMovie), reinterpret_cast<void*>(&EnginePointer),
+                               reinterpret_cast<void*>(&EngineSearch), reinterpret_cast<void*>(&EngineTellSight), reinterpret_cast<void*>(&EngineMovie), reinterpret_cast<void*>(&EnginePointer),
                                reinterpret_cast<void*>(&EngineShows), reinterpret_cast<void*>(&EngineRay), reinterpret_cast<void*>(&EngineMenu<1>), reinterpret_cast<void*>(&EngineMenu<2>)})
             cameraunlock::hooks::HookManager::Instance().RemoveHook(at);
         eyes::g = nullptr;
@@ -397,7 +405,8 @@ struct Game {
         CHECK(g_frame(renderer, 0) == 7);
         g_drawn.clear(), g_told.clear();
         g_finishes = 0;
-        g_huds.clear(), g_searched.clear();
+        g_huds.clear(), g_searched.clear(), g_lit.clear();
+        g_lampFound = g_lampInSight;
         if (g_own) {
             g_search(nullptr, g_camera.raw.data());
             g_begin();
@@ -528,6 +537,14 @@ void TestBothEyesDrawFromTheFramesOneSearch() {
     if (g_drawn.size() != 2) return;
     CHECK(g_drawn[0].list && g_drawn[0].list == g_drawn[1].list && g_drawn[0].count == 9 && g_drawn[1].count == 9);
     CHECK(g_made == g_letGo && g_made > 0);
+    // A lamp that the search has found lights both, and one that is out of sight neither.
+    CHECK((g_lit == std::vector<bool>{true, true}));
+    g_lampInSight = false;
+    game.Frame();
+    CHECK((g_lit == std::vector<bool>{false, false}));
+    g_lampInSight = true;
+    game.Frame();
+    CHECK((g_lit == std::vector<bool>{true, true}));
     CHECK(g_searched.size() == 1 && std::abs(g_searched[0].at - g_drawn[1].camera / 2) < 1e-4f && g_searched[0].left == -1);
     CHECK(g_camera.F(kWorld + kPlace + 8) == 0);
     // The HUD is left out of both eyes and drawn once, over them.
@@ -592,7 +609,7 @@ void TestAScopeMagnifiesInItsGlassAlone() {
     CHECK(theRights(blue()));
 
     frames(4);
-    CHECK(g_drawn.size() == 3 && g_finishes == 3);
+    CHECK(g_drawn.size() == 3 && g_finishes == 3 && (g_lit == std::vector<bool>{true, true, true}));
     if (g_drawn.size() != 3) return;
     CHECK(std::abs(g_drawn[0].camera + 2.1f) < 1e-4f && g_drawn[1].camera == 0 && std::abs(g_drawn[2].camera - 2.1f) < 1e-4f);
     CHECK(g_drawn[0].edge == 1.03f && std::abs(g_drawn[1].edge - std::tan(15 * 3.14159265f / 180) / 4) < 1e-5f && g_drawn[2].edge == 1.03f);

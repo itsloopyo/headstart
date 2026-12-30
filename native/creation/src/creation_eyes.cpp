@@ -145,6 +145,12 @@ public:
     bool PointerRay(const void* camera, std::int32_t x, std::int32_t y, float* from, float* way, float width, float height);
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
 
+    // The views of a frame have one search, and the first of them has told the lamps what it found. What the others add to that is
+    // the same again, and stays until the next frame's first.
+    void TellSight() {
+        if (!twice_ || eye_ == 0) sightTellerOriginal();
+    }
+
     bool HeadsetUp() const { return in_ && Up(); }
     // Whether the view being drawn has a lens' edges, the arms' as well as the world's.
     bool ThroughLens() const { return twice_ && edges_; }
@@ -176,6 +182,7 @@ public:
     Screen::FrameFn frameOriginal = nullptr;
     FinishFn finishOriginal = nullptr;
     SearchFn searchOriginal = nullptr;
+    void (*sightTellerOriginal)() = nullptr;
     SignalFn signalOriginal = nullptr;
     SafeFn safeOriginal = nullptr;
     MovieFn movieOriginal = nullptr;
@@ -357,6 +364,8 @@ void FinishDetour() {
 
 void SearchDetour(void* manager, void* camera) { g->SetSearch(manager, camera); }
 
+void SightTellerDetour() { g->TellSight(); }
+
 std::uintptr_t SignalDetour(std::uint32_t event) { return g->Holds(false, event) ? 0 : g->signalOriginal(event); }
 
 std::uintptr_t SafeDetour(bool drawing) { return g->Holds(true, drawing) ? 0 : g->safeOriginal(drawing); }
@@ -417,6 +426,7 @@ void Eyes::PutIn() {
             make(found_.passes.setFrustum, &FrustumDetour, &frustumOriginal, "what sets a camera's frustum");
             if (found_.passes.finish) make(found_.passes.finish, &FinishDetour, &finishOriginal, "what brings the picture to the back buffer");
             if (found_.search) make(found_.search, &SearchDetour, &searchOriginal, "what sets the search for what is in sight going");
+            if (found_.sightTeller) make(found_.sightTeller, &SightTellerDetour, &sightTellerOriginal, "what tells lamps whether they are in sight");
             make(found_.signals.signal, &SignalDetour, &signalOriginal, "what tells the engine's threads how far the drawing is");
             if (found_.signals.safe) make(found_.signals.safe, &SafeDetour, &safeOriginal, "what marks a thread as drawing");
             if (histories_ && !histories_->OverView()) make(found_.history->draw, &HistoryDetour, &historyOriginal, "temporal anti-aliasing");

@@ -4020,6 +4020,44 @@ void TestOneSearchForBothEyes() {
     CHECK(!run(kHud, 3) && why.find("found 2") != std::string::npos);
 }
 
+// FindSightTeller on Fallout 4's shape. 0: so, jumped to. 1: called. 2: it answers one kind of asker only. 3: what goes through the
+// lists does not reach it. 4: another function answers through a second kind of asker too.
+void TestSightTeller() {
+    std::string why;
+    std::uint32_t found = 0, want = 0;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        code::SightLists lists;
+        lists.lists = {s.Data()}, lists.counts = {s.Data()};
+        const std::uint32_t other = s.Function(Asm{s.Next()}.Ret().out);
+        const auto teller = [&](int kinds) {
+            Asm a{s.Next()};
+            for (int i = 0; i < kinds; ++i) {
+                a.Call(other).Bytes({0x4D, 0x85, 0xC0, 0x49, 0x8B, 0xCF});  // test r8, r8; mov rcx, r15
+                a.Bytes({0x0F, 0x95, 0xC2, 0x41, 0xFF, 0xD6});              // setne dl; call r14
+            }
+            return s.Function(a.Ret().out);
+        };
+        want = teller(shape == 2 ? 1 : 2);
+        Asm goes{s.Next()};
+        goes.Bytes({0x8B, 0x05}).Rel32(*lists.counts.begin()).Call(other);  // mov eax, [rip + count]
+        if (shape == 1) goes.Call(want).Ret();
+        else if (shape != 3) goes.Bytes({0xE9}).Rel32(want);
+        else goes.Ret();
+        s.Function(goes.out);
+        if (shape == 4) {
+            const std::uint32_t second = teller(2);
+            s.Function(Asm{s.Next()}.LoadRcx(*lists.lists.begin()).Call(second).Ret().out);
+        }
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindSightTeller(img, an, lists, found, fail); }, why);
+    };
+    CHECK(run(0) && found == want);
+    CHECK(run(1) && found == want);
+    CHECK(!run(2) && why.find("found 0") != std::string::npos);
+    CHECK(!run(3) && why.find("found 0") != std::string::npos);
+    CHECK(!run(4) && why.find("found 2") != std::string::npos);
+}
+
 // FindMovieViews on Skyrim's shape, and on Fallout 4's menu for shape 1. 2: no virtual copies the viewport out. 3: a menu calls
 // two of the movie's virtuals by themselves. 4: nothing refers to the movie's vtable. 5: two places take the pointer's bounds. 6: Fallout 4's pointer, of
 // whole numbers. 7: the same, with two that are told of it.
@@ -4756,6 +4794,9 @@ void InstalledGame(std::string entry) {
             code::SightLists lists;
             CHECK(step("the lists of what is in sight", [&] { return code::FindSightLists(img, an, eyes.begin, lists, fail); }));
             read("the lists let go of by", lists.release, 0x21AE190);
+            std::uint32_t teller = 0;
+            CHECK(step("what tells lamps whether they are in sight", [&] { return code::FindSightTeller(img, an, lists, teller, fail); }));
+            read("lamps told by", teller, 0x21AF1B0);
             CHECK((lists.lists == std::set<std::uint32_t>{0x3E5E658, 0x3E5E660, 0x3E5E668}) && (lists.counts == std::set<std::uint32_t>{0x3E5E688, 0x3E5E6A0, 0x3E5E6B8}));
             std::uint32_t search = 0;
             CHECK(step("what sets the search for it going", [&] { return code::FindSearch(img, an, eyes.draw, frustum, 0xA0, search, fail); }));
@@ -5422,6 +5463,7 @@ int main() {
     Run("TestMenuCameras", [] { TestMenuCameras(); });
     Run("TestDrawSignals", [] { TestDrawSignals(); });
     Run("TestOneSearchForBothEyes", [] { TestOneSearchForBothEyes(); });
+    Run("TestSightTeller", [] { TestSightTeller(); });
     Run("TestWeaponPassFinder", [] { TestWeaponPassFinder(); });
     Run("TestWeaponPassMath", [] { TestWeaponPassMath(); });
     Run("TestLaserBeamFinder", [] { TestLaserBeamFinder(); });

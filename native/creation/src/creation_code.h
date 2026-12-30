@@ -742,6 +742,10 @@ struct SightLists {
     std::set<std::uint32_t> lists, counts;
 };
 bool FindSightLists(const Image& img, const Analysis& an, std::uint32_t begin, SightLists& out, Fail& fail);
+// What tells each lamp and whatever else asked for it whether that search has found it, void(), and then forgets what was found:
+// told by a second view drawn from the same search, a lamp learns that it is out of sight. It is called, or jumped to, by one of
+// the functions that go through `lists`, and hands the answer in dl to an address of the asker's, for two kinds of asker.
+bool FindSightTeller(const Image& img, const Analysis& an, const SightLists& lists, std::uint32_t& out, Fail& fail);
 // What sets that search going ahead of `draw`, void(void* manager, void* camera). It takes the frustum at `frustumAt` into the
 // camera and the place at `translateAt`.
 bool FindSearch(const Image& img, const Analysis& an, std::uint32_t draw, std::uint64_t frustumAt, std::uint64_t translateAt, std::uint32_t& out, Fail& fail);

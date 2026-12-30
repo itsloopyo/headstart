@@ -53,7 +53,7 @@ struct Found {
     code::EyePasses passes;
     code::DrawSignals signals;
     std::optional<code::SightLists> sight;  // these three only where the picture is brought to the back buffer after the drawing
-    std::uint32_t search = 0;
+    std::uint32_t search = 0, sightTeller = 0;  // 0 where not found
     std::optional<code::HudCalls> hud;
     std::optional<code::History> history;
     std::string noHistory;
