@@ -15,6 +15,8 @@ schema = 1
 [game]
 name = "Tesla Effect: A Tex Murphy Adventure"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 261510, read 2026-12-03)"
+# Both eyes' pictures captured in play on 2026-12-30, in 3D and in VR.
+seen_in = ["3d", "vr"]
 exe = "TeslaEffect.exe"
 engine = "unity"
 steam = 261510
