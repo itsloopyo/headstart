@@ -51,6 +51,7 @@ constexpr std::size_t kHolder = 0x4680, kScreenSoftware = 0x10;           // of 
 using lens::Asking, lens::kApart, lens::kAspect, lens::kFov, lens::kLensAhead, lens::kZoom;
 constexpr std::size_t kQuaternion = 0x10;                                 // of a camera, after its fixed point place
 constexpr std::size_t kHasEyes = 0x399, kEyes = 0x3D0;                    // the first a flag in its lowest bit
+constexpr std::uint8_t kIsEye = 2;                                        // its second bit
 constexpr std::size_t kWhichEye = 0x398;                                  // 1 or 2, where the second bit of kHasEyes says it is one
 constexpr std::size_t kViewCamera = 0xE0;                                 // of a view
 constexpr std::size_t kSeparation = 0x50, kConvergence = 0x54;            // of an eye pair's params, in metres
@@ -88,6 +89,7 @@ struct State {
     std::uintptr_t base = 0;
     stereo_sites::Sites sites;
     std::uint32_t cullPair = 0;  // 0 where it was not found
+    std::uint32_t stillMoved = 0;  // as well
     stereo::PresenterD3D11* presenter = nullptr;
     stereo::PresenterD3D12* presenter12 = nullptr;
     headset::Headset headset;
@@ -366,6 +368,13 @@ std::uint8_t* ViewBits(void* renderer, std::uint8_t* out, void* view, void* scen
     return bits;
 }
 
+// A thread that draws, in the step that works out how far still things moved from how the camera did.
+void StillMoved(float* matrix, const std::uint8_t* camera) {
+    if (At<std::uint8_t>(camera, kHasEyes) & kIsEye) lens::Still(matrix, At<float>(camera, lens::kLeft), At<float>(camera, lens::kRight));
+}
+
+void SmearsStill(const std::exception& e) { log::Line("3D: in a headset the ground and walls may smear as the head turns: %s", e.what()); }
+
 // The window stays as it is, and shows the picture scaled to it. What the game wanted is what it reads afterwards.
 void Resized(std::uint8_t* output) {
     const std::uint32_t width = g->width.load(std::memory_order_relaxed), height = g->height.load(std::memory_order_relaxed);
@@ -583,6 +592,12 @@ void Hook() {
     Divert(s.asksEyes, stubs::Tells(&g->told, g->base + s.eyesTold), "where the frame asks for the eyes");
     // rcx and not rdx is what the first loads, and rdx is unused there as well.
     Divert(s.asksScreen, stubs::Skips(&g->drawing, g->base + s.screenYes), "where the frame asks for a 3D screen");
+    if (g->stillMoved) try {
+        Divert(g->stillMoved, stubs::Moves(&StillMoved), "what works out how far still things moved");
+        EnableHookOrThrow(Global(g->stillMoved), "what works out how far still things moved");
+    } catch (const std::exception& e) {
+        SmearsStill(e);
+    }
     for (const auto& f : s.frames) {
         Divert(f.at, stubs::Skips(&g->noMadeUp, g->base + f.no), "where frame generation is told what to do");
         EnableHookOrThrow(Global(f.at), "where frame generation is told what to do");
@@ -770,6 +785,11 @@ void Install(std::uintptr_t base, const image::Image& image, HMODULE self) {
         s->cullPair = stereo_sites::FindCullPair(image);
     } catch (const std::exception& e) {
         log::Line("3D: in a headset walls and things may be missing at the edges of the view, or go out of sight nearer than on a screen: %s", e.what());
+    }
+    try {
+        s->stillMoved = stereo_sites::FindStillMoved(image);
+    } catch (const std::exception& e) {
+        SmearsStill(e);
     }
     s->presenter = new stereo::PresenterD3D11(stereo::SettingsFile(paths::ForModule(self)), stereo::HudLayer{}, &view::PresentOurOwn);
     s->presenter12 = new stereo::PresenterD3D12(*s->presenter);

@@ -72,6 +72,16 @@ inline Code Sizes(const std::uint32_t (*window)[2], std::uint64_t to) {
     return c;
 }
 
+// What works out how far still things moved has at hand: its matrix at rbp - 0x20, and the camera in r14.
+inline Code Moves(void (*still)(float* matrix, const std::uint8_t* camera)) {
+    Code c;
+    c.Bytes({0x48, 0x8D, 0x4D, 0xE0});                                         // lea rcx, [rbp - 0x20]
+    c.Bytes({0x4C, 0x89, 0xF2});                                               // mov rdx, r14
+    c.Bytes({0x48, 0xB8}), c.U64(reinterpret_cast<std::uint64_t>(still));      // mov rax, still
+    c.Bytes({0xFF, 0xD0});                                                     // call rax
+    return c;
+}
+
 // What the step that drew the HUD has at hand: its texture's number at rbp, and itself in r14.
 inline Code Calls(void (*drawn)(std::uint32_t id, const std::uint8_t* node)) {
     Code c;

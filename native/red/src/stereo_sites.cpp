@@ -64,6 +64,11 @@ std::uint32_t FindCullPair(const image::Image& image) {
     return Only(image, "40 53 48 83 EC 60 F3 0F 10 41 20 48 8B D9 F3 0F 59 05 ? ? ? ? 0F 29 74 24 50 F3 0F 10 B1 C4 03 00 00", "what makes one camera of both eyes");
 }
 
+std::uint32_t FindStillMoved(const image::Image& image) {
+    // The last of the matrix stored, after the two sides of the lens.
+    return Only(image, "F3 41 0F 10 86 C8 03 00 00 0F C6 EB DD F3 0F 11 45 24 F3 0F 11 4D 28 0F 29 55 E0 0F 29 65 F0 0F 29 6D 10 48 85 F6", "what works out how far still things moved") + 35;
+}
+
 std::array<Asked, 2> FrameGeneration(const image::Image& image) {
     // Each shape starts with a compare, and the short jump `jump` bytes on is taken when it is not to run.
     const auto asked = [&](std::string_view shape, std::uint32_t jump, const char* what) {

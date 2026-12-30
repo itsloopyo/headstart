@@ -1298,6 +1298,26 @@ void TheHudsStepIsToldWithItsTextureAndItself() {
     CHECK(out == 3 && g_drawnId == 77 && g_drawnNode == &node);
 }
 
+float* g_stillMatrix = nullptr;
+const std::uint8_t* g_stillCamera = nullptr;
+
+void TheStepForStillThingsIsToldWithItsMatrixAndItsCamera() {
+    float held[24]{};
+    std::uint8_t camera = 0;
+    const std::uint64_t out = Runs(
+        [&](std::uint64_t) {
+            stubs::Code c;
+            c.Bytes({0x55, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28});                      // push rbp; push r14; sub rsp, 0x28
+            c.Bytes({0x48, 0xBD}), c.U64(reinterpret_cast<std::uint64_t>(held + 8));  // mov rbp, held + 0x20
+            c.Bytes({0x49, 0xBE}), c.U64(reinterpret_cast<std::uint64_t>(&camera));   // mov r14, &camera
+            const stubs::Code moves = stubs::Moves([](float* m, const std::uint8_t* of) { g_stillMatrix = m, g_stillCamera = of; });
+            for (const std::uint8_t b : moves.All()) c.Bytes({b});
+            return c;
+        },
+        {}, {0x48, 0x83, 0xC4, 0x28, 0x41, 0x5E, 0x5D, 0xB8, 3, 0, 0, 0, 0xC3});      // add rsp, 0x28; pop r14; pop rbp; mov eax, 3; ret
+    CHECK(out == 3 && g_stillMatrix == held && g_stillCamera == &camera);
+}
+
 // 0 where it is refused.
 std::uint32_t Alone(FakeImage fake, const char* shape) {
     fake.Chunk(0x1000, 0x1010);
@@ -1457,6 +1477,36 @@ void AmdsFrameGenerationIsNotAskedFor() {
     CHECK(lens::WithoutAmds(2) == 0 && lens::WithoutAmds(3) == 0);
 }
 
+void WhatWorksOutHowFarStillThingsMovedIsFound() {
+    FakeImage fake;
+    fake.Chunk(0x1000, 0x1010);
+    fake.Code(0x1200, {0xF3, 0x41, 0x0F, 0x10, 0x86, 0xC8, 0x03, 0, 0, 0x0F, 0xC6, 0xEB, 0xDD, 0xF3, 0x0F, 0x11, 0x45, 0x24, 0xF3, 0x0F, 0x11, 0x4D, 0x28,
+                       0x0F, 0x29, 0x55, 0xE0, 0x0F, 0x29, 0x65, 0xF0, 0x0F, 0x29, 0x6D, 0x10, 0x48, 0x85, 0xF6});
+    CHECK(stereo_sites::FindStillMoved(fake.Make()) == 0x1223);
+}
+
+// A head that turns alone moves all it sees by the same rule, however far off. The engine's matrix has that right, and what it is
+// used for comes out as for a lens that sees as far to both sides: as if both places were taken from the middle of the lens.
+void StillThingsMoveAsTheEyesOwnLensSeesThem() {
+    const float turn = 0.02f, sine = std::sin(turn), cosine = std::cos(turn);
+    for (const auto& [left, right] : {std::pair{-1.398f, 0.842f}, std::pair{-0.842f, 1.398f}, std::pair{-1.0f, 1.0f}}) {
+        const float across = 2 / (right - left), middle = (left + right) / (left - right);
+        const float low = -sine / across;
+        float m[16] = {cosine + middle * low, 0, 0, across * sine - middle * cosine + middle * (cosine - middle * low), 0, 1, 0, 0, 0, 0, 1, 0, low, 0, 0, cosine - middle * low};
+        lens::Still(m, left, right);
+        for (const float side : {left, 0.0f, 0.5f, right})
+            for (const float ahead : {0.5f, 200.0f}) {
+                const float at[4] = {(across * side + middle + middle) * ahead, 0.3f * ahead, 0.1f, ahead};
+                float was[4]{};
+                for (int row = 0; row < 4; ++row)
+                    for (int k = 0; k < 4; ++k) was[row] += m[4 * row + k] * at[k];
+                const float truly = across * (side * cosine + sine) / (cosine - side * sine) + middle;
+                CHECK(std::fabs(was[0] / was[3] - middle - truly) < 1e-5f);
+                CHECK(std::fabs(was[1] / was[3] - 0.3f / (cosine - side * sine)) < 1e-5f);
+            }
+    }
+}
+
 void TheMouseReachesAllOfAPictureLargerThanItsWindow() {
     const SIZE window{1920, 1080}, picture{3840, 2160};
     for (const POINT at : {POINT{0, 0}, POINT{1919, 1079}, POINT{640, 900}}) {
@@ -1509,6 +1559,9 @@ void WhatTheExeCallsIsReplaced() {
 }
 
 int main() {
+    uht::test::Run("WhatWorksOutHowFarStillThingsMovedIsFound", [] { WhatWorksOutHowFarStillThingsMovedIsFound(); });
+    uht::test::Run("TheStepForStillThingsIsToldWithItsMatrixAndItsCamera", [] { TheStepForStillThingsIsToldWithItsMatrixAndItsCamera(); });
+    uht::test::Run("StillThingsMoveAsTheEyesOwnLensSeesThem", [] { StillThingsMoveAsTheEyesOwnLensSeesThem(); });
     uht::test::Run("WhatTheExeCallsIsReplaced", [] { WhatTheExeCallsIsReplaced(); });
     uht::test::Run("TheMouseReachesAllOfAPictureLargerThanItsWindow", [] { TheMouseReachesAllOfAPictureLargerThanItsWindow(); });
     uht::test::Run("AmdsFrameGenerationIsNotAskedFor", [] { AmdsFrameGenerationIsNotAskedFor(); });

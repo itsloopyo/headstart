@@ -66,6 +66,10 @@ std::array<Asked, 2> FrameGeneration(const image::Image& image);
 // as 3D and VR go on without it.
 std::uint32_t FindCullPair(const image::Image& image);
 
+// Where the step that works out how far still things moved across the picture has just made the matrix it does that by. Apart
+// from Find for the same reason.
+std::uint32_t FindStillMoved(const image::Image& image);
+
 // Throws std::runtime_error naming the first that is not as it was.
 Sites Find(const image::Image& image);
 

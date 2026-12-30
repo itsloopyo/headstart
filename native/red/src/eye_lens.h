@@ -44,6 +44,20 @@ inline void Give(std::uint8_t* eye, const Eye& e) {
     put(kLensAhead, e.ahead);
 }
 
+// And where it keeps how far an eye's lens reaches to each side, at the nearest it draws.
+constexpr std::size_t kLeft = 0x3C8, kRight = 0x3CC;
+
+// For `m`, by which the engine works out how far still things moved in an eye's picture since the last (rows that make x, y, z
+// and w). It is made of the eye's own lens, but what the graphics card then writes is what a lens would have that sees as far to
+// the left as to the right: measured for a turn, the least movement is in the middle of the picture and not where the lens looks
+// straight ahead. Moving `m` across by as much again puts it there. Without it the ground and all else that is still smears as
+// the head turns.
+inline void Still(float* m, float left, float right) {
+    const float middle = (left + right) / (left - right);
+    for (int k = 0; k < 4; ++k) m[k] += middle * m[12 + k];
+    for (int row = 0; row < 4; ++row) m[4 * row + 3] -= middle * m[4 * row];
+}
+
 inline float Degrees(float tangent) { return 2 * std::atan(tangent) * 180 / std::numbers::pi_v<float>; }
 
 // What the engine draws for the eye `e`: as much up as down, whichever is more.
