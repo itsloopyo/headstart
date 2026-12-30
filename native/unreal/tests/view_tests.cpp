@@ -1042,6 +1042,25 @@ void TestOverridden() {
     CHECK(!eyes::Overridden(games, {}, 1) && !eyes::Overridden(engines, engines, 1));
 }
 
+void TestAsksEngine() {
+    std::printf("-- whose function works out the player's projection\n");
+    CHECK(eyes::AsksEngine(true, false) && eyes::AsksEngine(true, true) && eyes::AsksEngine(false, true));
+    CHECK(!eyes::AsksEngine(false, false));
+}
+
+void TestByPanel() {
+    std::printf("-- who is told the view through the HUD's panel\n");
+    const auto told = [](std::int64_t seen, std::int64_t now, bool inDraw, bool picks, bool marks) {
+        return headset::ByPanel(seen, now, inDraw, [&] { return picks; }, [&] { return marks; });
+    };
+    CHECK(told(7, 8, false, false, true));
+    CHECK(!told(7, 8, false, false, false));
+    CHECK(told(7, 7, false, false, false));
+    CHECK(!told(7, 9, false, false, true));
+    CHECK(!told(7, 8, false, true, true) && !told(7, 7, false, true, false));
+    CHECK(!told(7, 8, true, false, true) && !told(7, 7, true, false, true));
+}
+
 void TestOnlyAt() {
     std::printf("-- the one place a word is in\n");
     const std::vector<std::uintptr_t> words{7, 8, 9, 8};
@@ -2729,6 +2748,8 @@ int main() {
     uht::test::Run("TestUnseenScenes", [] { TestUnseenScenes(); });
     uht::test::Run("TestOriginals", [] { TestOriginals(); });
     uht::test::Run("TestOverridden", [] { TestOverridden(); });
+    uht::test::Run("TestAsksEngine", [] { TestAsksEngine(); });
+    uht::test::Run("TestByPanel", [] { TestByPanel(); });
     uht::test::Run("TestOnlyAt", [] { TestOnlyAt(); });
     uht::test::Run("TestLent", [] { TestLent(); });
     uht::test::Run("TestUnderDraw", [] { TestUnderDraw(); });

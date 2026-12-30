@@ -432,8 +432,14 @@ bool Stereo::PutCalcBack() {
 template <std::size_t N>
 std::uintptr_t __fastcall Stereo::LensDetour(std::uintptr_t player, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d, std::uintptr_t e,
                                              std::uintptr_t f, std::uintptr_t g, std::uintptr_t h) {
-    const bool eyes = g_stereo->enginesLens_ && GetCurrentThreadId() == g_stereo->drawing_.load(std::memory_order_relaxed) && g_stereo->eye_ != Eye::None;
-    const std::uintptr_t answer = reinterpret_cast<LensFn>(eyes ? g_stereo->enginesLens_ : g_stereo->lenses_.Call(N))(player, b, c, d, e, f, g, h);
+    const DWORD thread = GetCurrentThreadId();
+    const bool game = thread == g_stereo->drew_.load(std::memory_order_relaxed);
+    const bool engines = g_stereo->enginesLens_ && AsksEngine(thread == g_stereo->drawing_.load(std::memory_order_relaxed) && g_stereo->eye_ != Eye::None,
+                                                              game && g_stereo->Inside());
+    const std::uintptr_t before = g_stereo->lensAsker_;
+    if (game) g_stereo->lensAsker_ = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
+    const std::uintptr_t answer = reinterpret_cast<LensFn>(engines ? g_stereo->enginesLens_ : g_stereo->lenses_.Call(N))(player, b, c, d, e, f, g, h);
+    if (game) g_stereo->lensAsker_ = before;
     g_stereo->SetLens({b, c, d});
     return answer;
 }
@@ -486,7 +492,7 @@ void Stereo::LookForLens() {
             enginesLens_ = Overridden(functions, enginesPlayer_, *found);
             hooks::SwapSlot(reinterpret_cast<void**>(lensEntry_), ours, kName);
             if (enginesLens_ && !std::exchange(saidKept_, true))
-                log::Line("3d: each eye's projection is asked of the engine at RVA 0x%llx, and not of the game's own LocalPlayer at 0x%llx, which keeps the first eye's",
+                log::Line("3d: each eye's projection, and in VR every one, is asked of the engine at RVA 0x%llx, and not of the game's own LocalPlayer at 0x%llx, which keeps the first eye's",
                           static_cast<unsigned long long>(enginesLens_ - code_.Map().base), static_cast<unsigned long long>(function - code_.Map().base));
         } else {
             lenses_.SetRound(lens_, DetourInPlace(function, ours, lenses_.Round(lens_), kName));

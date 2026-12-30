@@ -771,6 +771,10 @@ private:
 
         Cdo("Default__LocalPlayer", localPlayer, engine, localPlayerVt);
         Cdo("Default__Pawn", Cls("Pawn", engine, actor), engine, localPlayerVt + 5 * 8);
+        // A class whose vtable is LocalPlayer's, with Pawn's after it, and whose parent's is longer than its own.
+        const std::uintptr_t systemBase = Cls("TestSystemBase", engine, object);
+        Cdo("Default__TestSystemBase", systemBase, engine, Vtable({filler, decoy, processEvent, filler, filler, filler, filler}));
+        Cdo("Default__TestSystem", Cls("TestSystem", engine, systemBase), engine, localPlayerVt);
 
         // The game's viewport client, a subclass that overrides Draw: UObject's
         // vtable first, then past UObject's fields (+0x28) a data pointer into
@@ -956,6 +960,26 @@ void TestMarksArePutByTheWidgetsFunctionToo() {
     CHECK(all.picks.contains(w.obj["DeprojectScreenPositionToWorld"]));
     CHECK(!all.picks.contains(w.obj["readsParameters"]) && !all.puts.contains(w.obj["readsParameters"]));
     CHECK(all.shared.contains(w.obj["readsParameters"]));
+}
+
+// The marks of a game with code of its own for them are known by the class that lays them out: by the functions it has in
+// place of its parent's, and by none that it shares with every other class.
+void TestMarksArePutByAClassOfTheGames() {
+    std::printf("-- the functions a class has in place of its parent's\n");
+    World w(kUE427);
+    const DiscoveryResult r = Discover(w.arena, w.arena.module, w.arena);
+    CHECK(r.found.has_value());
+    if (!r.found) return;
+    const Reflection refl(r.found->objects, r.found->layout);
+    const auto own = [&](const char* path) { return panel::OwnFunctionsOf(r.found->objects, refl, w.arena, w.arena.module, path); };
+    const auto player = own("/Script/Engine.PlayerController");
+    CHECK(player.contains(w.playerViewPoint));
+    CHECK(!player.contains(w.processEvent));
+    CHECK(own("/Script/Engine.NoSuchClass").empty());
+    // Pawn's vtable is straight after LocalPlayer's, and what a class takes from there is not its own.
+    const auto systems = own("/Script/Engine.TestSystem");
+    CHECK(systems.contains(w.localPlayerFn));
+    CHECK(!systems.contains(w.calcCamera));
 }
 
 // A game's own PlayerController class with no class default yet when the
@@ -1440,6 +1464,8 @@ forbid = ["*"]
             if (name == "Oregon-Win64-Shipping.toml")
                 CHECK(shippedProfile.aimPoint && shippedProfile.stereo.eyeByEye && shippedProfile.stereo.flatUntilPlay == std::vector<std::string>{"ORMainMenu_PlayerController"});
             // Without these Voices of the Void's tutorial has a checkerboard over the picture.
+            if (name == "DeadIsland-Win64-Shipping.toml")
+                CHECK(shippedProfile.stereo.engineLens && shippedProfile.vr.marksBy == std::vector<std::string>{"/Script/DeadIsland.DIHUD"});
             if (name == "VotV-Win64-Shipping.toml") {
                 for (const auto& flat : {shippedProfile.stereo.flatWhile, shippedProfile.vr.flatWhile})
                     CHECK(flat.size() == 1 && flat[0].text == shippedProfile.eyeParameters.at(0).material.text);
@@ -1856,6 +1882,9 @@ void TestStereoProfile() {
     CHECK(profile::Parse("schema = 1\n[vr]\nmarks_before_draw = true\n", "marks").vr.marksBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nscale = 1\n", "none late").vr.marksLate.empty());
     CHECK((profile::Parse("schema = 1\n[vr]\nmarks_late = [\"/Script/A.B:C\"]\n", "late").vr.marksLate == std::vector<std::string>{"/Script/A.B:C"}));
+    CHECK(profile::Parse("schema = 1\n[vr]\nscale = 1\n", "none by").vr.marksBy.empty());
+    CHECK(Throws([&] { profile::Parse("schema = 1\n[vr]\nmarks_by = [\"HUDIconSystem\"]\n", "no path"); }));
+    CHECK((profile::Parse("schema = 1\n[vr]\nmarks_by = [\"/Script/A.B\"]\n", "by").vr.marksBy == std::vector<std::string>{"/Script/A.B"}));
     CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no culls").vr.cullsBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nculls_before_draw = true\n", "culls").vr.cullsBeforeDraw);
     CHECK(profile::Parse("schema = 1\n", "no ring").vr.AimRing() == 0);
@@ -5340,6 +5369,7 @@ int main() {
     Run("TestGeneration", [&] { TestGeneration(kCasePreserving); });
     Run("TestClassDefaultNotYetCreated", [] { TestClassDefaultNotYetCreated(); });
     Run("TestNativeFunctionsNotYetMade", [] { TestNativeFunctionsNotYetMade(); });
+    Run("TestMarksArePutByAClassOfTheGames", [] { TestMarksArePutByAClassOfTheGames(); });
     Run("TestMarksArePutByTheWidgetsFunctionToo", [] { TestMarksArePutByTheWidgetsFunctionToo(); });
     Run("TestViewPointMadeAfterAttach", [] { TestViewPointMadeAfterAttach(); });
     Run("TestBaseVirtual", [] { TestBaseVirtual(); });

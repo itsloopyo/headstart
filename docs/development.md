@@ -612,7 +612,10 @@ itself, it lists the classes of the crosshair's widgets. The HUD's marks on thin
 when a widget asks for the view. In an Unreal 4 or 5 game `marks_before_draw = true` is for one whose own code does
 that before the frame is drawn, with one of the engine's functions that put a point of the world on the screen or a
 copy of its own by that name. Leave it out where the game also chooses what to lock on to or to use by those: that
-choice would then go by the head. `marks_late` lists the game's own native functions, by path, that a widget which moves
+choice would then go by the head. `marks_by` is for a game that has code of its own for it: it lists the native classes, by
+path, whose overrides of their parent's functions, such as its tick, ask LocalPlayer's `GetProjectionData` themselves
+before the frame is drawn and lay out the marks by the answer, such as `["/Script/DeadIsland.DIHUD"]`. What those
+functions call is still told the aim's view. Leave out a class whose functions also pick by the answer. `marks_late` lists the game's own native functions, by path, that a widget which moves
 itself finds its place with, such as `["/Script/TheAscent.TADirectionalWidget:CalculateClampedPosition"]`. The widget is
 painted there a frame later, so it's told where the panel will be by then and stays on its object while the panel moves.
 `culls_before_draw = true` is for one that works out a view of its own between frames

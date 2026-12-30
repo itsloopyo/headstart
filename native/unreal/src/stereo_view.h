@@ -138,6 +138,8 @@ public:
     void EnginesDraw(std::uintptr_t root) { enginesDraw_ = root; }
     // Game thread: the player stands inside the frame that is drawn, or between two of them, inside the last.
     bool Inside() const { return inside_; }
+    // Game thread: where in the code the player's projection is being asked for, 0 while it is not.
+    std::uintptr_t LensAsker() const { return lensAsker_; }
     // Game thread: how many cm to the right of the game's camera the right eye of the last frame in 3D was, 0 once 3D is off.
     double Apart() const { return separation_; }
     // Game thread: the eye whose view is being worked out for a player who stands inside.
@@ -158,7 +160,7 @@ public:
     // player sees while they stand inside.
     void LeaveOutScope(const std::string& material);
     // Before the first frame: the game's own LocalPlayer keeps what GetProjectionData answered and gives it to the next that
-    // asks, so the engine's function works out each eye's.
+    // asks, so the engine's function works out each eye's, and every one on the game thread while the player stands inside.
     void TakeEnginesLens();
     // Before the first frame: the engine tells the game that a frame is drawn, for its HUD, only where Draw is given the
     // viewport its client holds.
@@ -442,8 +444,9 @@ private:
     int lensMisses_ = 0;   // eyes in a row whose projection was not seen
     std::size_t lens_ = 0;           // the one of lenses_ that is in lensEntry_
     std::uintptr_t lensEntry_ = 0;   // the vtable entry that points at our detour, or 0
-    std::vector<std::uintptr_t> enginesPlayer_;  // the functions of the engine's own LocalPlayer, where the eyes' lens is asked of it
+    std::vector<std::uintptr_t> enginesPlayer_;  // the functions of the engine's own LocalPlayer, where the lens is asked of it
     std::uintptr_t enginesLens_ = 0;             // the one of them that has lensEntry_'s place
+    std::uintptr_t lensAsker_ = 0;   // game thread: LensAsker
     bool lensInPlace_ = false;       // the function itself has it
     bool lensRight_ = false;         // a projection has come through it
     std::unordered_set<std::uintptr_t> notLens_;

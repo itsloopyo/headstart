@@ -195,6 +195,11 @@ inline std::uintptr_t Overridden(std::span<const std::uintptr_t> games, std::spa
     return slot < games.size() && slot < engines.size() && games[slot] != engines[slot] ? engines[slot] : 0;
 }
 
+// Whether the engine's own function works out the player's projection, and not the game's, which gives the next that asks what
+// it answered the last. An eye would get the other's. Between two frames for a player who stands inside, the aim would get
+// what a mark was laid out by, which goes by the head.
+inline bool AsksEngine(bool forEye, bool inside) { return forEye || inside; }
+
 // Where among `words` the one that is `value` lies, where there is just one.
 inline std::optional<std::size_t> OnlyAt(std::span<const std::uintptr_t> words, std::uintptr_t value) {
     const auto at = std::ranges::find(words, value);

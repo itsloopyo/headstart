@@ -6229,6 +6229,7 @@ void TestProfileChecks() {
     CHECK(!Refused("[[module]]\nname = \"unreal.mirrors_edge.speed_blur\"", true));
     CHECK(Refused("[vr]\ncrosshair = []", true));
     CHECK(Refused("[vr]\nmarks_before_draw = true", true));
+    CHECK(Refused("[vr]\nmarks_by = [\"/Script/A.B\"]", true));
     CHECK(Refused("[vr]\nmarks_late = [\"/Script/A.B:C\"]", true));
     CHECK(Refused("[vr]\nculls_before_draw = true", true));
     CHECK(RefusedFor("[vr]\nflat_while = [\"pawn.bAiming\"]", "[vr] flat_while is taken in UE4 and UE5 only"));

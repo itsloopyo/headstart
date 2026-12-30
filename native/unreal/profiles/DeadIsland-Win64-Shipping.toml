@@ -74,7 +74,7 @@ movie = "BP_GFxMoviePlayer_Reticle_C"
 # the window is the same, and gives it to the next one that asks: the second eye
 # got the first one's lens and place in the picture, and 3D went off with "the
 # engine does not put the two eyes' views side by side" (rig run, 2026-12-28).
-# So each eye's is asked of the engine's own function, which the game's calls when
+# So each eye's, and in VR every one, is asked of the engine's own function, which the game's calls when
 # it has nothing kept (read in the exe: slot 0x290 of LocalPlayer). The game's
 # setting for it, LocalPlayer.ProjectionDataCacheMode, is one the console of a
 # released game does not change (rig run, 2026-12-28).
@@ -85,6 +85,13 @@ eye_by_eye = true
 # Scaleform draws the HUD when the engine says that a frame begins and ends, and it says so only where Draw is given the
 # viewport that GameViewport holds (read in the exe: 0x3760140). In 3D and VR there was no HUD (rig run, 2026-12-29).
 client_viewport = true
+
+# Every icon the HUD has over something in the world, the quest markers among them, is placed by a matrix that DIHUD's tick
+# (0x18ab290) makes before the draw of what LocalPlayer says the projection is. In VR that was the aim's, so the icons slid
+# against the mouse: 21 degrees the other way for 23 of aim (rig run, 2026-12-30). The matrix (+0x490) is read by the
+# layout of icons alone (0x189a370, by way of 0x18b0ff0 and 0x18ae890).
+[vr]
+marks_by = ["/Script/DeadIsland.DIHUD"]
 
 # Sights up: the ranged weapon's selected AimDownSightsHandler is in any
 # state but AimDownSightsInactive (its ADSState runs through ZoomIn, Zoomed

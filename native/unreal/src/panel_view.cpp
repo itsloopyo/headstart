@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <iterator>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,7 @@
 
 #include <cameraunlock/logging/file_log.h>
 
+#include "stereo_rules.h"
 #include "ue_engine.h"
 
 namespace uht::panel {
@@ -74,8 +76,36 @@ Crossings CrossingsOf(const cu::Objects& objects, const cu::Reflection& refl, co
     return all;
 }
 
+std::unordered_set<std::uintptr_t> OwnFunctionsOf(const cu::Objects& objects, const cu::Reflection& refl, const cameraunlock::memory::CodeMap& code,
+                                                  const cameraunlock::memory::ModuleMap& module, const std::string& path) {
+    // Nothing marks a vtable's end where the exe has no RTTI: it ends at the latest where another object's begins.
+    std::unordered_set<std::uintptr_t> starts;
+    objects.ForEach([&](std::uintptr_t object) { return starts.insert(objects.mem->Ptr(object)), false; });
+    const auto functions = [&](std::uintptr_t cls) {
+        std::string name = objects.PathName(cls);
+        name.insert(name.rfind('.') + 1, "Default__");
+        const std::uintptr_t made = objects.FindPath(name);
+        if (!made) return std::vector<std::uintptr_t>{};
+        const std::uintptr_t table = objects.mem->Ptr(made);
+        std::vector<std::uintptr_t> all = ue::VtableEntries(*objects.mem, module, table);
+        for (std::size_t i = 1; i < all.size(); ++i)
+            if (starts.contains(table + i * sizeof(std::uintptr_t))) all.resize(i);
+        return all;
+    };
+    std::unordered_set<std::uintptr_t> own;
+    const std::uintptr_t cls = objects.FindPath(path), parent = cls ? refl.Super(cls) : 0;
+    if (!parent) return own;
+    const std::vector<std::uintptr_t> games = functions(cls), parents = functions(parent);
+    for (std::size_t slot = 0; slot < games.size(); ++slot) {
+        if (!eyes::Overridden(games, parents, slot)) continue;
+        const std::uintptr_t root = code.RootOf(games[slot]);
+        own.insert(root ? root : games[slot]);
+    }
+    return own;
+}
+
 PanelView::PanelView(const ue::Discovery& discovery, const cu::Reflection& refl, const cameraunlock::memory::LoadedModule& code,
-                     const std::vector<std::string>& late)
+                     const std::vector<std::string>& late, const std::vector<std::string>& by)
     : code_(code) {
     const cu::Objects& objects = discovery.objects;
     const cameraunlock::memory::ModuleMap& module = code.Map();
@@ -87,6 +117,17 @@ PanelView::PanelView(const ue::Discovery& discovery, const cu::Reflection& refl,
         std::erase_if(own, [&](std::uintptr_t fn) { return picks_.contains(fn) || puts_.contains(fn) || crossings.shared.contains(fn); });
         if (own.empty()) log::Line("vr: [vr] marks_late: %s is not in the game's code, so its marks lag while the HUD's panel moves", path.c_str());
         late_.merge(own);
+    }
+
+    for (const std::string& path : by) {
+        const std::unordered_set<std::uintptr_t> own = OwnFunctionsOf(objects, refl, code, module, path);
+        if (own.empty()) log::Line("vr: [vr] marks_by: %s has no functions of its own in the game's code, so its marks are off their objects", path.c_str());
+        else {
+            std::string at;
+            for (const std::uintptr_t fn : own) at += std::format("{}0x{:x}", at.empty() ? "" : ", ", fn - module.base);
+            log::Line("vr: the marks that %s lays out are put on the HUD's panel, by its own functions at RVA %s", path.c_str(), at.c_str());
+        }
+        by_.insert(own.begin(), own.end());
     }
 
     const std::uintptr_t info = objects.FindPath("/Script/Engine.MinimalViewInfo");

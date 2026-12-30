@@ -544,6 +544,9 @@ struct Vr : BasicGlass<ue::Path> {
     // The game's native functions, by path, that a widget which moves itself lays out its mark on the world with: it is
     // painted there from the next frame on.
     std::vector<std::string> marksLate;
+    // The game's native classes, by path, whose overrides of their parent's functions ask for the player's projection
+    // themselves, before the frame is drawn, to lay out its marks on the world, and pick nothing by it.
+    std::vector<std::string> marksBy;
     // The game picks what to draw by a view it works out for itself before the frame is drawn, and nothing else.
     bool cullsBeforeDraw = false;
     // How wide a ring goes round the mark that takes the crosshair's place, in degrees; 0 for none.

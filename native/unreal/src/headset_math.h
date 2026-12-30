@@ -87,6 +87,15 @@ struct HudSights {
     }
 };
 
+// Whether what asks for the view in frame `now`, outside an eye's own calls, is told the panel's and not the clean one. `seen`
+// is the frame the eyes were last placed in: from then on it is the interface that asks, and in the next, before its draw,
+// only what `marks` knows. What `picks` never goes by the head.
+template <class Picks, class Marks>
+bool ByPanel(std::int64_t seen, std::int64_t now, bool inDraw, Picks&& picks, Marks&& marks) {
+    if (inDraw || !(seen == now || (seen + 1 == now && marks()))) return false;
+    return !picks();
+}
+
 // The terms of the engine's projection that say where an eye's picture ends.
 inline foreground::Lens LensOf(const vr::Fov& fov) {
     const vr::Edges e = EdgesOf(fov);

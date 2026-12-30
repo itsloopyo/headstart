@@ -1409,9 +1409,9 @@ void SayAsker(const char* told) {
 // on is a window the player looks through, from wherever the head is. Before the draw, where a profile says that marks
 // are laid out there too, that is from where the head was in the frame before, taken along with the clean eye.
 void LookThroughPanel(std::uintptr_t controller, cu::FVector& location, cu::FRotator& rotation, std::uintptr_t viewInfo) {
-    const bool drawn = g_hudSight && g_hudSight->frame == g_frames[0];
-    const bool marks = drawn || (g.profile.vr.marksBeforeDraw && g_hudSight && g_hudSight->frame + 1 == g_frames[0] && g_panelView && g_panelView->Puts());
-    const bool panels = g_panelView && g_hudSight && !g_inDraw && marks && !g_panelView->Picks();
+    const bool panels = g_panelView && g_hudSight &&
+                        headset::ByPanel(g_hudSight->frame, g_frames[0], g_inDraw, [] { return g_panelView->Picks(); },
+                                         [] { return (g.profile.vr.marksBeforeDraw && g_panelView->Puts()) || g_panelView->Lays(g_stereo->LensAsker()); });
 #ifdef UHT_DEV_INPUT
     SayAsker(panels ? "the panel's" : "the clean one");
 #endif
@@ -2140,7 +2140,14 @@ void StartStereo(const ue::Discovery& discovery, const cameraunlock::memory::Loa
             g.getRealTimeSeconds.Param("ReturnValue", sizeof(float));
             g.gameplayStatics = discovery.objects.FindPath("/Script/Engine.Default__GameplayStatics");
         }
-        return void(g_panelView.emplace(discovery, *g.refl, code, g.profile.vr.marksLate));
+        if (!g.profile.vr.marksBy.empty()) {
+            // A class that a patch renamed never comes, and is not waited for.
+            std::vector<std::string> defaults;
+            for (std::string path : g.profile.vr.marksBy)
+                if (discovery.objects.FindPath(path)) defaults.push_back(path.insert(path.rfind('.') + 1, "Default__"));
+            WaitForDefaults(discovery, defaults);
+        }
+        return void(g_panelView.emplace(discovery, *g.refl, code, g.profile.vr.marksLate, g.profile.vr.marksBy));
     } catch (const std::exception& e) {
         why = e.what();
     }

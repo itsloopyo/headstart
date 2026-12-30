@@ -741,6 +741,9 @@ Profile Parse(const std::string& text, const std::string& source) {
         if (t->contains("off") && p.vr.off.find_first_not_of(" \t") == std::string::npos) r.Fail("[vr] off must say why nobody can stand inside this game");
         p.vr.marksBeforeDraw = r.Bool(*t, "marks_before_draw").value_or(false);
         p.vr.marksLate = r.Strings(*t, "marks_late", false);
+        p.vr.marksBy = r.Strings(*t, "marks_by", false);
+        for (const std::string& path : p.vr.marksBy)
+            if (!std::regex_match(path, std::regex(R"(/Script/\w+\.\w+)"))) r.Fail("[vr] marks_by: '" + path + "' is not the path of a native class, /Script/Module.Class");
         p.vr.cullsBeforeDraw = r.Bool(*t, "culls_before_draw").value_or(false);
         p.vr.aimRingDeg = r.Number(*t, "aim_ring_deg").value_or(0);
         if (t->contains("aim_ring_deg") && !(p.vr.aimRingDeg >= 1 && p.vr.aimRingDeg <= 20)) r.Fail("[vr] aim_ring_deg must be from 1 to 20");
