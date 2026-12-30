@@ -251,7 +251,7 @@ export function PortField({
   );
 }
 
-/** A player's port with no tracker on it: closed while tracking is stopped or Auto inject has
+/** A player's port with no tracker on it: closed while tracking is stopped or Auto head tracking has
  * no game on, otherwise open and waiting. */
 function playerIdle(tracker: TrackerView): string {
   if (tracker.stopped) return t("connection.players.stopped");

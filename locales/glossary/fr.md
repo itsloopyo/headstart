@@ -18,7 +18,9 @@
 | turn on, turn off | activer, désactiver (le head tracking dans un jeu) |
 | start, stop | démarrer, arrêter (webcam, tracking); lancer (a game) |
 | load into a game | se charger dans un jeu |
-| Auto inject / Auto webcam | Injection auto (in a sentence: l'injection auto) / Webcam auto |
+| Auto head tracking / Auto webcam | Head tracking auto (in a sentence: le head tracking auto) / Webcam auto |
+| 3D display / VR headset (switches) | Écran 3D / Casque VR |
+| Listen on port / Send to port | Écouter sur le port / Envoyer au port |
 | Auto update | Mise à jour auto |
 | leaves this game alone | ne touche pas à ce jeu |
 | leaves this run of the game alone | ne se chargera pas dans le jeu cette fois-ci |

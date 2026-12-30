@@ -190,13 +190,13 @@ describe("the Tracker page", () => {
     expect(arrival()).toBe("Receiving packets from 192.168.1.40.");
   });
 
-  it("says Auto inject opened the port for this page", async () => {
+  it("says Auto head tracking opened the port for this page", async () => {
     await show(tracker(0));
-    expect(container.textContent).toContain("Auto inject has UDP port 4242 open because you're on this page");
+    expect(container.textContent).toContain("Auto head tracking has UDP port 4242 open because you're on this page");
     await show({ ...tracker(0), for_page: false });
-    expect(container.textContent).not.toContain("Auto inject has UDP port");
+    expect(container.textContent).not.toContain("Auto head tracking has UDP port");
     await show({ ...tracker(0), error: { port: 4242, kind: "in_use", owner: null, who: "unknown", advice: "close_or_change", detail: "os error 10048" } });
-    expect(container.textContent).not.toContain("Auto inject has UDP port");
+    expect(container.textContent).not.toContain("Auto head tracking has UDP port");
   });
 
   it("copies this PC's address and says so, or says why it could not", async () => {

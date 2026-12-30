@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! Play turns head tracking on in the game it started, Auto inject on or off (owner,
+//! Play turns head tracking on in the game it started, Auto head tracking on or off (owner,
 //! 2026-11-05). Headstart remembers the game's profile, looks each second for a window whose
 //! process that profile names and a backend claims, loads into it once as Turn on does,
 //! then forgets it. A launcher that starts first (Ubisoft Connect, the EA app, the Rockstar
@@ -253,7 +253,7 @@ impl Plays {
     }
 
     /// Play started the game whose profile is `profile`: it waits for it, or found it in the last
-    /// `HANDOVER`. Auto inject says nothing in front of such a game: the player answered in Headstart.
+    /// `HANDOVER`. Auto head tracking says nothing in front of such a game: the player answered in Headstart.
     pub fn started(&self, profile: &Path, now: Instant) -> bool {
         let profile = &profile_key(profile);
         self.watches.values().any(|w| w.profile == *profile) || self.found.get(profile).is_some_and(|(at, _)| now.duration_since(*at) < HANDOVER)
@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(*world.notes.borrow(), vec![(11, "Turned on by Play".to_string())]);
         assert!(!plays.lock().waiting());
         assert!(plays.lock().view().failed.is_empty());
-        // Forgotten: the next start of it from outside Headstart is Auto inject's.
+        // Forgotten: the next start of it from outside Headstart is Auto head tracking's.
         step(&plays, &world, t + Duration::from_secs(41));
         assert_eq!(world.loads.borrow().len(), 1);
     }
@@ -644,7 +644,7 @@ mod tests {
         world.open(11, "farcry3_d3d11.exe", game_claim(true));
         step(&plays, &world, t);
         assert!(world.loads.borrow().is_empty());
-        assert!(world.notes.borrow().is_empty(), "Auto inject's note stays");
+        assert!(world.notes.borrow().is_empty(), "Auto head tracking's note stays");
         assert!(!plays.lock().waiting());
         assert!(plays.lock().view().failed.is_empty());
     }

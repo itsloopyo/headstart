@@ -16,7 +16,7 @@ into the running game.
   it first and then starts the game. The game's tile shows the progress.
 - **Offline?** The game starts with the version you have. If you don't have one, HeadStart tells you
   and doesn't start the game.
-- **Starting the game another way.** When head tracking is turned on in that game, by Auto inject or
+- **Starting the game another way.** When head tracking is turned on in that game, by Auto head tracking or
   by hand, HeadStart checks for a newer version first, the same as Play. If it already checked in the
   last five minutes, it uses that answer. If you don't have the newest version, it downloads it and
   turns head tracking on once the download is finished. If the download fails, head tracking turns
@@ -86,7 +86,7 @@ loads.
 
 HeadStart keeps the last good catalog in `%LocalAppData%\com.cameraunlock.desktop\catalog\catalog.signed`
 and checks it again every time it reads it, so it works offline. It fetches a new one when it starts,
-every six hours, and when you press Play on a game with a package. When Auto inject or you turn on
+every six hours, and when you press Play on a game with a package. When Auto head tracking or you turn on
 a game with a package that you started another way, it fetches one first unless it fetched one in
 the last five minutes. `headstart-cli catalog update` does it by hand. If a fetch fails, the Games
 page says so and the old one stays in use.

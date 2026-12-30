@@ -23,7 +23,7 @@ use crate::vr::Mode;
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Edit {
     Set { setting: Setting },
-    /// Removes the setting from the file, so it takes its default. Auto inject has none: its
+    /// Removes the setting from the file, so it takes its default. Auto head tracking has none: its
     /// only default is "not asked".
     Reset { key: Key },
 }

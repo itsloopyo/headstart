@@ -15,7 +15,7 @@ The rest of this page is the detail, including the profile keys behind each rule
 ## Easy Anti-Cheat and BattlEye
 
 If a game has either one's files, HeadStart leaves it alone. The same goes for a game whose profile
-says `[game] anticheat = ["eac"]` or `["battleye"]`. Auto inject skips it and you can't turn head
+says `[game] anticheat = ["eac"]` or `["battleye"]`. Auto head tracking skips it and you can't turn head
 tracking on in it by hand. If a backend gets into a game like that some other way, it stops before it hooks anything.
 
 ### Starting a game without its anti-cheat
@@ -25,7 +25,7 @@ Some games have their own supported way to start without anti-cheat. A profile c
 goes around, the evidence that it works, and what happens to online play.
 
 You have to start these games with Play in HeadStart. If you start one from Steam, its launcher or
-anywhere else, Auto inject, "Turn on" and `headstart-cli inject` all refuse it. With Auto inject on,
+anywhere else, Auto head tracking, "Turn on" and `headstart-cli inject` all refuse it. With Auto head tracking on,
 HeadStart says so in a window in front of the game: head tracking is off for this run, and starting
 the game with Play in HeadStart starts it with head tracking on.
 
@@ -43,8 +43,8 @@ they pass its own view through untouched.
 
 ## PunkBuster
 
-A profile with `[game] anticheat = ["punkbuster"]` (F.E.A.R.) is never turned on by Auto inject. Its
-tile and page say "PunkBuster: turn on by hand". With Auto inject on, starting the game outside
+A profile with `[game] anticheat = ["punkbuster"]` (F.E.A.R.) is never turned on by Auto head tracking. Its
+tile and page say "PunkBuster: turn on by hand". With Auto head tracking on, starting the game outside
 HeadStart brings up a window in front of it that says HeadStart left the game alone, with the
 warning below and a button to turn head tracking on.
 
@@ -59,10 +59,10 @@ Cancel leaves the game alone. If you were starting it with Play, it starts witho
 
 ### The window in front of the game
 
-The window Auto inject brings up for these games shows once each time you run the game, and only for
+The window Auto head tracking brings up for these games shows once each time you run the game, and only for
 the game in front. If Windows won't let it come to the front, HeadStart minimises the game until you
 answer, and the window says so. Tick "Don't tell me again" to stop it for that game. The game's page
-still says why Auto inject left it alone, and Settings lists the games you stopped it for, each with
+still says why Auto head tracking left it alone, and Settings lists the games you stopped it for, each with
 a button to bring the window back.
 
 ## Games that might ban you online
@@ -73,7 +73,7 @@ the game. `[game] online_advice` can add a line of its own, like a mode to stay 
 
 Press Play in HeadStart and the warning comes up in HeadStart before the game starts. **Start with
 head tracking** starts it and turns head tracking on, with no question in front of the game.
-**Start without head tracking** starts it, and nothing loads into that run, Auto inject included.
+**Start without head tracking** starts it, and nothing loads into that run, Auto head tracking included.
 
 Start the game any other way and the warning comes up in front of the game before head tracking turns
 on. **OK** turns head tracking on. **Cancel** leaves the game alone until you restart it.
@@ -98,7 +98,7 @@ it loads the same folder. Never play on TruckersMP with HeadStart's
 plugin in the game.
 
 - You see that warning and accept it before HeadStart sets either game up.
-- The plugin goes in when you press Play. With Auto inject on, it also goes in when you start a game
+- The plugin goes in when you press Play. With Auto head tracking on, it also goes in when you start a game
   you've set up any other way, or set one up while it is starting,
   unless TruckersMP is in the game by then. HeadStart moves it out of the way once the game has loaded
   it, and removes it after the game closes.

@@ -128,8 +128,8 @@ describe("a game's page", () => {
     await render(game("PunkBuster", { auto_note: { key: "auto.manual", args: { anticheat: "PunkBuster" } } }), onWarn);
     const note = container.querySelector('[role="note"]')!;
     expect(note.textContent).toContain("PunkBuster: turn on by hand");
-    expect(note.textContent).toContain("so Auto inject leaves it alone. You can turn it on here, from the tray's Attach menu or with Play");
-    // Auto inject's note says the same, so it is not shown twice.
+    expect(note.textContent).toContain("so Auto head tracking leaves it alone. You can turn it on here, from the tray's Attach menu or with Play");
+    // Auto head tracking's note says the same, so it is not shown twice.
     expect(container.textContent!.split("turn on by hand")).toHaveLength(2);
     await act(async () => turnOn().click());
     expect(onWarn).toHaveBeenCalledWith({ pid: 4321, name: "F.E.A.R.", anticheat: "PunkBuster" });

@@ -63,7 +63,7 @@ describe("HeadStart's window in front of a game", () => {
   it("tells a PunkBuster game's player why tracking is off, that Play starts it with tracking, and turns it on only after the warning", async () => {
     await open(shown({ said: { kind: "manual", pid: 4321, anticheat: "PunkBuster" } }));
     expect(text()).toContain("HeadStart left F.E.A.R. alone");
-    expect(text()).toContain("F.E.A.R. runs PunkBuster, so Auto inject does not turn head tracking on in it.");
+    expect(text()).toContain("F.E.A.R. runs PunkBuster, so Auto head tracking does not turn head tracking on in it.");
     expect(text()).toContain("PunkBuster may detect HeadStart.");
     expect(text()).toContain("Do not join an online server until you close the game.");
     expect(text()).toContain("start F.E.A.R. with Play in HeadStart");

@@ -20,7 +20,9 @@ zostają nieodmienione: "gra {game}", "w grze {game}", "mod {mod}", "pakiet {nam
 | aim mode | tryb celowania |
 | first / third person | widok z pierwszej / trzeciej osoby |
 | cutscene | przerywnik (filmowy) |
-| Auto inject / Auto webcam | Autowłączanie / Autokamerka |
+| Auto head tracking / Auto webcam | Autośledzenie głowy / Autokamerka |
+| 3D display / VR headset (switches) | Ekran 3D / Gogle VR |
+| Listen on port / Send to port | Nasłuch na porcie / Wysyłaj na port |
 | Auto update | Autoaktualizacja |
 | "leaves this game alone" | pomija tę grę; o jednym uruchomieniu: nie załaduje się do gry, dopóki nie uruchomisz jej ponownie |
 | load into a game | załadować się do gry |

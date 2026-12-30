@@ -1,6 +1,6 @@
 # Starting games from HeadStart
 
-Click a game on the Games page to start it with head tracking. This works whether Auto inject is on
+Click a game on the Games page to start it with head tracking. This works whether Auto head tracking is on
 or off.
 
 ## What happens when you press Play
@@ -8,7 +8,7 @@ or off.
 HeadStart starts the game through its store, waits for the game's window, and turns head tracking on.
 It waits past launchers that come up first, like Ubisoft Connect, the EA app or Rockstar's.
 
-This only counts for that one start. If you start the game outside HeadStart later, Auto inject
+This only counts for that one start. If you start the game outside HeadStart later, Auto head tracking
 decides.
 
 - **Nothing after 60 seconds?** The store may be waiting for you, or updating the game. The Games page
@@ -16,8 +16,8 @@ decides.
 - **Nothing after 10 minutes?** HeadStart gives up, and says so on the Games page.
 - **PunkBuster games** ask you first.
 - **Euro Truck Simulator 2 and American Truck Simulator** load HeadStart's plugin only as they start.
-  Once you've set the game up, starting it outside HeadStart works too with Auto inject on: HeadStart
-  puts the plugin in as the game starts. If it is too late for that, because HeadStart or Auto inject
+  Once you've set the game up, starting it outside HeadStart works too with Auto head tracking on: HeadStart
+  puts the plugin in as the game starts. If it is too late for that, because HeadStart or Auto head tracking
   came on after the game, a window offers to restart the game with head tracking or to play on
   without. Restarting closes the game, so save first. If you haven't set the game up, a window offers
   to a couple of seconds after the game comes to the front. Say yes before the game has loaded

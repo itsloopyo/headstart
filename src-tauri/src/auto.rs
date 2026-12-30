@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-//! Auto inject: the game in the foreground gets head tracking without a click, and on Linux so
+//! Auto head tracking: the game in the foreground gets head tracking without a click, and on Linux so
 //! does a game whose window is not on the X display, which cannot be seen to be in front. Each
 //! process is looked at once; what came of it is kept so a failure is shown, not retried.
 
@@ -31,14 +31,14 @@ pub enum Decision {
     /// Not a game Headstart supports, or not one it can tell yet: nothing to say about it,
     /// and it is looked at again later.
     Ignore,
-    /// A supported game Auto inject will not touch, and why.
+    /// A supported game Auto head tracking will not touch, and why.
     Refuse(Msg),
-    /// A supported game Auto inject will not touch, and why, which the player can do something
+    /// A supported game Auto head tracking will not touch, and why, which the player can do something
     /// about: Headstart says so in front of the game (`alert`).
     Tell(Msg, Fixable),
 }
 
-/// What the player can do about a game Auto inject left alone.
+/// What the player can do about a game Auto head tracking left alone.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Fixable {
     pub game: String,
@@ -131,7 +131,7 @@ pub fn decide(
 
 const AUTO_RECHECK: Duration = Duration::from_secs(15);
 
-/// Lets go of games that have closed, so Auto inject frees the tracker's port once the
+/// Lets go of games that have closed, so Auto head tracking frees the tracker's port once the
 /// last one is gone. One in the headset that the list of games leaves out is looked at too.
 fn forget_closed_games(app: &AppHandle) {
     let state = app.state::<App>();
@@ -200,14 +200,14 @@ pub fn step(app: &AppHandle, own: u32, #[cfg_attr(windows, allow(unused_variable
     }
 }
 
-/// The processes Auto inject looks at: the one in front, unless it is HeadStart, and each in
+/// The processes Auto head tracking looks at: the one in front, unless it is HeadStart, and each in
 /// `listed` whose window is not on this display.
 fn to_look_at(front: Option<u32>, own: u32, listed: &[WindowedProcess]) -> Vec<u32> {
     let unseen = listed.iter().filter(|w| w.window_unseen).map(|w| w.pid);
     front.filter(|pid| *pid != own).into_iter().chain(unseen).collect()
 }
 
-/// Turns head tracking on in `pid` if it is a game Auto inject may, once.
+/// Turns head tracking on in `pid` if it is a game Auto head tracking may, once.
 fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
     let state = app.state::<App>();
     if state.auto_done.lock().contains_key(&pid) || plugin_games::is_held(pid) {
@@ -217,7 +217,7 @@ fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
         return;
     }
     // A window this process may not read (one running elevated) shows its reason in
-    // the game list; Auto inject has nothing to add.
+    // the game list; Auto head tracking has nothing to add.
     let Ok(probe) = process::probe(pid) else {
         state.auto_ignored.lock().insert(pid, Instant::now());
         return;
@@ -246,7 +246,7 @@ fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
             Ok(Some(why)) => Some(msg!("auto.leaves_alone", why = why)),
             Ok(None) => match load_backend(app, &dll, pid, None) {
                 Ok(Load::On(_)) => Some(msg!("auto.on")),
-                // The note is on the game's page, and Auto inject looks again once the package is in,
+                // The note is on the game's page, and Auto head tracking looks again once the package is in,
                 // once its download fails where a version of it is here, or once the player clicks
                 // OK on the online warning.
                 Ok(Load::Waiting(_)) => return,
@@ -257,9 +257,9 @@ fn look_at(app: &AppHandle, backends: &Backends, pid: u32) {
     state.auto_done.lock().insert(pid, note);
 }
 
-/// Says in front of the game in `pid` why Auto inject left it alone and what the player can do,
+/// Says in front of the game in `pid` why Auto head tracking left it alone and what the player can do,
 /// unless the player turned that off for the game, or started it with Play and so answered in
-/// Headstart already. Once per process, as Auto inject looks at each once.
+/// Headstart already. Once per process, as Auto head tracking looks at each once.
 pub(crate) fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix }: Fixable) {
     let state = app.state::<App>();
     if fix == Fix::Restart {
@@ -290,7 +290,7 @@ pub(crate) fn tell(app: &AppHandle, pid: u32, Fixable { game, profile, key, fix 
         Fix::Restart => unreachable!("answered above"),
     };
     if let Err(e) = alert::tell(app, &game, said, pid, key) {
-        crate::applog::line(&format!("auto: could not say in front of {game} (process {pid}) why Auto inject left it alone: {e}"));
+        crate::applog::line(&format!("auto: could not say in front of {game} (process {pid}) why Auto head tracking left it alone: {e}"));
     }
 }
 
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(super::decide(&b, None, &ue_game(), &NoProcess, Some(Ok(())), false), Decision::Tell(msg!("auto.manual", anticheat = "PunkBuster"), fix()));
         let mut loaded = ue_game();
         loaded.module_names.push("UniversalHeadTracking.Unreal.dll".into());
-        assert_eq!(decide(&b, &loaded), Decision::AlreadyLoaded, "turned on by hand, so Auto inject has nothing to say");
+        assert_eq!(decide(&b, &loaded), Decision::AlreadyLoaded, "turned on by hand, so Auto head tracking has nothing to say");
         // Easy Anti-Cheat or BattlEye beside it still refuses it outright, start or no start.
         let (mut eac, p) = eac_game();
         eac.list[0].profiles[0].manual_anticheat = Some("PunkBuster");
@@ -468,7 +468,7 @@ mod tests {
         assert_eq!(dev(&p), Decision::Refuse(msg!("auto.untested")));
         let mut loaded = p;
         loaded.module_names.push("UniversalHeadTracking.Unreal.dll".into());
-        assert_eq!(dev(&loaded), Decision::AlreadyLoaded, "turned on by hand, so Auto inject has nothing to say");
+        assert_eq!(dev(&loaded), Decision::AlreadyLoaded, "turned on by hand, so Auto head tracking has nothing to say");
     }
 
     #[test]

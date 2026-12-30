@@ -36,7 +36,7 @@ Działa na Windows, a [na Linuksie](../../README.md#linux) z grami uruchamianymi
    Delete możesz go w każdej chwili ustawić od nowa.
 4. Na stronie **Gry** kliknij grę, żeby ją uruchomić.
 
-Możesz też uruchamiać gry tak jak zwykle. Włącz **Autowłączanie** w lewym górnym rogu okna, zostaw
+Możesz też uruchamiać gry tak jak zwykle. Włącz **Autośledzenie głowy** w lewym górnym rogu okna, zostaw
 HeadStarta w zasobniku, a on włączy śledzenie głowy, gdy przełączysz się do obsługiwanej gry.
 
 Nie masz kamerki? [Headcam](https://headcam.app) to moja darmowa aplikacja, która zmienia telefon lub tablet

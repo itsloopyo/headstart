@@ -655,7 +655,7 @@ describe("the games HeadStart does not warn about", () => {
     await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Tell me again about F.E.A.R."]')!.click());
     expect(label()).toBeUndefined();
   });
-  it("names a game's Linux build message apart from Auto inject's, and turns that one back on", async () => {
+  it("names a game's Linux build message apart from Auto head tracking's, and turns that one back on", async () => {
     ipcMock.settingsState.mockResolvedValue({ state: "ready", view: view(["hpl/Amnesia", "linux:hpl/Amnesia"]) });
     await act(() => loadSettings());
     await show(absent());

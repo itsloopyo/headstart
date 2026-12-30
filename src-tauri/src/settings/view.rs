@@ -35,7 +35,7 @@ pub struct View {
     pub newest_first: bool,
     /// The games the Games page lists before the others, by game key.
     pub favourite_games: Vec<String>,
-    /// The games whose message in front of the game, when Auto inject leaves them alone, the
+    /// The games whose message in front of the game, when Auto head tracking leaves them alone, the
     /// player turned off, by game key.
     pub quiet_games: Vec<String>,
     /// Whether the window's close button keeps Headstart running in the tray.

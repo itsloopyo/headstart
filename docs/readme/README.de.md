@@ -41,7 +41,7 @@ Es läuft unter Windows und, für Spiele, die du über Proton spielst,
    Webcam fest. Mit Delete (Entf) kannst du sie jederzeit neu festlegen.
 4. Klicke auf der Seite **Spiele** auf ein Spiel, um es zu starten.
 
-Du kannst Spiele auch wie gewohnt starten. Schalte oben links im Fenster **Auto-Inject** ein und
+Du kannst Spiele auch wie gewohnt starten. Schalte oben links im Fenster **Auto-Headtracking** ein und
 lass HeadStart im Tray laufen. Es schaltet Headtracking ein, sobald du zu einem unterstützten Spiel
 wechselst.
 

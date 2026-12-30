@@ -57,7 +57,7 @@ export interface TrackerView {
   port: number;
   error: PortError | null;
   stopped: boolean;
-  /** Auto inject holds the port only because the Tracker page is in front. */
+  /** Auto head tracking holds the port only because the Tracker page is in front. */
   for_page: boolean;
   idle: boolean;
   state: ReceiverState | null;
@@ -85,7 +85,7 @@ interface EngineMatch {
  * the engine's defaults), or Headstart cannot tell yet.
  */
 type Profiled =
-  /** `manual_anticheat`: "PunkBuster" when the profile names it. Auto inject leaves the game
+  /** `manual_anticheat`: "PunkBuster" when the profile names it. Auto head tracking leaves the game
    * alone, and turning it on, by hand or with Play, asks the player to accept a warning first.
    * `prerelease`: what is still wrong with a pre-release profile. */
   | { state: "named"; game: string; manual_anticheat?: string | null; prerelease?: string | null }
@@ -440,7 +440,7 @@ export interface SettingsView {
   newest_first: boolean;
   /** The games the Games page lists before the others, by "<backend>/<game name>". */
   favourite_games: string[];
-  /** The games whose message in front of the game, when Auto inject leaves them alone, the
+  /** The games whose message in front of the game, when Auto head tracking leaves them alone, the
    * player turned off, by "<backend>/<game name>". */
   quiet_games: string[];
   /** The window's close button keeps Headstart running in the tray rather than quitting it. */
@@ -730,9 +730,9 @@ export interface PlayView {
 export type AlertSaid =
   /** The warning before a load into a game that may ban players online, a paragraph each. */
   | { kind: "online"; paragraphs: Msg[] }
-  /** Auto inject left a game with `anticheat` (PunkBuster) alone; Turn on loads into `pid`. */
+  /** Auto head tracking left a game with `anticheat` (PunkBuster) alone; Turn on loads into `pid`. */
   | { kind: "manual"; pid: number; anticheat: string }
-  /** Auto inject left alone a game it turns on only when Headstart's Play started it. */
+  /** Auto head tracking left alone a game it turns on only when Headstart's Play started it. */
   | { kind: "only_play" }
   /** The game `key` loads HeadStart's plugin itself, and the player has not set it up. */
   | { kind: "set_up"; key: string }
@@ -836,7 +836,7 @@ export const ipc = {
   playState: () => invoke<PlayView>("play_state"),
   playDismiss: (key: string) => invoke<void>("play_dismiss", { key }),
   trackerState: () => invoke<TrackerView>("tracker_state"),
-  /** With Auto inject on, keeps the tracker port open for 5 s while Headstart's window has the focus. Stop still wins. */
+  /** With Auto head tracking on, keeps the tracker port open for 5 s while Headstart's window has the focus. Stop still wins. */
   holdTrackerPort: () => invoke<void>("hold_tracker_port"),
   settingsState: () => invoke<SettingsState>("settings_state"),
   /** Rejects with a SettingsFailure. */
@@ -1137,7 +1137,7 @@ interface CatalogGame {
   /** The game's id in GOG's games database, which finds its box art when no store id does. A
    * string, since the ids run past the integers a number holds exactly. */
   gamesdb?: string | null;
-  /** "PunkBuster" when the profile names it: Auto inject leaves the game alone, and Play asks first. */
+  /** "PunkBuster" when the profile names it: Auto head tracking leaves the game alone, and Play asks first. */
   manual_anticheat?: string | null;
   /** "Easy Anti-Cheat" or "BattlEye" when the profile names it: Headstart loads into the game only
    * when Play starts it the way `no_anticheat` gives, and never without that. */

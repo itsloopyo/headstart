@@ -81,7 +81,7 @@ pub enum Placement {
 const CENTRED_WITHIN: i32 = 48;
 
 /// How long after its process starts a game's windows are still placed (owner, 2026-12-04: "at
-/// game startup is fine"): a game Auto inject attaches to later, or one Headstart finds already
+/// game startup is fine"): a game Auto head tracking attaches to later, or one Headstart finds already
 /// on after a restart, is left as it is. Deus Ex: Human Revolution showed its 640x480 game window
 /// at the top left 36 seconds after Play turned it on, after its launcher (headstart.log,
 /// 2026-12-04); the rest is room for a player who stays longer in a launcher.

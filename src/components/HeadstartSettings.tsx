@@ -89,7 +89,7 @@ function PackagesRow() {
 }
 
 /** The games whose message in front of the game the player turned off, each with a button that
- * turns it back on: why Auto inject left the game alone, by its game key, and that it runs its Linux
+ * turns it back on: why Auto head tracking left the game alone, by its game key, and that it runs its Linux
  * build, by its game key after "linux:" (src-tauri/src/linux_build.rs). Shown only while there are some. */
 function QuietGamesRow() {
   const settings = useSettings().state;

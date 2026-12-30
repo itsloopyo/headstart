@@ -267,7 +267,7 @@ fn load_held(
     exe: &Path,
     installed: Option<&Installed>,
 ) -> Result<(u16, BackendSmoothing), Msg> {
-    // A second load of the same game (two picks, or a pick beside Auto inject) waits here and
+    // A second load of the same game (two picks, or a pick beside Auto head tracking) waits here and
     // must not change the port the first one's backend reads.
     // Any backend: the one in the game may be from a set another has taken the place of.
     if process::backend_module(pid).map_err(not_let_in)?.is_some() {

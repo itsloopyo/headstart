@@ -214,7 +214,7 @@ describe("the Tracker page's Connection section", () => {
     expect(container.querySelectorAll("li")).toHaveLength(3);
   });
 
-  it("says a player's port is closed while stopped or while Auto inject has no game on", () => {
+  it("says a player's port is closed while stopped or while Auto head tracking has no game on", () => {
     const players = [{ player: 2, port: 4243, live: false, short_datagrams: 0, error: null }];
     render({ ...base, stopped: true, players });
     expect(container.textContent).toContain("Player 2UDP 4243Stopped");

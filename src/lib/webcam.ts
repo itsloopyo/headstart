@@ -108,9 +108,9 @@ export function webcamToUse(cameras: CameraInfo[], saved: string | null): Webcam
 
 /** What the send-off says: what is left for the player to do before a game has head tracking.
  * `autoWebcam` is whether Auto webcam would start the webcam, which it does not while switched
- * off or while the webcam sends to another app. With Auto inject off, only a game started from
+ * off or while the webcam sends to another app. With Auto head tracking off, only a game started from
  * the Games page gets head tracking by itself. "Here" is the rail's webcam picker, which is on
- * screen for every line that says it. No line says whether a tracker is sending: with Auto inject
+ * screen for every line that says it. No line says whether a tracker is sending: with Auto head tracking
  * on, Headstart only listens for one while a game or the Tracker page needs it. */
 export function sendOffLine(w: { autoInject: boolean; autoWebcam: boolean; webcamRunning: boolean; webcam: WebcamToUse }): string {
   const from = w.autoInject ? "auto" : "games";

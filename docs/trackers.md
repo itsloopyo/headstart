@@ -7,7 +7,7 @@ tracker that's built in, or any OpenTrack compatible tracker.
 
 Press Start on the Tracker page, look at the screen and keep your head still for a second and a half.
 That sets your centre. The recenter key sets it again, whichever app is in front, so it also works
-in a game you play through the Output port. On a Linux Wayland desktop, HeadStart only sees the
+in a game that gets the webcam's tracking through **Send to port**. On a Linux Wayland desktop, HeadStart only sees the
 key while an X or XWayland window is in front.
 
 You can pick the camera, its field of view and how much smoothing you want. HeadStart remembers all
@@ -23,7 +23,7 @@ off when you close the last game.
 - It uses the camera you picked. If you never picked one, it uses the first one it finds. If yours is
   unplugged, the webcam stays off.
 - If you stop the webcam yourself, it stays off until no game has head tracking on.
-- It works whether or not Auto inject is on.
+- It works whether or not Auto head tracking is on.
 - Turning it off stops a webcam it started. Other trackers work just the same either way.
 
 In `settings.toml` it's `auto_start` under `[webcam]`. It's on unless you set it to `false`.
@@ -117,7 +117,7 @@ for editing it are headshot-runtime's (`headshot::response`).
 ## OpenTrack compatible trackers
 
 The Tracker page shows this PC's address and port. From another device, send to that address. From
-this PC, send to 127.0.0.1. You can change the port on that page, or with **Input port** at the top
+this PC, send to 127.0.0.1. You can change the port on that page, or with **Listen on port** at the top
 left of the window.
 
 [Headcam](https://headcam.app) is my free app that turns your phone into a tracker. The Tracker page
@@ -130,7 +130,7 @@ The code holds a link, `headcam://<address>?tracking=<port>`.
 
 Only one program can have the port. HeadStart looks when it opens, and if something else has it, a warning
 shows at the top of every page. On Windows it names the program. Close it and the warning goes by itself. If
-you need it open, change **Input port** at the left of the window, then set your tracker to the same port.
+you need it open, change **Listen on port** at the left of the window, then set your tracker to the same port.
 
 A game with its own head tracking mod can have the port too. There's no warning for that unless a game with
 HeadStart's head tracking on needs the port.

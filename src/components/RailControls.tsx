@@ -5,8 +5,9 @@ import { LoaderCircle, Play, RefreshCw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { listCameras, relistCameras, useCameras } from "@/lib/cameras";
 import { problemOf, t, type Told } from "@/lib/i18n";
-import { ipc, type SettingsView, type WebcamView } from "@/lib/ipc";
+import { ipc, type SettingsView, type TrackerView, type WebcamView } from "@/lib/ipc";
 import { changeSetting } from "@/lib/settings";
+import { listenLabel } from "@/lib/tracker";
 import { cameraChoiceLine, sendOffLine, webcamToUse, type CameraAsk } from "@/lib/webcam";
 import { setWebcamBusy, useWebcamBusy } from "@/lib/webcamBusy";
 import { BubbleShell, SendOff } from "./Bubble";
@@ -246,13 +247,19 @@ export function RailWebcam({
   );
 }
 
-/** The UDP port trackers send to, and the port the webcam sends to when that is another app's. */
-export function RailPorts({ settings }: { settings: SettingsView }) {
+/** The UDP port this PC listens on for a tracker, with whether one is sending, and the port the webcam
+ * sends to when that is another app's. */
+export function RailPorts({ settings, tracker, webcam }: { settings: SettingsView; tracker: TrackerView | null; webcam: boolean }) {
   const port = settings.tracker_port;
   const sendPort = settings.webcam.send_port;
   const player = sendPort === null ? null : ownPlayer(port, sendPort);
+  // The webcam can also come back in as a player after the first, on a port of its own.
+  const webcamHere = webcam && (player === null || player === 1);
   return (
-    <div className="space-y-2 px-3 py-2.5">
+    <div role="group" aria-labelledby="rail-ports-label" className="space-y-2 px-3 py-2.5">
+      <p id="rail-ports-label" className="text-xs font-medium text-muted">
+        {t("railctl.ports.title")}
+      </p>
       <div className="grid grid-cols-2 items-end gap-3">
         <RailPort
           id="rail-input-port"
@@ -260,6 +267,7 @@ export function RailPorts({ settings }: { settings: SettingsView }) {
           saveLabel={t("railctl.input.save")}
           resetLabel={t("railctl.input.reset")}
           description={t("railctl.input.help")}
+          statusId={tracker ? "rail-listen-state" : undefined}
           value={port}
           max={MAX_TRACKER_PORT}
           isSet={settings.tracker_port_set}
@@ -280,6 +288,11 @@ export function RailPorts({ settings }: { settings: SettingsView }) {
           onReset={() => changeSetting({ kind: "reset", key: { key: "webcam_send_port" } })}
         />
       </div>
+      {tracker && (
+        <p id="rail-listen-state" className={`text-xs ${!tracker.stopped && !tracker.idle && tracker.error ? "text-fault" : "text-muted"}`}>
+          {listenLabel(tracker, webcamHere)}
+        </p>
+      )}
       {player !== null && sendPort !== null && (
         <p role="status" className="text-xs text-caution">
           {t("railctl.port.own", { port: String(sendPort), player })}
@@ -333,6 +346,7 @@ function RailPort({
   saveLabel,
   resetLabel,
   description,
+  statusId,
   value,
   placeholder,
   max,
@@ -346,6 +360,8 @@ function RailPort({
   saveLabel: string;
   resetLabel: string;
   description: string;
+  /** The line that says how the port is doing. */
+  statusId?: string;
   value: number | null;
   placeholder?: string;
   max: number;
@@ -430,7 +446,7 @@ function RailPort({
         readOnly={busy}
         placeholder={placeholder}
         aria-invalid={error !== null}
-        aria-describedby={error ? `${id}-desc ${id}-error` : `${id}-desc`}
+        aria-describedby={[`${id}-desc`, statusId, error && `${id}-error`].filter(Boolean).join(" ")}
         value={draft ?? (value === null ? "" : String(value))}
         onChange={(e) => {
           setDraft(e.target.value);

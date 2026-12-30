@@ -62,7 +62,7 @@ pub struct Probe {
     /// 6's, which stands in for the game's own tobii_gameintegration_x64.dll.
     pub marked_mods: Vec<String>,
     /// Set when a DLL beside the executable could not be read to look for that mark.
-    /// Auto inject leaves such a game alone; the process is still probed and listed.
+    /// Auto head tracking leaves such a game alone; the process is still probed and listed.
     pub mark_read_error: Option<String>,
     /// The Epic Online Services bootstrapper that starts this executable with Easy
     /// Anti-Cheat through EOS (Ready or Not's ReadyOrNot.exe), as its path: a `<name>.exe`
@@ -72,7 +72,7 @@ pub struct Probe {
     /// folder or one above it. The EOS SDK DLL alone is not anti-cheat and is not looked at.
     pub eos_anticheat: Option<String>,
     /// Set when a bootstrapper's ini beside the EOS services installer could not be read.
-    /// Auto inject leaves such a game alone, since it could not rule out the anti-cheat.
+    /// Auto head tracking leaves such a game alone, since it could not rule out the anti-cheat.
     pub anticheat_read_error: Option<String>,
     /// The entries of the folders above the executable's that are named as Easy Anti-Cheat's
     /// or BattlEye's own files are (`anticheat_file`): an Unreal game keeps its executable in

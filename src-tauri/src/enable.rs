@@ -163,7 +163,7 @@ pub enum Turned {
     Waiting(Msg),
 }
 
-/// Loads the backend into the game in `pid` by hand, as `dll_to_enable` allows. What Auto inject
+/// Loads the backend into the game in `pid` by hand, as `dll_to_enable` allows. What Auto head tracking
 /// said of the game no longer applies once it is on.
 pub fn enable_by_hand(app: &AppHandle, pid: u32, try_untested: bool, accepted_warning: bool) -> Result<Turned, Msg> {
     let dll = dll_to_enable(app, pid, try_untested, accepted_warning)?;

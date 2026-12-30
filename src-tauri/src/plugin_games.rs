@@ -592,7 +592,7 @@ const PROFILE_WAIT: Duration = Duration::from_secs(10 * 60);
 const LOG_BEGUN: Duration = Duration::from_secs(3);
 
 /// Puts the plugin in each game the player set up that has just started some other way than with
-/// Play, while Auto inject is on. The games load their plugins only once they have taken up a game
+/// Play, while Auto head tracking is on. The games load their plugins only once they have taken up a game
 /// profile, seconds in, so one that starts from Steam has head tracking with no restart.
 fn greet(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) {
     let new: Vec<_> = {
@@ -815,7 +815,7 @@ pub fn settle_offer(pid: u32) {
 }
 
 /// Offers in front of a game started without the plugin to set it up, or to restart it with the
-/// plugin in where it is set up, once per run, as Auto inject says why it left a game alone.
+/// plugin in where it is set up, once per run, as Auto head tracking says why it left a game alone.
 fn offer(app: &AppHandle, dll: &Path, running: &[(u32, &'static scs::Game)]) -> Result<(), Msg> {
     let running = running.iter().map(|&(pid, game)| {
         let key = key_of(game);
@@ -921,7 +921,7 @@ fn restart(app: &AppHandle, pid: u32, name: &str, key: &str) -> Result<(), Msg> 
 }
 
 /// Joins each running game that has loaded the plugin, and puts on the page of one that has not
-/// where it stands, whether or not Auto inject is on: Play is what turned head tracking on in it.
+/// where it stands, whether or not Auto head tracking is on: Play is what turned head tracking on in it.
 pub fn join_running(app: &AppHandle) {
     let joined = || -> Result<(), Msg> {
         let Some(dll) = plugin_dll(app)? else { return Ok(()) };
@@ -1044,7 +1044,7 @@ mod tests {
         assert_eq!(next(true, false, &Out), Next::Show(Fix::SetUp));
         assert_eq!(next(true, true, &Out), Next::Show(Fix::Restart));
         for set_up in [true, false] {
-            assert_eq!(next(false, set_up, &Out), Next::Wait, "Auto inject is off, or tracking stopped");
+            assert_eq!(next(false, set_up, &Out), Next::Wait, "Auto head tracking is off, or tracking stopped");
         }
     }
 

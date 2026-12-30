@@ -17,6 +17,11 @@ function trackerState(tracker: TrackerView, webcam: boolean) {
 /** The tracker's state in a few words, as the title bar's pill and the tray icon give it. */
 export const trackerLabel = (tracker: TrackerView, webcam: boolean): string => t(`tracker.state.${trackerState(tracker, webcam)}`);
 
+/** Whether anything reaches the port trackers send to, under that port in the rail. `webcam`: the
+ * webcam feeds HeadStart. */
+export const listenLabel = (tracker: TrackerView, webcam: boolean): string =>
+  trackerState(tracker, webcam) === "idle" ? t("connection.players.idle") : trackerLabel(tracker, webcam);
+
 function portProblem({ kind, who, owner, port }: PortError): string {
   if (kind === "other") return t("port.other", { port: String(port) });
   return t(`port.${kind}.${who}`, { port: String(port), pid: String(owner?.pid), exe: String(owner?.exe) });

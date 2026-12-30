@@ -19,7 +19,9 @@ ordenador, computadora), "teléfono" (not móvil, celular), "presiona" (not puls
 | crosshair | retícula |
 | view | vista |
 | first person, third person | primera persona, tercera persona |
-| Auto inject, Auto webcam | Inyección automática, Webcam automática |
+| Auto head tracking, Auto webcam | Head tracking automático, Webcam automática |
+| 3D display / VR headset (switches) | Pantalla 3D / Visor de VR |
+| Listen on port / Send to port | Puerto de escucha / Puerto de envío |
 | Auto update | Actualización automática |
 | load into a game | cargarse en un juego; "inyectado" only in the README's anti-cheat text |
 | leaves a game alone | no toca el juego |
@@ -45,7 +47,7 @@ ordenador, computadora), "teléfono" (not móvil, celular), "presiona" (not puls
 | pre-release, parked, dev build | preliminar, en espera, versión de desarrollo |
 | box art | carátula |
 | anti-cheat | anti-cheat (el) |
-| port; input / output port | puerto; puerto de entrada / de salida |
+| port | puerto |
 | defaults | valores predeterminados |
 | settings | ajustes |
 | live (tracker) | activo |

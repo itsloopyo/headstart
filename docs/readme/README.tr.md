@@ -37,7 +37,7 @@ Windows'ta çalışır. Proton ile oynadığın oyunlarda [Linux'ta](../../READM
    Delete tuşuna basıp yeniden ayarlayabilirsin.
 4. **Oyunlar** sayfasında bir oyuna tıklayıp başlat.
 
-Oyunları her zamanki gibi de başlatabilirsin. Pencerenin sol üstünden **Otomatik inject**'i aç ve
+Oyunları her zamanki gibi de başlatabilirsin. Pencerenin sol üstünden **Otomatik kafa takibi**'ni aç ve
 HeadStart'ı tepside bırak; desteklenen bir oyuna geçtiğinde kafa takibini açar.
 
 Webcam'in yok mu? [Headcam](https://headcam.app), telefonunu veya tabletini kafa takip cihazına çeviren ücretsiz uygulamam.

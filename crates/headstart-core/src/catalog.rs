@@ -174,7 +174,7 @@ pub struct CatalogGame {
     pub refused_anticheat: Option<&'static str>,
     /// "PunkBuster" when `[game] anticheat` names `punkbuster`: Headstart loads into the game
     /// only when the player turns it on by hand and accepts a warning first, every time.
-    /// Auto inject never loads into it; Play does only once the player accepts the warning.
+    /// Auto head tracking never loads into it; Play does only once the player accepts the warning.
     pub manual_anticheat: Option<&'static str>,
     /// How the game starts without its anti-cheat launcher (`[game.no_anticheat]`), for a
     /// game whose `refused_anticheat` is set.

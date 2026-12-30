@@ -199,7 +199,7 @@ fn step(app: &AppHandle) {
                 crate::tray::show(app);
             }
             // A process this one may not read (one running elevated) has its reason in the
-            // games list. Anything else is said in its row, and Auto inject leaves it alone.
+            // games list. Anything else is said in its row, and Auto head tracking leaves it alone.
             Err(e) => {
                 settle(&watch);
                 if process::probe(p.pid).is_ok() {
@@ -210,11 +210,11 @@ fn step(app: &AppHandle) {
     }
 }
 
-/// The game started again after its old mod came out is turned on as Auto inject would,
-/// unless Auto inject is on and does it itself.
+/// The game started again after its old mod came out is turned on as Auto head tracking would,
+/// unless Auto head tracking is on and does it itself.
 fn turn_on_restarted(app: &AppHandle, pid: u32, exe: &Path) {
     let state = app.state::<App>();
-    // Unreadable settings leave Auto inject off, so the restarted game is turned on here.
+    // Unreadable settings leave Auto head tracking off, so the restarted game is turned on here.
     if state.settings_with(settings::File::auto_on).unwrap_or(false) || state.auto_done.lock().contains_key(&pid) {
         return;
     }

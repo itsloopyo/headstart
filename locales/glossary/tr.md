@@ -26,7 +26,9 @@ tracker'ı, backend'i.
 | rotation, position | dönüş, konum |
 | yaw, pitch, roll | Yaw, Pitch, Roll (readouts) |
 | first / third person | birinci / üçüncü şahıs |
-| Auto inject, Auto webcam | Otomatik inject, Otomatik webcam |
+| Auto head tracking, Auto webcam | Otomatik kafa takibi, Otomatik webcam |
+| 3D display / VR headset (switches) | 3D ekran / VR başlığı |
+| Listen on port / Send to port | Dinlenen port / Gönderilen port |
 | Auto update | Otomatik güncelleme |
 | inject, load into a game | oyuna yüklenmek |
 | leaves a game alone | oyuna dokunmaz; this run: oyunu yeniden başlatana kadar oyuna yüklenmez |
@@ -48,7 +50,7 @@ tracker'ı, backend'i.
 | anti-cheat | hile koruması |
 | ban | banlamak |
 | outside tools | harici araçlar |
-| port; input / output port | port; giriş portu / çıkış portu |
+| port | port |
 | defaults | varsayılanlar |
 | live (tracker) | aktif |
 | cutscene | ara sahne |

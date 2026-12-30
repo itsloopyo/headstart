@@ -31,8 +31,8 @@ describe("portErrorText", () => {
     ["refused", "unnamed", "elsewhere", `${UNNAMED} ${CLOSE}`],
     ["refused", "headstart", "elsewhere", `${OWN} Pick another port on the Tracker page.`],
     ["refused", "unknown", "elsewhere", "Windows refused UDP port 4242 (error 10013). Pick another port on the Tracker page."],
-    ["in_use", "program", "warning", `${NAMED} Close it and press Try again. If you need it open, change "Input port" on the left, then set your tracker to the same port.`],
-    ["refused", "unknown", "warning", 'Windows refused UDP port 4242 (error 10013). Change "Input port" on the left, then set your tracker to the same port.'],
+    ["in_use", "program", "warning", `${NAMED} Close it and press Try again. If you need it open, change "Listen on port" on the left, then set your tracker to the same port.`],
+    ["refused", "unknown", "warning", 'Windows refused UDP port 4242 (error 10013). Change "Listen on port" on the left, then set your tracker to the same port.'],
     ["other", "unknown", "here", "UDP port 4242 could not be opened."],
   ] as const)("says %s by %s %s", (kind, who, where, text) => {
     expect(portErrorText(error(kind, who), where)).toBe(text);

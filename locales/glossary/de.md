@@ -19,7 +19,9 @@ sentence after a colon starts with a capital.
 | first person | Egoperspektive |
 | third person | Third-Person |
 | inject, load into a game | sich in ein Spiel laden; "injiziert" only in the README's anti-cheat text |
-| Auto inject, Auto webcam | Auto-Inject, Auto-Webcam |
+| Auto head tracking, Auto webcam | Auto-Headtracking, Auto-Webcam |
+| 3D display / VR headset (switches) | 3D-Display / VR-Headset |
+| Listen on port / Send to port | Empfangsport / Sendeport |
 | Auto update | Auto-Update |
 | leaves a game alone | lässt ein Spiel in Ruhe |
 | this run of the game | bis zum nächsten Start |
@@ -42,7 +44,7 @@ sentence after a colon starts with a capital.
 | pre-release, parked | Vorabversion, zurückgestellt |
 | box art | Cover |
 | anti-cheat | Anti-Cheat (das) |
-| port; input / output port | Port; Eingangsport / Ausgangsport |
+| port | Port |
 | defaults | Standardwerte |
 | live (tracker) | aktiv |
 | cutscene | Zwischensequenz |

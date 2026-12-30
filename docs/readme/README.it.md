@@ -38,7 +38,7 @@ Gira su Windows e, per i giochi che usi con Proton, anche [su Linux](../../READM
    webcam. Premi Delete (Canc) per reimpostarlo quando vuoi.
 4. Nella pagina **Giochi**, fai clic su un gioco per avviarlo.
 
-Puoi anche avviare i giochi come fai di solito. Accendi **Attivazione automatica** in alto a sinistra
+Puoi anche avviare i giochi come fai di solito. Accendi **Head tracking automatico** in alto a sinistra
 nella finestra, lascia HeadStart nell'area di notifica, e l'head tracking si attiva quando passi a un
 gioco supportato.
 

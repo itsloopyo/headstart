@@ -34,7 +34,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** As HeadStart opens with Auto inject on: nothing needs the port yet, so it is closed. */
+/** As HeadStart opens with Auto head tracking on: nothing needs the port yet, so it is closed. */
 const idle: TrackerView = { port: 4242, error: null, stopped: false, for_page: false, idle: true, state: null, players: [], smoothing_error: null };
 const taken: TrackerView = {
   ...idle,
@@ -112,7 +112,7 @@ describe("the warning across the pages", () => {
     expect(container.textContent).toBe("");
     await show(taken, { fed: true, warnFirewall: false });
     expect(container.querySelector("p")!.textContent).toBe(
-      'opentrack.exe (PID 812) is using UDP port 4242. Close it and press Try again. If you need it open, change "Input port" on the left, then set your tracker to the same port.',
+      'opentrack.exe (PID 812) is using UDP port 4242. Close it and press Try again. If you need it open, change "Listen on port" on the left, then set your tracker to the same port.',
     );
     expect(ipcMock.firewallState).not.toHaveBeenCalled();
     await press("Try again");

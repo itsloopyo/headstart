@@ -2,7 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 //! Headstart's window in front of a game, for what the player must read before playing on: the
-//! warning before a load into a game that may ban players online (`online`), and why Auto inject
+//! warning before a load into a game that may ban players online (`online`), and why Auto head tracking
 //! left a game alone where the player can do something about it (`auto`), the offer to set up a
 //! game that loads HeadStart's plugin itself, or to restart it with the plugin in (`plugin_games`), and that a game runs
 //! its Linux build, which Headstart cannot load into (`linux_build`). Owner, 2026-12-09: a
@@ -35,10 +35,10 @@ const FIRST_HEIGHT: f64 = 380.0;
 pub enum Said {
     /// `[game] online_warning` or `online_mode`, a paragraph each. OK turns the game on; Cancel leaves this run alone.
     Online { paragraphs: Vec<Msg> },
-    /// Auto inject left a game with `anticheat` (PunkBuster) alone. The window's Turn on loads
+    /// Auto head tracking left a game with `anticheat` (PunkBuster) alone. The window's Turn on loads
     /// Headstart into process `pid`, once the player has read the warning.
     Manual { pid: u32, anticheat: String },
-    /// Auto inject left alone a game it turns on only when Headstart's Play started it.
+    /// Auto head tracking left alone a game it turns on only when Headstart's Play started it.
     OnlyPlay,
     /// The game loads HeadStart's plugin itself, and the player has not set it up (`plugin_games`).
     /// The window sets up the game `key`.
@@ -206,7 +206,7 @@ fn close(app: &AppHandle, alerts: &mut MutexGuard<'_, Alerts>) {
 }
 
 /// Drops the alerts about games that have closed, telling their askers so, and shows the next.
-/// Called from Auto inject's loop, once a second.
+/// Called from Auto head tracking's loop, once a second.
 pub fn forget_closed(app: &AppHandle) {
     let state = app.state::<App>();
     let mut alerts = state.alerts.lock();

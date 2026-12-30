@@ -54,7 +54,7 @@ pub fn refused_by_profile(ac: &str) -> Msg {
     msg!("guard.refused_by_profile", anticheat = ac)
 }
 
-/// What Auto inject says of a game whose profile names `ac` (PunkBuster) in `[game] anticheat`:
+/// What Auto head tracking says of a game whose profile names `ac` (PunkBuster) in `[game] anticheat`:
 /// it never loads into it; the player turns it on by hand or with Play, after the warning.
 pub fn manual_by_profile(ac: &str) -> Msg {
     msg!("auto.manual", anticheat = ac)

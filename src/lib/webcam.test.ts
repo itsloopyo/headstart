@@ -188,7 +188,7 @@ describe("sendOffLine", () => {
     expect(sendOffLine({ ...both, webcamRunning: true })).toBe(GOOD);
   });
 
-  it("says to start the game from the Games page when Auto inject is off", () => {
+  it("says to start the game from the Games page when Auto head tracking is off", () => {
     expect(sendOffLine({ ...both, autoInject: false })).toBe(`You're good to go. Start ${FROM_GAMES}`);
   });
 

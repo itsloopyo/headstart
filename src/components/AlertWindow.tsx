@@ -13,7 +13,7 @@ import { primaryButton, secondaryButton } from "./buttons";
 
 /**
  * Headstart's window in front of a game (src-tauri/src/alert.rs): the warning before a load into
- * a game that may ban players online, and why Auto inject left a game alone where the player can
+ * a game that may ban players online, and why Auto head tracking left a game alone where the player can
  * do something about it. Shows the alert Rust has up, one at a time.
  */
 export function AlertWindow() {

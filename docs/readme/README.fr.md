@@ -40,7 +40,7 @@ Il tourne sous Windows, et [sous Linux](../../README.md#linux) pour les jeux lan
    Appuyez sur Delete (Suppr) pour le régler à nouveau quand vous voulez.
 4. Sur la page **Jeux**, cliquez sur un jeu pour le lancer.
 
-Vous pouvez aussi lancer vos jeux comme d'habitude. Activez **Injection auto** en haut à gauche de la
+Vous pouvez aussi lancer vos jeux comme d'habitude. Activez **Head tracking auto** en haut à gauche de la
 fenêtre, laissez HeadStart dans la zone de notification, et il active le head tracking quand vous
 passez sur un jeu pris en charge.
 

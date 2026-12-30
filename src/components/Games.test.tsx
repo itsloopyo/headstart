@@ -907,9 +907,9 @@ describe("the Games page", () => {
   describe("the first screen", () => {
     const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text);
 
-    it("asks nothing about Auto inject, which the sidebar switch turns on", async () => {
+    it("asks nothing about Auto head tracking, which the sidebar switch turns on", async () => {
       await render();
-      expect(container.textContent).not.toContain("Auto inject");
+      expect(container.textContent).not.toContain("Auto head tracking");
       expect(container.textContent).not.toContain("by itself");
       expect([...container.querySelectorAll('[role="switch"]')].map((s) => s.getAttribute("aria-labelledby"))).toEqual(["one-list-label", "newest-first-label"]);
     });
@@ -1213,7 +1213,7 @@ describe("a game with PunkBuster on the Games page", () => {
 });
 
 describe("Play turns head tracking on", () => {
-  it("asks for head tracking whether Auto inject is on or off", async () => {
+  it("asks for head tracking whether Auto head tracking is on or off", async () => {
     await render();
     const play = container.querySelector<HTMLButtonElement>('[aria-label="Play Thief through Steam"]')!;
     expect(play.title).toBe("Start Thief through Steam. HeadStart turns head tracking on once it runs");

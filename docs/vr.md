@@ -1,7 +1,7 @@
 # VR
 
 HeadStart can put you inside a game with a VR headset, or show the game on a big screen in front of you.
-Turn on **VR** at the top left of the window, next to Auto inject. It works on Windows only.
+Turn on **VR headset** at the top left of the window, next to Auto head tracking. It works on Windows only.
 
 It's for the games that work in 3D: some of those made with Unity, with Unreal Engine 3, 4 and 5 or with Valve's Source engine, and
 Euro Truck Simulator 2, American Truck Simulator, SnowRunner, RoadCraft, Skyrim Special Edition, Fallout 4, Fallout 3, Fallout: New Vegas, Resident Evil 2, Resident Evil 3, Resident Evil 7, Kingdom Come: Deliverance II, Titanfall 2 and Cyberpunk 2077. While VR is on, the Games page lists only the games known to work in it, with a button to show the others. If you have
@@ -13,7 +13,7 @@ Minecraft: Java Edition has VR in version 26.4, while the game draws with Vulkan
 26.3, it stays on the monitor with its ordinary picture, head tracking goes on, and the game's page says why.
 
 Once you have turned VR on for the first time, **Home** or **Ctrl+Shift+V** jumps between VR and flat while
-you play one of those games. You can pick another key in Settings, under **VR**. If the game uses Home
+you play one of those games. You can pick another key in Settings, under **VR headset**. If the game uses Home
 itself, that still happens too.
 
 If the headset stops answering or shows nothing, turn VR off and on again to have HeadStart start over with
@@ -32,7 +32,7 @@ ahead is. HeadStart's recenter key only affects the webcam.
 - Your head comes from the headset, so you don't need a tracker. A webcam stops while you are inside a
   game and starts again afterwards.
 - With a level horizon and a HeadStart aim mark, the view starts turning when you aim 15 degrees to
-  either side of straight ahead. Change that with **Aim before turning** under **VR** in Settings, from
+  either side of straight ahead. Change that with **Aim before turning** under **VR headset** in Settings, from
   0 (the view always turns with your aim) to 60 degrees. The view always turns by the time your aim is
   15 degrees inside either side of the headset's field of view, so a high setting may make no difference.
   Aim up and down with the mouse or controller and look up and down with your head.
@@ -50,7 +50,7 @@ ahead is. HeadStart's recenter key only affects the webcam.
   something else, the game goes back to the monitor. It's in the headset again as soon as you are.
 - While several players share the screen in a Unity game, you see that screen in front of you, flat.
 - A game that can't put you inside it yet is shown in 3D on a screen in front of you. Depth, Pop-out and
-  HUD depth, under **3D** in Settings, are for that screen too. HeadStart doesn't read your head for these
+  HUD depth, under **3D display** in Settings, are for that screen too. HeadStart doesn't read your head for these
   games here: use another tracker, or the SteamVR screen.
 
 In some Unreal Engine 4 and 5 games, a part of the HUD is still wrong from the inside:
@@ -73,14 +73,14 @@ seconds.
 
 ## VR and 3D together
 
-The VR and 3D switches don't depend on each other. With both on, your 3D display shows the game in 3D
+The **VR headset** and **3D display** switches don't depend on each other. With both on, your 3D display shows the game in 3D
 whenever you aren't inside it, so you can take the headset off and carry on at the display.
 
 ## What it costs
 
 The game is drawn twice, so it runs slower. How much depends on the game and your graphics card. If it's
 too slow, turn down the game's own graphics settings. Inside a game you can also lower
-**Resolution** in Settings, under **VR**: it's in percent of the width and height your headset asks for, so a
+**Resolution** in Settings, under **VR headset**: it's in percent of the width and height your headset asks for, so a
 lower one is faster and softer. HeadStart makes it as large as your headset asks for with AMD's FSR 1,
 which keeps more of its detail. **Automatic resolution** is on until you turn it off: HeadStart lowers the
 resolution when your graphics card can't keep up with the headset, down to 60%, and raises it again when it can. It leaves Project Zomboid at 100%: for a lower resolution there,

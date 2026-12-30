@@ -118,13 +118,13 @@ describe("GameRail", () => {
     expect(subtitle()).toBe("LithTech, untested");
   });
 
-  it("shows Auto inject's note for a game that is not parked", async () => {
-    await render(game({ auto_note: "Auto inject turned it off" }));
-    expect(subtitle()).toBe("Auto inject turned it off");
+  it("shows Auto head tracking's note for a game that is not parked", async () => {
+    await render(game({ auto_note: "Auto head tracking turned it off" }));
+    expect(subtitle()).toBe("Auto head tracking turned it off");
   });
 
   it("says head tracking is loaded, and untested where no profile names the game, and else names the engine", async () => {
-    await render(game({ backend_loaded: true, auto_note: "Auto inject turned it on" }));
+    await render(game({ backend_loaded: true, auto_note: "Auto head tracking turned it on" }));
     expect(subtitle()).toBe("Head tracking loaded");
     const info = { engine: "lithtech", label: "LithTech", supported: true, backend: "lithtech", stereo: false, profile: { state: "untested" as const } };
     await render(game({ info, backend_loaded: true }));

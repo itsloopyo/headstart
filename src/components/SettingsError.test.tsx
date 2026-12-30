@@ -133,9 +133,9 @@ describe("the settings error screen", () => {
 });
 
 describe("HeadStart's settings on the page", () => {
-  it("lets Auto inject be turned back on, and has no Reset for it", async () => {
+  it("lets Auto head tracking be turned back on, and has no Reset for it", async () => {
     const onChange = vi.fn();
-    render(<AutoSwitch id="rail-auto" label="Auto inject" description="Turns head tracking on in games you switch to." on={false} onChange={onChange} />);
+    render(<AutoSwitch id="rail-auto" label="Auto head tracking" description="Turns head tracking on in games you switch to." on={false} onChange={onChange} />);
     const sw = container.querySelector<HTMLButtonElement>("[role=switch]")!;
     expect(sw.disabled).toBe(false);
     expect(sw.getAttribute("aria-checked")).toBe("false");

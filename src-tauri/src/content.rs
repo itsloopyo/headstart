@@ -248,7 +248,7 @@ fn download(app: &AppHandle, content: &Content) -> Result<(), String> {
             *state.stopped.lock() = None;
             *state.download_again.lock() = None;
             *app.state::<Loaded>().0.lock() = Ok(Arc::new(backends));
-            // Auto inject looks again at a game that had no profile a moment ago.
+            // Auto head tracking looks again at a game that had no profile a moment ago.
             app.state::<App>().auto_done.lock().retain(|_, note| *note != Some(msg!("auto.untested")));
             state.set(Phase::Settled);
             applog::line(&format!("content: revision {revision} of HeadStart {}'s content is in use", content.app));

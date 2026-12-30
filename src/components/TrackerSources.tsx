@@ -25,7 +25,7 @@ const COUNT_EVERY_MS = 1000;
 /** How long the copy button says Copied. */
 const COPIED_SHOWN_MS = 2000;
 
-/** Keeps the tracker port open while the page shows, so a tracker can be checked with Auto inject
+/** Keeps the tracker port open while the page shows, so a tracker can be checked with Auto head tracking
  * on. Not asked while the window is hidden: the backend holds the port only for a focused window. */
 function useHoldPort(shown: boolean): Told | null {
   const [error, setError] = useState<Told | null>(null);

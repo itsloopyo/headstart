@@ -170,7 +170,7 @@ export const GamePanel = memo(function GamePanel({
   const elsewhere = (no3d || noVr) && seen3d?.why === "others_server" ? "status.why.others_server" : null;
   const hdr = (no3d || noVr) && seen3d?.why === "hdr";
   const manual = manualAnticheat(game);
-  // Auto inject's note for such a game says what the page already shows.
+  // Auto head tracking's note for such a game says what the page already shows.
   const autoNote = manual && typeof game.auto_note === "object" && game.auto_note?.key === "auto.manual" ? null : game.auto_note;
   const noteKey = typeof game.auto_note === "object" ? game.auto_note?.key : undefined;
   // Set up here, in place of a note sending the player elsewhere for it. It stays up once done,

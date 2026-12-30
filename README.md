@@ -37,7 +37,7 @@ HeadStart runs on Windows, and [on Linux](#linux) for games you play through Pro
    centre is. You can press Delete to set it again at any time.
 4. On the **Games** page, click a game to start it.
 
-You can also start games the way you normally do. Turn on **Auto inject** at the top left of the
+You can also start games the way you normally do. Turn on **Auto head tracking** at the top left of the
 window and leave HeadStart in the tray. When you switch to a supported game, it turns head tracking on
 for you.
 

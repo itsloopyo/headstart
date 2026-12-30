@@ -29,7 +29,9 @@ Latin words, numbers and placeholders. Quotation marks are “ ”. Hyphens only
 | crosshair | เป้าเล็ง | Aim marker: จุดเล็ง |
 | first person, third person | มุมมองบุคคลที่หนึ่ง, มุมมองบุคคลที่สาม | |
 | field of view | FOV | |
-| Auto inject, Auto webcam | Auto Inject, Auto Webcam | Names of switches |
+| Auto head tracking, Auto webcam | Auto Head Tracking, Auto Webcam | Names of switches |
+| 3D display / VR headset (switches) | จอ 3D / แว่น VR | |
+| Listen on port / Send to port | รอรับที่พอร์ต / ส่งไปที่พอร์ต | |
 | Auto update | Auto Update | Name of a switch |
 | turn head tracking on in a game | เปิด Head Tracking ในเกม | Never เปิดเกม, which is starting the game |
 | load into a game | โหลดเข้าเกม | |

@@ -30,7 +30,7 @@ pub fn runs_natively(backend: &str) -> bool {
 }
 
 /// The key under which the player turns this message off for the game with key `game`: one of
-/// its own, so it leaves Auto inject's messages about the game on (`settings.rs` `quiet_games`).
+/// its own, so it leaves Auto head tracking's messages about the game on (`settings.rs` `quiet_games`).
 pub fn quiet_key(game: &str) -> String {
     format!("{QUIET_PREFIX}{game}")
 }
@@ -312,7 +312,7 @@ mod tests {
         let app = crate::testing::auto_app();
         app.change_settings(&edit).unwrap();
         assert!(app.settings_with(|f| f.quiet_game("linux:hpl/Amnesia: The Dark Descent")).unwrap());
-        assert!(!app.settings_with(|f| f.quiet_game("hpl/Amnesia: The Dark Descent")).unwrap(), "Auto inject's message stays on");
+        assert!(!app.settings_with(|f| f.quiet_game("hpl/Amnesia: The Dark Descent")).unwrap(), "Auto head tracking's message stays on");
     }
 
     #[test]

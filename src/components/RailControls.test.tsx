@@ -5,7 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CameraInfo, SettingsView, WebcamView } from "@/lib/ipc";
+import type { CameraInfo, SettingsView, TrackerView, WebcamView } from "@/lib/ipc";
 import type { CameraAsk } from "@/lib/webcam";
 
 const changeSetting = vi.hoisted(() => vi.fn());
@@ -674,13 +674,13 @@ describe("the ports in the rail", () => {
       tracker_port_set: over.portSet ?? false,
       webcam: { send_port: over.sendPort ?? null },
     }) as SettingsView;
-  const show = (s: SettingsView) => act(async () => root.render(<RailPorts settings={s} />));
+  const show = (s: SettingsView, tracker: TrackerView | null = null, webcam = false) => act(async () => root.render(<RailPorts settings={s} tracker={tracker} webcam={webcam} />));
   const input = () => container.querySelector<HTMLInputElement>("#rail-input-port")!;
   const output = () => container.querySelector<HTMLInputElement>("#rail-output-port")!;
   const reset = (what: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Reset the ${what} to default"]`);
   const save = (what: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Save the ${what}"]`);
 
-  it("shows the port trackers send to and an empty output port that stands for HeadStart", async () => {
+  it("shows the port trackers send to and an empty sending port that stands for HeadStart", async () => {
     await show(settings());
     expect(input().value).toBe("4242");
     expect(output().value).toBe("");
@@ -688,7 +688,35 @@ describe("the ports in the rail", () => {
     expect(container.querySelectorAll("button").length).toBe(0);
   });
 
-  it("saves the input port on Enter and the output port from its Save button", async () => {
+  it("says under the listening port whether anything arrives on it, and when it opens while it is closed", async () => {
+    const view: TrackerView = { port: 4242, error: null, stopped: false, for_page: false, idle: false, state: null, players: [], smoothing_error: null };
+    const live = { live: true } as TrackerView["state"];
+    const line = () => container.querySelector("#rail-listen-state");
+    await show(settings());
+    expect(line()).toBeNull();
+    expect(container.querySelector("#rail-ports-label")!.textContent).toBe("Tracking data");
+    await show(settings(), { ...view, idle: true });
+    expect(line()!.textContent).toBe("Opens when a game has head tracking on");
+    await show(settings(), view);
+    expect(line()!.textContent).toBe("Waiting for tracker");
+    await show(settings(), { ...view, state: live });
+    expect(line()!.textContent).toBe("Tracker live");
+    await show(settings(), { ...view, state: live }, true);
+    expect(line()!.textContent).toBe("Webcam live");
+    await show(settings(), view, true);
+    expect(line()!.textContent).toBe("Waiting for webcam");
+    await show(settings({ sendPort: 4243 }), view, true);
+    expect(line()!.textContent).toBe("Waiting for tracker");
+    expect(input().getAttribute("aria-describedby")).toBe("rail-input-port-desc rail-listen-state");
+    expect(output().getAttribute("aria-describedby")).toBe("rail-output-port-desc");
+    await show(settings(), { ...view, stopped: true });
+    expect(line()!.textContent).toBe("Tracking stopped");
+    await show(settings(), { ...view, error: { kind: "in_use", who: "unknown", owner: null, port: 4242, advice: "none" } as TrackerView["error"] });
+    expect(line()!.textContent).toBe("Port in use");
+    expect(line()!.className).toContain("text-fault");
+  });
+
+  it("saves the listening port on Enter and the sending port from its Save button", async () => {
     await show(settings());
     input().focus();
     await type(input(), "5000");
@@ -696,9 +724,9 @@ describe("the ports in the rail", () => {
     await press(input(), "Enter");
     expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "tracker_port", value: 5000 } });
     expect(document.activeElement).not.toBe(input());
-    expect(save("output port")).toBeNull();
+    expect(save("sending port")).toBeNull();
     await type(output(), " 4300 ");
-    await act(async () => save("output port")!.click());
+    await act(async () => save("sending port")!.click());
     expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "webcam_send_port", value: 4300 } });
     expect(changeSetting).toHaveBeenCalledTimes(2);
   });
@@ -709,7 +737,7 @@ describe("the ports in the rail", () => {
     await leave(input());
     expect(changeSetting).not.toHaveBeenCalled();
     expect(input().value).toBe("42");
-    expect(save("input port")).not.toBeNull();
+    expect(save("listening port")).not.toBeNull();
   });
 
   it("refuses what is not a port, and keeps it in the box to fix", async () => {
@@ -732,7 +760,7 @@ describe("the ports in the rail", () => {
     await show(settings());
     for (const same of ["04242", " 4242 ", "4242"]) {
       await type(input(), same);
-      expect(save("input port")).toBeNull();
+      expect(save("listening port")).toBeNull();
       await press(input(), "Enter");
       expect(input().value).toBe("4242");
     }
@@ -754,14 +782,14 @@ describe("the ports in the rail", () => {
     expect(changeSetting).not.toHaveBeenCalled();
   });
 
-  it("resets a port that was set, by its button or by emptying the output port", async () => {
+  it("resets a port that was set, by its button or by emptying the sending port", async () => {
     await show(settings({ port: 5000, portSet: true, sendPort: 4300 }));
-    await act(async () => reset("input port")!.click());
+    await act(async () => reset("listening port")!.click());
     expect(changeSetting).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "tracker_port" } });
-    await act(async () => reset("output port")!.click());
+    await act(async () => reset("sending port")!.click());
     expect(changeSetting).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "webcam_send_port" } });
     await type(output(), "");
-    expect(reset("output port")).toBeNull();
+    expect(reset("sending port")).toBeNull();
     await press(output(), "Enter");
     expect(changeSetting).toHaveBeenCalledTimes(3);
     expect(changeSetting).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "webcam_send_port" } });
@@ -774,7 +802,7 @@ describe("the ports in the rail", () => {
     await type(input(), "5000");
     await press(input(), "Enter");
     await press(input(), "Enter");
-    await act(async () => save("input port")!.click());
+    await act(async () => save("listening port")!.click());
     expect(changeSetting).toHaveBeenCalledTimes(1);
     expect(input().readOnly).toBe(true);
     await act(async () => saving.resolve());
@@ -797,7 +825,7 @@ describe("the ports in the rail", () => {
     await type(input(), "50");
     await show(settings({ port: 6000, portSet: true }));
     expect(input().value).toBe("6000");
-    expect(save("input port")).toBeNull();
+    expect(save("listening port")).toBeNull();
   });
 
   it("warns when the webcam sends to one of HeadStart's own ports", async () => {

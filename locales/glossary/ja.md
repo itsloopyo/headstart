@@ -16,7 +16,9 @@ Punctuation: full-width 、。：（）？！, ～ for ranges, 「」 for names 
 | Stock sights / Sights locked / True free look / Free look with a marker | 標準サイト / サイト固定 / 完全フリールック / フリールック（マーカー付き） |
 | first person / third person | 一人称視点 / 三人称視点 |
 | inject, load into | 読み込む (in safety text: HeadStartがゲームの中に読み込まれる) |
-| Auto inject | 自動オン (leaves a game alone: 自動オンの対象外) |
+| Auto head tracking | 自動ヘッドトラッキング (leaves a game alone: 自動ヘッドトラッキングの対象外) |
+| 3D display / VR headset (switches) | 3Dディスプレイ / VRヘッドセット |
+| Listen on port / Send to port | 受信ポート / 送信先ポート |
 | Auto webcam | Webカメラ自動起動 |
 | Auto update | 自動更新 |
 | tracker | トラッカー |
@@ -33,7 +35,7 @@ Punctuation: full-width 、。：（）？！, ～ for ranges, 「」 for names 
 | parked | 保留中 |
 | box art | カバー画像 |
 | anti-cheat / ban | アンチチート / BAN |
-| port (input, output) | ポート (受信ポート、送信ポート) |
+| port | ポート |
 | defaults | デフォルト |
 | package | パッケージ |
 | mod / old mod | MOD / 旧MOD |

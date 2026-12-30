@@ -13,7 +13,9 @@ or a colon. Sentences with {game} as the subject say «Игра {game} ...», so
 | head tracking | трекинг головы (short: трекинг) |
 | turn head tracking on in a game | включить трекинг головы в игре |
 | inject / load into a game | загрузить(ся) в игру; never «инжект», which players read as a cheat |
-| Auto inject | Автовключение |
+| Auto head tracking | Автотрекинг головы |
+| 3D display / VR headset (switches) | 3D-экран / VR-шлем |
+| Listen on port / Send to port | Порт приёма / Порт отправки |
 | Auto webcam | Автозапуск веб-камеры |
 | Auto update | Автообновление |
 | leaves the game alone | не трогает игру |
@@ -52,7 +54,7 @@ or a colon. Sentences with {game} as the subject say «Игра {game} ...», so
 | pre-release / parked | предрелиз / отложено |
 | box art | обложка |
 | anti-cheat | античит |
-| port, input / output port | порт, входящий / исходящий порт |
+| port | порт |
 | your defaults | общие настройки |
 | default (built in) | по умолчанию |
 | log | лог |

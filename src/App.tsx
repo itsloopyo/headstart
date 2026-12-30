@@ -302,7 +302,7 @@ function Main({
         )}
         <div className="flex min-h-0 flex-1">
           <aside className="scroll-quiet flex w-[300px] flex-none flex-col overflow-y-auto scroll-pb-80 [@media(max-height:740px)]:scroll-pb-52 border-r border-line/70 pt-3">
-            <AutoSwitches settings={settings} port={port} webcam={webcam} onWebcam={setWebcam} askCamera={askCamera} sendOffNow={sendOffNow} />
+            <AutoSwitches settings={settings} port={port} tracker={tracker} webcam={webcam} onWebcam={setWebcam} askCamera={askCamera} sendOffNow={sendOffNow} />
             <GameRail
               games={games}
               selected={game ? game.pid : null}

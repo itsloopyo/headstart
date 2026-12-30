@@ -63,7 +63,7 @@ const show = (port: number | null = 4242) =>
   act(async () =>
     root.render(
       <>
-        <AutoSwitches settings={settings} port={4242} webcam={null} onWebcam={() => undefined} askCamera="no" sendOffNow />
+        <AutoSwitches settings={settings} port={4242} tracker={null} webcam={null} onWebcam={() => undefined} askCamera="no" sendOffNow />
         <GameRail
           games={[]}
           selected={null}

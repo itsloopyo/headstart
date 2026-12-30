@@ -95,7 +95,7 @@ pub struct GameRow {
     info: Option<EngineInfo>,
     probe_error: Option<Msg>,
     backend_loaded: bool,
-    /// What Auto inject has to say about this game, when anything.
+    /// What Auto head tracking has to say about this game, when anything.
     auto_note: Option<Msg>,
     /// A head-tracking mod's file beside the game, when one is installed.
     installed_mod: Option<String>,
@@ -283,7 +283,7 @@ impl KeptAtListing {
     }
 }
 
-/// Forgets what Auto inject kept of the processes that have closed, and puts what it has to
+/// Forgets what Auto head tracking kept of the processes that have closed, and puts what it has to
 /// say about the others in their rows.
 fn note_auto(state: &App, known: &KeptAtListing, rows: &mut [GameRow]) {
     let running = |pid: &u32| rows.iter().any(|r| r.process.pid == *pid);
@@ -657,15 +657,15 @@ pub(crate) mod tests {
     #[test]
     fn auto_mode_s_notes_reach_the_rows_and_go_with_the_processes_that_closed() {
         let app = auto_app();
-        app.auto_done.lock().insert(1, Some("Turned on by Auto inject".into()));
+        app.auto_done.lock().insert(1, Some("Turned on by Auto head tracking".into()));
         app.auto_done.lock().insert(2, None);
-        app.auto_done.lock().insert(9, Some("Auto inject could not turn it on".into()));
+        app.auto_done.lock().insert(9, Some("Auto head tracking could not turn it on".into()));
         app.auto_ignored.lock().insert(2, std::time::Instant::now());
         app.auto_ignored.lock().insert(9, std::time::Instant::now());
         let mut rows = vec![row(1, true), row(2, false), row(3, false)];
         note_auto(&app, &KeptAtListing::of(&app), &mut rows);
         let notes: Vec<Option<String>> = rows.iter().map(|r| r.auto_note.as_ref().map(Msg::to_string)).collect();
-        assert_eq!(notes, [Some("Turned on by Auto inject".to_string()), None, None]);
+        assert_eq!(notes, [Some("Turned on by Auto head tracking".to_string()), None, None]);
         assert_eq!(app.auto_done.lock().keys().copied().collect::<Vec<u32>>(), [1, 2]);
         assert_eq!(app.auto_ignored.lock().keys().copied().collect::<Vec<u32>>(), [2]);
     }
@@ -710,7 +710,7 @@ pub(crate) mod tests {
         let app = auto_app();
         let known = KeptAtListing::of(&app);
         app.relays.lock().insert(2, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false });
-        app.auto_done.lock().insert(9, Some("Turned on by Auto inject".into()));
+        app.auto_done.lock().insert(9, Some("Turned on by Auto head tracking".into()));
         app.auto_ignored.lock().insert(9, std::time::Instant::now());
         let mut rows = vec![row(2, false)];
         note_auto(&app, &known, &mut rows);

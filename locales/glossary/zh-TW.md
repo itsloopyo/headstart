@@ -14,7 +14,9 @@ Typography: full-width ，。：；（）, quotation marks 「」, a half-width 
 | crosshair / aim marker | 準星 / 瞄準標記 |
 | free look | 自由視角 |
 | first person / third person | 第一人稱 / 第三人稱 |
-| inject / Auto inject | 注入 / 自動注入 |
+| inject / Auto head tracking | 注入 / 自動頭部追蹤 |
+| 3D display / VR headset (switches) | 3D 顯示器 / VR 頭戴裝置 |
+| Listen on port / Send to port | 接聽連接埠 / 傳送到連接埠 |
 | Auto webcam | 自動啟動鏡頭 |
 | Auto update | 自動更新 |
 | tracker | 追蹤器 |

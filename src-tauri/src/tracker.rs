@@ -20,18 +20,18 @@ use crate::{mouse_look, App};
 pub const PLAYERS: usize = 8;
 
 /// The tracker ports are open while they are wanted (`port_wanted`): not stopped by the
-/// user and, with Auto inject on, only while something of Headstart's needs them. Otherwise they are
+/// user and, with Auto head tracking on, only while something of Headstart's needs them. Otherwise they are
 /// free for other programs.
 pub struct Tracker {
     pub port: u16,
     /// One per player, from `port`.
     pub receivers: [Option<Receiver>; PLAYERS],
     /// Why a player's port could not be opened. `recheck_ports` tries again every few seconds.
-    /// Player one's is also looked for, and kept, while Auto inject leaves the port closed
+    /// Player one's is also looked for, and kept, while Auto head tracking leaves the port closed
     /// (`look_at_port`), so the player hears of it before a game needs the port.
     pub errors: [Option<ports::PortError>; PLAYERS],
     pub stopped: bool,
-    /// Auto inject opened the ports only for the Tracker page's lease.
+    /// Auto head tracking opened the ports only for the Tracker page's lease.
     pub for_page: bool,
 }
 
@@ -76,7 +76,7 @@ impl Tracker {
         }
     }
 
-    /// Auto inject has the port closed: nothing of Headstart's needs it.
+    /// Auto head tracking has the port closed: nothing of Headstart's needs it.
     fn idle(&self) -> bool {
         !self.stopped && self.receivers[0].is_none() && self.errors[0].is_none()
     }
@@ -113,9 +113,9 @@ pub struct TrackerView {
     pub port: u16,
     pub error: Option<ports::PortError>,
     pub stopped: bool,
-    /// Auto inject holds the port only because the Tracker page is in front.
+    /// Auto head tracking holds the port only because the Tracker page is in front.
     pub for_page: bool,
-    /// Auto inject has the port closed: nothing of Headstart's needs it.
+    /// Auto head tracking has the port closed: nothing of Headstart's needs it.
     pub idle: bool,
     /// Player one's tracker.
     pub state: Option<ReceiverState>,
@@ -135,10 +135,10 @@ pub struct PlayerView {
     error: Option<ports::PortError>,
 }
 
-/// How long the Tracker page's last `hold_tracker_port` keeps the port open with Auto inject on.
+/// How long the Tracker page's last `hold_tracker_port` keeps the port open with Auto head tracking on.
 const LEASE: Duration = Duration::from_secs(5);
 
-/// Whether the tracker's port should be open. With Auto inject on it stays free for a head tracking
+/// Whether the tracker's port should be open. With Auto head tracking on it stays free for a head tracking
 /// mod of the player's own until something of Headstart's needs it: a game it turned on, mouse
 /// look, the webcam, or the Tracker page in front with a fresh lease. Stop wins over all.
 fn port_wanted(stopped: bool, auto: bool, games: bool, looking: bool, webcam: bool, leased: bool) -> bool {
@@ -299,7 +299,7 @@ impl App {
 }
 
 /// The Tracker page asks for the port every 2 s while it shows, so a phone or OpenTrack can be
-/// checked with Auto inject on. Runs off the main thread: reconcile can join old receivers.
+/// checked with Auto head tracking on. Runs off the main thread: reconcile can join old receivers.
 #[tauri::command]
 pub async fn hold_tracker_port(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {

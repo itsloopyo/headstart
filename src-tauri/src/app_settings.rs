@@ -2,7 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 //! Headstart's settings while it runs: the copy every command reads, the one path a change
-//! takes, and what the tracker, Auto inject and the webcam do when a setting changes.
+//! takes, and what the tracker, Auto head tracking and the webcam do when a setting changes.
 
 use headstart_core::locale::Msg;
 use headstart_core::msg;
@@ -13,7 +13,7 @@ use crate::settings::{self, ChangeError, Edit, LoadError, Setting};
 use crate::{applog, language, tray, webcam, App};
 
 /// Headstart's settings, or why settings.toml could not be read. Until it reads, nothing runs:
-/// no tracker port, no Auto inject, no loading into games, and every command but the error
+/// no tracker port, no Auto head tracking, no loading into games, and every command but the error
 /// screen's refuses.
 #[allow(clippy::large_enum_variant, reason = "one slot for the whole app, held in place")]
 pub enum SettingsSlot {
@@ -121,7 +121,7 @@ pub fn settings_state(state: State<'_, App>) -> SettingsState {
 }
 
 /// Changes one Headstart setting, then does what the change asks for: a new tracker port
-/// moves the tracker and the webcam to it, Auto inject looks at the tracker's port again, the
+/// moves the tracker and the webcam to it, Auto head tracking looks at the tracker's port again, the
 /// webcam's tuning reaches a running session, and a running session starts again on a new
 /// port to send to.
 #[tauri::command]
@@ -148,7 +148,7 @@ pub fn changed(app: &AppHandle, edit: &Edit) -> Result<settings::View, SettingsF
     }
 }
 
-/// Brings the tracker, Auto inject and the webcam in line with the settings as they are now.
+/// Brings the tracker, Auto head tracking and the webcam in line with the settings as they are now.
 /// It reads them afresh rather than taking the copy a change made, so when two changes race
 /// the last one here applies the newer settings. Settings that do not read stop the
 /// tracker, mouse look and the webcam.

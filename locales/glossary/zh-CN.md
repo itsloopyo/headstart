@@ -17,8 +17,10 @@ Typography: full-width punctuation ，。：；（）, quotes “ ” around nam
 | first / third person | 第一人称 / 第三人称 |
 | rotation / position | 旋转 / 位移 |
 | yaw, pitch, roll | 偏航, 俯仰, 翻滚 |
-| inject, Auto inject | 注入, 自动注入 |
-| Auto inject leaves it alone | 自动注入会跳过 |
+| inject, Auto head tracking | 注入, 自动头部追踪 |
+| 3D display / VR headset (switches) | 3D 显示器 / VR 头显 |
+| Listen on port / Send to port | 监听端口 / 发送到端口 |
+| Auto head tracking leaves it alone | 自动头部追踪会跳过 |
 | Attach (tray) | 注入游戏 |
 | Auto webcam | 自动启动摄像头 |
 | Auto update | 自动更新 |

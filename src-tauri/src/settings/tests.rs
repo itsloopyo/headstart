@@ -157,10 +157,10 @@ fn the_webcam_starts_by_itself_until_that_is_turned_off_and_again_once_reset() {
     assert!(store.view().webcam.auto_start);
     assert!(store.file().webcam_auto_on());
     assert_eq!(store.file().webcam, None);
-    assert!(!store.file().auto_on() && store.file().webcam_auto_on(), "with Auto inject off the webcam still starts for a game turned on by hand");
+    assert!(!store.file().auto_on() && store.file().webcam_auto_on(), "with Auto head tracking off the webcam still starts for a game turned on by hand");
     store.change(&set(Setting::AutoMode(true))).unwrap();
     store.change(&off).unwrap();
-    assert!(store.file().auto_on() && !store.file().webcam_auto_on(), "Auto inject still turns games on");
+    assert!(store.file().auto_on() && !store.file().webcam_auto_on(), "Auto head tracking still turns games on");
 }
 
 #[test]

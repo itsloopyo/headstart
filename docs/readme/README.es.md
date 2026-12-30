@@ -38,7 +38,7 @@ Funciona en Windows, y [en Linux](../../README.md#linux) con los juegos que abre
    webcam. Presiona Delete (Supr) para volver a fijarlo cuando quieras.
 4. En la página **Juegos**, haz clic en un juego para iniciarlo.
 
-También puedes iniciar los juegos como siempre. Activa **Inyección automática** en la parte superior
+También puedes iniciar los juegos como siempre. Activa **Head tracking automático** en la parte superior
 izquierda de la ventana, deja HeadStart en la bandeja, y activará el head tracking cuando cambies a
 un juego compatible.
 

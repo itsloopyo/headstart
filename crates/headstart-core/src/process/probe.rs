@@ -357,7 +357,7 @@ const MARK_SCAN_LIMIT: u64 = 16 << 20;
 /// The DLLs and ASIs beside the executable whose bytes carry the CameraUnlock mark
 /// (`oldmods::carries_mark`). The answer for each file is kept while its size and modified
 /// time stay the same, so a probe every refresh reads a file once. A file gone since the folder was listed is passed over; one
-/// that is there and does not read is an error, since Auto inject must not go into a game
+/// that is there and does not read is an error, since Auto head tracking must not go into a game
 /// whose mods it could not look at.
 fn marked_mods(dir: &Path, names: &[String]) -> Result<Vec<String>, Error> {
     use std::collections::HashMap;

@@ -232,7 +232,7 @@ pub fn start_direct(app: &AppHandle, start: stores::DirectStart) -> Result<(), M
 /// Starts a supported game through the store it is installed from, or for a game whose
 /// profile names how it starts around its launcher, from its own executable with Headstart
 /// as its parent, holding its handle when the start leaves its anti-cheat out. With `attach`, Headstart turns head tracking on in
-/// the game once it comes up, Auto inject on or off (`play`); a game whose profile names
+/// the game once it comes up, Auto head tracking on or off (`play`); a game whose profile names
 /// PunkBuster only with `accepted_warning`, the player's yes to its warning for this start, and
 /// one whose profile warns about online play only with `accepted_online`, the player's yes to that
 /// warning, asked before the game starts (`play_online_warning`).
@@ -426,7 +426,7 @@ impl play::World for PlayWorld<'_> {
     }
 
     fn started_without(&self, pid: u32, name: &str) {
-        // Auto inject looks at a process once; this one it leaves alone, saying nothing in front of it.
+        // Auto head tracking looks at a process once; this one it leaves alone, saying nothing in front of it.
         self.app.state::<App>().auto_done.lock().entry(pid).or_insert(None);
         plugin_games::settle_offer(pid);
         if let Err(e) = crate::online::started_without(self.app, pid, name) {

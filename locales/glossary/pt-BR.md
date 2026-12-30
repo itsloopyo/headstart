@@ -18,7 +18,9 @@ Tom: simpático, direto e curto, como um jogador explicando para outro. Tratamen
 | free look | visão livre; True free look = Visão livre total |
 | Sights locked / Stock sights | Mira travada / Mira padrão do jogo |
 | first / third person | primeira / terceira pessoa |
-| inject / Auto inject | injetar / Injeção automática |
+| inject / Auto head tracking | injetar / Head tracking automático |
+| 3D display / VR headset (switches) | Tela 3D / Headset de VR |
+| Listen on port / Send to port | Escutar na porta / Enviar para a porta |
 | load into (a game) | ser carregado no jogo (nunca "entrar") |
 | leave this run of the game alone | não ser carregado no jogo até você fechar e abrir o jogo de novo |
 | Auto webcam | Webcam automática |
@@ -36,7 +38,7 @@ Tom: simpático, direto e curto, como um jogador explicando para outro. Tratamen
 | yaw, pitch, roll | iguais ao inglês |
 | parked | suspenso |
 | box art | capa |
-| port | porta; porta de entrada / de saída |
+| port | porta |
 | defaults | padrões, configurações padrão |
 | package | pacote; "head tracking baixado" |
 | settings | Configurações / opções (no jogo) |

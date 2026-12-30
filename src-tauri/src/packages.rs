@@ -37,7 +37,7 @@ use crate::App;
 const REFRESH_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// How long a fetch of the catalog, whatever started it, stands for a game turned on outside
-/// Play: the fetch runs on Auto inject's thread, which also drives the webcam, the tray and
+/// Play: the fetch runs on Auto head tracking's thread, which also drives the webcam, the tray and
 /// window placement, and a game Play has just started was fetched for already.
 const FETCH_FOR_A_GAME_EVERY: Duration = Duration::from_secs(5 * 60);
 
@@ -117,7 +117,7 @@ fn follows_a_failure(download: Option<&Download>, here: &str, named: Option<&str
 struct Waiting {
     /// When the process started, so a later process given the same id is not taken for it.
     started: u64,
-    /// Turned on by hand (try untested, accepted warning), or by Auto inject when `None`.
+    /// Turned on by hand (try untested, accepted warning), or by Auto head tracking when `None`.
     by_hand: Option<(bool, bool)>,
     /// Which of the package's two downloads it waits for.
     line: Line,
@@ -143,7 +143,7 @@ pub struct Packages {
     /// The store while something uses it. A second open in this process would wait on the
     /// first's lock, so every user shares one; it closes when the last lets go, and then the
     /// command line can open it. Headstart never waits for the command line to let go: the
-    /// thread that would wait is often Auto inject's.
+    /// thread that would wait is often Auto head tracking's.
     store: Mutex<Weak<Store>>,
     /// Held through each download: two at once could write the same blob.
     one_download: Mutex<()>,
@@ -518,7 +518,7 @@ fn failed(app: &AppHandle, entry: &Entry, line: Line, why: &Msg) {
 }
 
 /// Turns on the games that waited for `entry`'s download on `line`: those turned on by hand
-/// here with the same choices, and those Auto inject waited for by letting it look at them again.
+/// here with the same choices, and those Auto head tracking waited for by letting it look at them again.
 fn downloaded(app: &AppHandle, entry: &Entry, line: Line) {
     let state = app.state::<App>();
     for (pid, w) in take_waiting(app, entry, line) {
@@ -590,7 +590,7 @@ fn loads_here(here: Option<&str>, named: Option<(&str, bool)>, download_failed: 
 /// `FETCH_FOR_A_GAME_EVERY`, so a game started from its store's launcher takes a release
 /// within minutes of its listing and not at the next six-hourly fetch. A package first listed
 /// after the last fetch is not seen here. Once the download is in, a game turned on by hand
-/// (`by_hand`) is turned on with those choices, and one Auto inject turned on is looked at
+/// (`by_hand`) is turned on with those choices, and one Auto head tracking turned on is looked at
 /// again; one that failed turns them on with the version here, where there is one (`failed`).
 /// The package is the released one, or its dev build for a game Play started from the dev
 /// build's tile (`line_for`).

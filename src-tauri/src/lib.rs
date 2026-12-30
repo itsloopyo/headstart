@@ -82,9 +82,9 @@ struct App {
     views: Mutex<smoothing::Views>,
     /// Why the tracker smoothing could not be written into a game's file, until it can.
     smoothing_error: Mutex<Option<Msg>>,
-    /// Processes Auto inject has acted on, with anything it has to say about one.
+    /// Processes Auto head tracking has acted on, with anything it has to say about one.
     auto_done: Mutex<BTreeMap<u32, Option<Msg>>>,
-    /// Processes Auto inject found nothing to do in, and when. Looked at again later,
+    /// Processes Auto head tracking found nothing to do in, and when. Looked at again later,
     /// since a game can load its engine after its window appears.
     auto_ignored: Mutex<BTreeMap<u32, Instant>>,
     /// Mouse look, in the one game it was last started in.
@@ -390,7 +390,7 @@ pub(crate) fn turn_off_browser_keys(window: &tauri::WebviewWindow) -> tauri::Res
     })
 }
 
-/// Auto inject's once-a-second loop (with, on Linux, the look for a supported game running its
+/// Auto head tracking's once-a-second loop (with, on Linux, the look for a supported game running its
 /// Linux build), and the watch on games Play started without their
 /// anti-cheat launcher.
 fn start_background_threads(app: &tauri::AppHandle) -> std::io::Result<()> {
@@ -471,7 +471,7 @@ mod testing {
         }
     }
 
-    /// An App with Auto inject on and no game, its settings in a fresh folder.
+    /// An App with Auto head tracking on and no game, its settings in a fresh folder.
     pub fn auto_app() -> App {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!("headstart-lease-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));

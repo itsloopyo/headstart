@@ -36,8 +36,10 @@
 | first / third person | 1인칭 / 3인칭 |
 | view | 시점 |
 | field of view | 시야각(FOV) |
-| Auto inject | 자동 적용 (인젝션 sounds like a cheat) |
-| leaves this game alone | 자동 적용에서 제외됩니다, 건드리지 않습니다 |
+| Auto head tracking | 자동 헤드 트래킹 (인젝션 sounds like a cheat) |
+| 3D display / VR headset (switches) | 3D 디스플레이 / VR 헤드셋 |
+| Listen on port / Send to port | 수신 포트 / 보낼 포트 |
+| leaves this game alone | 자동 헤드 트래킹에서 제외됩니다, 건드리지 않습니다 |
 | load into, inject (a game) | 게임에 로드되다 (주입 is not used) |
 | turn a game on | 게임의 헤드 트래킹을 켜다 (게임을 켜다 means launching it) |
 | Attach (tray) | 게임에 적용 |
@@ -55,7 +57,7 @@
 | webcam | 웹캠 |
 | smoothing | 스무딩 |
 | hotkey | 단축키 |
-| port, input / output | 포트, 입력 / 출력 |
+| port | 포트 |
 | defaults | 기본값 |
 | reset | 초기화 |
 | box art | 커버 아트 |

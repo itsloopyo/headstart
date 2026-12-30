@@ -36,7 +36,7 @@ Běží na Windows a [na Linuxu](../../README.md#linux) u her, které hraješ p�
    ho nastavíš kdykoli klávesou Delete.
 4. Na stránce **Hry** klikni na hru a ta se spustí.
 
-Hry můžeš spouštět i jako obvykle. Vlevo nahoře v okně zapni **Automatické zapínání**, nech
+Hry můžeš spouštět i jako obvykle. Vlevo nahoře v okně zapni **Automatický head tracking**, nech
 HeadStart v oznamovací oblasti a ten zapne head tracking, když se přepneš do podporované hry.
 
 Nemáš webkameru? [Headcam](https://headcam.app) je moje bezplatná aplikace, která udělá head tracker z mobilu nebo tabletu.

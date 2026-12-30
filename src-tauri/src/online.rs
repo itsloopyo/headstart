@@ -44,7 +44,7 @@ pub enum Step {
 enum Standing {
     /// The warning is up. The loads that asked meanwhile turn the game on when the player
     /// clicks OK: by hand (try untested, accepted warning) if any load was by hand, else by
-    /// Auto inject looking again (`None`).
+    /// Auto head tracking looking again (`None`).
     Asking(Option<(bool, bool)>),
     Answered(Result<(), Msg>),
 }
@@ -56,7 +56,7 @@ pub struct Answers(BTreeMap<u32, (u64, Standing)>);
 
 impl Answers {
     /// What a load into process `pid`, started at `started`, does now, `by_hand` being the load's
-    /// (try untested, accepted warning) or `None` for Auto inject. The first asks, and marks the
+    /// (try untested, accepted warning) or `None` for Auto head tracking. The first asks, and marks the
     /// warning up, so a second load meanwhile waits rather than asking again, and is kept for OK.
     pub fn step(&mut self, pid: u32, started: u64, by_hand: Option<(bool, bool)>) -> Step {
         match self.0.get_mut(&pid) {
@@ -124,7 +124,7 @@ pub enum Consent {
 }
 
 /// Whether a load into the game in `pid` with `dll` may go ahead as far as the online warning
-/// goes. `by_hand` is the load's (try untested, accepted warning), or `None` for Auto inject,
+/// goes. `by_hand` is the load's (try untested, accepted warning), or `None` for Auto head tracking,
 /// which looks at the game again once the player clicks OK. Err when the process is left alone.
 pub fn consent(app: &AppHandle, pid: u32, dll: &std::path::Path, by_hand: Option<(bool, bool)>) -> Result<Consent, Msg> {
     // A backend already in the game was asked about when it went in, by this run of Headstart or the last.
@@ -201,7 +201,7 @@ fn answered(app: &AppHandle, pid: u32, started: u64, game: &str, shown: Result<b
     }
     applog::line(&format!("online warning: the player clicked OK for {game} (process {pid})"));
     let Some((try_untested, accepted_warning)) = by_hand else {
-        // Auto inject looks at it again, as after a package download.
+        // Auto head tracking looks at it again, as after a package download.
         state.auto_done.lock().remove(&pid);
         return;
     };
@@ -333,11 +333,11 @@ mod tests {
         let mut a = Answers::default();
         a.step(7, 100, None);
         assert_eq!(a.step(7, 100, Some((false, true))), Step::Waiting);
-        assert_eq!(a.step(7, 100, None), Step::Waiting, "Auto inject looking again keeps the load by hand");
+        assert_eq!(a.step(7, 100, None), Step::Waiting, "Auto head tracking looking again keeps the load by hand");
         assert_eq!(a.answer(7, 100, Ok(())), Some(Some((false, true))));
         let mut auto = Answers::default();
         auto.step(7, 100, None);
-        assert_eq!(auto.answer(7, 100, Ok(())), Some(None), "Auto inject alone looks again itself");
+        assert_eq!(auto.answer(7, 100, Ok(())), Some(None), "Auto head tracking alone looks again itself");
     }
 
     #[test]
@@ -346,7 +346,7 @@ mod tests {
         a.step(7, 100, None);
         a.answer(7, 100, Err(online_declined("Sonic")));
         assert_eq!(a.step(7, 100, Some((false, false))), Step::Refused(online_declined("Sonic")));
-        assert_eq!(a.step(7, 100, None), Step::Refused(online_declined("Sonic")), "every later load too: by hand, Play, Auto inject");
+        assert_eq!(a.step(7, 100, None), Step::Refused(online_declined("Sonic")), "every later load too: by hand, Play, Auto head tracking");
         assert_eq!(a.answer(7, 100, Ok(())), None, "an answer is given once");
         assert_eq!(a.step(7, 100, None), Step::Refused(online_declined("Sonic")));
         a.forget_closed(|_, _| false);

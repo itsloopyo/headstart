@@ -12,18 +12,19 @@ quit, turn off **Keep running in the tray when I close the window**.
 
 **The box at the top left of the window** has a few things you can change without opening Settings:
 
-- **Auto inject** turns head tracking on when you switch to a supported game, however you started it.
+- **Auto head tracking** turns head tracking on when you switch to a supported game, however you started it.
 - **Auto webcam** starts the webcam when a game needs it. See [trackers.md](trackers.md).
-- **3D** draws games for a 3D display or 3D glasses. See [3d.md](3d.md).
-- **VR** shows games in a VR headset. See [vr.md](vr.md).
+- **3D display** draws games for a 3D display or 3D glasses. See [3d.md](3d.md).
+- **VR headset** shows games in a VR headset. See [vr.md](vr.md).
 - **Auto update** installs new versions of HeadStart by itself. See [updates.md](updates.md).
 - **Start with Windows** (on Linux, **Start with Linux**) starts HeadStart in the system tray when you
   sign in.
 - **Recenter key** is the key that recenters the webcam. It works
   whichever app is in front, except on a Linux Wayland desktop, where it works only while an X or
   XWayland window is in front.
-- **Input port** is the port your tracker sends to.
-- **Output port** sends the webcam's tracking to another app. Leave it empty to use the webcam in
+- **Listen on port** is the UDP port this PC listens on for tracking data. Set your tracker to send to it.
+  The line below says whether a tracker or the webcam is live on it, or that the port isn't open.
+- **Send to port** sends the webcam's tracking data to another app (like OpenTrack). Leave it empty to use the webcam in
   HeadStart.
 - **Curves** chooses whose response curves player 1's trackers other than the webcam use: the tracker's
   own, or HeadStart's. See [trackers.md](trackers.md).

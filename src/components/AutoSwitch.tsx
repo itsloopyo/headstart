@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { loadDefaults, useDefaults } from "@/lib/defaults";
 import { listText, problemOf, t, type Told } from "@/lib/i18n";
-import { ipc, type DefaultsRow, type SettingsEdit, type SettingsView, type StartupView, type Value, type WebcamView } from "@/lib/ipc";
+import { ipc, type DefaultsRow, type SettingsEdit, type SettingsView, type StartupView, type TrackerView, type Value, type WebcamView } from "@/lib/ipc";
 import { bindingText, hotkeyRows } from "@/lib/options";
 import { clashText, findClash, keyText, parseKeyText } from "@/lib/recenter";
 import { changeSetting } from "@/lib/settings";
@@ -29,14 +29,15 @@ export function vrTip(key: string): string {
   return t("tip.vr", { keys: listText(key.split(", "), "disjunction") });
 }
 
-/** The controls at the top of the rail, on every page: Auto inject, Auto webcam, 3D, VR, Auto update
+/** The controls at the top of the rail, on every page: Auto head tracking, Auto webcam, 3D display, VR headset, Auto update
  * and Start with Windows, then the recenter key, the webcam to use, the ports and whose curves to use.
- * Auto inject, Auto webcam, 3D, VR and the recenter key have a speech bubble beside each the first time
+ * Auto head tracking, Auto webcam, 3D display, VR headset and the recenter key have a speech bubble beside each the first time
  * Headstart opens. Once those bubbles are read and the question about the webcam is settled, the
  * send-off shows, until it is read. */
 export function AutoSwitches({
   settings,
   port,
+  tracker,
   webcam,
   onWebcam,
   askCamera,
@@ -44,6 +45,7 @@ export function AutoSwitches({
 }: {
   settings: SettingsView;
   port: number;
+  tracker: TrackerView | null;
   webcam: WebcamView | null;
   onWebcam: (view: WebcamView) => void;
   /** Whether the window wants the player asked to pick a webcam where there is one to pick. */
@@ -155,7 +157,7 @@ export function AutoSwitches({
         <RecenterKey settings={settings} tour={tour} />
         <RailWebcam saved={settings.webcam.camera} webcam={webcam} onWebcam={onWebcam} ask={tour.tip === null ? askCamera : "later"} sendOff={sendOff} />
         <div className="mx-3 border-t border-line/60" />
-        <RailPorts settings={settings} />
+        <RailPorts settings={settings} tracker={tracker} webcam={webcam?.feeds_headstart ?? false} />
         <div className="mx-3 border-t border-line/60" />
         <RailCurves headstart={settings.tracker_response} onPick={(value) => void change({ kind: "set", setting: { key: "tracker_response", value } })} />
       </div>

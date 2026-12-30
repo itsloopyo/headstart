@@ -38,7 +38,7 @@ Ele roda no Windows e [no Linux](../../README.md#linux), para jogos que você jo
    webcam. Aperte Delete para definir de novo quando quiser.
 4. Na página **Jogos**, clique em um jogo para abrir.
 
-Você também pode abrir os jogos do jeito de sempre. Ative a **Injeção automática** no canto superior
+Você também pode abrir os jogos do jeito de sempre. Ative o **Head tracking automático** no canto superior
 esquerdo da janela, deixe o HeadStart na bandeja e ele ativa o head tracking quando você muda para um
 jogo compatível.
 

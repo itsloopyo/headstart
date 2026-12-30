@@ -9,7 +9,9 @@ Tone: friendly, plain, short. Address the player as **tu**, buttons in the imper
 | start / stop (webcam, tracking) | Avvia / Ferma |
 | Play (button) | Gioca («Gioca» in a sentence) |
 | load into a game | caricarsi nel gioco |
-| inject, Auto inject | iniettare (README only), Attivazione automatica |
+| inject, Auto head tracking | iniettare (README only), Head tracking automatico |
+| 3D display / VR headset (switches) | Schermo 3D / Visore VR |
+| Listen on port / Send to port | Ascolta sulla porta / Invia alla porta |
 | Auto webcam | Webcam automatica |
 | Auto update | Aggiornamento automatico |
 | leaves this game alone | non interviene in questo gioco |

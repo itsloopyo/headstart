@@ -27,7 +27,9 @@
 | view (in a game) | камера; the webcam is вебкамера wherever the two could be confused |
 | load into a game (safety text: code goes into the game) | завантажуватися в гру, лишатися завантаженим у гру (never підключатися: it reads as a mere connection) |
 | turn on in a game, attach (buttons, status) | підключити, трекінг підключено |
-| Auto inject | Автопідключення |
+| Auto head tracking | Автотрекінг голови |
+| 3D display / VR headset (switches) | 3D-екран / VR-шолом |
+| Listen on port / Send to port | Порт приймання / Порт надсилання |
 | Auto webcam | Автозапуск вебкамери |
 | Auto update | Автооновлення |
 | tray | трей |
@@ -46,7 +48,7 @@
 | dev build | dev-збірка |
 | box art | обкладинка |
 | anti-cheat | античит |
-| port, input/output port | порт, вхідний/вихідний порт |
+| port | порт |
 | defaults (the player's, for every game) | загальні налаштування |
 | defaults (built in) | стандартні |
 | package | пакет |

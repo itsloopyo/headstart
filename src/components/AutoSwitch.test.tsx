@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stereoOff, vrOff } from "@/lib/testStereo";
-import type { CameraInfo, SettingsView, StartupView, WebcamView } from "@/lib/ipc";
+import type { CameraInfo, SettingsView, StartupView, TrackerView, WebcamView } from "@/lib/ipc";
 
 const changeSetting = vi.hoisted(() => vi.fn());
 const ipcMock = vi.hoisted(() => ({ startWithWindows: vi.fn(), setStartWithWindows: vi.fn() }));
@@ -74,13 +74,25 @@ const read = (sentOff = true) => {
 };
 
 const show = (s: SettingsView, port = 4242, sendOffNow = true) =>
-  act(async () => root.render(<AutoSwitches settings={s} port={port} webcam={null} onWebcam={() => undefined} askCamera="no" sendOffNow={sendOffNow} />));
+  act(async () => root.render(<AutoSwitches settings={s} port={port} tracker={null} webcam={null} onWebcam={() => undefined} askCamera="no" sendOffNow={sendOffNow} />));
 const sw = (id: string) => container.querySelector<HTMLButtonElement>(`[role="switch"][aria-labelledby="${id}-label"]`)!;
 const bubble = () => container.querySelector('[role="note"]');
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent === text)!;
 const click = (b: HTMLElement) => act(async () => b.click());
 
-describe("the Auto inject and Auto webcam switches", () => {
+describe("the Auto head tracking and Auto webcam switches", () => {
+  it("hands the tracker and whether the webcam feeds HeadStart to the ports", async () => {
+    read();
+    const tracker: TrackerView = { port: 4242, error: null, stopped: false, for_page: false, idle: false, state: null, players: [], smoothing_error: null };
+    const line = async (feeds: boolean) => {
+      const webcam = { session: null, feeds_headstart: feeds } as WebcamView;
+      await act(async () => root.render(<AutoSwitches settings={settings()} port={4242} tracker={tracker} webcam={webcam} onWebcam={() => undefined} askCamera="no" sendOffNow />));
+      return container.querySelector("#rail-listen-state")!.textContent;
+    };
+    expect(await line(false)).toBe("Waiting for tracker");
+    expect(await line(true)).toBe("Waiting for webcam");
+  });
+
   it("saves whose curves player 1's tracker uses, and says when that could not be saved", async () => {
     read();
     await show(settings());
@@ -104,7 +116,7 @@ describe("the Auto inject and Auto webcam switches", () => {
       { id: "cam2", name: "Other" },
     ];
     const webcam = { camera: "cam2", session: null } as WebcamView;
-    await act(async () => root.render(<AutoSwitches settings={settings({ camera: "cam1" })} port={4242} webcam={webcam} onWebcam={() => undefined} askCamera="no" sendOffNow />));
+    await act(async () => root.render(<AutoSwitches settings={settings({ camera: "cam1" })} port={4242} tracker={null} webcam={webcam} onWebcam={() => undefined} askCamera="no" sendOffNow />));
     expect(container.querySelector<HTMLSelectElement>("#rail-webcam")!.value).toBe("cam2");
   });
 
@@ -114,7 +126,7 @@ describe("the Auto inject and Auto webcam switches", () => {
       { id: "cam2", name: "Other" },
     ];
     const asking = (camera: string | null = null) =>
-      act(async () => root.render(<AutoSwitches settings={settings({ camera })} port={4242} webcam={null} onWebcam={() => undefined} askCamera="now" sendOffNow />));
+      act(async () => root.render(<AutoSwitches settings={settings({ camera })} port={4242} tracker={null} webcam={null} onWebcam={() => undefined} askCamera="now" sendOffNow />));
     await asking();
     expect(container.querySelectorAll('[role="note"]').length).toBe(1);
     expect(bubble()!.textContent).toContain(t("tip.inject"));
@@ -137,7 +149,7 @@ describe("the Auto inject and Auto webcam switches", () => {
     ];
     read(false);
     const asking = (askCamera: "now" | "later" | "no") =>
-      act(async () => root.render(<AutoSwitches settings={settings()} port={4242} webcam={null} onWebcam={() => undefined} askCamera={askCamera} sendOffNow />));
+      act(async () => root.render(<AutoSwitches settings={settings()} port={4242} tracker={null} webcam={null} onWebcam={() => undefined} askCamera={askCamera} sendOffNow />));
     await asking("later");
     expect(bubble()).toBeNull();
     await asking("now");
@@ -164,7 +176,7 @@ describe("the Auto inject and Auto webcam switches", () => {
     await show(settings({ send_port: 4242 }));
     expect(line()).toBe("You're good to go. Start a supported game and have fun!");
     const running = { camera: "cam1", session: { running: true, error: null } } as WebcamView;
-    await act(async () => root.render(<AutoSwitches settings={settings({ auto_start: false })} port={4242} webcam={running} onWebcam={() => undefined} askCamera="no" sendOffNow />));
+    await act(async () => root.render(<AutoSwitches settings={settings({ auto_start: false })} port={4242} tracker={null} webcam={running} onWebcam={() => undefined} askCamera="no" sendOffNow />));
     expect(line()).toBe("You're good to go. Start a supported game and have fun!");
   });
 
@@ -197,7 +209,7 @@ describe("the Auto inject and Auto webcam switches", () => {
     await show(settings());
     const ids = [...container.querySelectorAll('[role="switch"]')].map((b) => b.getAttribute("aria-labelledby"));
     expect(ids.slice(0, 4)).toEqual(["rail-auto-label", "rail-auto-webcam-label", "rail-stereo-label", "rail-vr-label"]);
-    expect(container.querySelector("#rail-stereo-label")!.textContent).toBe("3D");
+    expect(container.querySelector("#rail-stereo-label")!.textContent).toBe("3D display");
     expect(container.querySelector("#rail-stereo-desc")!.textContent).toBe("Draws games for a 3D display or 3D glasses.");
     expect(sw("rail-stereo").getAttribute("aria-checked")).toBe("false");
     await click(sw("rail-stereo"));
@@ -211,7 +223,7 @@ describe("the Auto inject and Auto webcam switches", () => {
   it("turn VR on and off without touching 3D, and keep that it was turned off", async () => {
     read();
     await show(settings());
-    expect(container.querySelector("#rail-vr-label")!.textContent).toBe("VR");
+    expect(container.querySelector("#rail-vr-label")!.textContent).toBe("VR headset");
     expect(container.querySelector("#rail-vr-desc")!.textContent).toBe("Shows games in your VR headset.");
     expect(sw("rail-vr").getAttribute("aria-checked")).toBe("false");
     await click(sw("rail-vr"));
@@ -253,7 +265,7 @@ describe("the Auto inject and Auto webcam switches", () => {
     }
   });
 
-  it("turn Auto inject off and Auto webcam off and back to its default", async () => {
+  it("turn Auto head tracking off and Auto webcam off and back to its default", async () => {
     read();
     await show(settings());
     await click(sw("rail-auto"));

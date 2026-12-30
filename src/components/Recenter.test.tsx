@@ -157,7 +157,7 @@ const defaults = (toggle: string): DefaultsState => ({
 /** The rail's switches as the window draws them, from the settings the page last heard. */
 function Rail() {
   const state = useSettings().state;
-  return state?.state === "ready" ? <AutoSwitches settings={state.view} port={4242} webcam={null} onWebcam={() => undefined} askCamera="no" sendOffNow /> : null;
+  return state?.state === "ready" ? <AutoSwitches settings={state.view} port={4242} tracker={null} webcam={null} onWebcam={() => undefined} askCamera="no" sendOffNow /> : null;
 }
 
 describe("the recenter key in the rail", () => {

@@ -93,7 +93,7 @@ pub struct File {
     /// The language the player picked; missing is the system's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<LanguageCode>,
-    /// Missing until the player turns Auto inject on or back off; missing is off.
+    /// Missing until the player turns Auto head tracking on or back off; missing is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub auto_mode: Option<bool>,
     /// The key that recenters the webcam, whichever app is in front.
@@ -109,7 +109,7 @@ pub struct File {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub favourite_games: Option<GameKeys>,
     /// The messages in front of a game the player turned off with "Don't tell me again" (`alert`):
-    /// why Auto inject left the game alone, by its game key, and that it runs its Linux build, by
+    /// why Auto head tracking left the game alone, by its game key, and that it runs its Linux build, by
     /// its game key after `linux:` (`linux_build::quiet_key`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quiet_games: Option<GameKeys>,
@@ -413,7 +413,7 @@ impl File {
         self.told_about_minimize == Some(true)
     }
 
-    /// The webcam may start by itself, whether the game was turned on by Auto inject or by hand.
+    /// The webcam may start by itself, whether the game was turned on by Auto head tracking or by hand.
     pub fn webcam_auto_on(&self) -> bool {
         self.webcam.as_ref().and_then(|w| w.auto_start) != Some(false)
     }

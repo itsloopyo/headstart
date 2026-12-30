@@ -24,7 +24,9 @@ Names such as {game}, {mod}, {exe} and {store} come in undeclined, behind a noun
 | crosshair | zaměřovač |
 | first person, third person | pohled z první osoby, z třetí osoby |
 | inject, load into a game | načíst se do hry |
-| Auto inject | Automatické zapínání |
+| Auto head tracking | Automatický head tracking |
+| 3D display / VR headset (switches) | 3D displej / VR headset |
+| Listen on port / Send to port | Naslouchat na portu / Posílat na port |
 | Auto webcam | Automatická webkamera |
 | Auto update | Automatické aktualizace |
 | webcam | webkamera; kamera on the webcam's own page |
@@ -41,7 +43,7 @@ Names such as {game}, {mod}, {exe} and {store} come in undeclined, behind a noun
 | box art | obal (hry) |
 | anti-cheat | anti-cheat (bez anti-cheatu) |
 | outside tools | nástroje třetích stran |
-| port, input, output | port, vstupní port, výstupní port |
+| port | port |
 | defaults | výchozí nastavení |
 | package | balíček |
 | mod, take out | mod, odstranit |

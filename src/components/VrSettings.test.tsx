@@ -133,7 +133,7 @@ describe("the VR settings", () => {
   it("say on Linux only that VR is not there", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
     await show({ enabled: true });
-    expect(container.textContent).toBe("VRHeadStart shows games in a headset on Windows only.");
+    expect(container.textContent).toBe("VR headsetHeadStart shows games in a headset on Windows only.");
     expect(ipcMock.headsetState).not.toHaveBeenCalled();
   });
 
