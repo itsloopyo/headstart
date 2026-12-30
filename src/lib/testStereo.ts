@@ -19,5 +19,5 @@ export function stereoOff(): StereoSettings {
 
 /** The same for VR. */
 export function vrOff(): VrSettings {
-  return { enabled: false, mode: "inside", headset_tracking: true, key: "Home, Ctrl+Shift+V", resolution: 100, automatic_resolution: true, set: { mode: false, key: false, resolution: false } };
+  return { enabled: false, mode: "inside", headset_tracking: true, key: "Home, Ctrl+Shift+V", resolution: 100, automatic_resolution: true, turn_at: 35, set: { mode: false, key: false, resolution: false, turn_at: false } };
 }

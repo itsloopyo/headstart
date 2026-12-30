@@ -137,11 +137,19 @@ void TestFreeAim() {
     for (auto& eye : view.eyes) eye.fromHead.turn[3] = 1;
     const auto limits = AimLimitsOf(view);
     CHECK(Near(limits.left, -35 * kDeg, 1e-5) && Near(limits.right, 35 * kDeg, 1e-5));
+    view.turnAt = 20 * kDeg;
+    CHECK(Near(AimLimitsOf(view).left, -20 * kDeg, 1e-5) && Near(AimLimitsOf(view).right, 20 * kDeg, 1e-5));
+    view.turnAt = 0;
+    CHECK(AimLimitsOf(view).left == 0 && AimLimitsOf(view).right == 0);
+    view.turnAt = 60 * kDeg;
+    CHECK(Near(AimLimitsOf(view).left, -35 * kDeg, 1e-5) && Near(AimLimitsOf(view).right, 35 * kDeg, 1e-5));
     const auto left = About(1, 5), right = About(1, -8);
     std::copy(left.begin(), left.end(), view.eyes[0].fromHead.turn);
     std::copy(right.begin(), right.end(), view.eyes[1].fromHead.turn);
     const auto wide = AimLimitsOf(view);
     CHECK(Near(wide.left, -40 * kDeg, 1e-5) && Near(wide.right, 43 * kDeg, 1e-5));
+    view.turnAt = kUsualTurnAt;
+    CHECK(Near(AimLimitsOf(view).left, -35 * kDeg, 1e-5) && Near(AimLimitsOf(view).right, 35 * kDeg, 1e-5));
     for (auto& eye : view.eyes) eye.fov = {-5 * kDeg, 5 * kDeg, 0, 0};
     CHECK(AimLimitsOf(view).left == 0 && AimLimitsOf(view).right == 0);
     for (std::size_t up : {1u, 2u}) {
@@ -443,6 +451,14 @@ void TestView() {
     app.Write(1, 0x2'0000'0003);
     const std::optional<View> v = reader.Read(600);
     CHECK(v && v->id == 0x2'0000'0003 && v->width == 2064 && v->height == 2208);
+    // A HeadStart from before the setting leaves it out.
+    CHECK(v && v->turnAt == kUsualTurnAt);
+    for (const float turnAt : {0.0f, 0.5f}) {
+        app.turnAt = turnAt;
+        app.Write(1, 0x2'0000'0003);
+        const std::optional<View> told = reader.Read(600);
+        CHECK(told && told->turnAt == turnAt);
+    }
     if (v) {
         std::vector<float> read;
         const auto add = [&](const Pose& p) {

@@ -18,8 +18,9 @@ import { HotkeyRecorder } from "./OptionValue";
 import { SettingRow } from "./StereoSettings";
 
 const MODES: VrMode[] = ["inside", "screen"];
-// The range src-tauri/src/vr.rs takes.
+// The ranges src-tauri/src/vr.rs takes.
 const RESOLUTION = { min: 50, max: 100, step: 5 };
+const TURN_AT = { min: 0, max: 60, step: 5 };
 
 /** How games come into a VR headset. The switch that turns it on is on the rail. */
 export function VrGroup({ games }: { games: GameRow[] }) {
@@ -96,6 +97,22 @@ export function VrGroup({ games }: { games: GameRow[] }) {
                 onChange={(on) =>
                   void change(on ? { kind: "reset", key: { key: "vr_automatic_resolution" } } : { kind: "set", setting: { key: "vr_automatic_resolution", value: false } })
                 }
+              />
+            </SettingRow>
+            <SettingRow
+              id="vr-turn_at"
+              label={t("settings.vr.turn_at.label")}
+              help={t("settings.vr.turn_at.help")}
+              onReset={vr.set.turn_at ? () => void change({ kind: "reset", key: { key: "vr_turn_at" } }) : undefined}
+            >
+              <Slider
+                id="vr-turn_at"
+                label={t("settings.vr.turn_at.label")}
+                {...TURN_AT}
+                value={vr.turn_at}
+                text={(value) => t("settings.vr.turn_at.value", { value })}
+                onRelease
+                onSet={(value) => change({ kind: "set", setting: { key: "vr_turn_at", value } })}
               />
             </SettingRow>
           </>

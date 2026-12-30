@@ -44,21 +44,24 @@ struct Eye {
 struct ViewBlock {
     static constexpr std::uint32_t kMagic = 0x31565348;  // "HSV1"
     static constexpr std::uint32_t kVersion = 2;
-    static constexpr std::uint32_t kUp = 1;
+    static constexpr std::uint32_t kUp = 1, kTurnAt = 2;
     std::uint32_t magic;
     std::uint32_t version;
     std::uint32_t sequence;  // odd while the rest but `holds` is being written
-    std::uint32_t flags;     // kUp: VR is up, and the game is to draw for it
+    std::uint32_t flags;     // kUp: VR is up, and the game is to draw for it. kTurnAt: `turnAt` is given
     std::uint64_t id;        // 0 while no pose is known
     Pose head;
     Eye eyes[2];
     float panel[4];  // which way the HUD's panel is turned about the place the player stands, x y z w
     std::uint32_t width, height;  // of one eye's picture
-    std::uint32_t unused;
+    float turnAt;         // how far the aim goes to either side before the view turns, radians
     std::uint64_t holds;  // the handle of the picture the app is reading
 };
 static_assert(sizeof(ViewBlock) == 176 && offsetof(ViewBlock, head) == 24 && offsetof(ViewBlock, eyes) == 52 &&
-              offsetof(ViewBlock, panel) == 140 && offsetof(ViewBlock, width) == 156 && offsetof(ViewBlock, holds) == 168);
+              offsetof(ViewBlock, panel) == 140 && offsetof(ViewBlock, width) == 156 && offsetof(ViewBlock, turnAt) == 164 && offsetof(ViewBlock, holds) == 168);
+
+// Where a HeadStart from before the setting has the view turn: DEFAULT_TURN_AT of crates/headstart-headset/src/lib.rs.
+inline constexpr float kUsualTurnAt = 35 * std::numbers::pi_v<float> / 180;
 
 struct View {
     std::uint64_t id = 0;
@@ -66,10 +69,12 @@ struct View {
     Eye eyes[2]{};
     float panel[4]{0, 0, 0, 1};
     std::uint32_t width = 0, height = 0;
+    float turnAt = kUsualTurnAt;
 };
 
-// The outside edges of the combined view, in head space. Eye rotations include
-// display cant. The headset's own turn never changes where the weapon points.
+// How far the aim goes to either side before the view turns with it: as far as the player has it, and never
+// nearer than 15 degrees to an outside edge of the combined view. Eye rotations include display cant. The
+// headset's own turn never changes where the weapon points.
 inline AimLimits AimLimitsOf(const View& view) {
     constexpr float margin = std::numbers::pi_v<float> / 12;
     AimLimits limits;
@@ -82,6 +87,8 @@ inline AimLimits AimLimitsOf(const View& view) {
         limits.left = std::min(limits.left, edge(eye.fov.left) + margin);
         limits.right = std::max(limits.right, edge(eye.fov.right) - margin);
     }
+    limits.left = std::max(limits.left, -view.turnAt);
+    limits.right = std::min(limits.right, view.turnAt);
     return limits;
 }
 

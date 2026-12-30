@@ -688,7 +688,7 @@ impl<'a> Session<'a> {
         }
         let panel = pose::in_front(&Posef { orientation: turn, position: Vector3f::default() }, HUD_DISTANCE);
         self.given.push_back(Given { id, time: now, eyes: eyes.map(|e| e.pose), panel });
-        self.view = View { up: true, id, head, eyes: eyes.map(|e| Eye { from_head: pose::seen_from(&head, &e.pose), fov: e.fov }), panel: turn, size: self.view.size };
+        self.view = View { up: true, id, head, eyes: eyes.map(|e| Eye { from_head: pose::seen_from(&head, &e.pose), fov: e.fov }), panel: turn, ..self.view };
         Ok(())
     }
 
@@ -696,6 +696,7 @@ impl<'a> Session<'a> {
         self.views.retain(|pid, _| games.contains(pid));
         self.keeper.asked.retain(|pid, _| games.contains(pid) || picture::runs(*pid));
         let (resolution, full_size) = self.keeper.resolution();
+        let turn_at = self.keeper.turn_at();
         if resolution != Resolution::Automatic {
             self.keeper.asked.values_mut().for_each(|a| a.automatic = None);
         }
@@ -722,7 +723,7 @@ impl<'a> Session<'a> {
                     self.keeper.log(&format!("vr: process {pid} is asked for {}x{} for each eye, {percent}% of what the headset asks for", size.0, size.1));
                 }
             }
-            let view = View { up, size, ..self.view };
+            let view = View { up, size, turn_at, ..self.view };
             let block = self.views.entry(pid).or_insert_with(|| match ViewBlock::make(pid) {
                 Ok(block) => Some(block),
                 Err(e) => {

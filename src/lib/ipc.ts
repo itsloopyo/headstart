@@ -500,7 +500,9 @@ export interface VrSettings {
   resolution: number;
   /** HeadStart picks the size in place of `resolution`. */
   automatic_resolution: boolean;
-  set: { mode: boolean; key: boolean; resolution: boolean };
+  /** How many degrees to either side of straight ahead the aim goes inside a game before the view turns. */
+  turn_at: number;
+  set: { mode: boolean; key: boolean; resolution: boolean; turn_at: boolean };
 }
 
 /** What the VR headset shows (src-tauri/src/headset.rs). */
@@ -568,7 +570,7 @@ export type Setting =
   | { key: "box_art_offered"; value: ArtId[] }
   | { key: "stereo_enabled" | "stereo_swap_eyes" | "vr_enabled" | "vr_headset_tracking" | "vr_automatic_resolution"; value: boolean }
   | { key: "vr_mode"; value: VrMode }
-  | { key: "vr_resolution"; value: number }
+  | { key: "vr_resolution" | "vr_turn_at"; value: number }
   | { key: "vr_key"; value: string }
   | { key: "stereo_output"; value: StereoOutput }
   | { key: "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth"; value: number }
@@ -613,7 +615,7 @@ export type SettingKey =
   | { key: "box_art_ask" }
   | { key: "box_art_offered" }
   | { key: "stereo_enabled" | "stereo_output" | "stereo_depth" | "stereo_pop_out" | "stereo_hud_depth" | "stereo_swap_eyes" }
-  | { key: "vr_mode" | "vr_key" | "vr_headset_tracking" | "vr_resolution" | "vr_automatic_resolution" };
+  | { key: "vr_mode" | "vr_key" | "vr_headset_tracking" | "vr_resolution" | "vr_automatic_resolution" | "vr_turn_at" };
 
 /** One change to one setting. Reset removes it from the file, so it takes its default. */
 export type SettingsEdit = { kind: "set"; setting: Setting } | { kind: "reset"; key: SettingKey };

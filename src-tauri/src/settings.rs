@@ -31,7 +31,7 @@ use headstart_webcam::session::MoveFilter;
 use serde::{Deserialize, Serialize};
 
 use checked::{Amount, AppKey, ArtIds, CountsPerDegree, CurveSide, Fov, GameKeys, LanguageCode, Port, SendPort, Sensitivity};
-use checked::{StereoDepth, StereoHudDepth, StereoPopOut, VrResolution};
+use checked::{StereoDepth, StereoHudDepth, StereoPopOut, VrResolution, VrTurnAt};
 pub use checked::Players;
 pub use edit::{Edit, Key, Setting};
 use legacy::carry_over;
@@ -46,7 +46,7 @@ use crate::vr::{self, Mode, Vr};
 pub const BUNDLE_ID: &str = "com.cameraunlock.desktop";
 /// The shape of the file. It goes up with any change to the shape, an added key included,
 /// so an older Headstart given a newer file says so instead of naming a key it never heard of.
-pub const VERSION: i64 = 24;
+pub const VERSION: i64 = 25;
 const FILE_NAME: &str = "settings.toml";
 const HEADER: &str = "# HeadStart's settings. HeadStart rewrites this file when a setting changes, so comments added here are not kept.\n";
 
@@ -194,9 +194,11 @@ pub struct VrTable {
     pub headset_tracking: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolution: Option<VrResolution>,
-    /// Missing is off.
+    /// Missing is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub automatic_resolution: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_at: Option<VrTurnAt>,
 }
 
 /// The Games page's offer to download box art from Steam or the Microsoft Store.
@@ -564,6 +566,7 @@ impl File {
             headset_tracking: v.headset_tracking.unwrap_or(true),
             resolution: v.resolution.map_or(vr::DEFAULT_RESOLUTION, VrResolution::get),
             automatic_resolution: v.automatic_resolution.unwrap_or(true),
+            turn_at: v.turn_at.map_or(vr::DEFAULT_TURN_AT, VrTurnAt::get),
         }
     }
 

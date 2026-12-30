@@ -12,7 +12,7 @@
 //! | 0 | magic, "HSV1" | | 0 | magic, "HST3" |
 //! | 4 | version, 2 | | 4 | version, 3 |
 //! | 8 | sequence | | 8 | sequence |
-//! | 12 | flags: bit 0, VR is up | | 12 | width and height of both eyes together, 2 u32 |
+//! | 12 | flags: bit 0, VR is up, and bit 1, 164 is given | | 12 | width and height of both eyes together, 2 u32 |
 //! | 16 | id, u64 | | 20 | version of the View that the game reads, u32 |
 //! | 24 | the head's position, 3 f32 | | 24 | the picture's shared handle, u64 |
 //! | 36 | the head's orientation, x y z w | | 32 | frames, u64 |
@@ -20,7 +20,7 @@
 //! | 96 | the right eye, 11 f32 | | 48 | id of the View it was drawn from, u64 |
 //! | 140 | the HUD panel's turn, x y z w | | 56 | the left eye's field of view, 4 f32 |
 //! | 156 | width and height for one eye, 2 u32 | | 72 | the right eye's |
-//! | 164 | unused, u32 | | 88 | the HUD's shared handle, u64 |
+//! | 164 | how far the aim goes to a side before the view turns, f32 | | 88 | the HUD's shared handle, u64 |
 //! | 168 | holds, u64 | | 96 | the HUD's width and height, 2 u32 |
 //! | 176 | its end | | 104 | its end |
 //!
@@ -44,6 +44,7 @@ use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Memory::{CreateFileMappingW, MapViewOfFile, UnmapViewOfFile, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, PAGE_READWRITE};
 
 use crate::picture::{self, Block};
+use crate::DEFAULT_TURN_AT;
 
 pub const VIEW_BYTES: usize = 176;
 pub const VIEW_MAGIC: u32 = u32::from_le_bytes(*b"HSV1");
@@ -56,6 +57,7 @@ const VERSION_AT: usize = 1;
 const SEQUENCE_AT: usize = 2;
 const HOLDS_AT: usize = 42;
 const FLAG_UP: u32 = 1;
+const FLAG_TURN_AT: u32 = 2;
 
 /// Where the head is, for the game to draw from.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,6 +73,8 @@ pub struct View {
     pub panel: Quaternionf,
     /// What the headset asks for, for one eye, in pixels.
     pub size: (u32, u32),
+    /// How far the player's aim goes to either side of straight ahead before the view turns with it.
+    pub turn_at: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,12 +87,12 @@ impl View {
     /// VR is up, and where the head is is not known yet.
     pub fn unknown(size: (u32, u32)) -> View {
         let eye = Eye { from_head: Posef::IDENTITY, fov: Fovf::default() };
-        View { up: true, id: 0, head: Posef::IDENTITY, eyes: [eye; 2], panel: Quaternionf::IDENTITY, size }
+        View { up: true, id: 0, head: Posef::IDENTITY, eyes: [eye; 2], panel: Quaternionf::IDENTITY, size, turn_at: (DEFAULT_TURN_AT as f32).to_radians() }
     }
 
-    /// The words of the block from its flags to its height.
+    /// The words of the block from its flags to `holds`.
     fn words(&self) -> Vec<u32> {
-        let mut words = vec![if self.up { FLAG_UP } else { 0 }, self.id as u32, (self.id >> 32) as u32];
+        let mut words = vec![FLAG_TURN_AT | if self.up { FLAG_UP } else { 0 }, self.id as u32, (self.id >> 32) as u32];
         let mut numbers = pose_numbers(&self.head).to_vec();
         for eye in &self.eyes {
             numbers.extend(pose_numbers(&eye.from_head));
@@ -96,7 +100,7 @@ impl View {
         }
         numbers.extend([self.panel.x, self.panel.y, self.panel.z, self.panel.w]);
         words.extend(numbers.into_iter().map(f32::to_bits));
-        words.extend([self.size.0, self.size.1]);
+        words.extend([self.size.0, self.size.1, self.turn_at.to_bits()]);
         words
     }
 
@@ -106,7 +110,7 @@ impl View {
             return None;
         }
         let eye = |at: usize| Eye { from_head: pose_at(block, at), fov: fov_at(block, at + 28) };
-        Some(View { up: u32_at(block, 12) & FLAG_UP != 0, id: u64_at(block, 16), head: pose_at(block, 24), eyes: [eye(52), eye(96)], panel: turn_at(block, 140), size: (u32_at(block, 156), u32_at(block, 160)) })
+        Some(View { up: u32_at(block, 12) & FLAG_UP != 0, id: u64_at(block, 16), head: pose_at(block, 24), eyes: [eye(52), eye(96)], panel: turn_at(block, 140), size: (u32_at(block, 156), u32_at(block, 160)), turn_at: f32_at(block, 164) })
     }
 }
 
@@ -317,7 +321,7 @@ mod tests {
     fn a_view_is_laid_out_as_the_game_reads_it() {
         let pid = u32::MAX - 1;
         let shown = ViewBlock::make(pid).unwrap();
-        let view = View { up: true, id: 0x2_0000_0003, head: numbered(1.0), eyes: [Eye { from_head: numbered(10.0), fov: fov(20.0) }, Eye { from_head: numbered(30.0), fov: fov(40.0) }], panel: numbered(47.0).orientation, size: (2064, 2208) };
+        let view = View { up: true, id: 0x2_0000_0003, head: numbered(1.0), eyes: [Eye { from_head: numbered(10.0), fov: fov(20.0) }, Eye { from_head: numbered(30.0), fov: fov(40.0) }], panel: numbered(47.0).orientation, size: (2064, 2208), turn_at: 0.5 };
         shown.show(&view);
         shown.hold(0x3_0000_0004);
         let read = || {
@@ -328,7 +332,8 @@ mod tests {
         };
         let b = read();
         assert_eq!(&b[..4], b"HSV1");
-        assert_eq!([4, 8, 12, 156, 160, 164].map(|i| u32_at(&b, i)), [2, 2, 1, 2064, 2208, 0]);
+        assert_eq!([4, 8, 12, 156, 160].map(|i| u32_at(&b, i)), [2, 2, 3, 2064, 2208]);
+        assert_eq!(f32_at(&b, 164), 0.5);
         assert_eq!([16, 168].map(|i| u64_at(&b, i)), [0x2_0000_0003, 0x3_0000_0004]);
         let floats: Vec<f32> = (24..156).step_by(4).map(|i| f32_at(&b, i)).collect();
         let counted = |from: u32, n: u32| (from..from + n).map(|v| v as f32);

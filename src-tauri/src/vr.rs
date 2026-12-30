@@ -4,6 +4,7 @@
 //! The VR settings, and the key that jumps between VR and flat while a game is played. `headset`
 //! is what shows the games.
 
+pub use headstart_headset::DEFAULT_TURN_AT;
 use serde::{Deserialize, Serialize};
 
 /// The key a fresh settings file has.
@@ -12,6 +13,9 @@ pub const DEFAULT_KEY: &str = "Home, Ctrl+Shift+V";
 /// How large each eye's picture may be drawn, in percent of the width and height the headset asks for.
 pub const RESOLUTION_RANGE: std::ops::RangeInclusive<i64> = 50..=100;
 pub const DEFAULT_RESOLUTION: u32 = 100;
+
+/// How many degrees to either side of straight ahead the aim may go before the view turns with it.
+pub const TURN_AT_RANGE: std::ops::RangeInclusive<i64> = 0..=60;
 
 /// How games come into the headset.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +38,8 @@ pub struct Vr {
     pub resolution: u32,
     /// HeadStart picks the size in place of `resolution`.
     pub automatic_resolution: bool,
+    /// How far the aim goes to a side inside the game before the view turns, in `TURN_AT_RANGE`.
+    pub turn_at: u32,
 }
 
 #[cfg(windows)]

@@ -98,6 +98,7 @@ std::optional<View> ViewReader::Newest(double nowMs) {
     std::memcpy(v.panel, last_.panel, sizeof v.panel);
     v.width = last_.width;
     v.height = last_.height;
+    if (last_.flags & ViewBlock::kTurnAt) v.turnAt = last_.turnAt;
     return v;
 }
 

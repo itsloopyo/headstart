@@ -152,6 +152,10 @@ void TestSwitch(Rig& rig) {
 void TestFrame(Rig& rig) {
     std::printf("-- what a frame is drawn from\n");
     const Seat head{{0.1f, -0.2f, 0.3f}, About(1, 30)};
+    rig.app.turnAt = 0.2f;
+    const HeadStartVrFrame closer = rig.Until(HEADSTART_VR_WORLD, 1, head);
+    CHECK(Near(closer.aim_left, -0.2f, 1e-6) && Near(closer.aim_right, 0.2f, 1e-6));
+    rig.app.turnAt = 1.0f;
     const HeadStartVrFrame f = rig.Until(HEADSTART_VR_WORLD, 1, head);
     CHECK(f.frame != 0 && f.width == kWidth && f.height == kHeight);
     for (std::size_t i = 0; i < 3; ++i) CHECK(f.head_at[i] == head.at[i]);
@@ -165,7 +169,7 @@ void TestFrame(Rig& rig) {
     const auto panel = About(1, 20);
     for (std::size_t i = 0; i < 4; ++i) CHECK(f.panel_turn[i] == panel[i]);
     CHECK(Near(f.panel_width, 2.8, 1e-5) && Near(f.panel_distance, 2, 1e-5));
-    // 15 degrees inside each edge, with the turn of that eye.
+    // Set further out than that, 15 degrees inside each edge, with the turn of that eye.
     const float inside = 15 * 3.14159265f / 180, cant = 5 * 3.14159265f / 180;
     CHECK(Near(f.aim_left, -0.90f - cant + inside, 1e-4) && Near(f.aim_right, 0.90f + cant - inside, 1e-4));
 

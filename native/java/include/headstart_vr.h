@@ -95,7 +95,7 @@ typedef struct HeadStartVrFrame {
     float panel_distance;     // 152
     // Free aim: how far the game's aim may turn away from the body, to the left (0 or below) and to the right (0 or
     // above), before the body turns with it. So the player aims with the mouse inside what they see, and the world turns
-    // only when the aim comes near its edge.
+    // only when the aim has gone as far to a side as the player's setting has it, or comes near the edge of what they see.
     float aim_left, aim_right;  // 156, 160: radians
     uint32_t reserved;        // 164
 } HeadStartVrFrame;

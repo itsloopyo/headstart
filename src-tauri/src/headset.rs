@@ -86,6 +86,14 @@ impl Holder {
         }
     }
 
+    #[cfg(windows)]
+    fn turn_at(&self, degrees: u32) {
+        match self {
+            Holder::Screen(_) => {}
+            Holder::Inside(vr) => vr.turn_at(degrees),
+        }
+    }
+
     /// Which window the player is in, with more than one game open.
     #[cfg(windows)]
     fn front(&self, pid: u32) {
@@ -314,6 +322,8 @@ struct Wanted {
     /// Those of the games that Automatic is not for.
     #[cfg(windows)]
     full_size: Vec<u32>,
+    #[cfg(windows)]
+    turn_at: u32,
 }
 
 /// None while nothing is to be shown in a headset.
@@ -335,6 +345,8 @@ fn wanted(state: &App) -> Option<Wanted> {
         resolution: if vr.automatic_resolution { Resolution::Automatic } else { Resolution::Percent(vr.resolution) },
         #[cfg(windows)]
         full_size: state.relays.lock().iter().filter(|(_, r)| r.vr_full_size).map(|(pid, _)| *pid).collect(),
+        #[cfg(windows)]
+        turn_at: vr.turn_at,
     })
 }
 
@@ -404,6 +416,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                 {
                     h.notices(notices, &slot.told);
                     h.draw_at(wanted.resolution, wanted.full_size);
+                    h.turn_at(wanted.turn_at);
                 }
                 h.games(wanted.games);
                 #[cfg(windows)]
@@ -428,6 +441,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                         #[cfg(windows)]
                         {
                             h.draw_at(wanted.resolution, wanted.full_size.clone());
+                            h.turn_at(wanted.turn_at);
                             if let Some(pid) = slot.front {
                                 h.front(pid);
                             }
@@ -1297,6 +1311,25 @@ mod tests {
             look_inside(&app, &headset);
             game.view().is_some_and(|v| v.size == (600, 600))
         });
+        end(&app);
+    }
+
+    #[test]
+    fn a_game_is_told_how_far_the_aim_goes_and_takes_a_change_as_it_runs() {
+        let process = Process::new();
+        let (app, headset) = (playing_inside(process.id()), Runtime::default());
+        headset.script(|s| s.looks = false);
+        set(&app, Setting::VrTurnAt(20));
+        let mut game = Game::new(process.id(), software_card(), (6, 4), (8, 3));
+        game.show(0, None);
+        headset.run_free();
+        for degrees in [20, 0] {
+            set(&app, Setting::VrTurnAt(degrees));
+            until("the game is told", || {
+                look_inside(&app, &headset);
+                game.view().is_some_and(|v| v.turn_at == (degrees as f32).to_radians())
+            });
+        }
         end(&app);
     }
 

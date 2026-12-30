@@ -158,7 +158,7 @@ fn a_game_that_looks_while_the_head_is_written_still_learns_where_it_is() {
     let pid = process.id();
     let mut game = Game::new(pid, software_card(), EYE, PANEL);
     let eye = share::Eye { from_head: Posef::IDENTITY, fov: FOV[0] };
-    let view = share::View { up: true, id: 1, head: Posef::IDENTITY, eyes: [eye, eye], panel: Quaternionf::IDENTITY, size: EYE };
+    let view = share::View { up: true, id: 1, head: Posef::IDENTITY, eyes: [eye, eye], panel: Quaternionf::IDENTITY, size: EYE, turn_at: 0.5 };
     let block = share::ViewBlock::make(pid).unwrap();
     block.show(&view);
     let done = std::sync::atomic::AtomicBool::new(false);
@@ -258,6 +258,18 @@ fn a_game_is_asked_for_a_part_of_the_size_from_the_next_view_on() {
     rig.vr.draw_at(Resolution::Percent(100), vec![]);
     rig.headset.frame();
     assert_eq!(rig.look(Posef::IDENTITY).size, (160, 120));
+    rig.end();
+}
+
+#[test]
+fn a_game_is_told_how_far_the_aim_goes_before_the_view_turns() {
+    let mut rig = Rig::with(|_| {});
+    assert_eq!(rig.look(Posef::IDENTITY).turn_at, 35f32.to_radians());
+    for degrees in [0, 50] {
+        rig.vr.turn_at(degrees);
+        rig.headset.frame();
+        assert_eq!(rig.look(Posef::IDENTITY).turn_at, (degrees as f32).to_radians());
+    }
     rig.end();
 }
 

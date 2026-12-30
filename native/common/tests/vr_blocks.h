@@ -50,6 +50,7 @@ public:
         if (panel) Put(140, *panel);
         Put<std::uint32_t>(156, 2064);
         Put<std::uint32_t>(160, 2208);
+        if (turnAt) Put(164, *turnAt), Put<std::uint32_t>(12, flags | 2);
         Put<std::uint32_t>(8, ++sequence_);
     }
     // The same with numbers of the caller's: the 33 floats from the head's pose to the panel's turn.
@@ -62,9 +63,12 @@ public:
         Put(24, numbers);
         Put<std::uint32_t>(156, width);
         Put<std::uint32_t>(160, height);
+        if (turnAt) Put(164, *turnAt), Put<std::uint32_t>(12, flags | 2);
         Put<std::uint32_t>(8, ++sequence_);
     }
     std::uint32_t sequence_ = 0;
+    // Radians. Nothing is a HeadStart from before the setting.
+    std::optional<float> turnAt;
 
 private:
     HANDLE mapping_;
