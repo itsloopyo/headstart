@@ -29,6 +29,15 @@ namespace UniversalHeadTracking.Unity.Tests
         public void The_Forest_leaves_the_backpack_out_in_a_headset() =>
             Assert.Contains("char_Backpack1", Assert.Single(FirstPersonHoldTests.Shipped("TheForest.toml").Vr.Without).ToString());
 
+        // The eyes were inside the character's neck, which was cut open (2026-12-30).
+        [Fact]
+        public void Below_Zeros_eyes_are_above_the_neck_in_a_headset()
+        {
+            VrSection vr = FirstPersonHoldTests.Shipped("SubnauticaZero.toml").Vr;
+            Assert.Equal(new[] { 0.0, 0.15, 0.10 }, vr.EyeOffsetM);
+            Assert.Equal(0.05, vr.NearClipM);
+        }
+
         // Their vehicles stood up to 42 degrees to one side of the view (2026-12-27).
         [Theory]
         [InlineData("SubnauticaZero.toml")]

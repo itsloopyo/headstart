@@ -33,6 +33,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         // Every named layer [collision] solid_to passes through; ~0 with no solid_to.
         private int _solidMask = ~0;
         private readonly LeanClamp _clamp = new LeanClamp();
+        // [vr] eye_offset_m, up and ahead apart: a wall ahead must not take the eyes back down.
+        private readonly LeanClamp _rise = new LeanClamp(), _ahead = new LeanClamp();
         private readonly RaycastHit[] _hits = new RaycastHit[16];
         private readonly Collider[] _near = new Collider[64];
 
@@ -48,7 +50,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             _profile = profile;
             _rig = rig;
-            _clamp.Settings = new LeanClampSettings { Skin = (float)(profile.Collision.RadiusCm / 100.0), ReleaseSmoothing = releaseSmoothing };
+            _clamp.Settings = _rise.Settings = _ahead.Settings = new LeanClampSettings { Skin = (float)(profile.Collision.RadiusCm / 100.0), ReleaseSmoothing = releaseSmoothing };
             _trace = (start, dir, max) => Trace(new Vector3(start.X, start.Y, start.Z), new Vector3(dir.X, dir.Y, dir.Z), max, _radius);
         }
 
@@ -67,21 +69,39 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             set
             {
-                LeanClampSettings settings = _clamp.Settings;
-                settings.ReleaseSmoothing = value;
-                _clamp.Settings = settings;
+                foreach (LeanClamp clamp in new[] { _clamp, _rise, _ahead })
+                {
+                    LeanClampSettings settings = clamp.Settings;
+                    settings.ReleaseSmoothing = value;
+                    clamp.Settings = settings;
+                }
             }
         }
 
-        public void Reset() => _clamp.Reset();
+        public void Reset()
+        {
+            _clamp.Reset();
+            _rise.Reset();
+            _ahead.Reset();
+        }
 
         /// <summary>The pose with its lean stopped short of what is in the way.</summary>
         public HeadPose Collide(HeadPose head, Camera cam, float dt)
         {
+            Vector3 none = Vector3.zero;
+            return Collide(head, ref none, cam, dt);
+        }
+
+        /// <summary>
+        /// The same for a head that leans from `rest`, which is as far from the clean eye as the player's eyes are with no
+        /// lean and is stopped first. The lean comes back without it.
+        /// </summary>
+        public HeadPose Collide(HeadPose head, ref Vector3 rest, Camera cam, float dt)
+        {
             CollisionSection c = _profile.Collision;
-            if (!c.Enabled || (head.X == 0 && head.Y == 0 && head.Z == 0)) return head;
+            if (!c.Enabled || (head.X == 0 && head.Y == 0 && head.Z == 0 && rest == Vector3.zero)) return head;
             _rig.Clean(out Vector3 eye, out Quaternion _);
-            if (dt > CutGapSeconds || (eye - _lastEye).sqrMagnitude > CutMetres * CutMetres) _clamp.Reset();
+            if (dt > CutGapSeconds || (eye - _lastEye).sqrMagnitude > CutMetres * CutMetres) Reset();
             _lastEye = eye;
             if (Engine.UnscaledTime - _maskReadAt > MaskRefreshSeconds)
             {
@@ -93,18 +113,26 @@ namespace UniversalHeadTracking.Unity.Runtime
             float cornerPerNear = CornerPerNear(cam);
             float radius = Standoff(cornerPerNear);
             _radius = radius;
-            LeanClampSettings settings = _clamp.Settings;
-            settings.Skin = radius;
-            _clamp.Settings = settings;
             Quaternion basis = _rig.LeanBasis();
-            Vector3 world = basis * new Vector3(head.X, head.Y, head.Z);
-            Vec3 clamped = _clamp.Apply(new Vec3(eye.x, eye.y, eye.z), new Vec3(world.x, world.y, world.z), dt, _trace);
-            FitNearClip(cam, eye + new Vector3(clamped.X, clamped.Y, clamped.Z), radius, cornerPerNear);
-            Vector3 local = Quaternion.Inverse(basis) * new Vector3(clamped.X, clamped.Y, clamped.Z);
+            Vector3 rise = Stopped(_rise, eye, basis * new Vector3(rest.x, rest.y, 0f), dt);
+            Vector3 stands = eye + rise + Stopped(_ahead, eye + rise, basis * new Vector3(0f, 0f, rest.z), dt);
+            Vector3 lean = Stopped(_clamp, stands, basis * new Vector3(head.X, head.Y, head.Z), dt);
+            FitNearClip(cam, stands + lean, radius, cornerPerNear);
+            rest = Quaternion.Inverse(basis) * (stands - eye);
+            Vector3 local = Quaternion.Inverse(basis) * lean;
             head.X = local.x;
             head.Y = local.y;
             head.Z = local.z;
             return head;
+        }
+
+        private Vector3 Stopped(LeanClamp clamp, Vector3 from, Vector3 way, float dt)
+        {
+            LeanClampSettings settings = clamp.Settings;
+            settings.Skin = _radius;
+            clamp.Settings = settings;
+            Vec3 to = clamp.Apply(new Vec3(from.x, from.y, from.z), new Vec3(way.x, way.y, way.z), dt, _trace);
+            return new Vector3(to.X, to.Y, to.Z);
         }
 
         /// <summary>
@@ -167,6 +195,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             float aside = _rig.Inside ? CameraRig.EyeAside * _rig.InsideScale : 0f;
             standoff -= aside;
             float near = Mathf.Max(cam.nearClipPlane, (float)_profile.Camera.MinNearClip);
+            if (_rig.LeanNearClip > 0f) near = Mathf.Min(near, _rig.LeanNearClip);
             float reach = LeanStandoff.Reach(near, cornerPerNear);
             if (reach <= standoff || !Near(leanedEye, reach + aside)) return;
             _rig.LeanNearClip = LeanStandoff.FitNear(standoff, cornerPerNear);

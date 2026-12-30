@@ -476,9 +476,9 @@ namespace UniversalHeadTracking.Unity
         /// Draws the scene from both eyes. The game's camera is at `from`, and the player's own room is turned by
         /// `level`; the head has moved `lean` from there in that frame. The game's units are `scale` to a metre. `eachEye` is what the
         /// game has to do anew for each, with its camera at that eye. False if the game took a camera away meanwhile,
-        /// and there are no two eyes to show. `glass` is what is seen through one, or null.
+        /// and there are no two eyes to show. `lean` is from `rest`, both in `level`'s frame. `glass` is what is seen through one, or null.
         /// </summary>
-        public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, float scale, Glass? glass, Action eachEye)
+        public bool DrawEyes(CameraRig rig, Vector3 from, Quaternion level, Vector3 lean, Vector3 rest, float scale, Glass? glass, Action eachEye)
         {
             _through = null;
             MatchTextures(rig);
@@ -516,6 +516,8 @@ namespace UniversalHeadTracking.Unity
                 rig.BeginEyes(_views);
                 // One for both eyes, whose fields may differ a little: a mesh is not to have two levels for that.
                 _detail?.Hold(unzoomed, Mathf.Max(FieldOfView(0, (float)width / height), FieldOfView(1, (float)width / height)));
+                // `from` is where the aim starts as well, so it stays the game's camera.
+                lean += rest;
                 for (int eye = 0; eye < 2; eye++) Place(eye, ref from, ref level, ref lean, scale, out _placed[eye]);
                 Vector3 head = (_placed[0].Position + _placed[1].Position) * 0.5f;
                 Quaternion turn = Quaternion.Slerp(_placed[0].Rotation, _placed[1].Rotation, 0.5f);
@@ -532,7 +534,7 @@ namespace UniversalHeadTracking.Unity
                     {
                         if (rig.Carries(c)) rig.SeeThroughEye(c);
                     }
-                    foreach (SceneCanvases.One c in canvases) PutOnPanel(c, seen.Position, from, level, scale);
+                    foreach (SceneCanvases.One c in canvases) PutOnPanel(c, seen.Position, from + level * rest, level, scale);
                     if (_composed && Composer.KeepsView) rig.KeepView();
                     if (eye == 1) PerEye.TakeRight(_views);
                     eachEye();

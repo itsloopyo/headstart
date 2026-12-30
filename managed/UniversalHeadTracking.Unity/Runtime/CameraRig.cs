@@ -159,7 +159,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         }
 
         /// <summary>
-        /// Set by the host each frame: the near clip the lean's collision needs this frame, so the
+        /// Set by the host each frame: the near clip [vr] near_clip_m asks for in a headset, or the nearer one the lean's collision needs this frame, so the
         /// near plane fits inside the standoff it holds the eye at; 0 leaves the game's own. It is
         /// for the rig's camera and the cameras drawn at its near clip (LeanNearFrom), layers of
         /// the same picture; a camera at another near clip (a far layer) keeps its own.
@@ -1066,7 +1066,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             if (leanNear && ReferenceEquals(cam, _camera)) _leanNearRefused = drawn ? null : cam;
             if (leanNear && drawn && _loggedFor.Add("lean near", cam.GetInstanceID()) && !_secondary)
                 Log.Line(string.Format(CultureInfo.InvariantCulture,
-                    "collision: camera {0} draws with its near clip in from {1:0.###} to {2:0.###} m while a lean holds the eye near something, so the near plane stays clear of it",
+                    "camera {0} draws with its near clip in from {1:0.###} to {2:0.###} m, for [vr] near_clip_m or for a lean that holds the eye near something",
                     cam.name, a.Near, cam.nearClipPlane));
         }
 

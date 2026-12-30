@@ -542,6 +542,12 @@ inside a VR headset.
 
 In Unity, `scale` is how many of the game's units make a metre, 1 by default: a number, or a path where the
 character grows and shrinks.
+In a Mono game `eye_offset_m` is `[right, up, forward]`, how many metres from the game's camera the player's eyes are with the
+head at the centre. It's for a game whose camera is inside the character's neck or chest, which a flat screen hides
+with the near clip. Forward is level where `up` says which way is up. The aim, and the shot with it, stays the camera's, and with lean
+collision on the eyes stop at a ceiling or a wall on the way there.
+`near_clip_m`, also for a Mono game, is how near the eyes see, where the game's camera cuts away more than that. The flat
+screen keeps the game's near clip.
 `up` is which way is up for the player however the game tips its camera: `"world"`, which is the default,
 `"camera"` for a game in free fall or a cockpit, where only the camera's own up means anything, or a path to
 a vector, as on a planet to walk around. A game with `yaw_mode = "camera"` has to give one, or nobody can be

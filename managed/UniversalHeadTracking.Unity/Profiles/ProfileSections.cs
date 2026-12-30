@@ -540,6 +540,11 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// <summary>scale: the game's units to a metre as the player's character is now, a number or a path; 1 without it.</summary>
         public double Scale = 1;
         public MemberPath ScalePath;
+        /// <summary>eye_offset_m: how far to the right of, above and ahead of the game's camera the player's eyes are with the head at
+        /// the centre, in metres. The aim stays the game's camera's.</summary>
+        public double[] EyeOffsetM = { 0, 0, 0 };
+        /// <summary>near_clip_m: the eyes see what is this near, in metres, where the game's camera cuts away more; 0 leaves the game's.</summary>
+        public double NearClipM;
         /// <summary>up: which way is up for the player, however the game's camera is tipped: "world" (y, and without the key), "camera" (its own up,
         /// where nothing else is) or a path to a Vector3.</summary>
         public VrUp Up = VrUp.World;

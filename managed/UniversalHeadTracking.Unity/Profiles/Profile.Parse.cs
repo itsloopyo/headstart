@@ -573,10 +573,13 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "vr");
             if (t == null) return;
-            r.OnlyKeys(t, "[vr]", "scale", "up", "centred", "flat_detail", "glass", "glass_fields", "under_glass", "without", "carried", "ground");
+            r.OnlyKeys(t, "[vr]", "scale", "eye_offset_m", "near_clip_m", "up", "centred", "flat_detail", "glass", "glass_fields", "under_glass", "without", "carried", "ground");
             if (t["scale"] is string) p.Vr.ScalePath = r.Path(t, "scale");
             else p.Vr.Scale = r.Number(t, "scale", p.Vr.Scale);
             if (!(p.Vr.Scale > 0)) r.Fail("[vr] scale must be above 0");
+            if (t.Contains("eye_offset_m")) p.Vr.EyeOffsetM = Metres(r, t, "[vr]");
+            p.Vr.NearClipM = r.Number(t, "near_clip_m", 0);
+            if (t.Contains("near_clip_m") && !(p.Vr.NearClipM > 0)) r.Fail("[vr] near_clip_m must be above 0, or left out to keep the game's");
             string up = r.String(t, "up", null);
             p.Vr.Up = up == null || up == "world" ? VrUp.World : up == "camera" ? VrUp.Camera : VrUp.Path;
             if (p.Vr.Up == VrUp.Path) p.Vr.UpPath = r.Path(t, "up");
@@ -603,6 +606,20 @@ namespace UniversalHeadTracking.Unity.Profiles
             p.Vr.Without = r.Paths(t, "without");
             p.Vr.Carried = r.Paths(t, "carried");
             p.Vr.Ground = r.Path(t, "ground");
+        }
+
+        private static double[] Metres(Reader r, TomlTable t, string where)
+        {
+            List<object> o = t["eye_offset_m"] as List<object>;
+            if (o == null || o.Count != 3) r.Fail(where + " eye_offset_m must be [right, up, forward] in metres");
+            var metres = new double[3];
+            for (int i = 0; i < 3; i++)
+            {
+                if (o[i] is long l) metres[i] = l;
+                else if (o[i] is double d) metres[i] = d;
+                else r.Fail(where + " eye_offset_m must be [right, up, forward] in metres");
+            }
+            return metres;
         }
 
         private static void ParseFirstPerson(Reader r, TomlTable doc, Profile p)
@@ -635,17 +652,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             {
                 f.Bone = bone;
             }
-            if (t.Contains("eye_offset_m"))
-            {
-                List<object> o = t["eye_offset_m"] as List<object>;
-                if (o == null || o.Count != 3) r.Fail("[first_person] eye_offset_m must be [right, up, forward] in metres");
-                for (int i = 0; i < 3; i++)
-                {
-                    if (o[i] is long l) f.EyeOffsetM[i] = l;
-                    else if (o[i] is double d) f.EyeOffsetM[i] = d;
-                    else r.Fail("[first_person] eye_offset_m must be [right, up, forward] in metres");
-                }
-            }
+            if (t.Contains("eye_offset_m")) f.EyeOffsetM = Metres(r, t, "[first_person]");
             f.Fov = r.Number(t, "fov", 0);
             if (f.Fov < 0 || f.Fov >= 180) r.Fail("[first_person] fov must be above 0 and below 180, or left out to keep the game's");
             f.NearClipM = r.Number(t, "near_clip_m", f.NearClipM);

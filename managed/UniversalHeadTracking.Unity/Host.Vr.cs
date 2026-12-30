@@ -115,7 +115,17 @@ namespace UniversalHeadTracking.Unity
         {
             _rig.CameraMoved();
             _rig.Clean(out Vector3 from, out Quaternion _);
-            return _vr.SightOf(hud, from, _rig.LeanBasis(), _rig.InsideScale);
+            Quaternion level = _rig.LeanBasis();
+            return _vr.SightOf(hud, from + level * _vrRest, level, _rig.InsideScale);
+        }
+
+        // How far from the game's camera the eyes are with no lean, in the game's units: [vr] eye_offset_m, less where something is in the way.
+        private Vector3 _vrRest;
+
+        private Vector3 VrEyeOffset(float scale)
+        {
+            double[] o = _profile.Vr.EyeOffsetM;
+            return new Vector3((float)o[0], (float)o[1], (float)o[2]) * scale;
         }
 
         // The frame is drawn.
@@ -148,10 +158,12 @@ namespace UniversalHeadTracking.Unity
             _rig.InsideCorner = Mathf.Max(CameraRig.CornerOf(_vr.Lens(0)(1f, 2f)), CameraRig.CornerOf(_vr.Lens(1)(1f, 2f)));
             _rig.CameraMoved();
             _rig.Clean(out Vector3 from, out Quaternion rotation);
+            _vrRest = VrEyeOffset(scale);
             Vector3 head = _vr.Head * scale;
-            _rig.LeanNearClip = 0f;
+            _rig.LeanNearClip = (float)_profile.Vr.NearClipM * scale;
+            _rig.LeanNearFrom = _rig.Camera.nearClipPlane;
             var lean = new HeadPose { X = head.x, Y = head.y, Z = head.z };
-            if (_settings.CollisionEnabled) lean = one.Lean.Collide(lean, _rig.Camera, Engine.UnscaledDeltaTime);
+            if (_settings.CollisionEnabled) lean = one.Lean.Collide(lean, ref _vrRest, _rig.Camera, Engine.UnscaledDeltaTime);
             float field = GlassField();
             Vector3 aim = _aim.Marks || field > 0f ? _aim.VrPoint(from, rotation * Vector3.forward, scale) : Vector3.zero;
             Vr.Glass? glass = field > 0f ? new Vr.Glass { From = from, Turn = rotation, Field = field, Aim = aim } : (Vr.Glass?)null;
@@ -159,7 +171,7 @@ namespace UniversalHeadTracking.Unity
             _drawsEyes = true;
             try
             {
-                drew = _vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), scale, glass, _scopes.RunWaiting);
+                drew = _vr.DrawEyes(_rig, from, _rig.LeanBasis(), new Vector3(lean.X, lean.Y, lean.Z), _vrRest, scale, glass, _scopes.RunWaiting);
             }
             finally
             {

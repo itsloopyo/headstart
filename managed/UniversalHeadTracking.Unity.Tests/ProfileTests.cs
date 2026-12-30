@@ -244,6 +244,25 @@ else_main = true
         }
 
         [Fact]
+        public void Vr_says_how_far_the_eyes_are_from_the_games_camera()
+        {
+            VrSection Of(string line) => Profile.Parse("schema = 1\n[vr]\n" + line + "\n", "v.toml").Vr;
+            Assert.Equal(new[] { 0.0, 0.0, 0.0 }, Of("scale = 1").EyeOffsetM);
+            Assert.Equal(new[] { 0.0, 0.15, 1.0 }, Of("eye_offset_m = [0.0, 0.15, 1]").EyeOffsetM);
+            foreach (string bad in new[] { "eye_offset_m = 0.15", "eye_offset_m = [0.1, 0.2]", "eye_offset_m = [0, \"up\", 0]" })
+                Assert.Throws<ProfileException>(() => Of(bad));
+        }
+
+        [Fact]
+        public void Vr_says_how_near_the_eyes_see()
+        {
+            VrSection Of(string line) => Profile.Parse("schema = 1\n[vr]\n" + line + "\n", "v.toml").Vr;
+            Assert.Equal(0.0, Of("scale = 1").NearClipM);
+            Assert.Equal(0.05, Of("near_clip_m = 0.05").NearClipM);
+            Assert.Throws<ProfileException>(() => Of("near_clip_m = 0"));
+        }
+
+        [Fact]
         public void Vr_says_whether_an_eye_looks_at_the_middle_of_its_picture()
         {
             VrSection Of(string line) => Profile.Parse("schema = 1\n[vr]\n" + line + "\n", "v.toml").Vr;

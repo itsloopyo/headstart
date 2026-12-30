@@ -30,6 +30,20 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.True(body.IndexOf("_rig.Hold()", StringComparison.Ordinal) > shown, "DrawVr holds the view before the picture has gone out");
         }
 
+        // [vr] eye_offset_m moves the player's eyes and not the aim: the shot leaves from the game's camera.
+        [Fact]
+        public void AnEyeOffsetLeavesTheAimOnTheGamesCamera()
+        {
+            string host = Source();
+            Assert.Contains("_rig.Clean(out Vector3 from, out Quaternion rotation);", host);
+            Assert.Contains("_aim.VrPoint(from, rotation * Vector3.forward, scale)", host);
+            Assert.Contains("new Vr.Glass { From = from,", host);
+            Assert.Contains("_vr.SightOf(hud, from + level * _vrRest,", host);
+            string eyes = Read("..", "UniversalHeadTracking.Unity", "Seams", "Vr.cs");
+            Assert.Contains("Place(eye, ref from, ref level, ref lean, scale, out _placed[eye])", eyes);
+            Assert.Contains("lean += rest;", eyes);
+        }
+
         // Unity 4's frame tick is inside its camera loop, where a camera that has just been turned on does not draw. The one
         // that clears never did, and the headset's HUD was the last frame 3D had left on the screen (Tesla Effect, 2026-12-30).
         [Fact]

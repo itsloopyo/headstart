@@ -90,6 +90,15 @@ yaw_mode = "camera"
 [vr]
 up = "world"
 
+# The game's camera is level with the suit's collar, 8 cm above the head bone and 11 cm ahead of it, and its near clip
+# of 15.5 cm cuts away what is nearer. In a headset, looking down showed the ground through a hole in the neck. From here the body
+# is whole standing, running and in the Prawn Suit, the Snowfox and the Seatruck; 12 cm up, or 5 cm ahead, still left
+# holes (seen on 2026-12-30).
+eye_offset_m = [0.0, 0.15, 0.10]
+# A swimming stroke brings the chest up to the eyes, and 15.5 cm still cut the collar and the arm open there. At 5 cm they
+# are whole, swimming ahead and upwards (seen on 2026-12-30).
+near_clip_m = 0.05
+
 # The game turns the camera itself in a craft and in its cutscenes (Player.EnterLockedMode calls
 # MainCameraControl.ResetCamera). Taken for the aim, that left the Snowfox and the Seatruck 42 degrees to the left of
 # the view, and the Prawn Suit up to 38 degrees to one side (measured on 2026-12-27).
