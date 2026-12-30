@@ -82,6 +82,11 @@ struct Follow12 {
 };
 void FollowD3D12(const Follow12* follow);
 
+// Direct3D 12 only, on the thread that presents, before a game throws its swap chain away for another on the same window: Direct3D
+// refuses that one while anything holds a back buffer of the first, and the overlay holds them all. The next Present takes them
+// up again. A game that only resizes its back buffers needs no such call.
+void LetGoOfBackBuffers();
+
 // On the thread that presents: from `on` until it is off, no frame waits for the monitor, whatever vsync the game
 // asks for. On Direct3D 9, where each that is shown would, those that come too soon for it are left out
 // (monitor_pace.h). The game's own setting stays as it is: Unity builds its swap chain anew each time that changes.

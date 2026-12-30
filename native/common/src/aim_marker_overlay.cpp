@@ -435,6 +435,16 @@ void FollowD3D12(const Follow12* follow) {
     }
 }
 
+void LetGoOfBackBuffers() {
+    cr::detail12::OverlayState& s = cr::detail12::State();
+    if (!s.initialized) return;
+    cr::detail12::FlushGpu();
+    // The overlay's own wait gives up after a second, which a busy graphics card can take, and what it still reads must not go.
+    constexpr DWORD kLongestMs = 10000;
+    if (!cr::detail12::WaitForFence(s.fenceValue, kLongestMs)) log::Line("marker: the graphics card was not done with the overlay after %lu ms", kLongestMs);
+    cr::detail12::ReleaseDeviceResources();
+}
+
 void PresentUnsynced(bool on) {
     if (on && !g_putIn) g_putIn = PutSyncIn();
     if (on && !g_putIn) Wanted();

@@ -128,6 +128,12 @@ int main() {
         drawn(1, true), Check(told == 1, "but once the right eye is drawn too");
         drawn(1, false), Check(told == 1, "and not where there is none");
     });
+    saber_test::Run("a window that changes its size", [] {
+        bool both = true, during = true;
+        Check(ResetAsWithOne(both, [&] { during = both; return true; }) && !during, "its back buffers are made anew as with one eye");
+        Check(!both, "and what comes with them until the next frame");
+        Check(!ResetAsWithOne(both, [] { return false; }), "and the engine is told how that went");
+    });
     saber_test::Run("quiet", [] {
         Tag tag;
         tag.mark = Tag::kMark, tag.run = 3;

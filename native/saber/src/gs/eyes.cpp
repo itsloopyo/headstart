@@ -158,7 +158,7 @@ private:
     T* At(unsigned rva) const { return reinterpret_cast<T*>(base_ + rva); }
     std::uint8_t* Global(unsigned rva) const { return *At<std::uint8_t*>(rva); }
     std::vector<unsigned> Hooked() const {
-        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.beginNext, code_.measureShadows, code_.readyLights, code_.smoothing, code_.reset, code_.hudIsEarly, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
+        std::vector<unsigned> all{code_.buildFrame, code_.makeView, code_.drawScene, code_.drawView, code_.toScreen, code_.stepLight, code_.simulates, code_.beginNext, code_.measureShadows, code_.readyLights, code_.smoothing, code_.hudIsEarly, code_.sequence, code_.fileResults, code_.createNamed, code_.smallPictures};
         if (sight_.toScreen) all.insert(all.end(), {sight_.toScreen, sight_.fromScreen[0], sight_.fromScreen[1], sight_.follow});
         return all;
     }
@@ -322,6 +322,8 @@ void Eyes::Make() {
     // Where the engine asks whether a list is to have its small pictures.
     MakeSkip(At<void>(code_.smallPictures), At<void>(code_.noSmallPictures), &g_noSmallPictures, "the small pictures");
     view::ComposeD3D12Frames(&PresentFrame);
+    // The overlay stays in once both eyes are switched off, and so does this.
+    hooks::EnableHookOrThrow(At<void>(code_.reset), "what fits the back buffers to the window");
     made_ = true;
 }
 
@@ -660,12 +662,9 @@ int Eyes::Smoothing(const void* from, const void* settings) const {
     return drawing && both_ ? 0 : smoothing(settings);
 }
 
-// The engine's own way of smoothing is another kind of swap chain than an upscaler's. A window that changed its size with two
-// eyes had the engine throw its swap chain away for a new one, which it did not get, and the game went down with nothing to draw
-// on. The next frame of both eyes puts this back.
 bool Eyes::Reset(void* device, void* window, std::uint64_t c) {
-    both_ = false;
-    return reset(device, window, c);
+    view::LetGoOfBackBuffers();
+    return ResetAsWithOne(both_, [&] { return reset(device, window, c); });
 }
 
 // Other threads ask it for things of their own.

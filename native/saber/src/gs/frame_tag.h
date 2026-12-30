@@ -26,6 +26,15 @@ struct Tag {
     bool Of(unsigned current) const { return mark == kMark && run == current; }
 };
 
+// The engine's own way of smoothing is another kind of swap chain than an upscaler's. A window that changed its size with two
+// eyes had the engine throw its swap chain away for a new one, which it did not get, and the game went down with nothing to draw
+// on. The next frame of both eyes puts `both` back.
+template <class Reset>
+bool ResetAsWithOne(bool& both, Reset reset) {
+    both = false;
+    return reset();
+}
+
 enum class Draw { AsTheGame, AsAnEye, NotAtAll };
 
 // How the view at `index` of a frame is drawn. The game has no place for a right eye's view, whatever became of the left one's:
