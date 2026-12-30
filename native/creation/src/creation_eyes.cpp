@@ -149,8 +149,21 @@ public:
     // Whether the view being drawn has a lens' edges, the arms' as well as the world's.
     bool ThroughLens() const { return twice_ && edges_; }
     const vr::View* FrameBegins();
-    void Stand(const Standing& standing) { standing_ = standing; }
-    bool Inside() const { return standing_ || wasInside_; }
+    // The same, by the thread that is `drawing` the frame or by the one that places its camera.
+    const vr::View* Begins(bool drawing);
+    // The thread that draws, before it goes by where the player stands.
+    void TakeStanding();
+    void Stand(const Standing& standing) {
+        const std::lock_guard<std::mutex> hold(frameLock_);
+        next_ = standing;
+        nextAhead_ = worldDrawn_;
+    }
+    // Where the player stands in the frame whose camera was placed last. Any thread.
+    std::optional<Standing> Stands() const {
+        const std::lock_guard<std::mutex> hold(frameLock_);
+        return next_ ? next_ : standing_;
+    }
+    bool Inside() const { return Stands() || wasInside_; }
     // The edges that the game's camera would have in its window, which is how wide a flat view is drawn in the headset.
     std::optional<std::array<float, 4>> WindowsEdges(const std::array<float, 4>& edges) const {
         return in_ && Up() && Cropped() ? std::optional(AsInWindow(edges)) : std::nullopt;
@@ -306,9 +319,16 @@ private:
     bool looks_ = true;
     vr::AimDepth aimEase_;
     vr::GlassDepth glassEase_;
-    std::optional<Standing> standing_;
     int slot_ = 0;
-    bool begun_ = false, inside_ = false;  // of this frame
+    // Fallout 4 places the camera of a frame on another thread than draws it, as soon as the world of the one before is drawn. That
+    // may be ahead of that one's Present, which must not take it for its own.
+    mutable std::mutex frameLock_;  // guards the six below
+    std::optional<Standing> standing_;         // of the frame that is drawn, and only the thread that draws changes it
+    std::optional<Standing> next_;             // of the frame whose world is drawn next
+    bool nextAhead_ = false;                   // it was placed ahead of the last one's Present
+    bool begun_ = false, worldDrawn_ = false;  // of this frame
+    bool nextBegun_ = false;
+    bool inside_ = false;                  // of this frame
     bool wasInside_ = false;               // of the last
     bool twice_ = false, said_ = false, noGlassLight_ = false;
     bool reached_ = false;  // the engine has drawn a world for this view
@@ -448,8 +468,22 @@ void Eyes::TakeOut() {
 }
 
 const vr::View* Eyes::FrameBegins() {
-    if (!std::exchange(begun_, true)) headset_.Begin(in_ && !refused_ && presenter_.VrOn()), gone_ = false;
+    return Begins(false);
+}
+
+const vr::View* Eyes::Begins(bool drawing) {
+    bool begins;
+    {
+        const std::lock_guard<std::mutex> hold(frameLock_);
+        begins = !std::exchange(worldDrawn_ && !drawing ? nextBegun_ : begun_, true);
+    }
+    if (begins) headset_.Begin(in_ && !refused_ && presenter_.VrOn()), gone_ = false;
     return Up() ? headset_.Now() : nullptr;
+}
+
+void Eyes::TakeStanding() {
+    const std::lock_guard<std::mutex> hold(frameLock_);
+    if (next_ && !worldDrawn_) standing_ = std::exchange(next_, std::nullopt);
 }
 
 std::uintptr_t Eyes::FrameStarts(void* renderer, int window) {
@@ -482,7 +516,8 @@ void Eyes::Draw(void* self, int marker) {
     bool drawn = false;
     try {
         if (in_ && !refused_) {
-            FrameBegins();
+            Begins(true);
+            TakeStanding();
             if (Prepare()) drawn = Up() ? DrawInside(self, marker) || DrawFlat(self, marker) : DrawDeep(self, marker);
             finished_ = drawn && finishOriginal;
             if (drawn && std::exchange(paired_, true) && !std::exchange(saidMore_, true)) log::Line("3d: the game draws its world more than once for a picture");
@@ -494,6 +529,10 @@ void Eyes::Draw(void* self, int marker) {
     twice_ = false;
     if (!drawn) drawOriginal(self, marker);
     drawer_ = 0;
+    {
+        const std::lock_guard<std::mutex> frames(frameLock_);
+        worldDrawn_ = true;
+    }
     // The game's own thread may have set its camera while this one put it back, and does not set it again until it moves.
     if (const std::uintptr_t node = in_ && !refused_ && Up() ? view::Node() : 0; node && view::EdgesAreSet(node)) UpdateNode(update_, node);
 }
@@ -919,8 +958,10 @@ void Eyes::SetSearch(void* manager, void* camera) {
     const auto node = reinterpret_cast<std::uintptr_t>(camera);
     const std::optional<Camera> own = in_ && !refused_ && node && node == view::Node() ? ReadCamera() : std::nullopt;
     std::optional<std::array<Lens, 2>> eyes;
-    if (own && Up() && standing_) {
-        eyes = standing_->eyes;
+    // It may be the next frame's already, whose camera is placed.
+    const std::optional<Standing> stands = Stands();
+    if (own && Up() && stands) {
+        eyes = stands->eyes;
     } else if (own && Up() && Cropped()) {
         Lens flat{own->world, {}};
         std::memcpy(flat.edges.data(), own->frustumRaw, sizeof flat.edges);
@@ -936,9 +977,9 @@ void Eyes::SetSearch(void* manager, void* camera) {
     }
     if (!eyes) return searchOriginal(manager, camera);
     Lens cover = CoverOf(*eyes, o_);
-    if (Up() && standing_ && standing_->times > 1) {
-        const float lens = vr::GlassLens(standing_->times);
-        const Lens all = CoverOf({cover, Lens{standing_->clean, {-lens, lens, lens, -lens}}}, o_);
+    if (Up() && stands && stands->times > 1) {
+        const float lens = vr::GlassLens(stands->times);
+        const Lens all = CoverOf({cover, Lens{stands->clean, {-lens, lens, lens, -lens}}}, o_);
         // With the head turned too far from the aim no one camera sees both, and the eyes come first.
         if (std::ranges::all_of(all.edges, [](float edge) { return std::fabs(edge) < static_cast<float>(kWidestCover); })) cover = all;
     }
@@ -1012,12 +1053,20 @@ void Eyes::Say(const Transform& clean) {
 
 bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* windows, const uht::view::Mark& mark) {
     ID3D11Texture2D* const screen = size_.StandIn() ? size_.StandIn() : windows;
-    const bool inside = std::exchange(inside_, false), begun = std::exchange(begun_, false);
+    const bool inside = std::exchange(inside_, false);
+    bool begun;
+    {
+        const std::lock_guard<std::mutex> hold(frameLock_);
+        begun = std::exchange(begun_, std::exchange(nextBegun_, false));
+        worldDrawn_ = false;
+        standing_.reset();
+        // Any other was this frame's, which drew no world.
+        if (!std::exchange(nextAhead_, false)) next_.reset();
+    }
     const bool up = headset_.Up() && headset_.KeepsTime(begun);
     gone_ = !up;
     paired_ = finished_ = false;
     if (holds_ && device_ && device != device_.Get()) Refuse("the game made its Direct3D device anew");
-    standing_.reset();
     wasInside_ = inside;
     device_ = device;
     context_ = context;

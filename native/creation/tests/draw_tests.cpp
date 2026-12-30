@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 
 #include "aim_marker_overlay.h"
 namespace uht::view {
@@ -302,6 +303,9 @@ HRESULT STDMETHODCALLTYPE GetDesc(IDXGISwapChain*, DXGI_SWAP_CHAIN_DESC* desc) {
     return S_OK;
 }
 
+// Between the drawing of a frame's world and its Present.
+std::function<void()> g_beforePresent;
+
 struct Game {
     std::filesystem::path file = std::filesystem::temp_directory_path() / ("uht-creation-draw-" + std::to_string(GetCurrentProcessId()) + ".settings");
     FakeSwap swap;
@@ -408,6 +412,7 @@ struct Game {
         ComPtr<ID3D11RenderTargetView> bound;
         g_gpu->context->OMGetRenderTargets(1, &bound, nullptr);
         if (SUCCEEDED(g_gpu->context.As(&with))) with->ClearView(bound.Get(), green, &line, 1);
+        if (g_beforePresent) g_beforePresent();
         Present();
     }
 };
@@ -631,6 +636,75 @@ void TestAScopeMagnifiesInItsGlassAlone() {
     CHECK(g_drawn.size() == 2 && g_told.size() == 4 && !g_drawThrows);
 }
 
+// Fallout 4 places the next frame's camera on another thread, now and then ahead of this one's Present. That frame is drawn
+// from inside too, from where the head is in it.
+void TestAFrameIsPlacedAheadOfTheLastOnesPresent() {
+    test::App app(GetCurrentProcessId());
+    Game game("Enabled=false\nHeadset=true\n", true);
+    game.eyes->Look();
+    std::array<float, 33> numbers{};
+    numbers[6] = numbers[13] = numbers[24] = numbers[32] = 1;
+    for (const int eye : {14, 25}) numbers[eye] = numbers[eye + 3] = -0.8f, numbers[eye + 1] = numbers[eye + 2] = 0.8f;
+    std::uint64_t id = 0;
+    // Where the head is, to the right, is the View's number.
+    const auto place = [&] {
+        app.Write(1, ++id, numbers, kW, kH);
+        const auto* const placed = game.eyes->FrameBegins();
+        if (!placed) return false;
+        eyes::Standing stands;
+        stands.clean = view::g_shot.clean;
+        stands.way = {1, 0, 0}, stands.turn = {0, 0, 0, 1};
+        for (int i = 0; i < 2; ++i) {
+            stands.places[i] = {{0, i ? 3.0 : -3.0, 0}, {0, 0, 0, 1}};
+            stands.eyes[i] = {stands.clean, {-1.03f, 1.03f, 1.03f, -1.03f}};
+            stands.eyes[i].at.t[2] += static_cast<double>(placed->id) + i;
+        }
+        game.eyes->Stand(stands);
+        return placed->id == id;
+    };
+    const auto drawnFrom = [](std::uint64_t view) {
+        return g_drawn.size() == 2 && g_drawn[0].camera == static_cast<float>(view) && g_drawn[1].camera == static_cast<float>(view + 1);
+    };
+    for (int i = 0; i < 4; ++i) place(), game.Frame();
+    CHECK(drawnFrom(id));
+    // What is in sight may be searched for by then as well, and that is for where the head is in the new one.
+    g_beforePresent = [&] {
+        CHECK(place());
+        g_search(nullptr, g_camera.raw.data());
+        CHECK(!g_searched.empty() && g_searched.back().at == static_cast<float>(id) + 0.5f);
+    };
+    game.Frame();
+    for (int i = 0; i < 5; ++i) {
+        const std::uint64_t placed = id;
+        game.Frame();
+        CHECK(drawnFrom(placed) && id == placed + 1);
+    }
+    g_beforePresent = nullptr;
+    // Placed after the Present again.
+    game.Frame();
+    CHECK(drawnFrom(id));
+    CHECK(place());
+    game.Frame();
+    CHECK(drawnFrom(id));
+
+    // One that then draws no world leaves nothing behind for a frame that nobody has placed.
+    CHECK(place());
+    app.Write(1, ++id, numbers, kW, kH), game.Present();
+    app.Write(1, ++id, numbers, kW, kH);
+    game.Frame();
+    CHECK(g_drawn.size() == 1);
+    // Nor does one that was placed ahead.
+    CHECK(place());
+    g_beforePresent = [&] { CHECK(place()); };
+    game.Frame();
+    g_beforePresent = nullptr;
+    app.Write(1, ++id, numbers, kW, kH), game.Present();
+    app.Write(1, ++id, numbers, kW, kH);
+    game.Frame();
+    CHECK(g_drawn.size() == 1);
+    CHECK(g_gpu->Complaints() == 0);
+}
+
 // A flat view in the headset, whose picture is half as wide for its height as the window here: all of the window's width is in
 // it, the pointer is where the menus are, and what it is over is found as in the window.
 void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
@@ -828,6 +902,7 @@ int main() {
     test::Run("the engine's threads are told by the second eye", TestTheEnginesThreadsAreToldByTheSecondEye);
     test::Run("each eye is brought to the back buffer", TestEachEyeIsBroughtToTheBackBuffer);
     test::Run("both eyes draw from the frame's one search", TestBothEyesDrawFromTheFramesOneSearch);
+    test::Run("a frame is placed ahead of the last one's Present", TestAFrameIsPlacedAheadOfTheLastOnesPresent);
     test::Run("a scope magnifies in its glass alone", TestAScopeMagnifiesInItsGlassAlone);
     test::Run("a flat view in the headset has all of the window's width", TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth);
     test::Run("another size lets go of the last one's pictures", TestAnotherSizeLetsGoOfTheLastOnesPictures);
