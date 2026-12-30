@@ -54,6 +54,12 @@ flat_while = ["controller.bShowMouseCursor"]
 # the game, 2026-12-28.
 engine_limits = ["RenderTargetPool.Threshold 4000"]
 
+# The game picks what the player can use by where the clean view points, and shows
+# nothing of it. On a flat screen that is the middle of the picture. Inside the game
+# the head looks elsewhere, so it takes a mark (owner, 2026-12-30).
+[vr]
+aim_mark = true
+
 # What becomes of the crosshair (reticle audit 2026-11-05).
 [absent]
 crosshair = "a walking story with no crosshair (what-remains-of-edith-finch-headtracking src/builds/build_profile.h:13)"

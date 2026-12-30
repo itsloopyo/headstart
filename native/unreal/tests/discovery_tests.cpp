@@ -1472,6 +1472,8 @@ forbid = ["*"]
             }
             // Without this ABZU's fish and RoboCop's people are gone from the sides of a headset.
             if (name == "AbzuGame-Win64-Shipping.toml" || name == "RoboCop-Win64-Shipping.toml") CHECK(shippedProfile.vr.cullsBeforeDraw);
+            // It has no crosshair, and in VR nobody could tell what it was about to pick.
+            if (name == "FinchGame.toml") CHECK(shippedProfile.vr.aimMark);
             if (name == "AbzuGame-Win64-Shipping.toml") {
                 const auto gated = [&](double session) {
                     return std::any_of(shippedProfile.gates.begin(), shippedProfile.gates.end(), [&](const profile::Gate& g) {
@@ -1887,6 +1889,10 @@ void TestStereoProfile() {
     CHECK((profile::Parse("schema = 1\n[vr]\nmarks_by = [\"/Script/A.B\"]\n", "by").vr.marksBy == std::vector<std::string>{"/Script/A.B"}));
     CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no culls").vr.cullsBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nculls_before_draw = true\n", "culls").vr.cullsBeforeDraw);
+    CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no aim mark").vr.aimMark);
+    CHECK(profile::Parse("schema = 1\n[vr]\naim_mark = true\n[absent]\ncrosshair = \"none\"\n", "aim mark").vr.aimMark);
+    CHECK(Throws([] { profile::Parse("schema = 1\n[reticle]\nwidget = \"Dot_C\"\n[vr]\naim_mark = true\n", "a crosshair as well"); }));
+    CHECK(Throws([] { profile::Parse("schema = 1\n[game]\ncrosshair = \"backend: native/unreal/src/view_hook.cpp: the shot goes to it\"\n[vr]\naim_mark = true\n", "the backend's as well"); }));
     CHECK(profile::Parse("schema = 1\n", "no ring").vr.AimRing() == 0);
     {
         const auto hands = [](const char* keys) { return profile::Parse(std::string("schema = 1\n[vr]\n") + keys, "hands"); };

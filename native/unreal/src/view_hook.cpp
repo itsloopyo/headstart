@@ -414,6 +414,9 @@ bool HasModule(const char* name);
 // The game has a crosshair of its own that says where it is aimed.
 bool HasCrosshair() { return g.profile.reticle || g.profile.crosshair.rfind("backend:", 0) == 0; }
 
+// A player who stands inside the game is shown its aim.
+bool MarksAimInside() { return HasCrosshair() || g.profile.vr.aimMark; }
+
 constexpr double kStereoAimCm = 10000;
 cu::FVector FarAlong(const cu::FVector& from, const cu::FRotator& facing) {
     const cu::FVector f = Forward(facing);
@@ -1515,7 +1518,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         const double cmPerMetre = 100 * g.profile.vr.scale;
         g_aimLimits = vr::AimLimitsOf(view);
         const cu::FQuat4d base = headset::Base(facing, g_aimLimits, g_vrBody);
-        if (HasCrosshair()) g_vrBody = base;
+        if (MarksAimInside()) g_vrBody = base;
         const headset::Place head = headset::Head(view, base, clean, StandingLean(roots, clean, headset::Lean(view, base, cmPerMetre)));
         const cu::FRotator turned = cu::QuatToRotator(head.turn);
         if (const std::optional<SIZE> window = GameWindowSize(); window && CountsFrames()) {
@@ -1545,7 +1548,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         PutCrosshairAway(controller, clean, facing);
         const double tan = HorizontalTan(fov, measure);
         const double reach = vr::kFarAimMetres * cmPerMetre;
-        const auto aimed = HasCrosshair() ? AimInside(controller, clean, facing, tan, reach, firstPerson, {gameLocation, gameViewRotation, HorizontalTan(gameFov, measure)}) : std::nullopt;
+        const auto aimed = MarksAimInside() ? AimInside(controller, clean, facing, tan, reach, firstPerson, {gameLocation, gameViewRotation, HorizontalTan(gameFov, measure)}) : std::nullopt;
         if (plays && !g.profile.vr.glass.empty() &&
             LooksThroughGlass(roots, view, eyes, head, clean, facing, aimed ? *aimed : MetInside(clean, Forward(facing), reach), gameFov, cmPerMetre, viewInfo)) {
             g_vrDepth = {};

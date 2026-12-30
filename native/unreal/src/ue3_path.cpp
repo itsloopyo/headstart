@@ -181,8 +181,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
     if (!p.vr.ownScope.empty()) throw std::runtime_error("profile " + p.source + ": [vr] own_scope is taken in UE4 and UE5 only");
     if (!p.vr.flatWhile.empty())
         throw std::runtime_error("profile " + p.source + ": [vr] flat_while is taken in UE4 and UE5 only");
-    if (p.vr.crosshair || p.vr.marksBeforeDraw || !p.vr.marksLate.empty() || !p.vr.marksBy.empty() || p.vr.cullsBeforeDraw || !p.vr.hands.empty())
-        throw std::runtime_error("profile " + p.source + ": [vr] crosshair, marks_before_draw, marks_late, marks_by, culls_before_draw and hands are taken in UE4 and UE5 only");
+    if (p.vr.crosshair || p.vr.marksBeforeDraw || !p.vr.marksLate.empty() || !p.vr.marksBy.empty() || p.vr.cullsBeforeDraw || p.vr.aimMark || !p.vr.hands.empty())
+        throw std::runtime_error("profile " + p.source + ": [vr] crosshair, marks_before_draw, marks_late, marks_by, culls_before_draw, aim_mark and hands are taken in UE4 and UE5 only");
     if (!p.cursorGate || !p.viewTargetGate)
         throw std::runtime_error("profile " + p.source + ": [gates] cursor and view_target are UE4's and UE5's engine "
                                  "gates; UE3 has paused alone");

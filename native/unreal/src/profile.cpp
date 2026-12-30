@@ -747,6 +747,8 @@ Profile Parse(const std::string& text, const std::string& source) {
         p.vr.cullsBeforeDraw = r.Bool(*t, "culls_before_draw").value_or(false);
         p.vr.aimRingDeg = r.Number(*t, "aim_ring_deg").value_or(0);
         if (t->contains("aim_ring_deg") && !(p.vr.aimRingDeg >= 1 && p.vr.aimRingDeg <= 20)) r.Fail("[vr] aim_ring_deg must be from 1 to 20");
+        p.vr.aimMark = r.Bool(*t, "aim_mark").value_or(false);
+        if (p.vr.aimMark && (p.reticle || p.crosshair.rfind("backend:", 0) == 0)) r.Fail("[vr] aim_mark is for a game with no crosshair: the mark already takes this one's place");
         p.vr.hands = detail::Paths(r, kRules, *t, "hands");
         p.vr.handsScale = r.Number(*t, "hands_scale").value_or(1);
         if (p.vr.hands.empty() != !t->contains("hands_scale")) r.Fail("[vr] hands and hands_scale go together");

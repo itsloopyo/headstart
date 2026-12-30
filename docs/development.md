@@ -595,7 +595,9 @@ that reads null is no ground, as in a jump, and a change from one body to anothe
 
 In Unreal, `scale` is a number that multiplies the engine's 100 units a metre, and `off = "<why>"` keeps the player
 out of a game where it can't be right. Inside the game a dot under 1 degree wide takes the crosshair's place.
-`aim_ring_deg = 4` puts a ring that many degrees wide round it, for a game whose aim goes all over the picture. In an Unreal 4 or 5 game `hands` lists
+`aim_ring_deg = 4` puts a ring that many degrees wide round it, for a game whose aim goes all over the picture. In an Unreal 4 or 5 game
+`aim_mark = true` shows the dot in a game that has no crosshair and still goes by the aim to choose what the player can use.
+In an Unreal 4 or 5 game `hands` lists
 the components that are the player's own hands and what they hold, for a game that draws them small and close to the
 camera, and `hands_scale` how many times as large, and as far away, they are drawn for the eyes. With the head
 where the game has it they cover the same of the view, and what is attached to one goes with it. Measure the scale in the

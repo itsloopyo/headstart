@@ -549,6 +549,8 @@ struct Vr : BasicGlass<ue::Path> {
     std::vector<std::string> marksBy;
     // The game picks what to draw by a view it works out for itself before the frame is drawn, and nothing else.
     bool cullsBeforeDraw = false;
+    // The game has no crosshair, and picks what to use by its aim all the same: the mark shows it.
+    bool aimMark = false;
     // How wide a ring goes round the mark that takes the crosshair's place, in degrees; 0 for none.
     double aimRingDeg = 0;
     float AimRing() const { return static_cast<float>(std::tan(aimRingDeg / 2 * std::numbers::pi / 180)); }
