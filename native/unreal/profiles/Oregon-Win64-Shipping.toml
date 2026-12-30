@@ -80,14 +80,18 @@ aiming = "pawn.ADSOn"
 # high-on-life-headtracking's notes, "The reticle comes free from the
 # game's own projection"; src/aim_point.cpp
 
-# With 3D on as a level loads, the game crashes about a tenth of a second after the level's first picture (exe +0x1f1efd0,
-# nearly every load, 2026-12-27): it plays back a depth draw it has kept with no view, which it does not when the picture is
-# flat. Such draws are among the menu's before HeadStart is in the game.
-# Kept flat like this, 12 loads of 12 in 3D were clean, and one in a headset (2026-12-28).
+# With both eyes in one frame the game crashes about a tenth of a second after a level's first picture (exe +0x1f1efd0,
+# nearly every load, 2026-12-27 and 2026-12-30): it plays back a depth draw of the left eye that has no view any more. The
+# engine records meshes' draws anew between the two views of a frame (UpdateStaticMeshes within ComputeViewVisibility), after
+# the left one has noted where its own are. Drawn eye by eye, 3 loads of 3 were clean with 3D on from the first picture
+# (2026-12-30).
+# The level is flat until play has begun as well: 12 loads of 12 in 3D were clean with that alone, and one in a headset
+# (2026-12-28), but it does not cover what is streamed in during play.
 # The menu's controller and a level's are two objects: "not a gameplay player controller" gives way to ProtoPlayerController_BP_C
 # before the level's first picture.
 # The retro game at the start is flat for all of its length by this, as its gate above holds the head off.
 [stereo]
+eye_by_eye = true
 flat_until_play = ["ORMainMenu_PlayerController"]
 
 # On the HUD's panel the game's crosshair stays in the middle, beside the mark in the world. The HUD's one container holds

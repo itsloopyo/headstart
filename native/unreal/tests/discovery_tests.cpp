@@ -1436,7 +1436,9 @@ forbid = ["*"]
             const profile::Profile shippedProfile = profile::Parse(text.str(), name);
             if (!test::Ue3ProfileNamed(name)) profile::RefuseUe3Only(shippedProfile);
             // Without this High on Life crashes as a level comes up in 3D.
-            if (name == "Oregon-Win64-Shipping.toml") CHECK(shippedProfile.stereo.flatUntilPlay == std::vector<std::string>{"ORMainMenu_PlayerController"});
+            // With both eyes in one frame it crashed as its meshes' draws were recorded anew between the two.
+            if (name == "Oregon-Win64-Shipping.toml")
+                CHECK(shippedProfile.stereo.eyeByEye && shippedProfile.stereo.flatUntilPlay == std::vector<std::string>{"ORMainMenu_PlayerController"});
             // Without these Voices of the Void's tutorial has a checkerboard over the picture.
             if (name == "VotV-Win64-Shipping.toml") {
                 for (const auto& flat : {shippedProfile.stereo.flatWhile, shippedProfile.vr.flatWhile})
