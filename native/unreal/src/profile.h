@@ -253,6 +253,10 @@ struct Collision : CollisionShared {
 // whose camera is not the character's eyes (a top-down shooter).
 struct Head {
     ue::Path mesh;
+    // Components attached to a bone of `mesh` (hair, glasses). The engine places
+    // them as the animation ends, so where the head is turned later, from the
+    // view (skeleton::Animator::PoseFromView), they are placed again after it.
+    std::vector<ue::Path> pieces;
     std::string bone = "head";
     std::string neck;
     // In first person the body leans with the lean drawn at the eye, bent from

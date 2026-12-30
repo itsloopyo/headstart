@@ -2607,6 +2607,26 @@ void TestHead() {
     CHECK(p.head && p.head->mesh.text == "pawn.CharacterMesh0" && p.head->bone == "Head" && p.head->neck == "neck_01");
     CHECK(Near(p.head->neckShare, 0.5) && Near(p.head->multiplier, 1.2));
     CHECK(!profile::Parse("schema = 1\n[head]\nenabled = false\n", "off").head);
+    // Hair and glasses attached to the head are placed again once it has turned.
+    CHECK(d.head->pieces.empty());
+    const profile::Profile worn = profile::Parse("schema = 1\n[head]\npieces = [\"pawn.Hair\", \"pawn.<SkeletalMeshComponent@Glasses>\"]\n", "pieces");
+    CHECK(worn.head->pieces.size() == 2 && worn.head->pieces[1].text == "pawn.<SkeletalMeshComponent@Glasses>");
+    CHECK(Throws([] { profile::Parse("schema = 1\n[head]\npieces = [\"<SkeletalMeshComponent@Hair>\"]\n", "no root"); }));
+    // The engine rounds the place each time it is written. The game's own is written every time, so it never wanders,
+    // until the game moves the piece itself or another takes its place.
+    follow::Seat seat;
+    const follow::Relative worn0{{1, 2, 3}, {0, 90, 0}};
+    follow::Relative held = worn0;
+    for (int i = 0; i < 1000; ++i) {
+        held = seat.Own(0x1000, held);
+        CHECK(held.location.X == 1 && held.rotation.Yaw == 90);
+        held.location.X += 0.03;
+        held.rotation.Yaw += 0.01;
+        seat.Wrote(held);
+    }
+    CHECK(seat.Own(0x1000, {{5, 2, 3}, {0, 90, 0}}).location.X == 5);
+    seat.Wrote({{5, 2, 3}, {0, 90, 0}});
+    CHECK(seat.Own(0x2000, {{5, 2, 3}, {0, 45, 0}}).rotation.Yaw == 45);
     CHECK(d.head->camera && !profile::Parse("schema = 1\n[head]\ncamera = false\n", "camera").head->camera);
     CHECK(Throws([] { profile::Parse("schema = 1\n[head]\nneck_share = 1.5\n", "share"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[head]\nmultiplier = 0\n", "multiplier"); }));

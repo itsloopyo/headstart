@@ -85,9 +85,20 @@ ads = "Hogwarts Legacy has no gun or sights; its aim mode locks the wand onto ta
 # for the created student), the master pose component the 12 body, hair and
 # robe meshes follow (their AttachChildren). Its 147 bones include head (61),
 # under Neck1, Neck and Spine3 (rig run h2, 2026-11-24).
+# Hair and Glasses are attached to its head and nose bones: a mesh of one bone
+# each, with no animation instance (run of 2026-12-30). With the head turned 50
+# degrees the eyes moved 13 cm and the glasses stayed where they were, so the
+# head turned inside them. Hat and Mask were not worn in that run and are taken
+# to be attached the same way.
 [head]
 mesh = "pawn.Mesh"
 bone = "head"
+pieces = [
+    "pawn.Customization.<SkeletalMeshComponent@Hair>",
+    "pawn.Customization.<SkeletalMeshComponent@Glasses>",
+    "pawn.Customization.<SkeletalMeshComponent@Hat>",
+    "pawn.Customization.<SkeletalMeshComponent@Mask>",
+]
 
 # First person draws from the head bone (run h4: "found head, bone 61 of 147",
 # a look down shows the waistcoat and bow tie). The game turns the body to the
@@ -111,8 +122,8 @@ bone = "head"
 # saw Hair, Arms, Upper, Lower, Socks, Shoes and Robe, where the assets are
 # Hair_, Body_Arms, Upp_, Low_ and so on. The names here are the exe's
 # ERemovableCharacterPieceSlots (Hair, Beard, Hat, Upper, Lower, Socks, Shoes,
-# Robe, Scarf, Ring, Gloves, Mask, Glasses), unseen in a run, since no rig run
-# wore any. The utoc's glasses, hats and masks are skeletal meshes with a data
+# Robe, Scarf, Ring, Gloves, Mask, Glasses); Glasses was seen by that name on
+# 2026-12-30, Hat and Mask in no run. The utoc's glasses, hats and masks are skeletal meshes with a data
 # asset each, as the hair is (SK_HUM_M_Acc_Glasses08_Master,
 # DA_HUM_M_Acc_Glasses08, SK_HUM_M_Hat_WitchHat02_Master,
 # DA_HUM_M_Mask_TendrilMask01_Master). There is no player beard mesh (no

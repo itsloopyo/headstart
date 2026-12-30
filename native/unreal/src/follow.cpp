@@ -23,15 +23,23 @@ namespace log = ::cameraunlock::logging;
 // places a frame behind the camera stays stretched through a fast turn.
 constexpr double kAlignedCos = 0.98481;  // 10 degrees
 
-bool Same(const cu::FVector& a, const cu::FVector& b) { return a.X == b.X && a.Y == b.Y && a.Z == b.Z; }
-bool Same(const cu::FRotator& a, const cu::FRotator& b) {
-    return a.Pitch == b.Pitch && a.Yaw == b.Yaw && a.Roll == b.Roll;
-}
-
 // A rotator as the engine passes one: pitch, yaw and roll where a vector has X, Y and Z.
 cu::FVector Triple(const cu::FRotator& r) { return {r.Pitch, r.Yaw, r.Roll}; }
 
 }  // namespace
+
+void Reseater::Reseat(std::size_t which, std::uintptr_t component) {
+    if (which >= seats_.size()) seats_.resize(which + 1);
+    Seat& seat = seats_[which];
+    const Relative own = seat.Own(component, ReadRelative(component));
+    // The engine leaves a component where it is when it is given the place it
+    // holds already, though its bone has moved, so another comes first.
+    Relative aside = own;
+    aside.location.X += 1;
+    PlaceOwn(component, aside);
+    PlaceOwn(component, own);
+    seat.Wrote(ReadRelative(component));
+}
 
 Places::Places(const ue::Discovery& discovery, const cu::Reflection& refl) : d_(discovery) {
     const auto pe = discovery.processEvent;

@@ -6205,6 +6205,7 @@ void TestProfileChecks() {
     CHECK(Refused("[head]\nmesh = \"pawn.Mesh\"\nbone = \"Head\"\ncamera = false", true));
     CHECK(Refused("[head]\nmesh = \"pawn.Mesh\"\nbone = \"Head\"\nneck_share = 0.5", true));
     CHECK(Refused("[head]\nmesh = \"pawn.Mesh\"\nbone = \"Head\"\nview_carries = \"pawn.FreeLookCache\"", true));
+    CHECK(Refused("[head]\nmesh = \"pawn.Mesh\"\nbone = \"Head\"\npieces = [\"pawn.Hair\"]", true));
     CHECK(!Refused("[head]\nmesh = \"pawn.Mesh3p\"\nbone = \"Neck\"\nskel_control = true", true));
     CHECK(profile::Parse("schema = 1\n[head]\nmesh = \"pawn.Mesh3p\"\nbone = \"Neck\"\nskel_control = true", "test").head->skelControl);
     CHECK(Refused("[zoom]\nbase = \"controller.DefaultFOV\"", true));

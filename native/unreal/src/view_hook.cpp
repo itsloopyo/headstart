@@ -200,6 +200,7 @@ bool g_eyeLeanHeld = false;
 // turn and a module's own posing; made by the first that needs it.
 std::optional<skeleton::Animator> g_animator;
 std::optional<head::Turner> g_head;
+std::optional<follow::Reseater> g_headPieces;  // only for a profile with [head] pieces
 std::optional<head_online::Carrier> g_online;
 // [head] view_carries, as its Pitch, Yaw and Roll paths, and what was taken off
 // each player's view on the game thread's last render call, for the repeat
@@ -1589,8 +1590,12 @@ void ApplyPose(eyes::Eye eye, std::uintptr_t controller, int player, cu::FVector
     if (g_head && g_animator && !sameFrame) {
         const Roots roots = g_scene->RootsOf(controller);
         if (roots.pawn)
-            if (const std::uintptr_t mesh = g_scene->ObjectOf(g.profile.head->mesh, roots, kSkinnedMeshComponent))
+            if (const std::uintptr_t mesh = g_scene->ObjectOf(g.profile.head->mesh, roots, kSkinnedMeshComponent)) {
                 g_animator->PoseFromView(mesh);
+                for (std::size_t i = 0; g_headPieces && i < g.profile.head->pieces.size(); ++i)
+                    if (const std::uintptr_t piece = g_scene->ObjectOf(g.profile.head->pieces[i], roots, {"SceneComponent"}))
+                        g_headPieces->Reseat(static_cast<std::size_t>(player) * g.profile.head->pieces.size() + i, piece);
+            }
     }
     // The gates compare the view the game made with its cameras. With tracking
     // switched off, the game's own turn (its free look) is its own again.
@@ -2195,6 +2200,14 @@ void StartHead(const ue::Discovery& discovery) {
     } catch (const std::exception& e) {
         log::Line("head: the character's head is the game's: %s", e.what());
         feature::Off("head", e.what());
+        return;
+    }
+    if (g.profile.head->pieces.empty()) return;
+    try {
+        g_headPieces.emplace(discovery, *g.refl);
+        log::Line("head: %zu pieces worn on it are placed again once it has turned", g.profile.head->pieces.size());
+    } catch (const std::exception& e) {
+        log::Line("head: what is worn on it does not turn with it: %s", e.what());
     }
 }
 

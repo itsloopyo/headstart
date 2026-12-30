@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 #include <cameraunlock/unreal/ue_math.h>
 
@@ -52,6 +53,31 @@ struct Relative {
     cameraunlock::unreal::FVector scale{1, 1, 1};
 };
 
+inline bool Same(const cu::FVector& a, const cu::FVector& b) { return a.X == b.X && a.Y == b.Y && a.Z == b.Z; }
+inline bool Same(const cu::FRotator& a, const cu::FRotator& b) {
+    return a.Pitch == b.Pitch && a.Yaw == b.Yaw && a.Roll == b.Roll;
+}
+
+// The game's own place for a component that is put back on its parent every
+// frame. The engine works the place out again from the world's coordinates each
+// time, rounded to 0.03 cm far from a UE4 map's origin, so the place read back
+// is never written again: it would wander off.
+class Seat {
+public:
+    // The place to write, given what the component holds now.
+    const Relative& Own(std::uintptr_t component, const Relative& now) {
+        if (component != component_ || !Same(now.location, written_.location) || !Same(now.rotation, written_.rotation)) own_ = now;
+        component_ = component;
+        return own_;
+    }
+    // What the component held after the write.
+    void Wrote(const Relative& now) { written_ = now; }
+
+private:
+    std::uintptr_t component_ = 0;
+    Relative own_, written_;
+};
+
 // Reads and writes components' places through the engine's own functions.
 class Places {
 protected:
@@ -72,6 +98,20 @@ protected:
     std::int32_t relativeRotation_ = 0;
     std::int32_t relativeScale_ = 0;
     std::size_t real_ = 4;
+};
+
+// Puts components attached to a bone back on it once the bone has been moved.
+class Reseater : Places {
+public:
+    // Throws when the build lacks a SceneComponent function or field it needs.
+    Reseater(const ue::Discovery& discovery, const cu::Reflection& refl) : Places(discovery, refl) {}
+
+    // Game thread, once a frame. `which` numbers the component among all that
+    // are put back, each player's apart.
+    void Reseat(std::size_t which, std::uintptr_t component);
+
+private:
+    std::vector<Seat> seats_;
 };
 
 class Carrier : Places {

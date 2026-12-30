@@ -103,6 +103,8 @@ void RootPathsAtWorld(profile::Profile& profile) {
     if (profile.zoom.base) RootAtWorld(*profile.zoom.base);
     if (profile.reticle && profile.reticle->height) RootAtWorld(*profile.reticle->height);
     if (profile.head) RootAtWorld(profile.head->mesh);
+    if (profile.head)
+        for (ue::Path& path : profile.head->pieces) RootAtWorld(path);
     if (profile.head && profile.head->online) RootAtWorld(*profile.head->online);
     if (profile.firstPerson) {
         RootAtWorld(profile.firstPerson->body);

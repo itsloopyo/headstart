@@ -210,6 +210,8 @@ void CheckProfile(const profile::Profile& p, bool canCall) {
             throw std::runtime_error("profile " + p.source + ": UE3's [head] turns the view too, so camera = false cannot apply");
         if (p.head->viewCarries)
             throw std::runtime_error("profile " + p.source + ": [head] view_carries is UE4's and UE5's; UE3's view has no free-look rotation to take off");
+        if (!p.head->pieces.empty())
+            throw std::runtime_error("profile " + p.source + ": [head] pieces is UE4's and UE5's");
         if (p.head->online)
             throw std::runtime_error("profile " + p.source + ": UE3's [head] has no online relay");
         CheckProfilePath(p.head->mesh, canCall, p.source);

@@ -407,6 +407,12 @@ Profile Parse(const std::string& text, const std::string& source) {
     if (const toml::table* t = headSection) {
         Head h;
         h.mesh = detail::ParseWith(r, kRules.path, r.String(*t, "mesh").value_or("pawn.Mesh"));
+        for (const std::string& piece : r.Strings(*t, "pieces", true)) {
+            ue::Path path = detail::ParseWith(r, kRules.path, piece);
+            if (path.anyRoot || path.segments.empty())
+                r.Fail("[head] pieces must be paths to components, as \"pawn.Hair\"");
+            h.pieces.push_back(std::move(path));
+        }
         h.bone = r.String(*t, "bone").value_or(h.bone);
         h.neck = r.String(*t, "neck").value_or(h.neck);
         if (const auto from = r.String(*t, "lean_from")) {
@@ -851,6 +857,8 @@ void RefuseUe3Only(const Profile& p) {
     if (p.zoom.base) check(*p.zoom.base);
     for (const ue::Path& path : p.vr.hands) check(path);
     if (p.head) check(p.head->mesh);
+    if (p.head)
+        for (const ue::Path& path : p.head->pieces) check(path);
     if (p.head && p.head->online) check(*p.head->online);
     if (p.firstPerson) {
         check(p.firstPerson->body);
