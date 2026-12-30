@@ -1388,6 +1388,21 @@ void AHeadsetsCullingCameraKeepsHowFarThingsAreSeen() {
     CHECK(updated == 1 && camera.Get(kFarness) == 3.5f);
 }
 
+void AGameThatPlacesNoCameraIsNotDrawnForBothEyes() {
+    view::Placing placing;
+    std::uint32_t placed = 1;
+    CHECK(placing.Goes(placed));
+    // A frame or two between the camera's own is no reason to go back to one eye.
+    for (int i = 0; i < 5; ++i) CHECK(placing.Goes(placed));
+    for (int i = 0; i < 100; ++i) CHECK(placing.Goes(++placed));
+    // Loading: for good. A headset is given up on after 10 s without a picture, so this is in time from 3 frames a second up.
+    int went = 0;
+    for (int i = 0; i < 1000; ++i) went += placing.Goes(placed);
+    CHECK(went == view::Placing::kMostWithout - 1);
+    // In play.
+    CHECK(placing.Goes(++placed));
+}
+
 void PlantsAreChosenFromWhereTheHeadFaces() {
     namespace un = cameraunlock::unreal;
     FakeCamera camera;
@@ -1443,6 +1458,7 @@ void AmdsFrameGenerationIsNotAskedFor() {
 int main() {
     uht::test::Run("AmdsFrameGenerationIsNotAskedFor", [] { AmdsFrameGenerationIsNotAskedFor(); });
     uht::test::Run("AHeadsetsCullingCameraKeepsHowFarThingsAreSeen", [] { AHeadsetsCullingCameraKeepsHowFarThingsAreSeen(); });
+    uht::test::Run("AGameThatPlacesNoCameraIsNotDrawnForBothEyes", [] { AGameThatPlacesNoCameraIsNotDrawnForBothEyes(); });
     uht::test::Run("PlantsAreChosenFromWhereTheHeadFaces", [] { PlantsAreChosenFromWhereTheHeadFaces(); });
     uht::test::Run("OneCameraSeesAllThatBothEyesDo", [] { OneCameraSeesAllThatBothEyesDo(); });
     uht::test::Run("WhatChoosesWhatIsDrawnIsFound", [] { WhatChoosesWhatIsDrawnIsFound(); });

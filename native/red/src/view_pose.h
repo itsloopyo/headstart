@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <utility>
 
 #include <cameraunlock/unreal/ue_math.h>
 
@@ -67,6 +68,22 @@ Posed Tracked(const Pose& clean, Apply&& apply) {
     Move(out.pose, posed);
     return out;
 }
+
+// Whether the game goes on placing its camera, asked once a frame with how often it has. While it loads there is a player
+// and no menu, and it draws without placing one: a picture for each eye then has no place in the headset.
+class Placing {
+public:
+    static constexpr int kMostWithout = 30;
+    bool Goes(std::uint32_t placed) {
+        if (placed != std::exchange(placed_, placed)) without_ = 0;
+        else if (without_ < kMostWithout) ++without_;
+        return without_ < kMostWithout;
+    }
+
+private:
+    std::uint32_t placed_ = 0;
+    int without_ = 0;
+};
 
 // Where a camera of the engine's keeps its orientation, after its position.
 constexpr std::size_t kCameraTurn = 0x10;

@@ -48,7 +48,7 @@ std::atomic<std::uint32_t> g_seq{0};
 Last g_last{};
 bool g_lastPosed = false;
 
-std::atomic<std::uint32_t> g_calls{0}, g_posed{0}, g_faults{0};
+std::atomic<std::uint32_t> g_calls{0}, g_placed{0}, g_posed{0}, g_faults{0};
 std::uint64_t g_loggedAt = 0;
 constexpr std::uint64_t kLogEveryMs = 60000;
 
@@ -167,6 +167,7 @@ std::uintptr_t Publish(void* self, void* a, void* b, void* c) {
     AcquireSRWLockExclusive(&g_publishedLock);
     g_published = {true, self, clean};
     ReleaseSRWLockExclusive(&g_publishedLock);
+    g_placed.fetch_add(1, std::memory_order_relaxed);
     const bool stale = Stale(g_computedAt.load(std::memory_order_relaxed));
     static std::atomic<bool> wasStale{false};
     if (wasStale.exchange(stale, std::memory_order_relaxed) != stale) {
@@ -227,7 +228,9 @@ void Tick() {
     EyeMetres(p.clean, m);
     Vec3 location = frame::FromRed(m);
     Rot rotation = frame::RotFromRed(p.clean.q);
-    std::optional<eyes::Standing> standing = eyes::Stand(location, rotation, game::Held().empty(), *g_applier, g_lean);
+    static Placing placing;
+    const bool placed = placing.Goes(g_placed.load(std::memory_order_relaxed));
+    std::optional<eyes::Standing> standing = eyes::Stand(location, rotation, placed && game::Held().empty(), *g_applier, g_lean);
     AcquireSRWLockExclusive(&g_standingLock);
     g_standing = standing;
     ReleaseSRWLockExclusive(&g_standingLock);
