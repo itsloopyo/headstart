@@ -664,10 +664,10 @@ void TestResidentEvil2() {
     Check(p.ads && p.ads->check && p.ads->check->then == std::vector<std::string>{"get_IsHold"}, "re2: [ads]");
     Check(p.reticle && p.reticle->gui == "GUI_Reticle" && p.reticle->node == "main", "re2: [reticle]");
     Check(p.reticle && p.reticle->beside == std::vector<std::string>{"GUI_RemainingBullet"}, "re2: the ammo count moves beside the reticle");
-    Check(p.reticle && p.reticle->castFilters.size() == 2 && p.reticle->castFilters[0].layer == "TerrainHitRay" &&
-              p.reticle->castFilters[0].mask == 0 && p.reticle->castFilters[1].layer == "AimChecker" && p.reticle->castFilters[1].mask == 1 &&
+    Check(p.reticle && p.reticle->castFilters.size() == 2 && p.reticle->castFilters[0].layer == "Bullet" &&
+              p.reticle->castFilters[0].mask == 0xA && p.reticle->castFilters[1].layer == "AimChecker" && p.reticle->castFilters[1].mask == 1 &&
               p.reticle->blockLayers == std::vector<std::string>{"Terrain", "Press", "Effect", "AimTarget"},
-          "re2: the aim is cast as TerrainHitRay and AimChecker, since the query's own filter meets nothing");
+          "re2: the aim is cast as Bullet and AimChecker, since the query's own filter meets nothing");
     Check(p.reticle && p.reticle->fire && p.reticle->fire->from == std::vector<std::string>{"get_Equipment", "get_EquipWeapon"} &&
               p.reticle->fire->gun == "app.ropeway.implement.Gun" && p.reticle->fire->matrix == "getFireMatrix",
           "re2: [reticle.fire] reads the equipped gun's fire matrix");

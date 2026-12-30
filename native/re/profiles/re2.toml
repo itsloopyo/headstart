@@ -80,23 +80,26 @@ filter_component = "via.physics.CharacterController"
 # The query's own filter meets no collider here: casts down the aim in the
 # gas station's back rooms gave 0 contacts frame after frame, so the reticle had
 # no depth and in first person was drawn on the aim's direction from the eye,
-# about 1.8 m ahead of and 0.4 m beside the camera the shot leaves from. Cast
-# with Layer and MaskBits set, the gas station gave: TerrainHitRay (2) with
-# MaskBits 0 meets the walls (Terrain, some with MaskBits 0x2000, some 0),
-# MaskBits 0xffffffff meets nothing; AimChecker (16) with MaskBits 1 meets the
-# zombie's AimTarget (15) colliders and no wall, MaskBits 0 nothing (dev build
-# sweep of layers 0 to 30 by masks 0, 1, 2, 0xfffffffe and 0xffffffff).
+# about 1.8 m ahead of and 0.4 m beside the camera the shot leaves from. The
+# layer and mask are those of Resident Evil 3's own filter for where a bullet
+# lands (re3.toml), and here they meet the Effect (11) colliders the shot stops on.
+# A TerrainHitRay with MaskBits 0 also meets walls that only the player is held back
+# by: over a table in the side story Runaway it stopped 3.9 m away, and with the
+# head turned 18 degrees and leant 25 cm the hole in the wall 7.6 m away was 49
+# pixels beside the reticle at 1280 x 720. With this cast it was 6 pixels off its middle.
+# AimChecker (16) with MaskBits 1 meets the zombie's AimTarget (15) colliders
+# and no wall (dev build sweep in the gas station).
 #
 # The ammo count, GUI_RemainingBullet, is drawn beside the reticle: the
 # per-game mod moved its whole view by the same aim offset as GUI_Reticle
 # (resident-evil-2-headtracking src/camera/gui_compensation.cpp:20-25, 60-78),
-# and so does this. Not yet seen moved in game.
+# and so does this. Seen to stay by the reticle with the head turned.
 [reticle]
 gui = "GUI_Reticle"
 node = "main"
 beside = ["GUI_RemainingBullet"]
 block_layers = ["Terrain", "Press", "Effect", "AimTarget"]
-cast_filters = [{ layer = "TerrainHitRay", mask = 0 }, { layer = "AimChecker", mask = 1 }]
+cast_filters = [{ layer = "Bullet", mask = 0xA }, { layer = "AimChecker", mask = 1 }]
 
 # The shot does not leave from the game's camera. With the sights up in first
 # person, the camera at the eye, the handgun's fire matrix (getFireMatrix, fire
