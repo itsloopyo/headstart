@@ -544,6 +544,24 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
         }
 
+        /// <summary>
+        /// The world-space turn from the clean view to where the player's head looks, for what turns with the head in the
+        /// game. Inside, the cameras stay clean until the eyes are drawn, so DeltaRotation has none of it before that.
+        /// </summary>
+        public Quaternion HeadTurn
+        {
+            get
+            {
+                if (!Inside || DrawsEye) return DeltaRotation;
+                Quaternion looks = SeenInside(false).Turn;
+                Clean(out Vector3 _, out Quaternion clean);
+                return looks * Quaternion.Inverse(clean);
+            }
+        }
+
+        /// <summary>HeadTurn for a head that does not tip with the camera: none of the camera's pitch is in it.</summary>
+        public Quaternion HeadTurnFromLevel => !Inside || DrawsEye ? DeltaRotation : SeenInside(false).Turn * Quaternion.Inverse(LeanBasis());
+
         /// <summary>Where the tracked view looks, in the world. Inside, where the head does.</summary>
         public Vector3 TrackedForward
         {

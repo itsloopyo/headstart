@@ -44,6 +44,7 @@ aiming = ""Player.Instance.aiming""
 [head]
 bone = ""Neck""
 multiplier = 0.8
+pitches_with_view = false
 unless = [""Player.Instance.cutscene""]
 [[scope]]
 method = ""Game.Portal.Render""
@@ -65,6 +66,7 @@ anything = 3
             Assert.Equal("Player.Instance.aiming", p.Ads.Aiming[0].ToString());
             Assert.Equal("Neck", p.Head.Bone);
             Assert.Equal(0.8, p.Head.Multiplier);
+            Assert.False(p.Head.PitchesWithView);
             Assert.Equal("Player.Instance.cutscene", p.Head.Unless[0].ToString());
             Assert.Equal("Game.Portal", p.Scopes[0].Type);
             Assert.Equal(ScopeView.Tracked, p.Scopes[0].View);
@@ -560,6 +562,7 @@ count = 8
             Assert.True(p.Collision.Enabled);
             Assert.True(p.Zoom.Enabled);
             Assert.True(p.Head.Enabled);
+            Assert.True(p.Head.PitchesWithView);
             Assert.Equal("Head", p.Head.Bone);
             Assert.True(p.PositionOnHorizon);
             Assert.Null(p.Apply.Mode);

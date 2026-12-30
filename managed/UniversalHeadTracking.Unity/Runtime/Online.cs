@@ -122,7 +122,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         private bool Look(out Vector3 origin, out Vector3 dir)
         {
             _rig.Clean(out Vector3 eye, out Quaternion clean);
-            Quaternion tracked = _rig.DeltaRotation * clean;
+            Quaternion tracked = _rig.HeadTurn * clean;
             origin = eye;
             dir = tracked * Vector3.forward;
             if (_section.From == null) return true;

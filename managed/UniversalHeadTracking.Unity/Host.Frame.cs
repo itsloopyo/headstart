@@ -174,18 +174,22 @@ namespace UniversalHeadTracking.Unity
 
             for (int i = 1; i < _players.Count; i++) UpdatePlayer(_players[i], shared, sharedFirstPerson, zoomBase, dt);
 
-            _body.TurnHead(drawing);
+            // Read first: a turn inside a headset reads the camera anew, which moves the swoop on.
+            bool nearEye = flying && _rig.FlyingNearEye;
+            // Inside a headset the head is not on the cameras (drawing), and still turns the character's.
+            bool headTurns = drawing || (_rig.Inside && !_vrFlat);
+            _body.TurnHead(headTurns);
             // With [first_person], what [hide] names is hidden only while the view is at the eye,
             // so the character stays whole in the game's own camera and through the swoop.
             _body.HideOwnHead(_profile.FirstPerson != null ? firstPerson : drawing || firstPerson || _rig.Inside);
             // The head stays shrunk while the swoop is close to the eye, so neither end of the
             // flight passes through it.
             // A body on $item is shrunk by each player's rig while its own camera renders.
-            if (_rig.FirstPerson != null && !_rig.FirstPerson.OnItem) _rig.FirstPerson.ShrinkHead(firstPerson || (flying && _rig.FlyingNearEye));
-            _online?.Update(drawing);
+            if (_rig.FirstPerson != null && !_rig.FirstPerson.OnItem) _rig.FirstPerson.ShrinkHead(firstPerson || nearEye);
+            _online?.Update(headTurns);
             _aim.Update();
             Marker.Show(_rig.Active && _aim.OnScreen, _aim.Ndc, one.Shaper.MarkerOpacity);
-            foreach (Module m in _modules) m.LateUpdate(drawing, head);
+            foreach (Module m in _modules) m.LateUpdate(headTurns, head);
             _controls?.LateUpdate();
             _holds?.LateUpdate();
         }

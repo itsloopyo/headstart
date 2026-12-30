@@ -442,7 +442,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "head");
             if (t == null) return;
-            r.OnlyKeys(t, "[head]", "enabled", "animator", "bone", "multiplier", "unless");
+            r.OnlyKeys(t, "[head]", "enabled", "animator", "bone", "multiplier", "pitches_with_view", "unless");
             HeadSection h = p.Head;
             h.Enabled = r.Bool(t, "enabled", true);
             h.Animator = r.Path(t, "animator");
@@ -457,6 +457,7 @@ namespace UniversalHeadTracking.Unity.Profiles
                 h.Bone = bone;
             }
             h.Multiplier = r.Number(t, "multiplier", 1);
+            h.PitchesWithView = r.Bool(t, "pitches_with_view", true);
             h.Unless = r.Paths(t, "unless");
         }
 

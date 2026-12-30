@@ -433,6 +433,11 @@ namespace UniversalHeadTracking.Unity.Profiles
         public string Bone = "Head";
         public MemberPath BonePath;
         public double Multiplier = 1;
+        /// <summary>
+        /// The game tips the bone as its camera looks up and down. False for a head seen from a camera of its own (a chase
+        /// camera's driver): in a headset, whose room stays level, the camera's pitch is then left out of the turn.
+        /// </summary>
+        public bool PitchesWithView = true;
         /// <summary>While any of these reads true the bone is left as the game poses it (the game copies it onto the camera then).</summary>
         public List<MemberPath> Unless = new List<MemberPath>();
     }

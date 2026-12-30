@@ -1216,7 +1216,16 @@ private:
         il::Object* animator = firstPerson && !firstPerson_->Section().gameEye ? firstPerson_->Animator() : nullptr;
         if (vrising_) GiveVRisingViews(drawing && !firstPerson && !flying, gameFov, location, rotation);
         if (inside_.Now()) {
-            body_->TurnHead(cam, animator, false, {0, 0, 0, 1});
+            // The head is not on the cameras until the eyes are drawn, and still turns the character's.
+            Quaternion turn{0, 0, 0, 1};
+            bool known = false;
+            InVr([&] {
+                float scale = 1;
+                Quaternion level;
+                known = StandsInside(scale, level);
+                if (known) turn = Mul(vr_->SightOf(false, cleanPosition_, level, scale).at.rotation, Inverse(cleanRotation_));
+            });
+            body_->TurnHead(cam, animator, known, turn);
             body_->HideOwnHead(!profile_.firstPerson || firstPerson);
             return;
         }

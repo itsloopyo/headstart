@@ -195,7 +195,7 @@ namespace UniversalHeadTracking.Unity.Runtime.Modules
         {
             if (applying)
             {
-                _ownTurn = HeadFollowLight.Scale(Context.Rig.DeltaRotation, _multiplier);
+                _ownTurn = HeadFollowLight.Scale(Context.Rig.HeadTurn, _multiplier);
                 Context.Rig.Clean(out Vector3 _, out Quaternion clean);
                 _sentTurnLocal = Quaternion.Inverse(clean) * _ownTurn * clean;
             }

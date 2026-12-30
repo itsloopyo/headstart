@@ -194,7 +194,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             if (!HasBone) return;
             if (!applying || Held(h)) return;
             _boneOwn = _bone.localRotation;
-            Quaternion turn = HeadFollowLight.Scale(_rig.DeltaRotation, (float)h.Multiplier);
+            Quaternion turn = HeadFollowLight.Scale(h.PitchesWithView ? _rig.HeadTurn : _rig.HeadTurnFromLevel, (float)h.Multiplier);
             _bone.rotation = turn * _bone.rotation;
             _boneWritten = _bone.localRotation;
             _boneTurned = true;

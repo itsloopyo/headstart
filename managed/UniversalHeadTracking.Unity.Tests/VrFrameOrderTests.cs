@@ -11,8 +11,10 @@ namespace UniversalHeadTracking.Unity.Tests
 {
     public class VrFrameOrderTests
     {
-        private static string Source([CallerFilePath] string here = "") =>
-            File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here), "..", "UniversalHeadTracking.Unity", "Host.Vr.cs")));
+        private static string SourcePath([CallerFilePath] string here = "") =>
+            Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here), "..", "UniversalHeadTracking.Unity", "Host.Vr.cs"));
+
+        private static string Source() => File.ReadAllText(SourcePath());
 
         // Handing a picture over moves the HUD's panel to where the next frame has it (native/common/src/unity_vr_frames.cpp,
         // Queue). With hold = "frame" the camera keeps the panel's view until the host's next LateUpdate, and what the game's
@@ -37,6 +39,41 @@ namespace UniversalHeadTracking.Unity.Tests
             Match clear = Regex.Match(Read("..", "UniversalHeadTracking.Unity", "Seams", "ScreenCameras.cs"), @"void ClearAt\(.*?\n        \}", RegexOptions.Singleline);
             Assert.True(clear.Success, "ScreenCameras.cs has no ClearAt");
             Assert.Contains("if (!Engine.TickBeforeCameras) RenderTextures.ClearScreen();", clear.Value);
+        }
+
+        // In a headset the cameras stay clean until the eyes are drawn, so `drawing` is false and the rig's DeltaRotation is no
+        // turn at all. What turns the character's head went by those, and in PEAK it stayed still in VR (2026-12-30).
+        [Fact]
+        public void TheCharactersHeadTurnsInAHeadset()
+        {
+            string frame = File.ReadAllText(Path.Combine(Path.GetDirectoryName(SourcePath()), "Host.Frame.cs"));
+            Assert.Contains("bool headTurns = drawing || (_rig.Inside && !_vrFlat);", frame);
+            Assert.Contains("_body.TurnHead(headTurns);", frame);
+            Assert.Contains("_online?.Update(headTurns);", frame);
+            Assert.Contains("m.LateUpdate(headTurns, head);", frame);
+
+            string rig = Read("..", "UniversalHeadTracking.Unity", "Runtime", "CameraRig.cs");
+            Match turn = Regex.Match(rig, @"public Quaternion HeadTurn\s*\{(.*?)\n        \}", RegexOptions.Singleline);
+            Assert.True(turn.Success, "CameraRig.cs has no HeadTurn");
+            Assert.Contains("if (!Inside || DrawsEye) return DeltaRotation;", turn.Groups[1].Value);
+            Assert.Contains("Quaternion looks = SeenInside(false).Turn;", turn.Groups[1].Value);
+            Assert.Contains("return looks * Quaternion.Inverse(clean);", turn.Groups[1].Value);
+            Assert.Contains("SeenInside(false).Turn * Quaternion.Inverse(LeanBasis());", rig);
+            Assert.True(frame.IndexOf("bool nearEye = ", StringComparison.Ordinal) < frame.IndexOf("_body.TurnHead(headTurns);", StringComparison.Ordinal), "the head's turn moves the swoop on before the head's size is settled");
+
+            Assert.Contains("Scale(h.PitchesWithView ? _rig.HeadTurn : _rig.HeadTurnFromLevel, (float)h.Multiplier)", Read("..", "UniversalHeadTracking.Unity", "Runtime", "Body.cs"));
+            Assert.Contains("_rig.HeadTurn * clean", Read("..", "UniversalHeadTracking.Unity", "Runtime", "Online.cs"));
+            Assert.Contains("Scale(Context.Rig.HeadTurn, _multiplier)", Read("..", "UniversalHeadTracking.Unity", "Runtime", Path.Combine("Modules", "PhotonHeads.cs")));
+        }
+
+        [Fact]
+        public void TheCharactersHeadTurnsInAHeadsetInAnIl2cppGame()
+        {
+            string backend = File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(SourcePath()), "..", "..", "native", "unity-il2cpp", "src", "backend.cpp")));
+            Match inside = Regex.Match(backend, @"\n        if \(inside_\.Now\(\)\) \{(.*?)\n        \}", RegexOptions.Singleline);
+            Assert.True(inside.Success, "backend.cpp has no branch for a player who is inside");
+            Assert.Contains("vr_->SightOf(false, cleanPosition_, level, scale).at.rotation, Inverse(cleanRotation_)", inside.Groups[1].Value);
+            Assert.Contains("body_->TurnHead(cam, animator, known, turn);", inside.Groups[1].Value);
         }
 
         private static string Read(string up, string project, string folder, string file, [CallerFilePath] string here = "") =>

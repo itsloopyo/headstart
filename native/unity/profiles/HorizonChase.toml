@@ -84,6 +84,8 @@ mode = "view_matrix"
 # AyrtonF1CarModelComponentHandler) turns with the player's head. Other cars have no driver.
 [head]
 bone = "RRApplication.Instance.Game.PlayerCar.PlayerView.ModelTransform.Find(\"root/sub_root/helmet_pivot\")"
+# The view is the chase camera, and the helmet is on the car, which that camera does not tip.
+pitches_with_view = false
 
 # The distance is a backdrop on the camera rig: camera_prefab/sky, a plane 837 wide (x -418.5
 # to 418.5, y -86 to 92) 75 ahead of camera_prefab in the asset, with background (the skyline),
