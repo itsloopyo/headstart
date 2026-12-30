@@ -24,7 +24,9 @@
 #include "image.h"
 #include "check.h"
 #include "crosshair_place.h"
+#include "imports.h"
 #include "kind_switch.h"
+#include "pointer_fit.h"
 #include "red_frame.h"
 #include "red_path.h"
 #include "red_value.h"
@@ -1455,7 +1457,60 @@ void AmdsFrameGenerationIsNotAskedFor() {
     CHECK(lens::WithoutAmds(2) == 0 && lens::WithoutAmds(3) == 0);
 }
 
+void TheMouseReachesAllOfAPictureLargerThanItsWindow() {
+    const SIZE window{1920, 1080}, picture{3840, 2160};
+    for (const POINT at : {POINT{0, 0}, POINT{1919, 1079}, POINT{640, 900}}) {
+        const POINT there = pointer::Fit(at, window, picture), back = pointer::Fit(there, picture, window);
+        CHECK(there.x == at.x * 2 && there.y == at.y * 2);
+        CHECK(back.x == at.x && back.y == at.y);
+    }
+    // A window of another shape shows the picture stretched over it.
+    const POINT wide = pointer::Fit({2560, 1080}, {5120, 1440}, picture);
+    CHECK(wide.x == 1920 && wide.y == 1620);
+    CHECK(pointer::Fit({7, 9}, {0, 0}, picture).x == 7);
+    const POINT last = pointer::FitInside({3839, 2159}, picture, window);
+    CHECK(last.x == 1919 && last.y == 1079);
+    CHECK(pointer::FitInside({3840, 10}, picture, window).x == 1920);
+
+    const HWND shown = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 100, 50, 800, 600, nullptr, nullptr, nullptr, nullptr);
+    CHECK(shown != nullptr);
+    pointer::Picture({});
+    POINT at{500, 350};
+    CHECK(pointer::ToPicture(shown, &at) && at.x == 400 && at.y == 300);
+    pointer::Picture({3200, 1800});
+    at = {500, 350};
+    CHECK(pointer::ToPicture(shown, &at) && at.x == 1600 && at.y == 900);
+    CHECK(pointer::ToScreen(shown, &at) && at.x == 500 && at.y == 350);
+
+    pointer::Picture({});
+    DestroyWindow(shown);
+}
+
+BOOL WINAPI SaysSeven(HWND, LPPOINT at) {
+    at->x = 7;
+    return TRUE;
+}
+
+void WhatTheExeCallsIsReplaced() {
+    // This exe's own, here.
+    const auto real = imports::Replace("user32.dll", "ScreenToClient", &SaysSeven);
+    POINT at{1, 1};
+    CHECK(ScreenToClient(GetDesktopWindow(), &at) && at.x == 7);
+    CHECK(imports::Replace("user32.dll", "ScreenToClient", real) == &SaysSeven);
+    at = {1, 1};
+    CHECK(ScreenToClient(GetDesktopWindow(), &at) && at.x != 7);
+    bool refused = false;
+    try {
+        imports::Replace("user32.dll", "NoSuchFunction", real);
+    } catch (const std::runtime_error&) {
+        refused = true;
+    }
+    CHECK(refused);
+}
+
 int main() {
+    uht::test::Run("WhatTheExeCallsIsReplaced", [] { WhatTheExeCallsIsReplaced(); });
+    uht::test::Run("TheMouseReachesAllOfAPictureLargerThanItsWindow", [] { TheMouseReachesAllOfAPictureLargerThanItsWindow(); });
     uht::test::Run("AmdsFrameGenerationIsNotAskedFor", [] { AmdsFrameGenerationIsNotAskedFor(); });
     uht::test::Run("AHeadsetsCullingCameraKeepsHowFarThingsAreSeen", [] { AHeadsetsCullingCameraKeepsHowFarThingsAreSeen(); });
     uht::test::Run("AGameThatPlacesNoCameraIsNotDrawnForBothEyes", [] { AGameThatPlacesNoCameraIsNotDrawnForBothEyes(); });

@@ -39,7 +39,7 @@ set(HDE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../cameraunlock-core/vendor/minhook/s
 
 # What the backend finds in the exe and its address file, apart from the game,
 # so red_scan and the tests run it offline.
-add_library(uht_red_discovery STATIC src/image.cpp src/addresses.cpp src/discover.cpp src/kind_switch.cpp src/stereo_sites.cpp)
+add_library(uht_red_discovery STATIC src/image.cpp src/addresses.cpp src/discover.cpp src/imports.cpp src/kind_switch.cpp src/pointer_fit.cpp src/stereo_sites.cpp)
 target_include_directories(uht_red_discovery PUBLIC src ${HDE_DIR})
 target_link_libraries(uht_red_discovery PUBLIC minhook)
 

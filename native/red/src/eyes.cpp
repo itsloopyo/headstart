@@ -30,6 +30,7 @@
 #include "game.h"
 #include "lean.h"
 #include "paths.h"
+#include "pointer_fit.h"
 #include "red_frame.h"
 #include "vr/standing.h"
 #include "stereo/d3d12_bridge.h"
@@ -368,13 +369,17 @@ std::uint8_t* ViewBits(void* renderer, std::uint8_t* out, void* view, void* scen
 // The window stays as it is, and shows the picture scaled to it. What the game wanted is what it reads afterwards.
 void Resized(std::uint8_t* output) {
     const std::uint32_t width = g->width.load(std::memory_order_relaxed), height = g->height.load(std::memory_order_relaxed);
-    if (!width || output[kWindowMode] == kFullScreen) return g_outputSize(output);
+    if (!width || output[kWindowMode] == kFullScreen) {
+        pointer::Picture({});
+        return g_outputSize(output);
+    }
     const auto wide = At<std::uint32_t>(output, kWantedWidth), tall = At<std::uint32_t>(output, kWantedHeight);
     g->window[0] = wide, g->window[1] = tall;
     std::memcpy(output + kWantedWidth, &width, sizeof width);
     std::memcpy(output + kWantedHeight, &height, sizeof height);
     g_outputSize(output);
     g->window[0] = 0;
+    pointer::Picture({static_cast<LONG>(width), static_cast<LONG>(height)});
     std::memcpy(output + kWantedWidth, &wide, sizeof wide);
     std::memcpy(output + kWantedHeight, &tall, sizeof tall);
 }
@@ -586,6 +591,11 @@ void Hook() {
     Divert(s.hudAsks, stubs::GoesTo(g->base + s.hudOnce), "where the HUD is drawn for each eye");
     Divert(s.hudDone, stubs::Calls(&HudDrawn), "where the HUD is drawn");
     for (const std::uint32_t at : {s.eyePair, s.viewBits, s.heldLens, s.onScreen, s.onScreenOfEye, s.outputSize, s.windowAsks, s.asksEyes, s.asksScreen, s.hudAsks, s.hudDone}) EnableHookOrThrow(Global(at), "the game's own 3D");
+    try {
+        pointer::Install();
+    } catch (const std::exception& e) {
+        log::Line("3D: the mouse may not reach all of the menus in a headset: %s", e.what());
+    }
 }
 
 void Ask(bool on) {
