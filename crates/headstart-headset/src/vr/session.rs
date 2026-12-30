@@ -24,6 +24,7 @@ use super::pace::{wait_for, Steps, Tally, Wait};
 use super::panel::{Panel, Way};
 use super::share::{self, Eye, Shared, View, ViewBlock};
 use super::size::{self, Automatic, Goal, Resolution};
+use super::stand::Stand;
 use super::upscale::Upscaler;
 use super::{pose, Keeper, State, HUD_DISTANCE, HUD_WIDTH};
 use crate::picture::{self, Block};
@@ -313,6 +314,7 @@ struct Session<'a> {
     moves: Vec<Move>,
     /// LOCAL is usable after the first tracked view, and again after a runtime reset.
     located: bool,
+    stand: Stand,
     /// What a pose is said to be while the headset is tracked. Any other may be made up: the
     /// runtime's guess, or where the headset was last.
     tracked: SpaceLocationFlags,
@@ -418,6 +420,7 @@ impl<'a> Session<'a> {
             looked: None,
             moves: Vec::new(),
             located: false,
+            stand: Stand::default(),
             tracked,
             tracking: false,
             view: View::unknown(size),
@@ -615,6 +618,13 @@ impl<'a> Session<'a> {
         self.tallies.iter_mut().filter(|(pid, _)| Some(**pid) != counted).for_each(|(_, tally)| tally.away());
         let notice = if newest.is_none() && wanted && self.located && self.visible() { self.tell_player()? } else { None };
         self.end(now, wanted, notice.is_some())?;
+        if self.tracking && self.located && self.visible() && self.shown.as_ref().is_some_and(|s| s.world.is_some()) {
+            let [l, r] = self.view.eyes.map(|e| e.from_head.position);
+            let apart = ((l.x - r.x).powi(2) + (l.y - r.y).powi(2) + (l.z - r.z).powi(2)).sqrt();
+            if let Some(line) = self.stand.at(now.as_nanos(), self.view.head.position, apart) {
+                self.keeper.log(&line);
+            }
+        }
         let patience = self.keeper.patience;
         let unseen = self.unseen.as_ref().map(|u| (u.since.elapsed(), u.tracked)).filter(|(long, _)| *long >= patience.unseen);
         self.keeper.tell(match &self.shown {
@@ -639,6 +649,7 @@ impl<'a> Session<'a> {
         self.moves = to_come;
         for Move { at, to, after } in past {
             self.panel.0 = Panel::default();
+            self.stand = Stand::default();
             self.located = false;
             let before = |time: Time| time.as_nanos() < at.as_nanos();
             let Some(moved) = to else {

@@ -15,6 +15,7 @@ pub mod pose;
 mod session;
 pub mod size;
 pub mod share;
+mod stand;
 mod upscale;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
