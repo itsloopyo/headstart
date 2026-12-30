@@ -53,7 +53,18 @@ struct Sites {
 // there is none, or more than one.
 std::uint32_t Only(const image::Image& image, std::string_view shape, const char* what);
 
+// The foliage chooses what plants there are to draw in a job of its own, by a camera it asks the frame's for.
+struct Foliage {
+    std::uint32_t place = 0;  // as Sites::place
+    std::uint32_t told = 0;   // where the job goes on once the params builder has made it that camera
+};
+Foliage FindFoliage(const image::Image& image);
+
 std::array<Asked, 2> FrameGeneration(const image::Image& image);
+
+// (camera): makes a copy of a camera with eyes into one that sees what both do, for choosing what is drawn. Apart from Find,
+// as 3D and VR go on without it.
+std::uint32_t FindCullPair(const image::Image& image);
 
 // Throws std::runtime_error naming the first that is not as it was.
 Sites Find(const image::Image& image);

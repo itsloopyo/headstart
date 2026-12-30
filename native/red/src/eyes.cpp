@@ -86,6 +86,7 @@ struct Placement {
 struct State {
     std::uintptr_t base = 0;
     stereo_sites::Sites sites;
+    std::uint32_t cullPair = 0;  // 0 where it was not found
     stereo::PresenterD3D11* presenter = nullptr;
     stereo::PresenterD3D12* presenter12 = nullptr;
     headset::Headset headset;
@@ -152,6 +153,7 @@ std::uint8_t* (*g_viewBits)(void* renderer, std::uint8_t* out, void* view, void*
 
 void (*g_heldLens)(const std::uint8_t* lens, std::uint8_t* camera) = nullptr;
 void (*g_outputSize)(std::uint8_t* output) = nullptr;
+void (*g_cullPair)(std::uint8_t* camera) = nullptr;
 
 // For good in this run. The headset's side goes on by itself where it is not told.
 void Refuse(const std::string& why) {
@@ -249,6 +251,28 @@ void EyePair(std::uint8_t* camera, std::uint8_t* params) {
     Put(params, kSeparation, g->separation.load(std::memory_order_relaxed));
     Put(params, kConvergence, kAhead);
     g_eyePair(camera, params);
+}
+
+lens::Camera Seeing(const vr::View& view) {
+    std::array<lens::Seat, 2> seats;
+    for (std::size_t i = 0; i < 2; ++i) {
+        const headset::Place eye = headset::EyeOf(view, i, {{0, 0, 0}, {0, 0, 0, 1}}, 1);
+        seats[i] = {lens::Drawn(view.eyes[i].fov), eye.at, eye.turn};
+    }
+    return lens::Seeing(seats);
+}
+
+void CullBy(std::uint8_t* camera, const std::optional<lens::Camera>& sees) {
+    lens::Cull(camera, sees, g_cullPair, reinterpret_cast<void (*)(std::uint8_t*)>(g->base + g->sites.update));
+}
+
+void CullPair(std::uint8_t* camera) {
+    std::optional<lens::Camera> sees;
+    {
+        const std::lock_guard hold(g->lock);
+        if (const Placement* p = PlacedAt(camera)) sees = Seeing(p->view);
+    }
+    CullBy(camera, sees);
 }
 
 // How a camera stands, and what it sees by.
@@ -543,6 +567,10 @@ void Hook() {
     CreateHookOrThrow(Global(s.eyePair), reinterpret_cast<void*>(&EyePair), reinterpret_cast<void**>(&g_eyePair), "what makes a camera's eyes");
     CreateHookOrThrow(Global(s.viewBits), reinterpret_cast<void*>(&ViewBits), reinterpret_cast<void**>(&g_viewBits), "what a view is drawn with");
     CreateHookOrThrow(Global(s.outputSize), reinterpret_cast<void*>(&OutputSize), reinterpret_cast<void**>(&g_outputSize), "what applies the picture's size");
+    if (g->cullPair) {
+        CreateHookOrThrow(Global(g->cullPair), reinterpret_cast<void*>(&CullPair), reinterpret_cast<void**>(&g_cullPair), "what makes one camera of both eyes");
+        EnableHookOrThrow(Global(g->cullPair), "what makes one camera of both eyes");
+    }
     CreateHookOrThrow(Global(s.heldLens), reinterpret_cast<void*>(&HeldLens), reinterpret_cast<void**>(&g_heldLens), "what gives a camera the lens for what is held");
     CreateHookOrThrow(Global(s.onScreen), reinterpret_cast<void*>(&OnScreen), reinterpret_cast<void**>(&g_onScreen), "where the interface asks for a place on its picture");
     CreateHookOrThrow(Global(s.onScreenOfEye), reinterpret_cast<void*>(&OnScreenOfEye), reinterpret_cast<void**>(&g_onScreenOfEye), "where the interface asks for a place in one eye");
@@ -676,6 +704,15 @@ void Placed(const std::int32_t fixed[3], const float q[4], int slot) {
     if (g->placed.size() > headset::Headset::kSlots) g->placed.pop_back();
 }
 
+void See(std::uint8_t* camera, int slot) {
+    vr::View view;
+    {
+        const std::lock_guard hold(g->lock);
+        view = g->views[static_cast<std::size_t>(slot)];
+    }
+    CullBy(camera, Seeing(view));
+}
+
 bool Inside() { return g && g->stands; }
 
 bool InDepth() { return g && g->plan.has_value(); }
@@ -718,6 +755,11 @@ void Install(std::uintptr_t base, const image::Image& image, HMODULE self) {
         delete s;
         log::Line("3D: the game stays flat: %s", e.what());
         return;
+    }
+    try {
+        s->cullPair = stereo_sites::FindCullPair(image);
+    } catch (const std::exception& e) {
+        log::Line("3D: in a headset walls and things may be missing at the edges of the view, or go out of sight nearer than on a screen: %s", e.what());
     }
     s->presenter = new stereo::PresenterD3D11(stereo::SettingsFile(paths::ForModule(self)), stereo::HudLayer{}, &view::PresentOurOwn);
     s->presenter12 = new stereo::PresenterD3D12(*s->presenter);

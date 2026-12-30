@@ -30,6 +30,7 @@
 #include "red_value.h"
 #include "rtti.h"
 #include "stereo_sites.h"
+#include "view_pose.h"
 #include "weapon_view.h"
 
 namespace uht::red::profile_tests {
@@ -1322,6 +1323,100 @@ void AShapeIsFoundOnlyWhereItIsAlone() {
     CHECK(Alone(cut, "0F B6 ? 05") == 0);
 }
 
+// How far to the side and up of `camera`, moved a little ahead as the engine does, the place `at` is, as a part of what it sees.
+std::array<double, 2> Within(const lens::Camera& camera, const cameraunlock::unreal::FVector& at) {
+    const double up = std::tan(camera.fov * std::numbers::pi / 360), ahead = at.X - 0.025;
+    return {std::fabs(at.Y) / ahead / (up * camera.aspect), std::fabs(at.Z) / ahead / up};
+}
+
+void OneCameraSeesAllThatBothEyesDo() {
+    using cameraunlock::unreal::FVector;
+    namespace un = cameraunlock::unreal;
+    const auto angle = [](double degrees) { return static_cast<float>(degrees * std::numbers::pi / 180); };
+    const vr::Fov left = lens::Drawn({angle(-54), angle(40), angle(44), angle(-55)}), right = lens::Drawn({angle(-40), angle(54), angle(44), angle(-55)});
+    for (const double cant : {0.0, 3.0, 10.0}) {
+        const std::array<lens::Seat, 2> eyes{{{left, {0, -0.034, 0}, un::QuatFromEulerDeg(0, -cant, 0)}, {right, {0, 0.034, 0}, un::QuatFromEulerDeg(0, cant, 0)}}};
+        const lens::Camera sees = lens::Seeing(eyes);
+        double most = 0;
+        for (const lens::Seat& eye : eyes)
+            for (const double y : {std::tan(eye.fov.left), std::tan(eye.fov.right)})
+                for (const double z : {std::tan(eye.fov.up), std::tan(eye.fov.down)}) {
+                    const FVector to = un::QuatRotateVec(eye.turn, {1, y, z});
+                    for (const double off : {0.5, 1.0, 5.0, 500.0}) {
+                        const double by = off / to.X;
+                        const auto [across, up] = Within(sees, {off, eye.at.Y + to.Y * by, eye.at.Z + to.Z * by});
+                        CHECK(across <= 1 && up <= 1);
+                        most = std::max({most, across, up});
+                    }
+                }
+        // And not much more than they do.
+        CHECK(most > 0.98);
+    }
+}
+
+void WhatChoosesWhatIsDrawnIsFound() {
+    FakeImage fake;
+    fake.Chunk(0x1000, 0x1010);
+    fake.Code(0x1100, {0x8D, 0x54, 0x24, 0x20, 0xF3, 0x44, 0x0F, 0x2C, 0xC0, 0x41, 0x2B, 0xC0, 0x4C, 0x8D, 0x47, 0x10, 0x89, 0x44, 0x24, 0x28, 0xE8, 0x10, 0, 0, 0});
+    fake.Code(0x1180, {0xFF, 0x90, 0xE8, 0x02, 0, 0, 0x80, 0xBB, 0xF3, 0x01, 0, 0, 0, 0x75, 0x0D, 0x48, 0x8D, 0x54, 0x24, 0x20, 0x48, 0x8B, 0xCB, 0xE8});
+    fake.Code(0x1200, {0x40, 0x53, 0x48, 0x83, 0xEC, 0x60, 0xF3, 0x0F, 0x10, 0x41, 0x20, 0x48, 0x8B, 0xD9, 0xF3, 0x0F, 0x59, 0x05, 1, 2, 3, 4, 0x0F, 0x29, 0x74, 0x24, 0x50, 0xF3, 0x0F, 0x10, 0xB1, 0xC4, 0x03, 0, 0});
+    const image::Image made = fake.Make();
+    const stereo_sites::Foliage foliage = stereo_sites::FindFoliage(made);
+    CHECK(foliage.place == 0x1129 && foliage.told == 0x1186);
+    CHECK(stereo_sites::FindCullPair(made) == 0x1200);
+}
+
+// An engine's camera, and what the engine's own code does to it.
+struct FakeCamera {
+    alignas(16) std::uint8_t bytes[0x3E0]{};
+    float Get(std::size_t o) const { float v; std::memcpy(&v, bytes + o, sizeof v); return v; }
+    void Put(std::size_t o, float v) { std::memcpy(bytes + o, &v, sizeof v); }
+};
+
+void AHeadsetsCullingCameraKeepsHowFarThingsAreSeen() {
+    constexpr std::size_t kFarness = 0x24;
+    const auto engines = [](std::uint8_t* c) { const float wide[2] = {120, 3.5f}; std::memcpy(c + lens::kFov, wide, sizeof wide); };
+    int updated = 0;
+    const auto update = [&](std::uint8_t*) { ++updated; };
+    FakeCamera camera;
+    camera.Put(lens::kFov, 50), camera.Put(kFarness, 1), camera.Put(lens::kZoom, 2);
+    lens::Cull(camera.bytes, lens::Camera{114, 0.95f}, engines, update);
+    CHECK(updated == 1 && camera.Get(kFarness) == 1);
+    CHECK(camera.Get(lens::kFov) == 114 && camera.Get(lens::kAspect) == 0.95f && camera.Get(lens::kZoom) == 1);
+    // On a 3D screen it is the engine's own.
+    lens::Cull(camera.bytes, std::nullopt, engines, update);
+    CHECK(updated == 1 && camera.Get(kFarness) == 3.5f);
+}
+
+void PlantsAreChosenFromWhereTheHeadFaces() {
+    namespace un = cameraunlock::unreal;
+    FakeCamera camera;
+    const view::Pose clean{{131072, 262144, 0}, {0, 0, 0, 1}};
+    std::memcpy(camera.bytes, clean.fixed, sizeof clean.fixed);
+    std::memcpy(camera.bytes + 0x10, clean.q, sizeof clean.q);
+    view::Pose placed{};
+    const auto place = [&](std::uint8_t*, const std::int32_t* fixed, const float* q) { std::copy(fixed, fixed + 3, placed.fixed), std::copy(q, q + 4, placed.q); };
+    const auto faces = [&](double yaw) {
+        const uht::Rot r = frame::RotFromRed(placed.q);
+        CHECK(std::fabs(r.yaw - yaw) < 0.01 && std::fabs(r.pitch) < 0.01);
+    };
+    // Inside, 50 degrees to the side and leaning 20 cm to the right, which is the engine's first axis.
+    const auto standing = view::FaceTheHead(camera.bytes, [](const view::Pose& p) { return std::optional(view::Stood(p, {0, 20, 0}, un::QuatFromEulerDeg(0, 50, 0), 3)); }, place);
+    CHECK(standing && standing->slot == 3);
+    faces(50);
+    CHECK(std::abs(placed.fixed[0] - (131072 + 26214)) < 9 && (placed.fixed[0] & 7) == 3 && placed.fixed[1] == 262144);
+    // On a screen, with a tracker.
+    const auto tracked = view::FaceTheHead(camera.bytes, [](const view::Pose& p) {
+        return std::optional(view::Tracked(p, [](uht::Vec3& at, uht::Rot& r) { at.x += 10, r.yaw -= 30; }));
+    }, place);
+    CHECK(tracked && !tracked->slot);
+    faces(-30);
+    CHECK(placed.fixed[0] == 131072 && std::abs(placed.fixed[1] - (262144 + 13107)) < 2);
+    // With no head to follow it is left as the game made it.
+    placed = {};
+    CHECK(!view::FaceTheHead(camera.bytes, [](const view::Pose&) { return std::optional<view::Posed>(); }, place) && placed.q[3] == 0);
+}
+
 void EffectsForAFlatPictureAreLeftOutInAHeadset() {
     const std::uint64_t all = ~0ull;
     CHECK(lens::Effects(all, false, false) == all);
@@ -1347,6 +1442,10 @@ void AmdsFrameGenerationIsNotAskedFor() {
 
 int main() {
     uht::test::Run("AmdsFrameGenerationIsNotAskedFor", [] { AmdsFrameGenerationIsNotAskedFor(); });
+    uht::test::Run("AHeadsetsCullingCameraKeepsHowFarThingsAreSeen", [] { AHeadsetsCullingCameraKeepsHowFarThingsAreSeen(); });
+    uht::test::Run("PlantsAreChosenFromWhereTheHeadFaces", [] { PlantsAreChosenFromWhereTheHeadFaces(); });
+    uht::test::Run("OneCameraSeesAllThatBothEyesDo", [] { OneCameraSeesAllThatBothEyesDo(); });
+    uht::test::Run("WhatChoosesWhatIsDrawnIsFound", [] { WhatChoosesWhatIsDrawnIsFound(); });
     uht::test::Run("EffectsForAFlatPictureAreLeftOutInAHeadset", [] { EffectsForAFlatPictureAreLeftOutInAHeadset(); });
     uht::test::Run("FrameGenerationGoesOnWhereItIsNotToRun", [] { FrameGenerationGoesOnWhereItIsNotToRun(); });
     uht::test::Run("AMarkIsOnThePanelWhereItsPlaceIsSeenThroughIt", [] { AMarkIsOnThePanelWhereItsPlaceIsSeenThroughIt(); });

@@ -268,6 +268,11 @@ void RunBackend(HMODULE self) {
     g_crosshairWanted = gameProfile.crosshair.rfind("backend:", 0) == 0;
     if (aimOff.empty() && g_crosshairWanted) uht::hold::Require("crosshair");
     view::Install(base, found, *g_applier, gameProfile, lean::Query(gameProfile));
+    try {
+        view::InstallFoliage(base, stereo_sites::FindFoliage(image));
+    } catch (const std::exception& e) {
+        log::Line("view: the game chooses the plants in view from where the aim faces, so some are missing to the side the head turns to: %s", e.what());
+    }
 
 #ifdef UHT_DEV_INPUT
     uht::dev::StartIsolatedInputIfAsked(dir);

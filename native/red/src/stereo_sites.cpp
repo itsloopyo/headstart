@@ -21,6 +21,10 @@ std::uint32_t Relative(const image::Image& image, std::uint32_t at, std::uint32_
     return at + 4 + after + static_cast<std::uint32_t>(d);
 }
 
+std::uint32_t Place(const image::Image& image) {
+    return Relative(image, Only(image, "8D 54 24 20 F3 44 0F 2C C0 41 2B C0 4C 8D 47 10 89 44 24 28 E8 ? ? ? ?", "what places the left eye") + 21);
+}
+
 }  // namespace
 
 std::uint32_t Only(const image::Image& image, std::string_view shape, const char* what) {
@@ -47,6 +51,17 @@ std::uint32_t Only(const image::Image& image, std::string_view shape, const char
     }
     if (!found) throw std::runtime_error(std::string("nothing in the game looks like ") + what);
     return *found;
+}
+
+Foliage FindFoliage(const image::Image& image) {
+    Foliage f;
+    f.place = Place(image);
+    f.told = Only(image, "FF 90 E8 02 00 00 80 BB F3 01 00 00 00 75 ? 48 8D 54 24 20 48 8B CB E8", "where the foliage asks for a camera") + 6;
+    return f;
+}
+
+std::uint32_t FindCullPair(const image::Image& image) {
+    return Only(image, "40 53 48 83 EC 60 F3 0F 10 41 20 48 8B D9 F3 0F 59 05 ? ? ? ? 0F 29 74 24 50 F3 0F 10 B1 C4 03 00 00", "what makes one camera of both eyes");
 }
 
 std::array<Asked, 2> FrameGeneration(const image::Image& image) {
@@ -90,7 +105,7 @@ Sites Find(const image::Image& image) {
     s.eyePair = Only(image, "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 48 81 EC A0 00 00 00 0F 29 70 E8 48 8B F2 F3 0F 10 35 ? ? ? ? 48 8B F9 0F 29 78 D8",
                      "what makes a camera's eyes");
     s.update = Relative(image, Only(image, "C6 80 98 03 00 00 01 E8 ? ? ? ?", "what makes the left eye") + 8);
-    s.place = Relative(image, Only(image, "8D 54 24 20 F3 44 0F 2C C0 41 2B C0 4C 8D 47 10 89 44 24 28 E8 ? ? ? ?", "what places the left eye") + 21);
+    s.place = Place(image);
 
     s.hudAsks = Only(image, "48 C1 E8 22 41 84 C7 0F 84 ? ? ? ? 89 8D 80 00 00 00 44 8B C1 8B FE C7 44 24 20 03 00 00 00 D1 EF", "where the HUD is drawn for each eye");
     s.hudOnce = Relative(image, s.hudAsks + 9);

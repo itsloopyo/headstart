@@ -8,6 +8,7 @@
 #include "discover.h"
 #include "pose_applier.h"
 #include "profile.h"
+#include "stereo_sites.h"
 
 // The head pose on the frame's camera. The camera publish's params builder
 // builds the camera everything is drawn through from the camera's own pose;
@@ -26,6 +27,9 @@ namespace uht::red::view {
 // Hooks the params builder. Throws when the hook cannot go in.
 void Install(std::uintptr_t base, const discover::Found& found, uht::view::PoseApplier& applier,
              const profile::Profile& profile, const uht::view::LeanQuery& lean);
+
+// Has the game choose the plants it draws from where the head faces, and not from where the aim does. After Install.
+void InstallFoliage(std::uintptr_t base, const stereo_sites::Foliage& foliage);
 
 // The last published camera's clean and drawn orientation (REDengine
 // quaternions) and eye (metres), for what checks the aim against them. Clean

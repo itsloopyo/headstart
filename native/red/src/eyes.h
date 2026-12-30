@@ -40,6 +40,9 @@ std::optional<Standing> Stand(const Vec3& eye, const Rot& facing, bool plays, uh
 std::string HeldBy(std::string held);
 // The thread that publishes the camera: it is at `fixed` and `q`, as the engine has them, in the frame `slot`.
 void Placed(const std::int32_t fixed[3], const float q[4], int slot);
+// A camera that the game looks for what is in view through, placed where the head of the frame `slot` is: gives it a lens
+// that sees what both eyes do.
+void See(std::uint8_t* camera, int slot);
 // After the view's tick: puts our aim mark where the shot lands. Main thread.
 void Aim();
 // Whether this frame is one for a player who stands inside, who has our mark and not the game's crosshair. Main thread.

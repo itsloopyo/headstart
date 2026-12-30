@@ -13,6 +13,8 @@
 #include <optional>
 #include <utility>
 
+#include <cameraunlock/unreal/ue_math.h>
+
 #include "red_frame.h"
 #include "vr/vr_math.h"
 #include "vr/vr_view.h"
@@ -72,6 +74,51 @@ inline Camera Around(const std::array<vr::Fov, 2>& eyes) {
         up = std::max({up, e.up, -e.down});
     }
     return {Degrees(up), across / up};
+}
+
+// An eye of a headset from between both: where, in metres ahead, to the right and up, and which way it faces.
+struct Seat {
+    vr::Fov fov;
+    cameraunlock::unreal::FVector at;
+    cameraunlock::unreal::FQuat4d turn;
+};
+
+// One camera between the eyes that sees all of what they do from `kNearest` on, whichever way each is turned. Where the
+// engine's own code makes one camera of both eyes after this, it moves it a little ahead: `kAhead` allows for that.
+inline Camera Seeing(const std::array<Seat, 2>& eyes) {
+    constexpr double kNearest = 0.5, kAhead = 0.03, kWidest = 8;
+    double across = 0, up = 0;
+    const auto reach = [&](double ahead, double right, double high) {
+        const double by = std::max(ahead, 1e-6);
+        across = std::max(across, std::min(std::fabs(right) / by, kWidest));
+        up = std::max(up, std::min(std::fabs(high) / by, kWidest));
+    };
+    for (const Seat& eye : eyes) {
+        const vr::Edges e = vr::EdgesOf(eye.fov.left, eye.fov.right, eye.fov.up, eye.fov.down);
+        for (const float y : {e.left, e.right})
+            for (const float z : {e.up, e.down}) {
+                const cameraunlock::unreal::FVector to = cameraunlock::unreal::QuatRotateVec(eye.turn, {1, y, z});
+                reach(to.X, to.Y, to.Z);
+                if (to.X <= 0) continue;
+                const double along = (kNearest - eye.at.X) / to.X;
+                reach(kNearest - kAhead, eye.at.Y + to.Y * along, eye.at.Z + to.Z * along);
+            }
+    }
+    return {Degrees(static_cast<float>(up)), static_cast<float>(across / up)};
+}
+
+// `original` makes a copy of a camera with eyes into one of what both see, which the engine chooses what to draw by. It counts
+// distances for more the wider the lens, so that in a headset things would go out of sight at about half of how far they are
+// seen on a screen, and it takes both eyes to face one way. A camera given `sees` gets that in its place, and stays where the
+// head is.
+template <class Original, class Update>
+void Cull(std::uint8_t* camera, const std::optional<Camera>& sees, Original&& original, Update&& update) {
+    if (!sees) return original(camera);
+    const auto put = [&](std::size_t o, float v) { std::memcpy(camera + o, &v, sizeof v); };
+    put(kFov, sees->fov);
+    put(kAspect, sees->aspect);
+    put(kZoom, 1);
+    update(camera);
 }
 
 // A place so far ahead, to the right and up from the head, seen through a panel whose edges are there: -1 to 1 across and

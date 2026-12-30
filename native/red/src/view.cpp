@@ -21,6 +21,7 @@
 #include "eyes.h"
 #include "game.h"
 #include "red_frame.h"
+#include "view_pose.h"
 
 namespace uht::red::view {
 namespace {
@@ -34,6 +35,8 @@ namespace log = cameraunlock::logging;
 using PublishFn = std::uintptr_t (*)(void* self, void* a, void* b, void* c);
 
 PublishFn g_original = nullptr;
+void (*g_place)(std::uint8_t* camera, const std::int32_t* fixed, const float* q) = nullptr;
+std::atomic<std::uintptr_t> g_foliageReturn{0};
 std::uintptr_t g_publishReturn = 0;
 std::uint32_t g_poseOffset = 0, g_poseQuat = 0;
 uht::view::PoseApplier* g_applier = nullptr;
@@ -49,12 +52,6 @@ std::atomic<std::uint32_t> g_calls{0}, g_posed{0}, g_faults{0};
 std::uint64_t g_loggedAt = 0;
 constexpr std::uint64_t kLogEveryMs = 60000;
 
-// The camera's own pose: the fixed-point position, then the orientation.
-struct Pose {
-    std::int32_t fixed[3];
-    float q[4];
-};
-
 bool ReadPose(const std::uint8_t* at, Pose& out) {
     __try {
         CU_SEH_MEMCPY(out.fixed, at, sizeof out.fixed);
@@ -68,15 +65,6 @@ bool ReadPose(const std::uint8_t* at, Pose& out) {
 void WritePose(std::uint8_t* at, const Pose& p) {
     std::memcpy(at, p.fixed, sizeof p.fixed);
     std::memcpy(at + g_poseQuat, p.q, sizeof p.q);
-}
-
-void EyeMetres(const Pose& p, double m[3]) {
-    for (int i = 0; i < 3; ++i) m[i] = p.fixed[i] / frame::kFixedPerMetre;
-}
-
-bool Unitish(const float q[4]) {
-    const float n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
-    return std::isfinite(n) && n > 0.9f && n < 1.1f;
 }
 
 void Store(const Pose& clean, const Pose* drawn) {
@@ -135,7 +123,36 @@ std::uintptr_t Draw(void* self, void* a, void* b, void* c, std::uint8_t* at, con
     return r;
 }
 
+bool Stale(std::uint64_t computedAt) { return computedAt && GetTickCount64() - computedAt > kStaleMs; }
+
+// The pose the frame tick computed, the one the crosshair was placed for, on this clean view. Any thread.
+std::optional<Posed> PosedFrom(const Pose& clean) {
+    const std::uint64_t computedAt = g_computedAt.load(std::memory_order_relaxed);
+    if (!computedAt || Stale(computedAt)) return std::nullopt;
+    AcquireSRWLockShared(&g_standingLock);
+    const std::optional<eyes::Standing> standing = g_standing;
+    ReleaseSRWLockShared(&g_standingLock);
+    if (standing) return Stood(clean, standing->lean, standing->turn, standing->slot);
+    uht::pose::HeadPose applied;
+    if (!g_applier->Last(applied)) return std::nullopt;
+    return Tracked(clean, [](Vec3& location, Rot& rotation) { g_applier->ApplyLast(location, rotation); });
+}
+
+// The foliage's own look at what is in view, through a camera made for that alone.
+void See(std::uint8_t* camera) {
+    const std::optional<Posed> posed = FaceTheHead(camera, PosedFrom, g_place);
+    if (!posed) return;
+    if (posed->slot) eyes::See(camera, *posed->slot);
+    static std::atomic<bool> said{false};
+    if (!said.exchange(true, std::memory_order_relaxed)) log::Line("view: the game chose the plants in view from where the head faces");
+}
+
 std::uintptr_t Publish(void* self, void* a, void* b, void* c) {
+    if (reinterpret_cast<std::uintptr_t>(_ReturnAddress()) == g_foliageReturn.load(std::memory_order_acquire)) {
+        const std::uintptr_t made = g_original(self, a, b, c);
+        See(static_cast<std::uint8_t*>(a));
+        return made;
+    }
     // Other code calls the builder through the camera's vtable; only the
     // publish's own call is drawn from.
     if (reinterpret_cast<std::uintptr_t>(_ReturnAddress()) != g_publishReturn) return g_original(self, a, b, c);
@@ -150,48 +167,18 @@ std::uintptr_t Publish(void* self, void* a, void* b, void* c) {
     AcquireSRWLockExclusive(&g_publishedLock);
     g_published = {true, self, clean};
     ReleaseSRWLockExclusive(&g_publishedLock);
-    // The pose the frame tick computed, the one the crosshair was placed for,
-    // put on this publish's own clean view.
-    uht::pose::HeadPose applied;
-    const std::uint64_t computedAt = g_computedAt.load(std::memory_order_relaxed);
-    const bool stale = computedAt && GetTickCount64() - computedAt > kStaleMs;
+    const bool stale = Stale(g_computedAt.load(std::memory_order_relaxed));
     static std::atomic<bool> wasStale{false};
     if (wasStale.exchange(stale, std::memory_order_relaxed) != stale) {
         if (stale) log::Line("view: no frame tick for %llu ms, so the camera is drawn without the pose until one comes", kStaleMs);
         else log::Line("view: the frame tick is back, and the pose with it");
     }
-    AcquireSRWLockShared(&g_standingLock);
-    const std::optional<eyes::Standing> standing = g_standing;
-    ReleaseSRWLockShared(&g_standingLock);
-    if (standing && computedAt && !stale) {
-        double lean[3];
-        frame::ToRed({standing->lean.X, standing->lean.Y, standing->lean.Z}, lean);
-        Pose drawn = clean;
-        frame::QuatToRed(standing->turn, drawn.q);
-        for (int i = 0; i < 3; ++i) drawn.fixed[i] += static_cast<std::int32_t>(std::llround(lean[i] * frame::kFixedPerMetre));
-        drawn.fixed[0] = lens::Marked(drawn.fixed[0], standing->slot);
-        Store(clean, &drawn);
-        eyes::Placed(drawn.fixed, drawn.q, standing->slot);
-        return Draw(self, a, b, c, at, clean, drawn);
-    }
-    if (!g_applier->Last(applied) || !computedAt || stale) {
-        Store(clean, nullptr);
-        return g_original(self, a, b, c);
-    }
-    double m[3];
-    EyeMetres(clean, m);
-    Vec3 location = frame::FromRed(m);
-    Rot rotation = frame::RotFromRed(clean.q);
-    g_applier->ApplyLast(location, rotation);
-    Pose drawn = clean;
-    frame::RotToRed(rotation, drawn.q);
-    double posed[3];
-    frame::ToRed(location, posed);
-    for (int i = 0; i < 3; ++i)
-        drawn.fixed[i] = clean.fixed[i] + static_cast<std::int32_t>(std::llround((posed[i] - m[i]) * frame::kFixedPerMetre));
-    Store(clean, &drawn);
-    g_posed.fetch_add(1, std::memory_order_relaxed);
-    return Draw(self, a, b, c, at, clean, drawn);
+    const std::optional<Posed> posed = PosedFrom(clean);
+    Store(clean, posed ? &posed->pose : nullptr);
+    if (!posed) return g_original(self, a, b, c);
+    if (posed->slot) eyes::Placed(posed->pose.fixed, posed->pose.q, *posed->slot);
+    else g_posed.fetch_add(1, std::memory_order_relaxed);
+    return Draw(self, a, b, c, at, clean, posed->pose);
 }
 
 }  // namespace
@@ -210,6 +197,11 @@ void Install(std::uintptr_t base, const discover::Found& found, uht::view::PoseA
     cameraunlock::hooks::CreateHookOrThrow(target, &Publish, &g_original, "the camera publish's params builder");
     cameraunlock::hooks::EnableHookOrThrow(target, "the camera publish's params builder");
     log::Line("view: the camera publish's params builder is hooked; the camera's pose is at +0x%X", g_poseOffset);
+}
+
+void InstallFoliage(std::uintptr_t base, const stereo_sites::Foliage& foliage) {
+    g_place = reinterpret_cast<decltype(g_place)>(base + foliage.place);
+    g_foliageReturn.store(base + foliage.told, std::memory_order_release);
 }
 
 Snapshot LastView(Last& out) {

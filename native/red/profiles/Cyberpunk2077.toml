@@ -19,7 +19,7 @@ gog = 1423049311
 anticheat = []
 # What becomes of the crosshair (reticle audit 2026-11-05).
 crosshair = "backend: native/red/src/crosshair.cpp: the crosshair controllers are watched and their widget put where the clean aim lands"
-culling = "backend: native/red/src/view.cpp: Publish writes the drawn pose into the camera object's own pose before CameraPublishFn builds the render params that CRenderNode_PrepareCollector's scene culling reads (cyberpunk-2077-headtracking)"
+culling = "backend: native/red/src/view.cpp: Publish writes the drawn pose into the camera object's own pose before CameraPublishFn builds the render params that CRenderNode_PrepareCollector's scene culling reads (cyberpunk-2077-headtracking), and See puts the foliage job's own camera at the same pose; in a headset eyes.cpp: CullPair gives the culling camera a lens that covers both eyes and keeps the distance factor of the game's own FOV"
 
 # The lean is kept off the four collision groups the fleet mod's lean cast used
 # (cyberpunk-2077-headtracking modules/camera.lua:455-462): walls and props,
