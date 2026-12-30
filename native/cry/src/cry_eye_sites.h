@@ -57,6 +57,18 @@ struct Sites {
 // Throws std::runtime_error naming the first that is not there.
 Sites Find(const Module& m);
 
+// What draws a Flash movie: the game's HUD, and what it lays over the whole screen.
+struct MovieSites {
+    static constexpr std::size_t kPlayer = 0x8;       // how far into its player the object is that the renderer draws a movie by
+    static constexpr std::uint32_t kPathSlot = 0x1D0;  // (player) -> the path of its file
+    static constexpr std::size_t kOutput = 0x418;     // of a playback: a shared pointer to the output it draws into, or null for the screen
+    std::uintptr_t draw = 0;   // (that object, which eye: 0 for none), on the thread that draws
+    std::uintptr_t begin = 0;  // (playback, colour, viewport: 4 ints, whether it is cut, what to, the movie's edges): opens its output
+};
+
+// Throws the same.
+MovieSites FindMovies(const Module& m);
+
 // One line for each, as RVAs.
 std::vector<std::string> Describe(const Sites& s, std::uintptr_t base);
 

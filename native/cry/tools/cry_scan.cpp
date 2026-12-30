@@ -66,6 +66,8 @@ int wmain(int argc, wchar_t** argv) {
         try {
             const std::vector<uht::cry::Code> code = uht::cry::ReadCode(mem, module.Map());
             for (const std::string& line : uht::cry::eye_sites::Describe(uht::cry::eye_sites::Find({mem, module.Map(), module, code}), base)) std::printf("%s\n", line.c_str());
+            const uht::cry::eye_sites::MovieSites movies = uht::cry::eye_sites::FindMovies({mem, module.Map(), module, code});
+            std::printf("two eyes: a movie is drawn at RVA 0x%llx and begins at RVA 0x%llx\n", static_cast<unsigned long long>(movies.draw - base), static_cast<unsigned long long>(movies.begin - base));
         } catch (const std::runtime_error& e) {
             std::printf("two eyes: %s\n", e.what());
         }

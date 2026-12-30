@@ -4690,6 +4690,13 @@ void EyeSitesTests() {
         first = e.what();
     }
     CHECK(first == "nothing draws the world by its name");
+    std::string movies;
+    try {
+        cry::eye_sites::FindMovies({img, img.module, img, all});
+    } catch (const std::runtime_error& e) {
+        movies = e.what();
+    }
+    CHECK(movies == "nothing in the game looks like the drawing of a Flash movie");
 }
 
 struct InstalledBuild {
@@ -4848,6 +4855,9 @@ void InstalledGame(const std::string& path) {
         const cry::eye_sites::Sites s = cry::eye_sites::Find({mem, module.Map(), module, code});
         for (const std::string& line : cry::eye_sites::Describe(s, base)) std::printf("   %s\n", line.c_str());
         CHECK(b->hudProjection && s.renderer - base == b->hudProjection->renderer);
+        const cry::eye_sites::MovieSites movies = cry::eye_sites::FindMovies({mem, module.Map(), module, code});
+        std::printf("   two eyes: a movie is drawn at RVA %s and begins at RVA %s\n", cry::Hex(movies.draw - base).c_str(), cry::Hex(movies.begin - base).c_str());
+        if (b->timeDateStamp == 0x6A350E20) CHECK(movies.draw - base == 0x3FA7D4 && movies.begin - base == 0x4E901C);
         // Read by hand in the Steam build, and what the world was drawn a second time through in it (2026-12-29).
         if (b->timeDateStamp == 0x6A350E20)
             CHECK(s.drawWorld - base == 0x43EBC8 && s.makePass - base == 0x43E940 && s.giveOutput - base == 0x864A30 && s.copyShared - base == 0x39AE88 &&
@@ -5101,6 +5111,31 @@ void EyesMathTests() {
     // The right eye is to the right, which is east here.
     CHECK(near2(eyes::MatrixOf(headset::EyeOf(v, 0, head, 100))[3], 2.5 - 0.032));
     CHECK(near2(eyes::MatrixOf(headset::EyeOf(v, 1, head, 100))[3], 2.5 + 0.032));
+
+    // What the game lays over its whole screen reaches every edge of both eyes, and its middle is straight ahead for either.
+    v.width = 2100, v.height = 2100;
+    const auto covers = [&] {
+        const std::array<eyes::Cover, 2> all = eyes::CoversOf(v);
+        for (const eyes::Cover& c : all) CHECK(c.left < 0.01f && c.top < 0.01f && c.left + c.width > 2099.99f && c.top + c.height > 2099.99f);
+        return all;
+    };
+    const std::array<eyes::Cover, 2> even = covers();
+    CHECK(near2(even[0].left, 0) && near2(even[0].width, 2400) && near2(even[1].left, -300) && near2(even[1].width, 2400));
+    CHECK(near2(even[0].left + even[0].width / 2, 1200) && near2(even[1].left + even[1].width / 2, 900));
+    CHECK(near2(even[0].top, -100) && near2(even[0].height, 2200) && near2(even[1].top, -100) && near2(even[1].height, 2200));
+    // Displays that are turned out by five degrees: straight ahead is nearer to the nose in each.
+    const float half = 2.5f * 3.14159265f / 180;
+    v.eyes[0].fromHead.turn[1] = std::sin(half), v.eyes[1].fromHead.turn[1] = -std::sin(half);
+    v.eyes[0].fromHead.turn[3] = v.eyes[1].fromHead.turn[3] = std::cos(half);
+    const std::array<eyes::Cover, 2> turned = covers();
+    const double aside = 1000 * std::tan(2 * half);
+    CHECK(near2((turned[0].left + turned[0].width / 2 - 1200 - aside) / 1000, 0) && near2((turned[1].left + turned[1].width / 2 - 900 + aside) / 1000, 0));
+    v.eyes[0].fromHead.turn[1] = v.eyes[1].fromHead.turn[1] = 0;
+    v.eyes[0].fromHead.turn[3] = v.eyes[1].fromHead.turn[3] = 1;
+    CHECK((eyes::Covering(even[1], {0, 0, 1920, 1080}, {1920, 1080}) == std::array{-300, -100, 2400, 2200}));
+    CHECK((eyes::Covering(even[1], {480, 0, 960, 1080}, {1920, 1080}) == std::array{300, -100, 1200, 2200}));
+    CHECK(eyes::CoversTheScreen("Libs/UI/Overlay.gfx") && eyes::CoversTheScreen("libs\\ui\\overlay.gfx") && eyes::CoversTheScreen("Overlay.gfx"));
+    CHECK(!eyes::CoversTheScreen("Libs/UI/HUD.gfx") && !eyes::CoversTheScreen("Libs/UI/MenuHelpOverlay.gfx") && !eyes::CoversTheScreen("") && !eyes::CoversTheScreen(nullptr));
 
     CHECK((eyes::Drawn(2000, 1000, false, 0.5f, 0.5f) == std::array{2000, 1000}));
     CHECK((eyes::Drawn(2001, 1000, true, 0.5f, 0.5f) == std::array{1001, 500}));

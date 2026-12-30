@@ -145,8 +145,16 @@ struct Panel {
 };
 constexpr ULONGLONG kFreshMs = 250;
 
+// What the movie over the whole screen is drawn into in VR, in place of the screen, which is a panel there.
+struct Over {
+    std::array<const Shared*, 2> outputs{};  // of a Pair, so never let go
+    std::array<eyes::Cover, 2> covers;
+    ULONGLONG at = 0;  // when the eyes were drawn
+};
+
 struct State {
     Sites sites;
+    cry::eye_sites::MovieSites movies;
     std::uintptr_t updateFrustum = 0;
     std::uint32_t viewCamera = 0, fovField = 0, ratioField = 0;
     stereo::PresenterD3D11* presenter = nullptr;
@@ -190,10 +198,15 @@ struct State {
     std::atomic<bool> fogOurs{false};
 
     std::mutex lock;  // guards the three below
-    struct Going { void* view = nullptr; int slot = 0; };
+    struct Going { void* view = nullptr; int slot = 0; std::optional<Over> over; };
     std::array<Going, 16> going{};
     std::size_t nextGoing = 0;
     std::array<ComPtr<ID3D12Resource>, 2> watched;
+
+    // The renderer's own thread.
+    std::optional<Over> over;             // of the eyes drawn last, until the movie was drawn into them
+    std::optional<std::size_t> overInto;  // the eye it is being drawn into
+    int overDrawn = 0;                    // how many eyes it went into this time
 
     // What is known for ours by its address, by whatever thread asks.
     std::array<std::atomic<void*>, 32> outputs{};
@@ -227,6 +240,8 @@ void(__fastcall* g_lookAtOutput)(void*) = nullptr;
 void(__fastcall* g_askScreen)(void*, void*) = nullptr;
 void(__fastcall* g_makeEffects)(void*) = nullptr;
 void(__fastcall* g_drawView)(void*, void*) = nullptr;
+void(__fastcall* g_drawMovie)(void*, int) = nullptr;
+void(__fastcall* g_beginMovie)(void*, const void*, const int*, bool, const void*, const void*) = nullptr;
 
 // For good in this run. The headset's side goes on by itself where it is not told.
 void Refuse(const std::string& why) {
@@ -300,6 +315,13 @@ void __fastcall FogOf(void* view, std::uint16_t place, float* out) noexcept {
 void* ScreenOf(void* renderer) {
     void* const screen = Get<void*>(renderer, kScreen);
     return screen ? screen : Get<void*>(renderer, kScreenElse);
+}
+
+std::optional<std::array<int, 2>> ScreenSize() {
+    void* const renderer = Renderer();
+    void* const screen = renderer ? ScreenOf(renderer) : nullptr;
+    if (!screen) return std::nullopt;
+    return std::array{Get<int>(screen, kScreenWidth), Get<int>(screen, kScreenHeight)};
 }
 
 // What the world is drawn at before the player's upscaler makes it so large.
@@ -457,9 +479,39 @@ void __fastcall DrawView(void* renderer, void* view) {
     for (State::Going& going : g->going)
         if (going.view == view) {
             going.view = nullptr;
+            g->over = going.over;
+            if (g->over) g->over->at = GetTickCount64();
             g->split->Drew(going.slot);
             return;
         }
+}
+
+// The game's HUD is drawn once the eyes are. On a headset's panel, what covers the whole screen would end at the panel's edges.
+void __fastcall DrawMovie(void* movie, int eye) {
+    // Eyes that are no longer drawn, as in a menu, are not looked at.
+    if (g->over && GetTickCount64() - g->over->at > kFreshMs) g->over.reset();
+    void* const player = static_cast<std::uint8_t*>(movie) - cry::eye_sites::MovieSites::kPlayer;
+    if (!g->over || !eyes::CoversTheScreen(Slot<const char*(void*)>(player, cry::eye_sites::MovieSites::kPathSlot)(player))) return g_drawMovie(movie, eye);
+    g->overDrawn = 0;
+    for (std::size_t i = 0; i < 2; ++i) {
+        g->overInto = i;
+        g_drawMovie(movie, eye);
+    }
+    g->overInto.reset();
+    g->over.reset();
+    static bool said = false;
+    if (g->overDrawn == 2 && !std::exchange(said, true)) log::Line("vr: what the game lays over the whole screen was drawn over all of both eyes");
+}
+
+void __fastcall BeginMovie(void* playback, const void* colour, const int* viewport, bool cut, const void* to, const void* edges) {
+    auto* const output = reinterpret_cast<Shared*>(static_cast<std::uint8_t*>(playback) + cry::eye_sites::MovieSites::kOutput);
+    const std::optional<std::array<int, 2>> screen = g->overInto ? ScreenSize() : std::nullopt;
+    if (!screen || output->p) return g_beginMovie(playback, colour, viewport, cut, to, edges);
+    // The playback lets go of it as the movie ends.
+    At<void(Shared*, const Shared*)>(g->sites.copyShared)(output, g->over->outputs[*g->overInto]);
+    const std::array<int, 4> covering = eyes::Covering(g->over->covers[*g->overInto], {viewport[0], viewport[1], viewport[2], viewport[3]}, *screen);
+    g_beginMovie(playback, colour, covering.data(), false, to, edges);
+    ++g->overDrawn;
 }
 
 // -- what is made for two eyes
@@ -620,7 +672,9 @@ void DrawEye(void* engine, void* pass, const char* name, std::size_t eye) {
         // A view goes round, and one that was never drawn is not to be found under its next frame.
         for (State::Going& old : s.going)
             if (old.view == view) old.view = nullptr;
-        s.going[s.nextGoing] = {view, s.frame.slot};
+        std::optional<Over> over;
+        if (s.frame.inside) over = Over{{&s.pair->outputs[0], &s.pair->outputs[1]}, eyes::CoversOf(s.frame.view)};
+        s.going[s.nextGoing] = {view, s.frame.slot, over};
         s.nextGoing = (s.nextGoing + 1) % s.going.size();
     }
     if (eye) {
@@ -821,6 +875,13 @@ void Hook() {
         {s.drawWorld, reinterpret_cast<void*>(&DrawWorld), reinterpret_cast<void**>(&g_drawWorld), "the drawing of the world"}};
     for (const auto& h : all) CreateHookOrThrow(At<void>(h.at), h.with, h.was, h.what);
     for (const auto& h : all) EnableHookOrThrow(At<void>(h.at), h.what);
+    if (!g->movies.draw) return;
+    const char* const begins = "how a Flash movie takes its output";
+    const char* const draws = "the drawing of a Flash movie";
+    CreateHookOrThrow(At<void>(g->movies.begin), reinterpret_cast<void*>(&BeginMovie), reinterpret_cast<void**>(&g_beginMovie), begins);
+    CreateHookOrThrow(At<void>(g->movies.draw), reinterpret_cast<void*>(&DrawMovie), reinterpret_cast<void**>(&g_drawMovie), draws);
+    EnableHookOrThrow(At<void>(g->movies.begin), begins);
+    EnableHookOrThrow(At<void>(g->movies.draw), draws);
 }
 
 // As PoseApplier's lean: a camera cut or a gap brings no walls along.
@@ -841,13 +902,6 @@ cu::FVector OutOfWalls(const Vec3& from, const cu::FVector& lean, const view::Le
                       {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
                       static_cast<float>(std::min(gap, kMostMs)) / 1000, query.query, query.context);
     return {allowed.x, allowed.y, allowed.z};
-}
-
-std::optional<std::array<int, 2>> ScreenSize() {
-    void* const renderer = Renderer();
-    void* const screen = renderer ? ScreenOf(renderer) : nullptr;
-    if (!screen) return std::nullopt;
-    return std::array{Get<int>(screen, kScreenWidth), Get<int>(screen, kScreenHeight)};
 }
 
 // `why` once it has been so for five seconds.
@@ -877,6 +931,11 @@ void Install(const cry::Module& module, const cry::Discovery& discovery, HMODULE
         log::Line("3D: the game stays flat: %s", e.what());
         feature::Off("stereo", e.what());
         return;
+    }
+    try {
+        s->movies = cry::eye_sites::FindMovies(module);
+    } catch (const std::exception& e) {
+        log::Line("vr: what the game lays over the whole screen, as blood, stays on the HUD's panel: %s", e.what());
     }
     s->updateFrustum = discovery.updateFrustum;
     s->viewCamera = discovery.viewCamera;

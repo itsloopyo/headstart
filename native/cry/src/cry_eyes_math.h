@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <utility>
 
 #include "cry_frame.h"
@@ -34,6 +35,52 @@ inline vr::Edges Around(const vr::View& v) {
     const vr::Edges a = uht::headset::EdgesOf(v.eyes[0].fov), b = uht::headset::EdgesOf(v.eyes[1].fov);
     const float across = std::max({a.right, b.right, -a.left, -b.left}), up = std::max({a.up, b.up, -a.down, -b.down});
     return {-across, across, up, -up};
+}
+
+// Where on an eye's picture, in pixels from its top left, a flat picture goes that is to cover all that both eyes see. It reaches
+// past the picture's edges. The same spot of it is the same way from the head for either eye, as if it were far away.
+struct Cover {
+    float left = 0, top = 0, width = 0, height = 0;
+};
+
+inline std::array<Cover, 2> CoversOf(const vr::View& v) {
+    float across = 0, up = 0;
+    std::array<std::array<float, 2>, 2> middle{};  // where each eye, which may be turned out from the head, has straight ahead
+    for (std::size_t i = 0; i < 2; ++i) {
+        const float* const turn = v.eyes[i].fromHead.turn;
+        const vr::Vec ahead = vr::Turned({-turn[0], -turn[1], -turn[2], turn[3]}, {0, 0, -1});
+        middle[i] = {ahead[0] / -ahead[2], ahead[1] / -ahead[2]};
+        const vr::Edges e = uht::headset::EdgesOf(v.eyes[i].fov);
+        across = std::max({across, e.right - middle[i][0], middle[i][0] - e.left});
+        up = std::max({up, e.up - middle[i][1], middle[i][1] - e.down});
+    }
+    std::array<Cover, 2> covers;
+    for (std::size_t i = 0; i < 2; ++i) {
+        const vr::Edges e = uht::headset::EdgesOf(v.eyes[i].fov);
+        const float x = static_cast<float>(v.width) / (e.right - e.left), y = static_cast<float>(v.height) / (e.up - e.down);
+        covers[i] = {(middle[i][0] - across - e.left) * x, (e.up - middle[i][1] - up) * y, 2 * across * x, 2 * up * y};
+    }
+    return covers;
+}
+
+// Where in a covering picture a part of the screen goes that is this far from its top left and this large: left, top, width, height.
+inline std::array<int, 4> Covering(const Cover& c, const std::array<int, 4>& part, const std::array<int, 2>& screen) {
+    const float x = c.width / static_cast<float>(screen[0]), y = c.height / static_cast<float>(screen[1]);
+    const auto whole = [](float at) { return static_cast<int>(std::lround(at)); };
+    return {whole(c.left + static_cast<float>(part[0]) * x), whole(c.top + static_cast<float>(part[1]) * y), whole(static_cast<float>(part[2]) * x), whole(static_cast<float>(part[3]) * y)};
+}
+
+// The movie that has what the game lays over the whole screen, "Libs/UI/Overlay.gfx": blood, a helmet's visor, the dark edges of a
+// player out of breath.
+inline bool CoversTheScreen(const char* movie) {
+    constexpr std::string_view kName = "overlay.gfx";
+    if (!movie) return false;
+    const std::string_view path = movie;
+    if (path.size() < kName.size()) return false;
+    const std::string_view file = path.substr(path.size() - kName.size());
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    if (!std::ranges::equal(file, kName, {}, lower)) return false;
+    return path.size() == kName.size() || path[path.size() - kName.size() - 1] == '/' || path[path.size() - kName.size() - 1] == '\\';
 }
 
 // What a headset's picture is drawn at when the game draws its own smaller than the screen and has it upscaled.

@@ -229,6 +229,20 @@ Sites Find(const Module& m) {
     return s;
 }
 
+MovieSites FindMovies(const Module& m) {
+    MovieSites s;
+    s.draw = Only(m, "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 40 48 8B B9 F0 00 00 00 48 8B D9 48 8B CF 8B EA E8", "the drawing of a Flash movie");
+    // mov rax, [player+0xE8]; mov rax, [rax]; ret.
+    const std::uint8_t* const path = At(m.code, Entry(m, Vtable(m, "CFlashPlayer"), MovieSites::kPathSlot), 11);
+    if (!path || std::memcmp(path, "\x48\x8B\x81\xE8\x00\x00\x00\x48\x8B\x00\xC3", 11)) Fail("a Flash movie does not say what file it is of");
+    // lea rsi, [playback+0x418], and further on cmp [rsi], 0; jne: the screen is taken only where there is no output yet.
+    s.begin = Entry(m, Vtable(m, "CScaleformPlayback"), 0x28);
+    const std::uint8_t* const begins = At(m.code, s.begin, 0x80);
+    if (!begins || std::memcmp(begins + 0x28, "\x48\x8D\xB1\x18\x04\x00\x00", 7) || std::memcmp(begins + 0x79, "\x4C\x39\x36\x75", 4))
+        Fail("a Flash movie does not take its output the way that is known");
+    return s;
+}
+
 std::vector<std::string> Describe(const Sites& s, std::uintptr_t base) {
     const std::pair<const char*, std::uintptr_t> all[] = {
         {"drawWorld", s.drawWorld}, {"makePass", s.makePass}, {"renderer", s.renderer}, {"giveOutput", s.giveOutput}, {"copyShared", s.copyShared},
