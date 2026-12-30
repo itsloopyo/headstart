@@ -4,7 +4,7 @@ schema = 1
 # post-processing v2). A soapbox racer: the player sits in a soapbox and steers it down a track,
 # alone, in local split screen of up to four, or online against other players' ghosts. Names below
 # are read from the game's Zeepkist.dll and from the soapbox prefab in sharedassets2.assets.
-# Written from the game files only (2026-11-17); not yet run in the game.
+# Written from the game files (2026-11-17); played by script on 2026-12-25 and 2026-12-30.
 # Out of pre-release on the owner's word (2026-12-04). Its pre-release note then read: new profile
 # (2026-11-17), written from the game files and not yet played: the view, the sky, the lean against
 # walls, split screen and the gates are unchecked
@@ -130,10 +130,29 @@ enabled = false
 # No [[follow]]: the soapbox's lights come with its auxiliary objects (Object_Soapbox
 # auxiliaryObjectsBase, instantiated under Soapbox/Aux Objects), fixed to the soapbox; nothing
 # under the driver's Character holds a light.
-#
-# No [first_person]: the game has its own first-person seat view, the bonnet camera (and bumper and
-# look-back), on its camera keys, and tracks it like the chase view. The driver walks nowhere.
-#
+
+# The driver's own eyes, for each local player. The game's bonnet and bumper cameras (states 1 and 2) are
+# fixed to the soapbox ahead of the driver, who is not in their view.
+# $item.cc (New_ControlCar) is on the soapbox's root, whose forward and up are the soapbox's. up = "body"
+# holds the eye to them, so it banks and loops with the soapbox as the game's own soapbox cameras do. Top is the bone
+# that carries the head, the face and the hat; the arms and legs are meshes of their own and stay in view.
+# 0.5 m above and 0.2 m ahead of Top is about where the hat sits on it (hatParent measured 0.47 m up and
+# 0.28 m ahead, 2026-12-30).
+# far_clip_m: CameraCullSphere sets every soapbox camera's far plane to 1,000,000 m. Over a near clip of
+# 0.03 m that is more than a float can tell apart, and the sun and its shadows went out in the whole
+# picture. It draws one layer to 300,000 m and the rest to the player's render distance settings (1,000 m
+# by default), so nothing is lost at 300,000 m, where the sun is back (captured 2026-12-30).
+[first_person]
+body = "$item.cc"
+bone = "$item.fakeRagdoll.visualTop"
+up = "body"
+eye_offset_m = [0, 0.5, 0.2]
+near_clip_m = 0.03
+far_clip_m = 300000
+start_on = false
+# SoapboxCameraManager.lookingBack: the look-back key is held.
+look_behind = "$item.cc.cameraManager.lookingBack"
+
 # Online players' name tags (DisplayPlayerName) are TextMeshPro objects in the world above each
 # ghost, so they stay on the ghost under the head pose.
 

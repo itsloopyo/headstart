@@ -31,8 +31,20 @@ namespace UniversalHeadTracking.Unity.Tests
         public void The_shadow_follows_the_head_while_it_is_shrunk_and_goes_when_it_is_whole()
         {
             string body = Regex.Match(Source("FirstPerson.cs"), @"public void ShrinkHead\(bool atEye\)\s*\{(.*?)\n        \}", RegexOptions.Singleline).Groups[1].Value;
-            Assert.Matches(@"if \(!on\)\s*\{\s*_shadow\?\.Drop\(\);\s*return;\s*\}", body);
+            Assert.Matches(@"if \(!on\)\s*\{[^}]*if \(!_section\.OnItem \|\| hideBody\) _shadow\?\.Drop\(\);\s*return;\s*\}", body);
             Assert.Matches(@"_shadow\?\.Follow\(_body, target, _shrunkScale\);\s*$", body);
+        }
+
+        // Each split-screen player's head is whole again after its own camera's render, and Unity culls
+        // the shadows before that render: the copies have to be there already.
+        [Fact]
+        public void A_split_screen_players_shadow_stands_between_renders_and_goes_when_first_person_does()
+        {
+            string source = Source("FirstPerson.cs");
+            Assert.Contains("if (section.ShrinkHead) _shadow = new HeadShadow(label);", source);
+            Assert.Matches(@"_shrunkFrame = Time\.frameCount;\s*_shadow\?\.Follow\(", source);
+            Assert.Contains("if (Time.frameCount - _shrunkFrame > ShadowKeptFrames) _shadow?.Drop();", Regex.Match(source, @"public void ReadOnItem\(\)\s*\{(.*?)\n        \}", RegexOptions.Singleline).Groups[1].Value);
+            Assert.Contains("_shadow?.Drop();", Regex.Match(source, @"public void Lost\(\)\s*\{(.*?)\n        \}", RegexOptions.Singleline).Groups[1].Value);
         }
 
         // Risk of Rain 2's model is no child of its body.

@@ -126,6 +126,20 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.True(fromCentre < 0.3, "the eye is " + fromCentre + " m from the middle of the head");
         }
 
+        // Its bonnet camera was taken for a first person until the owner looked for one (2026-12-30).
+        [Fact]
+        public void Zeepkists_driver_has_a_first_person_that_banks_with_the_soapbox_and_looks_back()
+        {
+            string path = Files().Find(f => Path.GetFileNameWithoutExtension(f) == "Zeepkist");
+            FirstPersonSection f = Profile.Parse(File.ReadAllText(path), path).FirstPerson;
+            Assert.True(f.OnItem);
+            Assert.Equal(FirstPersonFacing.Body, f.Facing);
+            Assert.True(f.UpFromBody);
+            Assert.Equal("$item.cc.cameraManager.lookingBack", f.LookBehind.ToString());
+            // Past what a float can tell apart (2^24) the sun and its shadows went out.
+            Assert.True(f.FarClipM > 0 && f.FarClipM / f.NearClipM < 1 << 24, "far over near is " + f.FarClipM / f.NearClipM);
+        }
+
         [Fact]
         public void No_two_profiles_claim_one_exe()
         {

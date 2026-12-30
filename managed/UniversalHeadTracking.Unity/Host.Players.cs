@@ -56,6 +56,7 @@ namespace UniversalHeadTracking.Unity
             {
                 Player p = _players[i];
                 p.Rig.Track(cameras[i]);
+                p.Item = assigned[i];
                 p.Reticle = reticles[i];
                 FirstPerson own = p.Rig.FirstPerson != null && p.Rig.FirstPerson.OnItem ? p.Rig.FirstPerson : null;
                 if (assigned[i] == null)

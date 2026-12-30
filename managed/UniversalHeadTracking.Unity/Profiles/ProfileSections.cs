@@ -322,6 +322,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         /// the view from inside. Needs upright, shrink_head and a body on $item (turned off for that
         /// render only, so the other players see it).</summary>
         public bool LimpHidesBody;
+        /// <summary>look_behind: while this reads true (the game's look-back key), the eye looks the other way.</summary>
+        public MemberPath LookBehind;
         /// <summary>[first_person.controls], or null: the first-person view played like a shooter.</summary>
         public FirstPersonControlsSection Controls;
         /// <summary>hold: what the game reads to pick its own strafe or aim movement, held while first person is played.

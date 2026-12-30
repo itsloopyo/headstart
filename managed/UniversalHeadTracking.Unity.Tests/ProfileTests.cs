@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using CameraUnlock.Core.Ads;
 using UniversalHeadTracking.Unity.Profiles;
+using UniversalHeadTracking.Unity.Runtime;
 using Xunit;
 
 namespace UniversalHeadTracking.Unity.Tests
@@ -652,6 +653,27 @@ first_person = ""V""
             Assert.True(p.FirstPerson.LimpHidesBody);
         }
 
+        // Zeepkist's look-back key dropped first person for 1.5 s each way while the camera "settled".
+        [Fact]
+        public void Another_camera_of_the_same_item_leaves_the_view_at_the_eye()
+        {
+            object car = new object();
+            Assert.True(FirstPersonTurn.KeepsEye(true, true, true, car, car));
+            Assert.False(FirstPersonTurn.KeepsEye(true, true, true, car, new object()));
+            Assert.False(FirstPersonTurn.KeepsEye(true, true, true, null, null));
+            Assert.False(FirstPersonTurn.KeepsEye(true, true, false, car, car));
+            Assert.False(FirstPersonTurn.KeepsEye(false, true, true, car, car));
+            Assert.False(FirstPersonTurn.KeepsEye(true, false, true, car, car));
+        }
+
+        [Fact]
+        public void First_person_reads_the_games_look_back_key()
+        {
+            Assert.Equal("a.LookingBack", Profile.Parse("schema = 1\n[first_person]\nbody = \"a.b\"\nlook_behind = \"a.LookingBack\"", "back.toml").FirstPerson.LookBehind.ToString());
+            Assert.Equal("$item.back", Profile.Parse("schema = 1\n" + TwoPlayers + "[first_person]\nbody = \"$item.c\"\nlook_behind = \"$item.back\"", "backs.toml").FirstPerson.LookBehind.ToString());
+            Assert.Null(Profile.Parse("schema = 1\n[first_person]\nbody = \"a.b\"", "ahead.toml").FirstPerson.LookBehind);
+        }
+
         [Fact]
         public void A_gate_on_item_is_read_per_player()
         {
@@ -665,6 +687,8 @@ first_person = ""V""
         [InlineData("schema = 1\n[first_person]\nbody = \"$item.Character()\"", "needs [players]")]
         [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\nbone = \"$item.head\"", "only when body does")]
         [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\nupright = \"$item.up\"\nlimp_smoothing_s = 0.1", "only when body does")]
+        [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\nlook_behind = \"$item.back\"", "only when body does")]
+        [InlineData("schema = 1\n[first_person]\neye = \"game\"\nlook_behind = \"a.back\"\n[[module]]\nname = \"unity.vrising.camera\"", "look_behind is not read")]
         [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\nfacing = \"mouse\"", "facing must be")]
         [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\nsmoothing_s = 2", "smoothing_s must be 0 to 1")]
         [InlineData("schema = 1\n[first_person]\nbody = \"a.b\"\nupright = \"a.up\"", "given together")]

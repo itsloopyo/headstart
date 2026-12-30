@@ -25,6 +25,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         private const float SmoothJumpM = 1f;
         // Not zero: a zero scale leaves the bone's matrix with no inverse.
         private const float HeadShrink = 0.001f;
+        // Longer than a camera goes undrawn while first person is played, so the shadow is not made anew.
+        private const int ShadowKeptFrames = 10;
         private const float StraightUpOrDownY = 0.999f;
         private const float LyingFlatSqr = 1e-6f;
         private const float NoFacingSqr = 1e-12f;
@@ -48,14 +50,17 @@ namespace UniversalHeadTracking.Unity.Runtime
         private Vector3 _offset;
         private Vector3 _offsetBefore;
         private bool _limp;
+        // look_behind on $item, read by the host with the body.
+        private bool _behind;
 
         // The bone shrunk by ShrinkHead and the scale it had; null while none is.
         private Transform _shrunk;
         private Vector3 _shrunkScale;
         // The bone last said to be shrunk: with a body on $item the head is shrunk afresh for each render.
         private Transform _saidShrunk;
-        // Null with a body on $item, whose head is shrunk only within its own camera's render.
         private readonly HeadShadow _shadow;
+        // Body on $item: the frame the head was last shrunk for its own camera.
+        private int _shrunkFrame = -1;
 
         // Body on $item with shrink_head: the skinned renderers that skin to the body, made to skin again
         // for each camera, and the setting each had.
@@ -89,7 +94,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             _roots = roots;
             _label = label;
             On = section.StartOn;
-            if (section.ShrinkHead && !section.OnItem) _shadow = new HeadShadow(label);
+            if (section.ShrinkHead) _shadow = new HeadShadow(label);
             // Skinning runs once a frame for every camera; the head is shrunk for one player's camera
             // alone only where Unity can skin again per render (2021.2 on).
             if (section.OnItem && section.ShrinkHead && PerRenderSkinning == null)
@@ -136,6 +141,12 @@ namespace UniversalHeadTracking.Unity.Runtime
             {
                 level = Level(_body.forward, _body.up, up);
                 rotation = level;
+            }
+            if (_section.OnItem ? _behind : ReadBehind())
+            {
+                Quaternion about = Quaternion.AngleAxis(180f, up);
+                level = about * level;
+                rotation = about * rotation;
             }
             double[] o = _section.EyeOffsetM;
             eye = Anchor() + level * new Vector3((float)o[0], (float)o[1], (float)o[2]);
@@ -213,6 +224,15 @@ namespace UniversalHeadTracking.Unity.Runtime
             return false;
         }
 
+        private bool ReadBehind()
+        {
+            if (_section.LookBehind == null) return false;
+            PathValue v = _section.LookBehind.Evaluate(_roots, _types);
+            if (v.Ok) return Gates.Truthy(v.Value);
+            if (v.Status != PathStatus.Null && _unreadable.Add("behind", v.Detail)) Log.Line(_label + "first person: look_behind " + _section.LookBehind + " unreadable: " + v.Detail);
+            return false;
+        }
+
         /// <summary>
         /// Body on $item: this player's character, read with $item set to its item by the host
         /// each frame. The bone is looked for again only when the body changes.
@@ -241,6 +261,8 @@ namespace UniversalHeadTracking.Unity.Runtime
                 }
             }
             if (_section.Upright != null) SetLimp(ReadLimp());
+            _behind = ReadBehind();
+            if (Time.frameCount - _shrunkFrame > ShadowKeptFrames) _shadow?.Drop();
             if (_section.ShrinkHead) SkinPerRender();
         }
 
@@ -254,12 +276,14 @@ namespace UniversalHeadTracking.Unity.Runtime
         public void Lost()
         {
             ShrinkHead(false);
+            _shadow?.Drop();
             RestoreSkinning();
             _body = null;
             _bone = null;
             _animator = null;
             _smoothed = false;
             _limp = false;
+            _behind = false;
         }
 
         // Every skinned renderer that skins to the body skins again for each camera, so the head
@@ -417,7 +441,10 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
             if (!on)
             {
-                _shadow?.Drop();
+                // Body on $item: the head is whole again after each render, and its shadow stands until
+                // ReadOnItem finds that some frames went by without one. In the other players' views it falls
+                // where the whole head's own does.
+                if (!_section.OnItem || hideBody) _shadow?.Drop();
                 return;
             }
             if (_shrunk == null)
@@ -428,6 +455,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                 _saidShrunk = target;
             }
             target.localScale = _shrunkScale * HeadShrink;
+            _shrunkFrame = Time.frameCount;
             _shadow?.Follow(_body, target, _shrunkScale);
         }
 

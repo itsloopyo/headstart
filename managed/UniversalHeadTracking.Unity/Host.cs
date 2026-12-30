@@ -67,6 +67,8 @@ namespace UniversalHeadTracking.Unity
             /// <summary>Why those gates hold its first person, which takes the cutscene gates its own way.</summary>
             public string ItemBlockedFirstPerson;
             public bool WasFirstPerson;
+            /// <summary>The [players] item the player had at the last assignment.</summary>
+            public object Item;
             public string Label => Index == 0 ? "" : "player " + (Index + 1) + ": ";
         }
 
@@ -292,8 +294,11 @@ namespace UniversalHeadTracking.Unity
                 p.Lean = new LeanCollision(_profile, rig, _settings.CollisionReleaseSmoothing);
                 rig.CameraChanged += c =>
                 {
-                    p.CameraSince = Engine.UnscaledTime;
-                    p.Lean.Reset();
+                    if (!FirstPersonTurn.KeepsEye(p.WasFirstPerson, rig.FirstPerson != null && rig.FirstPerson.OnItem, c != null, p.Item, _assignedItems?[p.Index]))
+                    {
+                        p.CameraSince = Engine.UnscaledTime;
+                        p.Lean.Reset();
+                    }
                     if (p.Index > 0) Log.Line(p.Label + (c == null ? "no camera" : "camera " + c.name));
                 };
                 _players.Add(p);

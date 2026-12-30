@@ -71,7 +71,6 @@ namespace UniversalHeadTracking.Unity.Runtime
             if (_neck == null) return;
             _scale = scale;
             Place();
-            foreach (Copy c in _copies) c.Caster.enabled = c.Of.enabled && c.Of.gameObject.activeInHierarchy;
         }
 
         public void Drop()
@@ -197,6 +196,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         public void Place()
         {
             if (_neck == null || MemberPath.IsNull(_head)) return;
+            foreach (Copy c in _copies) c.Caster.enabled = !MemberPath.IsNull(c.Of) && c.Of.enabled && c.Of.gameObject.activeInHierarchy;
             Transform neck = _head.parent;
             _neck.transform.position = neck.position;
             _neck.transform.rotation = neck.rotation;

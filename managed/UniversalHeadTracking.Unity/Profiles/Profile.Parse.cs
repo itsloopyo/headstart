@@ -627,7 +627,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             TomlTable t = r.Table(doc, "first_person");
             if (t == null) return;
             r.OnlyKeys(t, "[first_person]", "eye", "body", "bone", "bone_child", "eye_offset_m", "fov", "near_clip_m", "far_clip_m", "start_on", "shrink_head",
-                "facing", "up", "smoothing_s", "upright", "limp_smoothing_s", "limp_hides_body", "controls", "hold");
+                "facing", "up", "smoothing_s", "upright", "limp_smoothing_s", "limp_hides_body", "look_behind", "controls", "hold");
             var f = new FirstPersonSection { Body = r.Path(t, "body") };
             string eye = r.String(t, "eye", "bone");
             if (eye != "bone" && eye != "game") r.Fail("[first_person] eye must be \"bone\" or \"game\"");
@@ -682,8 +682,10 @@ namespace UniversalHeadTracking.Unity.Profiles
             if (!(f.LimpSmoothingS >= 0 && f.LimpSmoothingS <= 1)) r.Fail("[first_person] limp_smoothing_s must be 0 to 1 seconds");
             if (f.GameEye && (t.Contains("smoothing_s") || f.Upright != null)) r.Fail("[first_person] eye = \"game\" has no bone to smooth, so smoothing_s and upright are not read");
             f.OnItem = ReadsItem(f.Body);
-            if (!f.OnItem && (ReadsItem(f.BonePath) || ReadsItem(f.Upright)))
-                r.Fail("[first_person] bone and upright read $item only when body does");
+            f.LookBehind = r.Path(t, "look_behind");
+            if (f.GameEye && f.LookBehind != null) r.Fail("[first_person] eye = \"game\" faces the way the game's camera does, so look_behind is not read");
+            if (!f.OnItem && (ReadsItem(f.BonePath) || ReadsItem(f.Upright) || ReadsItem(f.LookBehind)))
+                r.Fail("[first_person] bone, upright and look_behind read $item only when body does");
             f.LimpHidesBody = r.Bool(t, "limp_hides_body", false);
             if (f.LimpHidesBody && (f.Upright == null || !f.ShrinkHead || !f.OnItem))
                 r.Fail("[first_person] limp_hides_body needs upright, shrink_head and a body on $item: the body is turned off only while that player's own camera renders");

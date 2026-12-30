@@ -6,10 +6,18 @@ using System;
 namespace UniversalHeadTracking.Unity.Runtime
 {
     /// <summary>
-    /// The arithmetic of [first_person.controls], with no Unity in it so the test project compiles it.
+    /// The arithmetic and decisions of [first_person], with no Unity in it so the test project compiles it.
     /// </summary>
     public static class FirstPersonTurn
     {
+        /// <summary>
+        /// Whether a change of camera leaves the view where it was: at the eye of the same item's
+        /// character (Zeepkist's look-back and camera keys each switch to another camera of the
+        /// soapbox). Nothing settles then, so first person is not held.
+        /// </summary>
+        public static bool KeepsEye(bool atEye, bool bodyOnItem, bool hasCamera, object before, object now) =>
+            atEye && bodyOnItem && hasCamera && before != null && ReferenceEquals(before, now);
+
         /// <summary>
         /// The view's yaw one frame on: turned by the mouse at once and by the stick at its rate, right
         /// for a positive axis. Degrees, wrapped to [-180, 180).
