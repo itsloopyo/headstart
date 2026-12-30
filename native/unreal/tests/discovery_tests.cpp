@@ -1808,6 +1808,8 @@ void TestStereoProfile() {
     const std::string scoped = "schema = 1\n[vr]\nglass = [\"pawn.bScoped\"]\n";
     // The zoom of San Andreas's sniper scope belongs in the glass, not in the whole view.
     CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"SanAndreas.exe").vr.glass.at(0).text == "pawn.head.bOwnerNoSee");
+    CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"LibertyCity.exe").vr.glass.at(0).text == "pawn.bHidden");
+    CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"ViceCity.exe").vr.glass.at(0).text == "pawn.bHidden");
     CHECK(profile::Parse(scoped, "cross").vr.glassCross && !profile::Parse(scoped + "glass_cross = false\n", "no cross").vr.glassCross);
     CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\nglass_cross = false\n", "cross of no glass"); }));
     CHECK(profile::Parse(scoped, "least").vr.glassLeast == vr::Zoom::kGoes && profile::Parse(scoped + "glass_least = 1.14\n", "own least").vr.glassLeast == 1.14);
@@ -5200,7 +5202,11 @@ void TestIm2dQuadIdiom() {
         const auto away = marks.Draw(name, quarter, 1100);
         CHECK(away.valid && quarter[0] + away.dx > 1264 && quarter[1] + away.dy > 681);
     }
+    // The laser sight's dot goes with them, and is no crosshair: our mark never stands at it.
+    const auto dot = marks.Draw("dot", quarter, 1100, true);
+    CHECK(dot.valid && quarter[0] + dot.dx > 1264);
     CHECK(!marks.Draw("scope", quarter, 1000 + reticle::QuadMarks::kStaleMs + 1).valid);
+    CHECK(!marks.Draw("dot", quarter, 1000 + reticle::QuadMarks::kStaleMs + 1, true).valid);
     marks.PutAway(1264, 681, 1100);
     marks.Clear();
     CHECK(!marks.Draw("scope", quarter, 1101).valid);
@@ -5213,6 +5219,7 @@ void TestIm2dQuadIdiom() {
     CHECK(!marks.Draw("scope", quarter, 1202).valid);
     marks.Move("scope", {-5, 3, true}, 1202);
     const auto placed = marks.Draw("scope", quarter, 1203);
+    CHECK(!marks.Draw("dot", quarter, 1203, true).valid);
     CHECK(placed.valid && placed.dx == -5 && placed.dy == 3);
     CHECK(!marks.Draw("scope", quarter, 1203 + reticle::QuadMarks::kStaleMs).valid);
     CHECK(marks.Drawn().size() == 1 && marks.Drawn().empty());
@@ -5225,6 +5232,9 @@ void TestIm2dQuadIdiom() {
     away.Draw("gun", gun, 2005);
     away.PutAway(1280, 1024, 2010);
     CHECK(away.Shown(2010) == gun);
+    away.Draw("dot", quarter, 2011, true);
+    away.PutAway(1280, 1024, 2012);
+    CHECK(away.Shown(2012) == gun);
     // A frame of the view with none of the game's between, and then the gun is lowered.
     away.PutAway(1280, 1024, 2020);
     CHECK(away.Shown(2020) == gun && away.Shown(2010 + reticle::QuadMarks::kStaleMs) == gun);
@@ -5265,6 +5275,9 @@ void TestIm2dQuadIdiom() {
     CHECK(p.reticle && p.reticle->im2dTextures.size() == 2 && p.reticle->im2dTextures[1] == "T_b_BC");
     CHECK(Throws([] { profile::Parse("schema = 1\n[reticle]\nim2d_textures = [\"T_*\"]\n", "pattern"); }));
     CHECK(Throws([] { profile::Parse("schema = 1\n[reticle]\nim2d_textures = [\"T\"]\nhud = \"H\"\n", "two modes"); }));
+    CHECK(Throws([] { profile::Parse("schema = 1\n[reticle]\nhud = \"H\"\nim2d_dots = [\"T_a\"]\n", "a dot alone"); }));
+    CHECK(Throws([] { profile::Parse("schema = 1\n[reticle]\nim2d_textures = [\"T\"]\nim2d_dots = [\"T_*\"]\n", "a dot's pattern"); }));
+    CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"ViceCity.exe").reticle->im2dDots.at(0) == "T_hud_laserdot_BC");
 }
 
 #ifdef UHT_PRERELEASE_PROFILES_DIR

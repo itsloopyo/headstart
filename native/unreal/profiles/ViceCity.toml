@@ -130,6 +130,10 @@ line_true = ["bCheckBuildings", "bCheckVehicles"]
 # the rocket launcher's, by its name; it was not seen drawn.
 [reticle]
 im2d_textures = ["T_hud_siteM16_BC", "T_hud_sitesniper_BC", "T_hud_siterocket_BC", "T_hud_sitelaser_BC"]
+# The red dot of the laser scope, a sprite of the world's that the game places
+# by the drawn view. In VR it was a disc on the HUD's panel over the scope's
+# glass, a quarter of the panel wide at full zoom (seen 2026-12-29).
+im2d_dots = ["T_hud_laserdot_BC"]
 
 # Aiming the sniper rifle goes to the game's first-person view, which hides
 # the player: Actor.bHidden went true with the scope up, and nothing else on
@@ -137,3 +141,8 @@ im2d_textures = ["T_hud_siteM16_BC", "T_hud_sitesniper_BC", "T_hud_siterocket_BC
 # read up and down with the pad's aim on the sniper rifle.
 [ads]
 aiming = "pawn.bHidden"
+
+# A scope magnifies only inside a round glass in VR. The game's first-person
+# aiming view is up as [ads] reads, and the glass comes only when it zooms.
+[vr]
+glass = ["pawn.bHidden"]

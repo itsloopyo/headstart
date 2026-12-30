@@ -182,8 +182,10 @@ public:
     // A move older than this is not drawn to: the frame that made it has gone.
     static constexpr std::uint64_t kStaleMs = 250;
 
-    // A quad of `name` that the game draws over `quad`: the move it is drawn with, or none.
-    QuadMove Draw(const std::string& name, const Cover& quad, std::uint64_t nowMs) {
+    // A quad of `name` that the game draws over `quad`: the move it is drawn with, or none. A `dot` is one the game casts
+    // on the world and places itself: off the screen while the crosshairs are, else where it is, and never taken for one.
+    QuadMove Draw(const std::string& name, const Cover& quad, std::uint64_t nowMs, bool dot = false) {
+        if (dot) return Fresh(awayMs_, nowMs) ? away_ : QuadMove{};
         Mark& m = marks_[name];
         if (m.frame != frame_) {
             m.cover = quad;

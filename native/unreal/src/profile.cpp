@@ -101,9 +101,12 @@ Profile Parse(const std::string& text, const std::string& source) {
         }
         ret.movies = r.Strings(*t, "movie", true);
         ret.im2dTextures = r.Strings(*t, "im2d_textures", true);
-        for (const std::string& name : ret.im2dTextures)
-            if (name.empty() || name.find_first_of("*/. ") != std::string::npos)
-                r.Fail("[reticle] im2d_textures must be texture object names, as \"T_hud_siteM16_BC\": '" + name + "'");
+        ret.im2dDots = r.Strings(*t, "im2d_dots", true);
+        for (const auto& [key, names] : {std::pair{"im2d_textures", &ret.im2dTextures}, std::pair{"im2d_dots", &ret.im2dDots}})
+            for (const std::string& name : *names)
+                if (name.empty() || name.find_first_of("*/. ") != std::string::npos)
+                    r.Fail("[reticle] " + std::string(key) + " must be texture object names, as \"T_hud_siteM16_BC\": '" + name + "'");
+        if (!ret.im2dDots.empty() && ret.im2dTextures.empty()) r.Fail("[reticle] im2d_dots goes with im2d_textures");
         ret.script = r.Bool(*t, "script").value_or(false);
         if (const toml::node* lens = r.Node(*t, "lens")) {
             const toml::array* a = lens->as_array();

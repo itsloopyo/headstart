@@ -210,6 +210,10 @@ struct Reticle : ReticleShared {
     // T_hud_siteM16_BC. Every quad the game draws with one of them is moved
     // to where the aim lands in the drawn view.
     std::vector<std::string> im2dTextures;
+    // The textures of dots it draws the same way over the world, as Vice City's
+    // laser sight. The game places them by the drawn view, so they stay where
+    // they are, but in VR they would be on the HUD's panel and are not drawn.
+    std::vector<std::string> im2dDots;
 };
 
 // A sphere swept from the game's eye along the lean stops the eye short of

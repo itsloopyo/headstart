@@ -36,20 +36,26 @@ struct Seen {
     std::uint64_t fname = 0;
     std::string name;
     bool match = false;
+    bool dot = false;
 };
 
 struct State {
     const cu::Objects* objects = nullptr;
     Im2dShape shape;
     std::vector<std::string> names;
+    std::vector<std::string> dots;
     std::unordered_map<std::uintptr_t, Seen> seen;
     QuadMarks marks;
 };
 State* g = nullptr;
 SRWLOCK g_lock = SRWLOCK_INIT;
 
-// The crosshair texture the next quad is drawn with, or nothing.
-const std::string* CrosshairTexture() {
+bool Has(const std::vector<std::string>& names, const std::string& name) {
+    return std::ranges::any_of(names, [&](const std::string& n) { return _stricmp(n.c_str(), name.c_str()) == 0; });
+}
+
+// The crosshair or dot texture the next quad is drawn with, or nothing.
+const Seen* MarkTexture() {
     const cameraunlock::memory::Memory& mem = *g->objects->mem;
     const std::uintptr_t wrapper = mem.Ptr(g->shape.texture);
     if (!wrapper) return nullptr;
@@ -63,10 +69,10 @@ const std::string* CrosshairTexture() {
     if (seen.name.empty() || seen.fname != fname) {
         seen.fname = fname;
         seen.name = g->objects->Name(texture);
-        seen.match = false;
-        for (const std::string& n : g->names) seen.match = seen.match || _stricmp(n.c_str(), seen.name.c_str()) == 0;
+        seen.match = Has(g->names, seen.name);
+        seen.dot = Has(g->dots, seen.name);
     }
-    return seen.match ? &seen.name : nullptr;
+    return seen.match || seen.dot ? &seen : nullptr;
 }
 
 void __fastcall QuadDetour(std::uint64_t a, std::uint8_t* vertices, std::uint64_t count, std::uint64_t d) {
@@ -79,14 +85,14 @@ void __fastcall QuadDetour(std::uint64_t a, std::uint8_t* vertices, std::uint64_
     if (vertices && n == kQuadVertices) {
         AcquireSRWLockExclusive(&g_lock);
         try {
-            if (const std::string* name = CrosshairTexture()) {
+            if (const Seen* mark = MarkTexture()) {
                 double minX = 1e30, minY = 1e30, maxX = -1e30, maxY = -1e30;
                 for (std::uint32_t i = 0; i < n; ++i) {
                     std::memcpy(was[i], vertices + i * g->shape.stride, sizeof was[i]);
                     minX = std::min<double>(minX, was[i][0]), maxX = std::max<double>(maxX, was[i][0]);
                     minY = std::min<double>(minY, was[i][1]), maxY = std::max<double>(maxY, was[i][1]);
                 }
-                const QuadMove move = g->marks.Draw(*name, {minX, minY, maxX, maxY}, GetTickCount64());
+                const QuadMove move = g->marks.Draw(mark->name, {minX, minY, maxX, maxY}, GetTickCount64(), mark->dot);
                 if (move.valid) {
                     for (std::uint32_t i = 0; i < n; ++i) {
                         const float to[2] = {static_cast<float>(was[i][0] + move.dx), static_cast<float>(was[i][1] + move.dy)};
@@ -161,6 +167,7 @@ Im2dQuads::Im2dQuads(const ue::Discovery& discovery, const cu::Reflection& refl,
     auto state = std::make_unique<State>();
     state->objects = &discovery.objects;
     state->names = reticle.im2dTextures;
+    state->dots = reticle.im2dDots;
     state->shape = FindIm2dQuad(*discovery.objects.mem, code);
     cameraunlock::hooks::InitializeHooksOrThrow();
     void* target = reinterpret_cast<void*>(state->shape.function);

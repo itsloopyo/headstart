@@ -119,3 +119,8 @@ im2d_textures = ["T_siteM16_BC", "T_sitesniper_BC", "T_siterocket_BC"]
 # down while the flamethrower aimed in third person (g2, g4).
 [ads]
 aiming = "pawn.bHidden"
+
+# A scope magnifies only inside a round glass in VR. The game's first-person
+# aiming view is up as [ads] reads, and the glass comes only when it zooms.
+[vr]
+glass = ["pawn.bHidden"]
