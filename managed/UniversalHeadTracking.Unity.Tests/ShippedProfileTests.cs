@@ -105,6 +105,18 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Null(Profile.Parse(File.ReadAllText(path), path).NoInside);
         }
 
+        // The head's collider is a ball of 0.48 m radius centred 0.45 m above the bone the eye is measured from.
+        // At 0.25 m up a driver saw the dashboard and little of the road (2026-12-30).
+        [Fact]
+        public void Wobbly_Lifes_driver_sees_over_the_dashboard_from_inside_the_head()
+        {
+            string path = Files().Find(f => Path.GetFileNameWithoutExtension(f) == "Wobbly Life");
+            double[] eye = Profile.Parse(File.ReadAllText(path), path).FirstPerson.EyeOffsetM;
+            Assert.True(eye[1] >= 0.6, "the eye is " + eye[1] + " m above the head bone");
+            double fromCentre = Math.Sqrt(eye[0] * eye[0] + (eye[1] - 0.45) * (eye[1] - 0.45) + eye[2] * eye[2]);
+            Assert.True(fromCentre < 0.3, "the eye is " + fromCentre + " m from the middle of the head");
+        }
+
         [Fact]
         public void No_two_profiles_claim_one_exe()
         {

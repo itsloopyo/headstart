@@ -70,9 +70,12 @@ reason = "the camera is on something other than the player (free camera, cutscen
 # and carries the head's collider, so it is shrunk only while that player's own camera renders:
 # the other players' views and the physics see it whole. The head bone sits at the neck, and the
 # body's shader draws its inside faces, so an eye inside the head or low over the neck sees the
-# inside of the body; 0.25 m up and 0.12 m forward of the bone the view clears the body while
-# walking and stays inside the head's own collider, so a face pressed to a wall does not see
-# through it. Lying limp, the chubby body sits at the eye's height and fills the view from inside,
+# inside of the body. The head's collider is a ball of 0.48 m radius centred 0.45 m above the bone;
+# 0.65 m up and 0.12 m forward the view clears the body and stays a quarter of a metre inside that
+# ball, so a face pressed to a wall does not see through it. At 0.25 m, as deep in the ball but low in
+# it, a driver saw the dashboard and little road; at 0.65 m the road shows over the bonnet in the taxi
+# and the estate car, below the roof (seen 2026-12-30).
+# Lying limp, the chubby body sits at the eye's height and fills the view from inside,
 # so while it is limp none of it is drawn for that player's camera (limp_hides_body). The hat and
 # clothes are renderers of their own bound to the body's bones, with their root bone on it
 # (ClothingPiece.AttachBones), so they shrink with the head and go with the body. The FOV is the player's own setting. Ragdoll on purpose: hold X.
@@ -80,7 +83,7 @@ reason = "the camera is on something other than the player (free camera, cutscen
 body = "$item.GetPlayerController().GetPlayerCharacter().GetPlayerBody()"
 bone_child = "Head"
 facing = "camera"
-eye_offset_m = [0, 0.25, 0.12]
+eye_offset_m = [0, 0.65, 0.12]
 near_clip_m = 0.03
 start_on = false
 smoothing_s = 0.04
