@@ -54,6 +54,9 @@ void __cdecl RenderAccumulator(void* camera, void* accumulator, std::uint32_t fl
     const auto* frustum = reinterpret_cast<const float*>(static_cast<std::uint8_t*>(camera) + live::L().cameraFrustum);
     float saved[12];
     std::memcpy(saved, transform, sizeof(saved));
+    // The game gives this camera the world camera's rotation once it has set the world camera to the weapon's lens. That
+    // leaves the world camera clean, except where SetCameraFov puts the pose back on it, as it does at a headset's lens.
+    if (g->hasRotation && std::memcmp(transform, g->after, sizeof(g->after)) == 0) std::memcpy(transform, g->before, sizeof(g->before));
     g->weapon.Apply(transform, frustum[1], frustum[2]);
     const ULONGLONG now = GetTickCount64();
     if (now - g_weaponLoggedAt >= kReportEveryMs) {

@@ -16,6 +16,7 @@
 #include <fstream>
 #include <memory>
 #include <numbers>
+#include <stdexcept>
 #include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -28,6 +29,7 @@
 #include "trackers.h"
 #include "view_eyes.h"
 #include "view_gates.h"
+#include "view_passes.h"
 #include "view_state.h"
 #include "vr/vr_glass.h"
 #include "vr_blocks.h"
@@ -62,13 +64,16 @@ const Px kFirst{200, 30, 30}, kSecond{30, 30, 200}, kThird{30, 200, 30}, kHud{25
 
 struct Drawn {
     float matrix[9], at[3], lens[4], aside;
+    float gun[12];  // the rotation and place of the gun's camera as the gun is drawn
     bool scope;
 };
 
 struct Game {
     Gpu9 gpu;  // with a screen that has no alpha, as the game has
-    alignas(4) std::array<std::uint8_t, 0x200> camera{}, scene{}, hud{};
-    std::uint8_t *cameraAt = camera.data(), *sceneAt = scene.data(), *hudAt = hud.data();
+    alignas(4) std::array<std::uint8_t, 0x200> camera{}, scene{}, hud{}, gun{}, main{};
+    std::uint8_t *cameraAt = camera.data(), *sceneAt = scene.data(), *hudAt = hud.data(), *gunAt = gun.data(), *mainAt = main.data();
+    bool gunClean = false;  // the gun's camera is given the clean rotation, not the one that the world camera has by then
+    float gunDrawn[12]{};
     void* none = nullptr;
     float setting = 75;
     std::int32_t frame = 0;  // the renderer's, as at Layout::rendererFrame
@@ -77,6 +82,12 @@ struct Game {
     std::vector<Drawn> drawn;
     std::filesystem::path file = std::filesystem::temp_directory_path() / (L"uht-gamebryo-eyes-" + std::to_wstring(GetCurrentProcessId()) + L".settings");
 } * g_game = nullptr;
+
+__declspec(noinline) void __cdecl DrawGun(void* camera, void*, std::uint32_t) {
+    std::memcpy(g_game->gunDrawn, static_cast<std::uint8_t*>(camera) + 0x68, sizeof g_game->gunDrawn);
+}
+__declspec(noinline) void __fastcall NoSky(void*, void*, void*) { g_game->none = nullptr; }
+__declspec(noinline) void __fastcall NoSkeleton(void*, void*) { g_game->none = &g_game->none, g_game->none = nullptr; }
 
 // Of its own in the image, so that MinHook has room in it.
 __declspec(noinline) void DrawWorld() {
@@ -87,6 +98,11 @@ __declspec(noinline) void DrawWorld() {
     std::memcpy(d.lens, game.cameraAt + 0xDC, sizeof d.lens);
     d.aside = view::g->weapon.aside;
     d.scope = game.hud[0x1FC] != 0;
+    // The gun's camera has the world camera's rotation and a place of its own, which knows nothing of the head.
+    std::memcpy(game.gunAt + 0x68, game.gunClean ? kClean : d.matrix, sizeof d.matrix);
+    std::memcpy(game.gunAt + 0x8C, kEye, sizeof kEye);
+    reinterpret_cast<void(__cdecl*)(void*, void*, std::uint32_t)>(live::A().renderAccumulator)(game.gunAt, nullptr, 0);
+    std::memcpy(d.gun, game.gunDrawn, sizeof d.gun);
     CHECK(game.frame == 0);
     game.frame = 1;
     const Px p = std::array{kFirst, kSecond, kThird}[game.drawn.size() % 3];
@@ -156,6 +172,15 @@ bool Turned(const Drawn& d, const float (&m)[9]) {
 }
 bool Lens(const Drawn& d, float left, float right, float up, float down) {
     return Near(d.lens[0], left, 1e-4) && Near(d.lens[1], right, 1e-4) && Near(d.lens[2], up, 1e-4) && Near(d.lens[3], down, 1e-4);
+}
+
+// The gun is seen from where the world is, so it stays where it points as the head turns.
+bool GunWithWorld(const Drawn& d) {
+    for (int i = 0; i < 9; ++i)
+        if (!Near(d.gun[i], d.matrix[i], 1e-4)) return false;
+    for (int i = 0; i < 3; ++i)
+        if (!Near(d.gun[9 + i], d.at[i], 1e-2)) return false;
+    return true;
 }
 
 void TestFlat(Game& game) {
@@ -234,6 +259,11 @@ void TestInside(Game& game) {
     CHECK(At(game.drawn[0], 0.25f * kUnits - out * c, -out * s) && At(game.drawn[1], 0.25f * kUnits + out * c, out * s));
     const float turned[9]{-s, 0, c, c, 0, s, 0, 1, 0};
     CHECK(Turned(game.drawn[0], turned) && Turned(game.drawn[1], turned));
+    CHECK(GunWithWorld(game.drawn[0]) && GunWithWorld(game.drawn[1]));
+    game.gunClean = true;
+    frame(0.25f, 30);
+    CHECK(game.drawn.size() == 2 && Turned(game.drawn[0], turned) && GunWithWorld(game.drawn[0]) && GunWithWorld(game.drawn[1]));
+    game.gunClean = false;
 
     // As the frame is done the camera is the game's own again.
     game.drawn.clear();
@@ -368,7 +398,11 @@ int main(int count, char**) {
     Bindings b;
     b.addr.sceneGraphBase = reinterpret_cast<std::uintptr_t>(&game.sceneAt);
     b.addr.hudMainMenu = reinterpret_cast<std::uintptr_t>(&game.hudAt);
-    b.addr.playerBase = b.addr.gameMain = reinterpret_cast<std::uintptr_t>(&game.none);
+    b.addr.playerBase = reinterpret_cast<std::uintptr_t>(&game.none);
+    b.addr.gameMain = reinterpret_cast<std::uintptr_t>(&game.mainAt);
+    b.addr.renderAccumulator = reinterpret_cast<std::uintptr_t>(&DrawGun);
+    b.addr.setupSkyGeometry = reinterpret_cast<std::uintptr_t>(&NoSky);
+    b.addr.updateFirstPerson = reinterpret_cast<std::uintptr_t>(&NoSkeleton);
     b.addr.fovSetting = reinterpret_cast<std::uintptr_t>(&game.setting);
     b.addr.updateCameraProjection = reinterpret_cast<std::uintptr_t>(&NoProjection);
     b.addr.renderFrame = reinterpret_cast<std::uintptr_t>(&RenderFrame);
@@ -382,6 +416,7 @@ int main(int count, char**) {
     b.layout.cameraPosition = 0x8C;
     b.layout.cameraFrustum = 0xDC;
     b.layout.frustumBytes = 28;
+    b.layout.mainWeaponCamera = 0xA0;
     b.layout.hudScope = 0x1FC;
     b.layout.hudCrosshair = 0x20;
     b.sceneVtable = 0x11111111, b.cameraVtable = 0x22222222, b.hudVtable = 0x33333333;
@@ -391,6 +426,9 @@ int main(int count, char**) {
     std::memcpy(game.cameraAt, &b.cameraVtable, 4);
     std::memcpy(game.hudAt, &b.hudVtable, 4);
     std::memcpy(game.sceneAt + 0x10, &game.cameraAt, 4);
+    std::memcpy(game.gunAt, &b.cameraVtable, 4);
+    std::memcpy(game.gunAt + 0xDC, std::array{-0.7f, 0.7f, 0.35f, -0.35f, 5.0f, 10000.0f, 0.0f}.data(), 28);
+    std::memcpy(game.mainAt + 0xA0, &game.gunAt, 4);
     live::Set(b);
     PlaceCamera(game);
 
@@ -406,6 +444,8 @@ int main(int count, char**) {
     uht::view::OwnPresents9();
     std::ofstream(game.file) << "Enabled=false\n";
     gamebryo::view::eyes::Install(game.file.wstring());
+    gamebryo::view::passes::Install();
+    if (cameraunlock::hooks::HookManager::Instance().EnableAllHooks() != cameraunlock::hooks::HookStatus::Ok) throw std::runtime_error("the hooks were not enabled");
 
     uht::test::Run("TestFlat", [&] { TestFlat(game); });
     uht::test::Run("TestDeep", [&] { TestDeep(game); });
