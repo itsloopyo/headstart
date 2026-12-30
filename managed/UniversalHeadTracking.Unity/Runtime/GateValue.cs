@@ -15,6 +15,13 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>Whether a gate is left unread: a flat_only one, while a VR headset has the player's head.</summary>
         public static bool StandsAside(Gate g, bool inHeadset) => g.FlatOnly && inHeadset;
 
+        /// <summary>
+        /// Whether the pose passes over the hold of a gate marked cutscene, as native/common's CutsceneLifted:
+        /// while CutsceneTracking is on, but in a VR headset only for a conversation. A cutscene's camera cuts and
+        /// moves by itself, and would carry a player who stands inside the game along.
+        /// </summary>
+        public static bool CutscenePasses(Gate g, bool tracked, bool inHeadset) => tracked && (g.Conversation || !inHeadset);
+
         public static bool Truthy(object value)
         {
             switch (value)

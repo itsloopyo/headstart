@@ -18,6 +18,17 @@ namespace UniversalHeadTracking.Unity.Tests
         private sealed class PauseScreen : Screen { }
 
         [Fact]
+        public void In_a_headset_a_cutscene_holds_with_CutsceneTracking_on_and_a_conversation_does_not()
+        {
+            var cutscene = new Gate { Cutscene = true };
+            var talk = new Gate { Cutscene = true, Conversation = true };
+            Assert.False(GateValue.CutscenePasses(cutscene, tracked: true, inHeadset: true));
+            Assert.True(GateValue.CutscenePasses(cutscene, tracked: true, inHeadset: false));
+            Assert.True(GateValue.CutscenePasses(talk, tracked: true, inHeadset: true));
+            Assert.False(GateValue.CutscenePasses(talk, tracked: false, inHeadset: true) || GateValue.CutscenePasses(cutscene, tracked: false, inHeadset: false));
+        }
+
+        [Fact]
         public void Only_a_flat_only_gate_stands_aside_and_only_in_a_headset()
         {
             Assert.True(GateValue.StandsAside(new Gate { FlatOnly = true }, true));

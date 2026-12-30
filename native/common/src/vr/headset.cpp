@@ -14,6 +14,7 @@
 
 #include "aim_marker_overlay.h"
 #include "stereo/d3d9_check.h"
+#include "vr/headset_up.h"
 
 namespace uht::headset {
 namespace {
@@ -43,6 +44,7 @@ bool Headset::Look(bool on) {
                 log::Line("vr: the player cannot be inside this game: %s; it is drawn as without a VR headset", cannot_.c_str());
         }
     }
+    vr::gHeadsetUp.store(view_.has_value(), std::memory_order_release);
     if (up_.exchange(view_.has_value(), std::memory_order_acq_rel) != view_.has_value() && view_)
         log::Line("vr: up, %u x %u for each eye", view_->width, view_->height);
     return view_.has_value();
@@ -60,6 +62,7 @@ std::string Headset::Cannot() {
 
 void Headset::Fail(const std::string& why) {
     up_.store(false, std::memory_order_release);
+    vr::gHeadsetUp.store(false, std::memory_order_release);
     const std::lock_guard<std::mutex> hold(lock_);
     if (!cannot_.empty()) return;
     cannot_ = why;

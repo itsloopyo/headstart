@@ -165,7 +165,7 @@ std::vector<std::string> ValueLines(const Config& c) {
     lines.push_back(c.game_fov > 0 ? Format("config: GameFov %.1f vertical degrees", c.game_fov)
                                    : std::string("config: GameFov at the game's own"));
     if (g_cutscenesRow)
-        lines.push_back(c.cutscene_tracking ? "config: CutsceneTracking on, so the gates marked cutscene let the pose through"
+        lines.push_back(c.cutscene_tracking ? "config: CutsceneTracking on, so the gates marked cutscene let the pose through, but in a VR headset only those marked conversation too"
                                             : "config: CutsceneTracking off, so cutscenes hold the pose with the other gates");
     lines.push_back(Format(
         "config: %s; lean limits x %.2f up %.2f down %.2f forward %.2f back %.2f m; collision %s, release %.2f; light %.2fx",

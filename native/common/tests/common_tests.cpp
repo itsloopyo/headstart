@@ -1132,6 +1132,14 @@ void TestCutsceneTracking() {
     CHECK(c.cutscene_tracking && config::CutscenesTracked());
     CHECK(profile::CutsceneLifted(marked.gates[0]) && !profile::CutsceneLifted(marked.gates[1]));
     CHECK(heldBy(0)().empty() && heldBy(1)() == "a menu" && heldBy(2)().empty());
+    // In a VR headset a cutscene holds with the setting on too, or the player goes with its camera. A
+    // conversation does not.
+    vr::gHeadsetUp = true;
+    CHECK(!profile::CutsceneLifted(marked.gates[0]) && profile::CutsceneLifted(marked.gates[2]));
+    CHECK(profile::AskForFirstPerson(heldBy(0)).held == "a cutscene" && profile::AskForFirstPerson(heldBy(2)).held.empty());
+    vr::gHeadsetUp = false;
+    CHECK(profile::CutsceneLifted(marked.gates[0]) && profile::CutsceneLifted(marked.gates[2]));
+
     // First person keeps a cutscene's hold and passes a conversation's over, and its answer
     // stands for the pose's only where no marked gate was reached.
     profile::FirstPersonAnswer fp = profile::AskForFirstPerson(heldBy(0));

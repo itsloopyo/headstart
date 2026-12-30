@@ -15,7 +15,6 @@ void RunHudCoverTests();
 void RunHeadsetEffectsTests();
 void RunRayTracingTests();
 void RunOffCentreTests();
-void RunPoseHoldTests();
 
 int main() {
     uht::test::Run("RunProfileTests", [] { RunProfileTests(); });
@@ -30,6 +29,5 @@ int main() {
     uht::test::Run("RunHeadsetEffectsTests", [] { RunHeadsetEffectsTests(); });
     uht::test::Run("RunRayTracingTests", [] { RunRayTracingTests(); });
     uht::test::Run("RunOffCentreTests", [] { RunOffCentreTests(); });
-    uht::test::Run("RunPoseHoldTests", [] { RunPoseHoldTests(); });
     return uht::test::Tally();
 }

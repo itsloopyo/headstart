@@ -13,6 +13,7 @@
 #include "runtime.h"
 #include "unity_engine.h"
 #include "unity_math.h"
+#include "vr/headset_up.h"
 
 // What holds the head pose off: the game paused, the cursor up, a scene by name
 // ([gates]) and the profile's own [[gate]] paths. Each answer is the reason the
@@ -36,7 +37,10 @@ public:
     void CheckAtStart() const;
 
     // Once a frame, before the gates are read: whether a VR headset has the player's head.
-    void SayHeadset(bool inHeadset) { inHeadset_ = inHeadset; }
+    void SayHeadset(bool inHeadset) {
+        inHeadset_ = inHeadset;
+        ::uht::vr::gHeadsetUp.store(inHeadset, std::memory_order_release);
+    }
     // What holds every player's view: the game is not in play.
     std::string GameHeld(const GateView& view);
     // The first gate marked pvp that holds: where another player could be fought, the game's

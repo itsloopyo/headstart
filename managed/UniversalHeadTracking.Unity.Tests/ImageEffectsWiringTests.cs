@@ -203,6 +203,7 @@ namespace UniversalHeadTracking.Unity.Tests
             int said = frame.IndexOf("_gates.InHeadset = _vr.KnowsHead;", StringComparison.Ordinal);
             Assert.True(said >= 0 && said < frame.IndexOf("SharedHolds(cam,", StringComparison.Ordinal), "the gates are read before they know of the headset");
             Assert.StartsWith("if (GateValue.StandsAside(g, InHeadset)) return null;", Method("Runtime/Gates.cs", "string Check(").TrimStart());
+            Assert.Contains("return GateValue.CutscenePasses(g, Settings.CutscenesTracked, InHeadset) ? null : held;", Method("Runtime/Gates.cs", "string Check("));
             Assert.Contains("if (self._rig.Inside && self.LooksThroughGlass()) return;", Method("Runtime/Scopes.cs", "void DirectionPostfix("));
             Assert.Contains("LooksThroughGlass = () => _gates.AllTruthy(_profile.Vr.Glass),", Source("Host.cs"));
         }
@@ -231,6 +232,8 @@ namespace UniversalHeadTracking.Unity.Tests
             int said = frame.IndexOf("gates_.SayHeadset(vr_->KnowsHead());", StringComparison.Ordinal);
             Assert.True(said >= 0 && said < frame.IndexOf("gates_.GameHeld(", StringComparison.Ordinal), "the gates are read before they know of the headset");
             Assert.Matches(@"std::string Gates::Check\([^{]*\{\s*if \(profile::StandsAside\(g, inHeadset_\)\) return \{\};", gates);
+            // By which native/common's CutsceneLifted keeps a player in a headset off a cutscene's camera.
+            Assert.Contains("::uht::vr::gHeadsetUp.store(inHeadset,", Source("../../native/unity-il2cpp/src/gates.h"));
             Assert.Contains("if (gates_.AllTruthy(profile_.vr.glass)) return false;", backend);
             // A long look through a scope became the field of view that GameFov measures the hip from.
             Assert.Contains("const bool scoped = vr_->Up() && gates_.AllTruthy(profile_.vr.glass);", backend);

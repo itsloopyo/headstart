@@ -18,6 +18,7 @@
 #include <toml.hpp>
 
 #include "config.h"
+#include "vr/headset_up.h"
 
 // What every engine's profile shares. A profile says what the generic backend
 // cannot know about one game; the sections and keys here mean the same thing
@@ -110,7 +111,8 @@ struct BasicGate {
     // anticheat says the game has none (LiftPvpGates).
     bool pvp = false;
     // cutscene = true: the gate's value holds the pose for cutscenes and nothing else, so
-    // that hold is lifted while the player's CutsceneTracking is on (CutsceneLifted).
+    // that hold is lifted while the player's CutsceneTracking is on, except in a VR
+    // headset (CutsceneLifted).
     bool cutscene = false;
     // conversation = true, beside cutscene = true: the cutscene is a conversation, which
     // never holds first person (CutsceneLifted).
@@ -121,15 +123,18 @@ inline thread_local bool tFirstPersonAsks = false;
 inline thread_local bool tMarkedGateHeld = false;
 
 // Whether a hold `gate` makes from the value its path read is passed over now. For the pose:
-// the gate is marked cutscene and CutsceneTracking is on. For first person (AskForFirstPerson):
-// the gate is marked conversation, whatever the setting says, since the player stays in first
-// person through a conversation but never through a cutscene, whose camera it would replace.
+// the gate is marked cutscene and CutsceneTracking is on. In a VR headset that goes for a
+// conversation alone: a cutscene's camera cuts and moves by itself, and would carry a player who
+// stands inside the game along, so its hold stays and they see it on a flat screen.
+// For first person (AskForFirstPerson): the gate is marked conversation, whatever the setting
+// says, since the player stays in first person through a conversation but never through a
+// cutscene, whose camera it would replace.
 // A path that does not read keeps the gate's unreadable behaviour, since a missing value (a
 // load, no player yet) is not a cutscene.
 template <class Gate>
 bool CutsceneLifted(const Gate& gate) {
     if (!gate.cutscene) return false;
-    if (!tFirstPersonAsks) return config::CutscenesTracked();
+    if (!tFirstPersonAsks) return config::CutscenesTracked() && (gate.conversation || !vr::gHeadsetUp.load(std::memory_order_acquire));
     tMarkedGateHeld = true;
     return gate.conversation;
 }

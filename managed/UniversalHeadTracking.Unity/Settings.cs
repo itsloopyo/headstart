@@ -453,7 +453,7 @@ namespace UniversalHeadTracking.Unity
                       " m; collision " + (c.CollisionEnabled ? "on" : "off") + ", release " + M(c.CollisionReleaseSmoothing) +
                       "; light " + M(c.Light.Multiplier) + "x");
             if (_cutscenesRow)
-                lines.Add(c.CutsceneTracking ? "config: CutsceneTracking on, so the gates marked cutscene let the pose through"
+                lines.Add(c.CutsceneTracking ? "config: CutsceneTracking on, so the gates marked cutscene let the pose through, but in a VR headset only those marked conversation too"
                                              : "config: CutsceneTracking off, so cutscenes hold the pose with the other gates");
             return lines;
         }

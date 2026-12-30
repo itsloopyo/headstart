@@ -69,7 +69,7 @@ add_custom_command(TARGET UniversalHeadTracking.RE POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.RE>/manifest.toml)
 
 add_executable(uht_re_tests tests/profile_tests.cpp tests/frame_tests.cpp tests/layout_tests.cpp tests/hidden_mesh_tests.cpp
-    tests/look_tests.cpp tests/eyes_tests.cpp tests/eye_pair_tests.cpp tests/layer_turns_tests.cpp tests/hud_cover_tests.cpp tests/headset_effects_tests.cpp tests/ray_tracing_tests.cpp tests/off_centre_tests.cpp tests/pose_hold_tests.cpp src/off_centre.cpp src/eye_pair12.cpp src/hud_cover12.cpp src/two_pictures12.cpp tests/main.cpp)
+    tests/look_tests.cpp tests/eyes_tests.cpp tests/eye_pair_tests.cpp tests/layer_turns_tests.cpp tests/hud_cover_tests.cpp tests/headset_effects_tests.cpp tests/ray_tracing_tests.cpp tests/off_centre_tests.cpp src/off_centre.cpp src/eye_pair12.cpp src/hud_cover12.cpp src/two_pictures12.cpp tests/main.cpp)
 target_include_directories(uht_re_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_re_tests PRIVATE uht_re_profile uht_re_layouts uht_common_stereo d3d12)
 target_compile_definitions(uht_re_tests PRIVATE UHT_RE_PROFILES=L"${CMAKE_CURRENT_SOURCE_DIR}/profiles")

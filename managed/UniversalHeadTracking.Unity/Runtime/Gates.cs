@@ -26,7 +26,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         private string _gatedScene;
         private string _gatedReason;
 
-        /// <summary>Whether a VR headset has the player's head this frame: a gate marked flat_only stands aside then.</summary>
+        /// <summary>Whether a VR headset has the player's head this frame: a gate marked flat_only stands aside then, and one marked cutscene holds.</summary>
         public bool InHeadset;
 
         public Gates(Profile profile, TypeIndex types, IPathRoots roots)
@@ -128,12 +128,12 @@ namespace UniversalHeadTracking.Unity.Runtime
             if (g.Kind == GateKind.ViewNear && (TransformOf(value) == null || view == null)) return g.Reason;
             string held = ValueHolds(g, value, view);
             // A value that reads can pass a cutscene gate's hold over; an unreadable one keeps its
-            // rule above. The pose passes it over while CutsceneTracking is on; first person only for
+            // rule above. The pose passes it over as GateValue.CutscenePasses has it; first person only for
             // a conversation, since a cutscene's camera is never swapped for the character's eyes.
             if (held == null || !g.Cutscene) return held;
             marked = true;
             if (firstPerson) return g.Conversation ? null : held;
-            return Settings.CutscenesTracked ? null : held;
+            return GateValue.CutscenePasses(g, Settings.CutscenesTracked, InHeadset) ? null : held;
         }
 
         private static string ValueHolds(Gate g, object value, Transform view)

@@ -41,6 +41,7 @@
 #include "unity_vr.h"
 #include "unity_vr_frames.h"
 #include "vr/headset.h"
+#include "vr/headset_up.h"
 #include "vr/vr_math.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_publisher_d3d12.h"
@@ -1680,6 +1681,30 @@ void TestPresentUnsynced9() {
     CHECK(shown(nullptr) == kFrames);
 }
 
+// What the gates go by to keep a player in a headset off a cutscene's camera follows the headset, up and down.
+void TestHeadsetUpIsSaid() {
+    std::printf("-- whether a headset is up, for the gates\n");
+    App app(GetCurrentProcessId());
+    uht::headset::Headset headset;
+    const auto look = [&](std::uint32_t flags, bool want) {
+        for (int i = 0; i < 100 && headset.Up() != want; ++i) {
+            app.Write(flags, static_cast<std::uint64_t>(i) + 1);
+            headset.Look(true);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        return headset.Up() == want && uht::vr::gHeadsetUp == want;
+    };
+    // A Headset of a test before this one may have left it up.
+    headset.Look(false);
+    CHECK(!headset.Up() && !uht::vr::gHeadsetUp);
+    CHECK(look(1, true));
+    CHECK(look(0, false));
+    CHECK(look(1, true));
+    headset.CannotBe("a test");
+    headset.Look(true);
+    CHECK(!headset.Up() && !uht::vr::gHeadsetUp);
+}
+
 // A game that presents without having begun a frame, as while a film hides its world.
 void TestKeepsTime() {
     std::printf("-- the headset's time in frames that are not begun\n");
@@ -2357,6 +2382,7 @@ int main(int argc, char** argv) {
     Run("TestEyeBehind", TestEyeBehind);
     Run("TestPresentUnsynced", TestPresentUnsynced);
     Run("TestMonitorPace", TestMonitorPace);
+    Run("TestHeadsetUpIsSaid", TestHeadsetUpIsSaid);
     Run("TestKeepsTime", TestKeepsTime);
     return uht::test::Tally();
 }
