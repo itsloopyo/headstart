@@ -10,6 +10,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <optional>
 
 #include <wrl/client.h>
 
@@ -26,8 +27,8 @@ public:
     using FrameFn = std::uintptr_t (*)(void* renderer, int window);
     using ResizeFn = void (*)(void* renderer, int window);
 
-    Screen(const code::ScreenSize& found, std::uintptr_t base)
-        : found_(found), resize_(reinterpret_cast<ResizeFn>(base + found.resize)), size_(reinterpret_cast<std::uint32_t*>(base + found.size)) {}
+    Screen(const code::ScreenSize& found, const std::optional<code::LightTiles>& tiles, std::uintptr_t base)
+        : found_(found), tiles_(tiles), base_(base), resize_(reinterpret_cast<ResizeFn>(base + found.resize)), size_(reinterpret_cast<std::uint32_t*>(base + found.size)) {}
 
     // Once a frame: the size asked for, 0 for the window's own. A headset's first size and the way back are so from the next
     // frame on. Another in between has to be asked for a while, as the engine makes every picture it draws into anew.
@@ -52,8 +53,12 @@ private:
     // Has the engine make its pictures anew. It does not let go of the views that compute shaders write into the old ones by,
     // each of which would keep its picture for good, nor of a picture that only those draw into, so that is done here.
     void Resize(void* renderer, int window);
+    // The engine leaves the buffers of its tiled lighting as large as they were.
+    void LightAll(const Size& size);
 
     const code::ScreenSize found_;
+    const std::optional<code::LightTiles> tiles_;
+    const std::uintptr_t base_;
     const ResizeFn resize_;
     std::uint32_t* const size_;
     Size want_{}, have_{}, next_{};

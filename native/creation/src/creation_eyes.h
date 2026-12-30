@@ -60,6 +60,7 @@ struct Found {
     std::optional<std::array<std::uint32_t, 2>> lightGrids;  // Skyrim's volumetric light
     std::optional<code::LightShafts> lightShafts;            // Fallout 4's
     code::ScreenSize screen;
+    std::optional<code::LightTiles> lightTiles;  // Fallout 4's
     std::optional<code::MovieViews> movies;
     std::optional<code::MenuCameras> menuCameras;  // Fallout 4's
     std::uint32_t frameLock = 0;  // 0 where the game has none

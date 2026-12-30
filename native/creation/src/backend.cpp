@@ -679,6 +679,15 @@ void InstallEyes(HMODULE self, const Discovery& d, const code::Image& img, const
     } else {
         log::Line("3d: volumetric light, if the game has it, mixes the two eyes: %s; %s", noGrids.c_str(), noShafts.c_str());
     }
+    std::string noTiles;
+    code::Fail tilesFail(noTiles);
+    if (code::LightTiles tiles; e.begin && code::FindLightTiles(img, an, tiles, tilesFail)) {
+        f.lightTiles = tiles;
+        log::Line("vr: the lights of each tile are kept in the buffers at RVA 0x%X and 0x%X, made by RVA 0x%X and let go of by RVA 0x%X", tiles.buffers[0].at,
+                  tiles.buffers[1].at, tiles.make, tiles.release);
+    } else if (e.begin) {
+        log::Line("vr: part of the headset's picture has no light from lamps where it is larger than the window was as the game started: %s", noTiles.c_str());
+    }
     if (f.history && code::SameTargets(f.screen, *f.history)) {
         log::Line("vr: the renderer has %u targets, read from 0x%llX on, and %u pictures and views of depth buffers and cube maps from 0x%llX on",
                   f.screen.targets, static_cast<unsigned long long>(f.screen.targetsAt), f.screen.kept, static_cast<unsigned long long>(f.screen.keptAt));

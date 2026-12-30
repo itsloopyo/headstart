@@ -241,6 +241,22 @@ void Screen::Resize(void* renderer, int window) {
     if (left && !std::exchange(saidLeft_, true)) log::Line("vr: the engine kept %d of the pictures and views it made anew, and they were let go of for it", left);
 }
 
+void Screen::LightAll(const Size& size) {
+    if (!tiles_) return;
+    using MakeFn = void* (*)(void* renderer, std::uint32_t bytes, std::uint32_t count, bool shaderWrites, bool, const void* data, bool, bool);
+    using ReleaseFn = void (*)(void* renderer, void* buffer);
+    constexpr std::uint32_t kTile = code::LightTiles::kTile;
+    void* const renderer = reinterpret_cast<void*>(base_ + tiles_->renderer);
+    const std::uint32_t count = ((size[0] + kTile - 1) / kTile) * ((size[1] + kTile - 1) / kTile);
+    for (const code::LightTiles::Buffer& buffer : tiles_->buffers) {
+        void*& at = *reinterpret_cast<void**>(base_ + buffer.at);
+        // There are none where the player has tiled lighting off.
+        if (!at) continue;
+        void* const old = std::exchange(at, reinterpret_cast<MakeFn>(base_ + tiles_->make)(renderer, buffer.bytes, count, true, false, nullptr, false, false));
+        reinterpret_cast<ReleaseFn>(base_ + tiles_->release)(renderer, old);
+    }
+}
+
 std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original) {
     const auto at = reinterpret_cast<std::uintptr_t>(renderer);
     void* const swap = *reinterpret_cast<void**>(at + found_.swapAt);
@@ -271,6 +287,7 @@ std::uintptr_t Screen::FrameStarts(void* renderer, int window, FrameFn original)
         RECT client{};
         GetClientRect(desc.OutputWindow, &client);
         const Size windows{static_cast<UINT>(client.right), static_cast<UINT>(client.bottom)};
+        LightAll(now);
         drawn_ = now, window_ = windows;
         if (want_ != Size{} && now != want_) {
             refused_ = std::exchange(want_, have_);

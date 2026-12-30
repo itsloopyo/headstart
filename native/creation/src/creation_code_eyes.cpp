@@ -230,6 +230,50 @@ bool FindLightShafts(const Image& img, const Analysis& an, LightShafts& out, Fai
     return true;
 }
 
+bool FindLightTiles(const Image& img, const Analysis& an, LightTiles& out, Fail& fail) {
+    std::set<std::uint32_t> makers;
+    for (const std::uint32_t text : Strings(img, "DFTiledLighting"))
+        for (const cameraunlock::memory::x64::Ref& r : an.RipTo(text))
+            if (const std::uint32_t fn = an.PrimaryOf(r.site)) makers.insert(fn);
+    if (makers.size() != 1) return fail("tiled lighting: expected one function that sets it up, found %zu (%s)", makers.size(), List(makers).c_str());
+    const Insns& body = an.Function(*makers.begin());
+    static_assert(LightTiles::kTile == 1 << 3);
+    const auto halved = std::ranges::count_if(body, [](const Insn& in) { return in.map == 0 && in.opcode == 0xC1 && (in.reg & 7) == 5 && in.imm == 3; });
+    if (halved != 2) return fail("tiled lighting: its tiles are not of %u pixels", LightTiles::kTile);
+    LightTiles t;
+    std::set<std::uint32_t> makes, renderers;
+    for (const auto& [k, site] : Calls(body)) {
+        const Insn *const bytes = site.writer[kRdx], *const count = site.writer[kR8];
+        // The count of tiles is worked out, that of lights is a number.
+        if (!IsDirectCall(img, body[k]) || !bytes || bytes->map != 0 || bytes->opcode != 0xB8 + kRdx || !count || count->map != 0 || count->opcode != 0x8B) continue;
+        const std::uint32_t renderer = StaticArgs(site).first;
+        const auto kept = std::find_if(body.begin() + static_cast<std::ptrdiff_t>(k) + 1, body.end(), [&](const Insn& in) {
+            return insn::IsCall(in) || (in.map == 0 && in.opcode == 0x89 && in.rex_w && in.reg == kRax && in.IsRipRelative());
+        });
+        if (!renderer || kept == body.end() || insn::IsCall(*kept) || !img.Data().Contains(kept->RipTarget(), 8)) continue;
+        makes.insert(body[k].target), renderers.insert(renderer);
+        t.buffers.push_back({kept->RipTarget(), static_cast<std::uint32_t>(bytes->imm)});
+    }
+    if (t.buffers.size() != 2 || makes.size() != 1 || renderers.size() != 1) return fail("tiled lighting: expected two buffers with a place for each tile, found %zu", t.buffers.size());
+    std::set<std::uint32_t> releases;
+    for (const LightTiles::Buffer& buffer : t.buffers)
+        for (const cameraunlock::memory::x64::Ref& r : an.RipTo(buffer.at)) {
+            const std::uint32_t fn = an.PrimaryOf(r.site);
+            if (!fn) continue;
+            const Insns& uses = an.Function(fn);
+            for (const auto& [k, site] : Calls(uses)) {
+                const Insn* const what = site.writer[kRdx];
+                if (IsDirectCall(img, uses[k]) && what && what->map == 0 && what->opcode == 0x8B && what->rex_w && what->IsRipRelative() && what->RipTarget() == buffer.at &&
+                    StaticArgs(site).first == *renderers.begin())
+                    releases.insert(uses[k].target);
+            }
+        }
+    if (releases.size() != 1) return fail("tiled lighting: expected one function that lets go of its buffers, found %zu (%s)", releases.size(), List(releases).c_str());
+    t.make = *makes.begin(), t.renderer = *renderers.begin(), t.release = *releases.begin();
+    out = t;
+    return true;
+}
+
 bool FindLightGrids(const Image& img, const Analysis& an, std::array<std::uint32_t, 2>& out, Fail& fail) {
     constexpr const char* kNames[] = {"VOLUMETRIC_LIGHTING_ACCUMULATION", "VOLUMETRIC_LIGHTING_ACCUMULATION_COPY"};
     for (std::size_t grid = 0; grid < out.size(); ++grid) {

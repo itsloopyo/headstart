@@ -803,6 +803,21 @@ struct LightShafts {
 };
 bool FindLightShafts(const Image& img, const Analysis& an, LightShafts& out, Fail& fail);
 
+// Fallout 4 lights the world by a compute shader, DFTiledLighting, in tiles of `kTile` pixels a side. Which lights are in each tile
+// goes through two buffers that are made once, as the game starts, for the size it has then: `make`, buffer*(renderer, uint
+// bytes, uint count, bool shaderWrites, bool, const void* data, bool, bool), makes one and `release`, void(renderer, buffer*),
+// lets go of it. A tile past their end is dark.
+struct LightTiles {
+    static constexpr std::uint32_t kTile = 8;
+    struct Buffer {
+        std::uint32_t at = 0, bytes = 0;  // the global that has it, and how much of it is a tile's
+        bool operator==(const Buffer&) const = default;
+    };
+    std::uint32_t renderer = 0, make = 0, release = 0;
+    std::vector<Buffer> buffers;
+};
+bool FindLightTiles(const Image& img, const Analysis& an, LightTiles& out, Fail& fail);
+
 // The byte of the setting that holds the game to 60 frames a second, bLockFramerate:Display. Skyrim's, which waits for it
 // ahead of each Present.
 bool FindFrameLock(const Image& img, const Analysis& an, std::uint32_t& out, Fail& fail);

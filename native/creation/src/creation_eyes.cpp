@@ -103,7 +103,7 @@ public:
           base_(base),
           screenUnits_(screenUnits),
           presenter_(settingsFile, {false, false}, &uht::view::PresentOurOwn),
-          size_(found.screen, base) {
+          size_(found.screen, found.lightTiles, base) {
         if (found.history) histories_.emplace(*found.history, base);
         if (found.movies) movies_.emplace(*found.movies, base);
         if (found.lightGrids) lightGrids_.emplace(*found.lightGrids, base);

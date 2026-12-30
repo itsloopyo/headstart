@@ -3835,6 +3835,45 @@ void TestHistory() {
     CHECK(!run(3) && why.find("found 0") != std::string::npos);
 }
 
+// FindLightTiles on Fallout 4's shape. 0: so. 1: another function sets tiled lighting up too. 2: its tiles are larger. 3: one buffer is
+// not kept. 4: the two are let go of by two functions.
+void TestLightTiles() {
+    std::string why;
+    code::LightTiles found, want;
+    const auto run = [&](int shape) {
+        SynthImage s;
+        want = {};
+        want.renderer = s.Data(), want.buffers = {{s.Data(), 0x200}, {s.Data(), 8}};
+        const std::uint32_t lights = s.Data(), name = s.String("DFTiledLighting");
+        want.make = s.Function(Asm{s.Next()}.Ret().out), want.release = s.Function(Asm{s.Next()}.Ret().out);
+        const std::uint32_t other = s.Function(Asm{s.Next()}.Ret().out);
+        Asm a{s.Next()};
+        const std::uint8_t shift = shape == 2 ? 4 : 3;
+        a.Bytes({0xC1, 0xE8, shift, 0xC1, 0xE8, shift});         // shr eax, 3, twice
+        a.Bytes({0x48, 0x8D, 0x15}).Rel32(name).Call(other);     // lea rdx, [rip + name]
+        // The lights themselves are as many whatever the size.
+        a.LeaRcx(want.renderer).Bytes({0x41, 0xB8, 0x71, 2, 0, 0, 0xBA, 0x30, 0, 0, 0}).Call(want.make);  // mov r8d, 0x271; mov edx, 0x30
+        a.Bytes({0x48, 0x89, 0x05}).Rel32(lights);               // mov [rip + lights], rax
+        for (const code::LightTiles::Buffer& b : want.buffers) {
+            a.LeaRcx(want.renderer).Bytes({0x44, 0x8B, 0xC3, 0xBA, static_cast<std::uint8_t>(b.bytes), static_cast<std::uint8_t>(b.bytes >> 8), 0, 0}).Call(want.make);  // mov r8d, ebx; mov edx, bytes
+            if (shape != 3 || b.bytes != 8) a.Bytes({0x48, 0x89, 0x05}).Rel32(b.at);
+        }
+        s.Function(a.Ret().out);
+        Asm frees{s.Next()};
+        for (const code::LightTiles::Buffer& b : want.buffers)
+            frees.Bytes({0x48, 0x8B, 0x15}).Rel32(b.at).LeaRcx(want.renderer).Call(shape == 4 && b.bytes == 8 ? other : want.release);  // mov rdx, [rip + b]
+        s.Function(frees.Ret().out);
+        if (shape == 1) s.Function(Asm{s.Next()}.Bytes({0x48, 0x8D, 0x15}).Rel32(name).Ret().out);
+        return Find(s, [&](auto& img, auto& an, auto& fail) { return code::FindLightTiles(img, an, found, fail); }, why);
+    };
+    CHECK(run(0));
+    CHECK(found.renderer == want.renderer && found.make == want.make && found.release == want.release && found.buffers == want.buffers);
+    CHECK(!run(1) && why.find("found 2") != std::string::npos);
+    CHECK(!run(2) && why.find("8 pixels") != std::string::npos);
+    CHECK(!run(3) && why.find("found 1") != std::string::npos);
+    CHECK(!run(4) && why.find("found 2") != std::string::npos);
+}
+
 // FindLightGrids on Skyrim's shape: what makes both hands a third function the renderer and a number. 0: so. 1: the second
 // grid is made nowhere. 2: the first one is made in two places. 3: they would be outside the game's data.
 void TestLightGrids() {
@@ -4810,6 +4849,12 @@ void InstalledGame(std::string entry) {
             read("its context at", shafts.context, 0x3E71388);
             read("its version", shafts.version, 0x10002);
             read("its function that opens one at", shafts.open, 0x2440118);
+            code::LightTiles tiles;
+            CHECK(step("the buffers of tiled lighting", [&] { return code::FindLightTiles(img, an, tiles, fail); }));
+            read("a buffer made by", tiles.make, 0x181AF90);
+            read("a buffer let go of by", tiles.release, 0x181B830);
+            read("the renderer they are made by", tiles.renderer, 0x3A25D00);
+            CHECK((tiles.buffers == std::vector<code::LightTiles::Buffer>{{0x3E62620, 0x200}, {0x3E62628, 8}}));
             code::ScreenSize screen;
             CHECK(step("how the window's size is taken on", [&] { return code::FindScreenSize(img, an, eyes.frame, screen, fail); }));
             read("a frame started at", screen.frame, 0x1818300);
@@ -5458,6 +5503,7 @@ int main() {
     Run("TestKeptPictures", [] { TestKeptPictures(); });
     Run("TestHistory", [] { TestHistory(); });
     Run("TestLightGrids", [] { TestLightGrids(); });
+    Run("TestLightTiles", [] { TestLightTiles(); });
     Run("TestScreenSize", [] { TestScreenSize(); });
     Run("TestMovieViews", [] { TestMovieViews(); });
     Run("TestMenuCameras", [] { TestMenuCameras(); });

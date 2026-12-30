@@ -452,7 +452,7 @@ void TestTheGameDrawsAtTheHeadsetsSize() {
     found.resize = 0x1000;
     found.swapAt = offsetof(FakeRenderer, swap);
     found.size = SizeFrom(base);
-    Screen screen(found, base);
+    Screen screen(found, std::nullopt, base);
     const auto frame = [&] { return screen.FrameStarts(&renderer, 0, &EngineFrame); };
 
     CHECK(frame() == 5 && swap.resizes == 0 && !screen.Changed());
@@ -509,6 +509,61 @@ void TestTheGameDrawsAtTheHeadsetsSize() {
     swap.refuses = false;
     back(100);
     CHECK(swap.resizes == 8 && swap.width == 640 && !screen.Changed() && g_drawnAt[0] == 640);
+}
+
+struct Tiles {
+    void* renderer;
+    std::uint32_t bytes, count;
+    bool writes, let;
+};
+std::array<Tiles, 8> g_tiles;
+std::size_t g_tilesMade = 0;
+char g_tilesRenderer;
+void* g_tilesAt[2] = {};
+void* MakeTiles(void* renderer, std::uint32_t bytes, std::uint32_t count, bool writes, bool, const void* data, bool, bool) {
+    CHECK(!data && g_tilesMade < g_tiles.size());
+    g_tiles[g_tilesMade] = {renderer, bytes, count, writes, false};
+    return &g_tiles[g_tilesMade++];
+}
+void ReleaseTiles(void* renderer, void* buffer) {
+    CHECK(renderer == &g_tilesRenderer && !static_cast<Tiles*>(buffer)->let);
+    static_cast<Tiles*>(buffer)->let = true;
+}
+
+// In Fallout 4 the lamps lit only the top of a headset's picture that is larger than the game's window.
+void TestEveryTileOfTheHeadsetsPictureHasItsLights() {
+    FakeSwap swap;
+    swap.own[9] = reinterpret_cast<void*>(&FakeGetBuffer), swap.own[12] = reinterpret_cast<void*>(&FakeGetDesc), swap.own[13] = reinterpret_cast<void*>(&FakeResize);
+    swap.own[0] = reinterpret_cast<void*>(&FakeQuery), swap.own[2] = reinterpret_cast<void*>(&FakeRelease);
+    swap.methods = swap.own.data();
+    FakeRenderer renderer;
+    renderer.swap = &swap;
+    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto rva = [&](auto* at) { return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(at) - base); };
+    code::ScreenSize found;
+    found.resize = rva(&EngineResize), found.size = rva(&g_drawnAt[0]), found.swapAt = offsetof(FakeRenderer, swap);
+    code::LightTiles tiles;
+    tiles.renderer = rva(&g_tilesRenderer), tiles.make = rva(&MakeTiles), tiles.release = rva(&ReleaseTiles);
+    tiles.buffers = {{rva(&g_tilesAt[0]), 0x200}, {rva(&g_tilesAt[1]), 8}};
+    Screen screen(found, tiles, base);
+    const auto frame = [&](UINT width, UINT height) {
+        screen.Want(width, height);
+        screen.FrameStarts(&renderer, 0, &EngineFrame);
+    };
+    // With tiled lighting off there are none, and none are made.
+    frame(2064, 2204), frame(0, 0);
+    CHECK(g_tilesMade == 0 && !g_tilesAt[0] && !g_tilesAt[1]);
+
+    for (int i = 0; i < 2; ++i) g_tilesAt[i] = MakeTiles(&g_tilesRenderer, i ? 8 : 0x200, 80 * 60, true, false, nullptr, false, false);
+    frame(2064, 2204), frame(2064, 2204);
+    CHECK(g_tilesMade == 4 && g_tilesAt[0] == &g_tiles[2] && g_tilesAt[1] == &g_tiles[3] && g_tiles[0].let && g_tiles[1].let);
+    for (int i = 0; i < 2; ++i) {
+        const Tiles& now = g_tiles[2 + i];
+        CHECK(now.renderer == &g_tilesRenderer && now.bytes == (i ? 8u : 0x200u) && now.count == 258 * 276 && now.writes && !now.let);
+    }
+    // Back at the window's size they are as they were.
+    frame(0, 0), frame(0, 0);
+    CHECK(g_tilesMade == 6 && g_tiles[4].count == 80 * 60 && g_tiles[5].count == 80 * 60 && g_tiles[2].let && g_tiles[3].let && !g_tiles[4].let && !g_tiles[5].let);
 }
 
 struct FakeMovie {
@@ -604,7 +659,7 @@ void TestThePicturesTheEngineForgetsAreLetGoOf() {
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
     found.size = SizeFrom(base);
     found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 4;
-    Screen screen(found, base);
+    Screen screen(found, std::nullopt, base);
     screen.Want(2064, 2208);
     screen.FrameStarts(&renderer, 0, &EngineFrame);
     CHECK(References(old.Get()) == 2 && References(stays.Get()) == 2);
@@ -666,7 +721,7 @@ void TestDepthBuffersAfterAGapAreLetGoOf() {
     found.size = SizeFrom(base);
     found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 4;
     found.keptAt = offsetof(FakeRenderer, kept), found.kept = 8;
-    Screen screen(found, base);
+    Screen screen(found, std::nullopt, base);
     screen.Want(2064, 2208);
     screen.FrameStarts(&renderer, 0, &EngineFrame);
     g_context->Flush();
@@ -697,7 +752,7 @@ void TestTheWindowsPictureIsFreeAsItsSizeChanges() {
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
     found.size = SizeFrom(base);
     found.targetsAt = offsetof(FakeRenderer, targets) + 3 * sizeof(void*), found.targets = 4;
-    Screen screen(found, base);
+    Screen screen(found, std::nullopt, base);
     CHECK(References(kept.Get()) == 2);
     screen.Want(2064, 2208);
     screen.FrameStarts(&renderer, 0, &EngineFrame);
@@ -725,7 +780,7 @@ void TestAPictureStandsInForOneThatIsHeld() {
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
     found.size = SizeFrom(base);
-    Screen screen(found, base);
+    Screen screen(found, std::nullopt, base);
     const auto frame = [&] { return screen.FrameStarts(&renderer, 0, &EngineFrame); };
     screen.Want(64, 32);
     frame();
@@ -787,7 +842,7 @@ void TestAPictureThatStandsInAfterVrGoesWithTheNextSize() {
     const auto base = reinterpret_cast<std::uintptr_t>(&EngineResize) - 0x1000;
     found.resize = 0x1000, found.swapAt = offsetof(FakeRenderer, swap);
     found.size = SizeFrom(base);
-    Screen screen(found, base);
+    Screen screen(found, std::nullopt, base);
     screen.Want(64, 32);
     screen.FrameStarts(&renderer, 0, &EngineFrameAnew);
     CHECK(screen.StandIn() && g_engines.Get() == screen.StandIn());
@@ -968,5 +1023,6 @@ int main() {
     test::Run("an update has room for what the engine writes", TestAnUpdateHasRoomForWhatTheEngineWrites);
     test::Run("the sky's root moves with the eye", TestTheSkysRootMovesWithTheEye);
     test::Run("the game draws at the headset's size", TestTheGameDrawsAtTheHeadsetsSize);
+    test::Run("every tile of the headset's picture has its lights", TestEveryTileOfTheHeadsetsPictureHasItsLights);
     return test::Tally();
 }
