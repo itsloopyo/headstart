@@ -1292,7 +1292,7 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
-    fn of_the_gamebryo_games_only_new_vegas_draws_3d() {
+    fn both_gamebryo_games_draw_3d() {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/gamebryo").join(MANIFEST_NAME);
         let backend = parse("gamebryo", &file, &std::fs::read_to_string(&file).unwrap()).unwrap();
         let draws = |exe: &str| {
@@ -1300,7 +1300,7 @@ files = ["../Data/*.pak"]
             game.stereo.unwrap_or(backend.stereo)
         };
         assert!(draws("FalloutNV.exe"));
-        assert!(!draws("Fallout3.exe"));
+        assert!(draws("Fallout3.exe"));
     }
 
     #[test]

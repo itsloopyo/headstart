@@ -8,10 +8,4 @@ stereo = true
 
 [[game]]
 detector = "creation-engine"
-exe = ["FalloutNV.exe"]
-
-[[game]]
-detector = "creation-engine"
-# Off until it has been seen working in 3D and VR.
-exe = ["Fallout3.exe"]
-stereo = false
+exe = ["FalloutNV.exe", "Fallout3.exe"]
