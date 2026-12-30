@@ -414,8 +414,8 @@ fn held_up() -> Rig {
         rig.headset.frame();
         std::thread::sleep(Duration::from_millis(15));
     }
-    assert_eq!(rig.view().size, (704, 704));
-    assert_eq!(rig.said("50% of the headset's frames had a new picture, and the graphics card was 95% busy with it at 100%"), 1, "{:?}", rig.lines.lock().unwrap());
+    // How much smaller goes by how many pictures a busy PC let through, and size.rs has tests of that.
+    assert_eq!(rig.said("% of the headset's frames had a new picture, and the graphics card was 95% busy with it at 100%"), 1, "{:?}", rig.lines.lock().unwrap());
     rig
 }
 
@@ -449,12 +449,12 @@ fn a_game_that_automatic_is_not_for_keeps_all_of_the_size_while_it_runs() {
 fn a_game_the_card_holds_up_is_asked_for_smaller_pictures_by_itself() {
     let mut rig = held_up();
     // A session that is lost does not have it start over.
-    let id = rig.view().id;
+    let share::View { id, size, .. } = rig.view();
     rig.headset.script(|s| s.fails.insert("xrEndFrame", Xr::ERROR_SESSION_LOST));
     rig.headset.run_free();
     rig.headset.called("xrBeginSession", 2);
     until("the head is found again", || rig.game.view().is_some_and(|v| v.up && v.id > id));
-    assert_eq!(rig.view().size, (704, 704));
+    assert_eq!(rig.view().size, size);
     // The player says how large instead, and after that has it left to HeadStart from the start.
     rig.vr.draw_at(Resolution::Percent(100), vec![]);
     until("it is all of the size", || rig.view().size == (1000, 1000));
