@@ -221,7 +221,7 @@ void TestMenuModes() {
 // The step that draws a frame: the one that picks between the two callers of the function that calls the accumulator twice.
 void TestFrameStep() {
     constexpr uint32_t kRender = 0x1000, kWorld = 0x1100, kOther = 0x1180, kWayA = 0x1200, kWayB = 0x1280, kStep = 0x1300, kLoop = 0x1400,
-                       kAsks = 0x1480, kScope = 0x14A0, kEffects = 0x1500, kEnd = 0x1580, kShown = 0x15C0, kRenderer = 0x3020, kMain = 0x3000, kHud = 0x3010;
+                       kAsks = 0x1480, kScope = 0x14A0, kEffects = 0x1500, kEnd = 0x1580, kShown = 0x15C0, kGame = 0x1600, kRenderer = 0x3020, kMain = 0x3000, kHud = 0x3010;
     const auto make = [](bool lone) {
         Fixture f;
         const auto calls = [&f](uint32_t at, std::initializer_list<uint32_t> targets, uint8_t pops) {
@@ -330,6 +330,23 @@ void TestFrameStep() {
     recompiled = discovered(apart);
     CHECK(recompiled.addr.renderFrame == apart.base + kStep && recompiled.addr.endFrame == apart.base + kEnd);
     CHECK(recompiled.layout.hudScope == 0x1CC);
+    CHECK(recompiled.addr.renderWays[0] == 0);
+    // Its frame in play chooses between the ways itself, with a texture and a flag, and never comes through the step.
+    Fixture chosen = apart;
+    chosen.Code(kWayA + 14, {0xC2, 8, 0});
+    chosen.Code(kWayB + 26, {0xC2, 8, 0});
+    chosen.Code(kGame, {0x55, 0x8B, 0xEC, 0x74, 0x05, 0xE8, 0, 0, 0, 0, 0xE8, 0, 0, 0, 0, 0x5D, 0xC3});
+    chosen.Put(kGame + 6, kWayA - (kGame + 10));
+    chosen.Put(kGame + 11, kWayB - (kGame + 15));
+    recompiled = discovered(chosen);
+    CHECK(recompiled.addr.renderFrame == chosen.base + kStep);
+    CHECK((recompiled.addr.renderWays == std::array<std::uintptr_t, 2>{chosen.base + kWayA, chosen.base + kWayB}));
+    // One of them alone, or a way that takes something else, is not what is hooked.
+    Fixture odder = chosen;
+    chosen.Code(kWayB + 26, {0xC2, 4, 0});
+    Reject([&] { discovered(chosen); });
+    odder.Code(kGame + 10, {0x5D, 0xC3});
+    Reject([&] { discovered(odder); });
     // A function on the way that does not decode is passed over.
     Fixture odd = apart;
     odd.Code(kEffects, {0xCC});

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -51,6 +52,9 @@ struct Addresses {
     std::uintptr_t aimPick = 0;
     // The step of the game's main object that draws a frame, for 3D and VR. 0 where it was not found, for noRenderFrame.
     std::uintptr_t renderFrame = 0;
+    // The two ways that the step has to draw the world, where the game's own frame calls them itself and the step is no more
+    // than one of the callers (Fallout 3). 0 where it is the only one.
+    std::array<std::uintptr_t, 2> renderWays{};
     // The renderer, and the function that ends its frame where that is one drawn into a texture. Found with renderFrame.
     std::uintptr_t renderer = 0;
     std::uintptr_t endFrame = 0;

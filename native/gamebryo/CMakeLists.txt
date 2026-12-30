@@ -114,6 +114,7 @@ target_include_directories(uht_gamebryo_eyes_tests PRIVATE src ../common/tests)
 target_link_libraries(uht_gamebryo_eyes_tests PRIVATE uht_gamebryo_discovery uht_gamebryo_profile uht_common_stereo uht_common_marker cameraunlock
     cameraunlock_hooks minhook ws2_32 d3d9 d3d12)
 add_test(NAME gamebryo_eyes COMMAND uht_gamebryo_eyes_tests)
+add_test(NAME gamebryo_eyes_ways COMMAND uht_gamebryo_eyes_tests ways)
 
 add_executable(uht_gamebryo_frame_rate_tests tests/frame_rate_tests.cpp src/frame_rate.cpp)
 target_include_directories(uht_gamebryo_frame_rate_tests PRIVATE src)

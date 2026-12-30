@@ -88,7 +88,9 @@ std::optional<FrameEnd> EndsFrame(const Code& code, uint32_t function) {
 
 // The game's main object draws a frame through a step that takes the texture to draw into (null for the screen) and two
 // flags. It picks one of the ways to draw the world, and each of those calls a function that hands the accumulator its lists.
-// Nothing else that is the main object's and takes three arguments chooses between two of them.
+// Nothing else that is the main object's and takes three arguments chooses between two of them. In Fallout 3 the compiler
+// has put the choice into the functions around the step as well, so a frame in play never comes through it: the ways are
+// what every frame has in common there.
 void DiscoverFrame(Image& image, Bindings& bindings) {
     const auto callers = [&image](uint32_t function) {
         std::set<uint32_t> found;
@@ -127,6 +129,14 @@ void DiscoverFrame(Image& image, Bindings& bindings) {
     bindings.addr.endFrame = ends.begin()->function;
     bindings.addr.renderer = ends.begin()->renderer;
     bindings.layout.rendererFrame = ends.begin()->state;
+    std::vector<uint32_t> shared;
+    for (const uint32_t way : choosers[step])
+        if (callers(way) != std::set<uint32_t>{step}) shared.push_back(way);
+    if (!shared.empty()) {
+        Require(shared.size() == 2, "the ways to draw the world that are called past the step were not found as two");
+        for (const uint32_t way : shared) Require(ReturnsPopping(image, way, 8), "a way to draw the world takes other arguments than expected");
+        std::copy(shared.begin(), shared.end(), bindings.addr.renderWays.begin());
+    }
     bindings.addr.renderFrame = step;
     if (scopes.size() == 1) bindings.layout.hudScope = *scopes.begin();
 }

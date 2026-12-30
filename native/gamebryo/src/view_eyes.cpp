@@ -12,6 +12,7 @@
 #include <exception>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #include <cameraunlock/hooks/hook_manager.h>
 #include <cameraunlock/logging/file_log.h>
@@ -46,6 +47,8 @@ namespace cu = ::cameraunlock::unreal;
 
 // `texture` is what the frame is drawn into, null for the screen. With `menu` it is the still picture behind a menu.
 using RenderFrameFn = void(__thiscall*)(void* main, void* texture, bool menu, bool third);
+// Addresses::renderWays, neither of which draws that still picture.
+using RenderWayFn = void(__thiscall*)(void* main, void* texture, bool third);
 
 constexpr double kCmPerMetre = 100;
 
@@ -56,12 +59,14 @@ public:
         headset_.Share9();
     }
 
-    void Draw(void* main, void* texture, bool menu, bool third);
+    // `draw` is one drawing of the world by the game. It is made once more for each further eye.
+    void Draw(bool still, const auto& draw);
     bool Present(IDirect3DDevice9* device);
     void LetGo();
     bool HeadsetUp() const { return in_ && headset_.Up(); }
 
-    RenderFrameFn original = nullptr;
+    RenderFrameFn step = nullptr;
+    std::array<RenderWayFn, 2> ways{};
 
 private:
     bool Wanted() { return !refused_ && !live::Failed() && presenter_.Wanted(); }
@@ -108,7 +113,21 @@ void EndFrame() {
     reinterpret_cast<void(__cdecl*)()>(live::A().endFrame)();
 }
 
-void __fastcall RenderFrame(void* main, void*, void* texture, bool menu, bool third) { g_eyes.load()->Draw(main, texture, menu, third); }
+void __fastcall RenderFrame(void* main, void*, void* texture, bool menu, bool third) {
+    Eyes& eyes = *g_eyes.load();
+    eyes.Draw(texture || menu, [&] { eyes.step(main, texture, menu, third); });
+}
+
+template <std::size_t N>
+void __fastcall RenderWay(void* main, void*, void* texture, bool third) {
+    Eyes& eyes = *g_eyes.load();
+    eyes.Draw(texture != nullptr, [&] { eyes.ways[N](main, texture, third); });
+}
+
+std::vector<std::uintptr_t> Hooked() {
+    const Addresses& a = live::A();
+    return a.renderWays[0] ? std::vector<std::uintptr_t>(a.renderWays.begin(), a.renderWays.end()) : std::vector<std::uintptr_t>{a.renderFrame};
+}
 
 void Eyes::Refuse(const std::string& why) {
     if (!std::exchange(refused_, true)) feature::Off("stereo", why);
@@ -118,10 +137,16 @@ void Eyes::Refuse(const std::string& why) {
 
 void Eyes::PutIn() {
     try {
-        void* const target = reinterpret_cast<void*>(live::A().renderFrame);
-        if (!std::exchange(made_, true))
-            hooks::CreateHookOrThrow(live::A().renderFrame, &RenderFrame, &original, "the step that draws a frame");
-        hooks::EnableHookOrThrow(target, "the step that draws a frame");
+        if (!std::exchange(made_, true)) {
+            const auto& both = live::A().renderWays;
+            if (both[0]) {
+                hooks::CreateHookOrThrow(both[0], &RenderWay<0>, &ways[0], "a way to draw the world");
+                hooks::CreateHookOrThrow(both[1], &RenderWay<1>, &ways[1], "the other way to draw the world");
+            } else {
+                hooks::CreateHookOrThrow(live::A().renderFrame, &RenderFrame, &step, "the step that draws a frame");
+            }
+        }
+        for (const std::uintptr_t at : Hooked()) hooks::EnableHookOrThrow(reinterpret_cast<void*>(at), "the drawing of a frame");
     } catch (const std::exception& e) {
         return Refuse(e.what());
     }
@@ -130,8 +155,9 @@ void Eyes::PutIn() {
 }
 
 void Eyes::TakeOut() {
-    if (const auto s = hooks::HookManager::Instance().DisableHook(reinterpret_cast<void*>(live::A().renderFrame)); s != hooks::HookStatus::Ok)
-        log::Line("3d: the hook on the game's frame did not come out (%s); it passes everything on", hooks::HookStatusToString(s));
+    for (const std::uintptr_t at : Hooked())
+        if (const auto s = hooks::HookManager::Instance().DisableHook(reinterpret_cast<void*>(at)); s != hooks::HookStatus::Ok)
+            log::Line("3d: the hook on the game's frame did not come out (%s); it passes everything on", hooks::HookStatusToString(s));
     in_ = false;
     Leave();
     LetGo();
@@ -147,9 +173,8 @@ void Eyes::LetGo() {
     headset_.LetGo9();
 }
 
-void Eyes::Draw(void* main, void* texture, bool menu, bool third) {
-    const auto draw = [&] { original(main, texture, menu, third); };
-    if (texture || menu || drawing_ || !device_ || !in_ || live::Failed()) return draw();
+void Eyes::Draw(bool still, const auto& draw) {
+    if (still || drawing_ || !device_ || !in_ || live::Failed()) return draw();
     const bool up = headset_.Begin(!refused_ && presenter_.VrOn());
     begun_ = true;
     if (!up) Leave();

@@ -8,6 +8,7 @@
 #include <d3d9.h>
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -78,7 +79,7 @@ struct Game {
 } * g_game = nullptr;
 
 // Of its own in the image, so that MinHook has room in it.
-__declspec(noinline) void __fastcall RenderFrame(void*, void*, void*, bool, bool) {
+__declspec(noinline) void DrawWorld() {
     Game& game = *g_game;
     Drawn d;
     std::memcpy(d.matrix, game.cameraAt + 0x68, sizeof d.matrix);
@@ -91,6 +92,22 @@ __declspec(noinline) void __fastcall RenderFrame(void*, void*, void*, bool, bool
     const Px p = std::array{kFirst, kSecond, kThird}[game.drawn.size() % 3];
     game.gpu.device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, p.r, p.g, p.b), 1, 0);
     game.drawn.push_back(d);
+}
+
+__declspec(noinline) void __fastcall RenderFrame(void*, void*, void*, bool, bool) { DrawWorld(); }
+std::atomic<int> g_way = -1;
+template <int N>
+__declspec(noinline) void __fastcall RenderWay(void*, void*, void*, bool third) {
+    g_way = N;
+    CHECK(third == (N == 1));
+    DrawWorld();
+}
+
+// What the game does for a frame: it takes one of the two ways itself, or goes through its step.
+void Step(Game& game, void* texture = nullptr, bool menu = false, int way = 0) {
+    const auto& ways = live::A().renderWays;
+    if (ways[0]) return reinterpret_cast<void(__fastcall*)(void*, void*, void*, bool)>(ways[way])(&game, nullptr, texture, way == 1);
+    reinterpret_cast<void(__fastcall*)(void*, void*, void*, bool, bool)>(live::A().renderFrame)(&game, nullptr, texture, menu, false);
 }
 
 void __fastcall NoProjection(void*) {}
@@ -116,8 +133,7 @@ void PlaceCamera(Game& game, float zoom = 1) {
 // A frame of the game's: the world, a HUD bar along the top, and Present. Answers what is on the screen then.
 Image Frame(Game& game) {
     game.drawn.clear();
-    using Step = void(__fastcall*)(void*, void*, void*, bool, bool);
-    reinterpret_cast<Step>(live::A().renderFrame)(&game, nullptr, nullptr, false, false);
+    Step(game);
     CHECK(game.frame == 1);
     const D3DRECT bar{0, 0, Gpu9::kWidth, 4};
     game.gpu.device->Clear(1, &bar, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 255, 255, 255), 1, 0);
@@ -167,13 +183,12 @@ void TestDeep(Game& game) {
     CHECK(Same(i.At(20, 20), kFirst) && Same(i.At(60, 20), kSecond));
     CHECK(Same(i.At(20, 1), kHud) && Same(i.At(60, 1), kHud));
     // The still picture behind a menu, and one drawn into a texture, are drawn once.
-    using Step = void(__fastcall*)(void*, void*, void*, bool, bool);
-    const auto step = reinterpret_cast<Step>(live::A().renderFrame);
     game.drawn.clear();
-    step(&game, nullptr, nullptr, true, false);
+    const bool still = !live::A().renderWays[0];
+    if (still) Step(game, nullptr, true);
     game.frame = 0;
-    step(&game, nullptr, &game, false, false);
-    CHECK(game.drawn.size() == 2 && At(game.drawn[0], 0) && At(game.drawn[1], 0));
+    Step(game, &game);
+    CHECK(game.drawn.size() == (still ? 2u : 1u) && At(game.drawn.front(), 0) && At(game.drawn.back(), 0));
     view::eyes::Present(game.gpu.device.Get());
     game.frame = 0;
 }
@@ -223,8 +238,7 @@ void TestInside(Game& game) {
     // As the frame is done the camera is the game's own again.
     game.drawn.clear();
     app.Write(1, ++id, Headset(0.25f, 30), 640, 720);
-    using Step = void(__fastcall*)(void*, void*, void*, bool, bool);
-    reinterpret_cast<Step>(live::A().renderFrame)(&game, nullptr, nullptr, false, false);
+    Step(game);
     CHECK(std::memcmp(game.cameraAt + 0x68, kClean, sizeof kClean) == 0 && std::memcmp(game.cameraAt + 0x8C, kEye, sizeof kEye) == 0 &&
           std::memcmp(game.cameraAt + 0xDC, kLens, sizeof kLens) == 0);
     view::eyes::Present(game.gpu.device.Get());
@@ -252,8 +266,7 @@ void TestInside(Game& game) {
     PlaceCamera(game, 0.5f / unzoomed);
     app.Write(1, ++id, Headset(0, 0), 640, 720);
     game.drawn.clear();
-    using Drawing = void(__fastcall*)(void*, void*, void*, bool, bool);
-    reinterpret_cast<Drawing>(live::A().renderFrame)(&game, nullptr, nullptr, false, false);
+    Step(game);
     CHECK(game.drawn.size() == 2 && !game.drawn[0].scope && !game.drawn[1].scope && game.hud[0x1FC] == 1);
     view::eyes::Present(game.gpu.device.Get());
     game.frame = 0;
@@ -321,9 +334,31 @@ void TestInside(Game& game) {
     CHECK(game.drawn.size() == 1 && At(game.drawn[0], 0) && Same(i.At(20, 20), kFirst) && Same(i.At(60, 20), kFirst));
 }
 
+void TestWays(Game& game) {
+    std::printf("-- the game's frame takes the ways to draw the world itself: two eyes by either, once into a texture\n");
+    Set(game, "Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
+    Frame(game);
+    Frame(game);
+    for (const int way : {0, 1}) {
+        game.drawn.clear();
+        g_way = -1;
+        Step(game, nullptr, false, way);
+        CHECK(g_way == way && game.drawn.size() == 2 && At(game.drawn[0], 0) && game.drawn[1].at[0] > kEye[0] + 1);
+        view::eyes::Present(game.gpu.device.Get());
+        game.frame = 0;
+        PlaceCamera(game);
+    }
+    Set(game, "Enabled=false\n");
+    Frame(game);
+    Frame(game);
+    CHECK(game.drawn.size() == 1);
+}
+
 }  // namespace
 
-int main() {
+int main(int count, char**) {
+    // With an argument the game is one whose own frame takes the ways to draw the world, as Fallout 3 is.
+    const bool ways = count > 1;
     if (uht::test::SkippedUnderWine("it has no Direct3D 9 on Direct3D 12")) return uht::test::Tally();
     cameraunlock::hooks::InitializeHooksOrThrow();
     Game game;
@@ -335,6 +370,7 @@ int main() {
     b.addr.fovSetting = reinterpret_cast<std::uintptr_t>(&game.setting);
     b.addr.updateCameraProjection = reinterpret_cast<std::uintptr_t>(&NoProjection);
     b.addr.renderFrame = reinterpret_cast<std::uintptr_t>(&RenderFrame);
+    if (ways) b.addr.renderWays = {reinterpret_cast<std::uintptr_t>(&RenderWay<0>), reinterpret_cast<std::uintptr_t>(&RenderWay<1>)};
     b.addr.renderer = reinterpret_cast<std::uintptr_t>(&game.renderer);
     b.addr.endFrame = reinterpret_cast<std::uintptr_t>(&EndFrame);
     b.addr.menuVisibility = reinterpret_cast<std::uintptr_t>(game.menus);
@@ -372,6 +408,7 @@ int main() {
     uht::test::Run("TestFlat", [&] { TestFlat(game); });
     uht::test::Run("TestDeep", [&] { TestDeep(game); });
     uht::test::Run("TestInside", [&] { TestInside(game); });
+    if (ways) uht::test::Run("TestWays", [&] { TestWays(game); });
     gamebryo::view::eyes::LetGo();
     std::filesystem::remove(game.file);
     return uht::test::Tally();
