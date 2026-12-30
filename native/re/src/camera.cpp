@@ -42,6 +42,7 @@
 #include "player.h"
 #include "profile_shared.h"
 #include "pose_applier.h"
+#include "pose_hold.h"
 #include "ray_tracing.h"
 #include "re_frame.h"
 #include "rt/rt.h"
@@ -517,12 +518,13 @@ void PoseFrame() {
     bool held = false;
     const std::uintptr_t key = reinterpret_cast<std::uintptr_t>(world);
     g.renderThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
-    ::uht::profile::FirstPersonAnswer firstPersonHeld;
+    const bool up = g.headset.Up();
+    std::optional<::uht::profile::FirstPersonAnswer> firstPersonHeld;
     // What holds the pose holds first person too, whether tracking is on or not, apart
     // from the cutscene and conversation gates, which CutsceneLifted tells apart.
-    if (g.firstPerson) firstPersonHeld = ::uht::profile::AskForFirstPerson([ctx] { return g.gate->HeldBy(ctx); });
-    const auto heldBy = [ctx, &held, &firstPersonHeld] {
-        std::string why = g.firstPerson && firstPersonHeld.standsForPose ? firstPersonHeld.held : g.gate->HeldBy(ctx);
+    if (g.firstPerson || up) firstPersonHeld = ::uht::profile::AskForFirstPerson([ctx] { return g.gate->HeldBy(ctx); });
+    const auto heldBy = [ctx, up, &held, &firstPersonHeld] {
+        std::string why = PoseHeldBy(firstPersonHeld, up, [ctx] { return g.gate->HeldBy(ctx); });
         held = !why.empty();
         return why;
     };
@@ -536,7 +538,7 @@ void PoseFrame() {
     if (early && g.earlyAsked) early = heldBy().empty() == !g.earlyHeld;
     if (g.firstPerson) {
         try {
-            drawnFov = FirstPersonFrame(ctx, camera, transform, clean, fov, !firstPersonHeld.held.empty(), location, rotation, fov);
+            drawnFov = FirstPersonFrame(ctx, camera, transform, clean, fov, !firstPersonHeld->held.empty(), location, rotation, fov);
         } catch (const std::exception& e) {
             StopFirstPerson(ctx, e.what());
             location = clean.location;
@@ -548,7 +550,6 @@ void PoseFrame() {
     std::function<bool()> aiming;
     if (g.sights) aiming = [ctx] { return g.sights->Up(ctx); };
     const Vec3 eye = location;
-    const bool up = g.headset.Up();
     const bool inside = up && g.headset.Now() && g.eyes->CanStandInside() && heldBy().empty();
     g.lastDrawn = State::Drawn{key, location, rotation, drawnFov, g.clean};
     const view::LeanQuery lean = g.lean ? g.lean->Query(ctx) : view::LeanQuery{};
@@ -623,11 +624,11 @@ void EarlyPose() {
     if (!g.lastDrawn || g.headset.Up()) return;
     void* ctx = rt::Tdb::Get().ThreadContext();
     const State::Drawn& last = *g.lastDrawn;
-    ::uht::profile::FirstPersonAnswer firstPersonHeld;
+    std::optional<::uht::profile::FirstPersonAnswer> firstPersonHeld;
     if (g.firstPerson) firstPersonHeld = ::uht::profile::AskForFirstPerson([ctx] { return g.gate->HeldBy(ctx); });
     bool held = false, asked = false;
     const auto heldBy = [ctx, &held, &asked, &firstPersonHeld] {
-        std::string why = g.firstPerson && firstPersonHeld.standsForPose ? firstPersonHeld.held : g.gate->HeldBy(ctx);
+        std::string why = PoseHeldBy(firstPersonHeld, false, [ctx] { return g.gate->HeldBy(ctx); });
         held = !why.empty();
         asked = true;
         return why;

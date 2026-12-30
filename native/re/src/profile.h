@@ -60,7 +60,7 @@ struct GateCheck {
     // [game] anticheat = [] (uht::profile::LiftPvpGates).
     bool pvp = false;
     // A [[gate]] that holds the pose for cutscenes alone, so it stands aside while
-    // CutsceneTracking is on (uht::profile::CutsceneLifted).
+    // CutsceneTracking is on (uht::profile::CutsceneLifted), except in a VR headset (PoseHeldBy).
     bool cutscene = false;
     // A cutscene gate that holds for conversations, which never hold first person.
     bool conversation = false;

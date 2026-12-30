@@ -481,7 +481,8 @@ key.
 **Cutscenes.** If a profile can tell when a cutscene is playing, the game gets a CutsceneTracking
 setting, off by default. It keeps head tracking on in those cutscenes. A cutscene with its own camera
 can still turn it off, and first person waits until the cutscene ends. A conversation doesn't take the
-player out of first person by itself.
+player out of first person by itself. In a VR headset, the RE Engine's games show their cutscenes on a flat
+screen even with the setting on.
 
 **`[widescreen]`** (Unity and RenderWare) gives the game a Widescreen setting, on by default. Changes
 apply from the next frame.
