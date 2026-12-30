@@ -81,6 +81,9 @@ aiming = "pawn.ADSOn"
 # was then beside the hole of a shot 2.6 m off (seen in 3D, 2026-12-30). Every
 # shot of the player's passes true, which traces, so the crosshair's ask gets
 # that answer (read off the callers of GetAimLocation in the exe, 2026-12-30).
+# Kenny aims 1.00 degree below the camera, at 3, 8, 14 and 41 m
+# (GetAimLocation beside GetCameraRotation, 2026-12-30), so in
+# VR our mark goes to this point too, and not straight ahead of the camera.
 # high-on-life-headtracking's notes, "The reticle comes free from the
 # game's own projection"; src/aim_point.cpp
 [aim_point]

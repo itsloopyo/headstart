@@ -1458,6 +1458,11 @@ std::optional<AimedInside> AimInside(std::uintptr_t controller, const cu::FVecto
     }
     if (g_im2d)
         if (const std::optional<cu::FVector> lands = g_im2d->AimPutAway(controller, gameView, reach, &LeanLine)) return landsAt(*lands);
+    if (g_aimPoint)
+        if (const std::optional<aim_point::Shot> shot = g_aimPoint->Now()) {
+            const auto way = aim_point::WayTo(clean, *shot, [&](const cu::FVector& dir) { return MetInside(clean, dir, reach).along; });
+            return way ? std::optional(AimedInside{way->dir, way->along}) : std::nullopt;
+        }
     const std::optional<CrosshairRays> rays = RaysOf(controller, facing, tan, facing, tan);
     if (!rays) return std::nullopt;
     return MetInside(clean, rays->shot, reach);

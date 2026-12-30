@@ -2498,6 +2498,34 @@ void TestAimPointTraced() {
     CHECK(ask(true, true) == 4096 && ask(false, false) == 4096 && traces == 1);  // a shot's, and another's
 }
 
+// High on Life's shots landed a degree below the mark in a headset, which was put straight ahead of the camera.
+void TestAimPointAsker() {
+    aim_point::Asker asker;
+    bool there = true;
+    const auto take = [&](std::uint64_t now) { return asker.Take(now, [&](std::uintptr_t c, std::int32_t index) { return there && c == 0x1000 && index == 7; }); };
+    CHECK(take(5000) == 0);
+    asker.Note(0x1000, 7, 5000);
+    CHECK(take(5010) == 0x1000);
+    CHECK(take(5010) == 0);  // the gun is away: nothing asks any more
+    asker.Note(0x1000, 7, 5000);
+    CHECK(take(9000) == 0);  // asked long before the headset came on
+    asker.Note(0x1000, 7, 9000);
+    there = false;
+    CHECK(take(9010) == 0);  // and one that is gone is not called
+
+    // Kenny, level, with the ground 8 m off a degree below that.
+    const double down = std::sin(1.0 / 180 * 3.14159265358979), ahead = std::cos(1.0 / 180 * 3.14159265358979);
+    const cu::FVector eye{100, 200, 246};
+    const auto to = [&](double cm) { return cu::FVector{eye.X + ahead * cm, eye.Y, eye.Z - down * cm}; };
+    const auto world = [](const cu::FVector&) { return 8000.0; };
+    const auto met = aim_point::WayTo(eye, {to(800), true}, world);
+    CHECK(met && std::abs(met->dir.Z + down) < 1e-9 && std::abs(met->dir.X - ahead) < 1e-9 && std::abs(met->along - 800) < 1e-6);
+    // The game's trace ends at 40.96 m, and what is shot at may be further.
+    const auto beyond = aim_point::WayTo(eye, {to(4096), false}, world);
+    CHECK(beyond && std::abs(beyond->dir.Z + down) < 1e-9 && beyond->along == 8000);
+    CHECK(!aim_point::WayTo(eye, {eye, true}, world));
+}
+
 // The Outer Worlds' left eye flickered as the sky's light was taken a step a frame, and each eye is a frame of its own.
 void TestSkyTakenWhole() {
     const std::wstring sky = L"r.SkyLight.RealTimeReflectionCapture.TimeSlice";
@@ -2823,6 +2851,7 @@ int main() {
     uht::test::Run("TestObjectOf", [] { TestObjectOf(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
     uht::test::Run("TestAimPointTraced", [] { TestAimPointTraced(); });
+    uht::test::Run("TestAimPointAsker", [] { TestAimPointAsker(); });
     uht::test::Run("TestSkyTakenWhole", [] { TestSkyTakenWhole(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });
