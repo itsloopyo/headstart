@@ -30,6 +30,10 @@ steam = 1546990
 # Anti-Cheat, BattlEye or PunkBuster strings; its only VAC strings are steam_api's
 # "VAC banned" result text and a bVACEnabled key.
 anticheat = []
+# Both eyes' pictures captured in play on 2026-12-29 and 30, in 3D and in VR: an alley and a street of Washington Beach by day
+# and by night, the HUD, a lean, first person, an M4 fired, and the laser sniper scope zoomed in a glass in VR.
+# Not visited: a car or motorcycle in VR, a mission, the rocket launcher.
+seen_in = ["3d", "vr"]
 # Captures at head yaw +60, -60 and pitch +45 in rig run v4 showed nothing missing.
 culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
 weapon = "none: a third-person game, to which HeadStart adds its first person ([first_person]): the gun and arms are the character's own body, drawn in the world, with no first-person view model"
