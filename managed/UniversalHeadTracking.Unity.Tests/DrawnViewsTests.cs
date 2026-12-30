@@ -17,7 +17,7 @@ namespace UniversalHeadTracking.Unity.Tests
         }
 
         private readonly Cam _camera = new Cam();
-        private readonly DrawnViews<Cam, string> _views = new DrawnViews<Cam, string>(c => c.View, (c, v) => c.View = v, (c, v) => c.View = v);
+        private readonly DrawnViews<Cam, string> _views = new DrawnViews<Cam, string>(c => c.View, c => c.View, (c, v) => c.View = v, (c, v) => c.View = v);
 
         private void Draw(string pose)
         {
@@ -99,10 +99,24 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Null(_views.Lift());
         }
 
+        // The second read takes the camera's view matrix off to see whether it is set.
+        [Fact]
+        public void What_an_effect_is_put_back_from_is_read_as_it_starts_and_not_at_the_renders_end()
+        {
+            int reads = 0;
+            string back = null;
+            var views = new DrawnViews<Cam, string>(c => c.View, c => "before " + ++reads, (c, v) => c.View = v, (c, v) => back = v);
+            views.Ends(_camera);
+            Assert.Equal(0, reads);
+            views.TakeOff(views.PutOn(_camera));
+            Assert.Equal(1, reads);
+            Assert.Equal("before 1", back);
+        }
+
         [Fact]
         public void A_throw_while_it_goes_on_leaves_none_on()
         {
-            var views = new DrawnViews<Cam, string>(c => c.View,
+            var views = new DrawnViews<Cam, string>(c => c.View, c => c.View,
                 (c, v) =>
                 {
                     c.View = "half";

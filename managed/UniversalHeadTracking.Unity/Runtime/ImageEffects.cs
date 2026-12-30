@@ -27,11 +27,14 @@ namespace UniversalHeadTracking.Unity.Runtime
             public Vector3 Position;
             public Quaternion Rotation;
             public Matrix4x4 ToCamera, Projection, NonJittered;
+            public OwnMatrix<Camera, Matrix4x4>.Kept Own;
             public float Field, Near, Far;
             public bool Orthographic;
         }
 
-        private static readonly DrawnViews<Camera, View> Drawn = new DrawnViews<Camera, View>(Read, Show, Restore);
+        private static readonly DrawnViews<Camera, View> Drawn = new DrawnViews<Camera, View>(Read, ReadBefore, Show, Restore);
+        private static readonly OwnMatrix<Camera, Matrix4x4> Views = new OwnMatrix<Camera, Matrix4x4>(
+            c => c.worldToCameraMatrix, (c, m) => c.worldToCameraMatrix = m, c => c.ResetWorldToCameraMatrix(), (a, b) => a == b);
         private readonly Harmony _harmony = new Harmony(HarmonyId);
         private readonly HashSet<Type> _looked = new HashSet<Type>();
         private float _nextLook;
@@ -136,10 +139,18 @@ namespace UniversalHeadTracking.Unity.Runtime
             cam.transform.localPosition = before.Position;
             cam.transform.localRotation = before.Rotation;
             // Follows the transform again, but for one that hold = "frame" or the game had set.
-            cam.ResetWorldToCameraMatrix();
-            if (cam.worldToCameraMatrix != before.ToCamera) cam.worldToCameraMatrix = before.ToCamera;
+            Views.PutBack(cam, before.Own);
             View now = Read(cam);
             PutLensOn(cam, ref before, ref now);
+        }
+
+        // Not at a render's end: a deferred camera with hold = "frame" has its transform and its view matrix at the same
+        // place then, and the matrix would not be left set.
+        private static View ReadBefore(Camera cam)
+        {
+            View v = Read(cam);
+            v.Own = Views.Read(cam);
+            return v;
         }
 
         private static View Read(Camera cam)

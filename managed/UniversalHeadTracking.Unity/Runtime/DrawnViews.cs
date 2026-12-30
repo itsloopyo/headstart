@@ -21,15 +21,19 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         private readonly Dictionary<TCamera, TView> _drawn = new Dictionary<TCamera, TView>();
         private readonly Func<TCamera, TView> _read;
+        private readonly Func<TCamera, TView> _readBefore;
         private readonly Action<TCamera, TView> _show;
         private readonly Action<TCamera, TView> _restore;
         private Shown _on;
 
+        /// <param name="read">What a camera has just drawn with.</param>
+        /// <param name="readBefore">What `restore` needs, off a camera the pose is off.</param>
         /// <param name="show">Puts what a camera drew with on it.</param>
         /// <param name="restore">Puts back what was read off it before that.</param>
-        public DrawnViews(Func<TCamera, TView> read, Action<TCamera, TView> show, Action<TCamera, TView> restore)
+        public DrawnViews(Func<TCamera, TView> read, Func<TCamera, TView> readBefore, Action<TCamera, TView> show, Action<TCamera, TView> restore)
         {
             _read = read;
+            _readBefore = readBefore;
             _show = show;
             _restore = restore;
         }
@@ -50,7 +54,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         public Shown PutOn(TCamera camera)
         {
             if (_on != null || !_drawn.TryGetValue(camera, out TView drew)) return null;
-            var shown = new Shown { Camera = camera, Before = _read(camera), Drew = drew };
+            var shown = new Shown { Camera = camera, Before = _readBefore(camera), Drew = drew };
             PutBack(shown);
             return shown;
         }
