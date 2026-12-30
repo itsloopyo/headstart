@@ -66,9 +66,9 @@ impl Goal {
     }
 }
 
-/// The sizes Automatic goes between. Under the last one the text in a game is hard to read, and little is won: a part of the
-/// card's work does not shrink with the picture.
-const STEPS: [u32; 5] = [100, 90, 80, 70, 60];
+/// The sizes Automatic goes between. It stops where the picture is still sharp: at 70% and 60% RoadCraft looked very low in
+/// resolution, and 60% had next to no more pictures than 70%. A player who wants less than the last sets it by hand.
+const STEPS: [u32; 3] = [100, 90, 80];
 /// What is judged at a time, and how many of the card's readings are in it. The first is partly of the time before.
 const JUDGED: i64 = 3 * SECOND;
 const READINGS: usize = 2;
@@ -493,11 +493,22 @@ mod tests {
         let mut p = Played::new();
         p.play(HEAVY, 1800.0);
         assert!(p.sizes[1].0 < 12.0, "{:?}", p.sizes);
-        assert_eq!(p.percents(), [100, 70, 60], "{:?}", p.said);
+        assert_eq!(p.percents(), [100, 80], "{:?}", p.said);
         // As large as it can be, and no smaller.
         let mut p = Played::new();
         p.play(Game { always: 3.0, pixels: 9.5, ..GAME }, 1800.0);
         assert_eq!(p.percents(), [100, 90], "{:?}", p.said);
+    }
+
+    #[test]
+    fn however_heavy_a_game_is_it_is_never_drawn_under_80_percent() {
+        for (waits, each) in [(false, 1), (true, 1), (false, 2)] {
+            for card in (12..=60).step_by(4) {
+                let mut p = Played::new();
+                p.halved(Game { waits, ..HEAVY }.at_card(f64::from(card)), 1800.0, each);
+                assert!(p.percents().iter().all(|s| *s >= 80), "{waits} {each} {card}: {:?} {:?}", p.sizes, p.said);
+            }
+        }
     }
 
     #[test]
@@ -578,7 +589,7 @@ mod tests {
                 due = if due >= 1.0 - 1e-9 { due - 1.0 } else { due };
                 size.next(Frame { step: PERIOD, goal: PERIOD, told: true, new, card: (at as u64, Some(if still { 0.5 } else { 0.96 })) });
             }
-            assert!(size.percent() <= 70, "{every}: {}", size.percent());
+            assert_eq!(size.percent(), 80, "{every}: {}", size.percent());
         }
     }
 
@@ -595,7 +606,7 @@ mod tests {
         let mut p = Played::new();
         p.play(HEAVY, 60.0);
         assert!((0..90 * 60).all(|_| p.size.next(Frame { step: PERIOD, goal: PERIOD, told: true, new: true, card: (p.read, None) }).is_none()));
-        assert_eq!(p.size.percent(), 60);
+        assert_eq!(p.size.percent(), 80);
     }
 
     /// 120 to 60 Hz, which looks as a runtime does that halves the rate, with a game that keeps up at that.
@@ -613,7 +624,7 @@ mod tests {
     fn a_game_that_the_processor_holds_up_after_the_card_did_has_its_size_back() {
         let mut p = Played::new();
         p.play(HEAVY, 120.0);
-        assert_eq!(p.size.percent(), 60);
+        assert_eq!(p.size.percent(), 80);
         p.play(Game { processor: 16.0, ..GAME }, 600.0);
         assert_eq!(p.size.percent(), 100, "{:?} {:?}", p.sizes, p.said);
     }
@@ -668,7 +679,7 @@ mod tests {
 
     #[test]
     fn a_runtime_slow_to_go_back_to_every_frame_is_waited_for_at_each_size() {
-        let game = Game { always: 7.0, pixels: 7.0, ..GAME };
+        let game = Game { always: 7.0, pixels: 5.5, ..GAME };
         let mut p = Played::new();
         let mut fits = 0.0;
         while p.at < 600.0 {
@@ -676,8 +687,7 @@ mod tests {
             fits = if game.always + game.pixels * part * part < 10.6 { fits + 0.5 } else { 0.0 };
             p.halved(game, 0.5, if fits > 11.0 { 1 } else { 2 });
         }
-        assert_eq!(p.size.percent(), 70, "{:?} {:?}", p.sizes, p.said);
-        assert!(p.sizes.len() <= 4, "{:?}", p.sizes);
+        assert_eq!(p.percents(), [100, 90, 80], "{:?} {:?}", p.sizes, p.said);
     }
 
     #[test]
@@ -700,7 +710,7 @@ mod tests {
             for seed in 1..=10 {
                 let mut p = Played::new();
                 p.play(HEAVY, 120.0);
-                assert_eq!(p.size.percent(), 60);
+                assert_eq!(p.size.percent(), 80);
                 let p = uneven(p, Game { processor: 16.0, ..HEAVY }.at_card(6.0), by, every, 1800.0, seed * 7919);
                 assert_eq!(p.size.percent(), 100, "{by} {every} {seed}: {:?} {:?}", p.sizes, p.said);
                 assert!(p.sizes.len() <= 9, "{by} {every} {seed}: {:?}", p.sizes);
@@ -712,12 +722,12 @@ mod tests {
     fn it_grows_again_with_room_to_spare_and_one_step_at_a_time() {
         let mut p = Played::new();
         p.play(HEAVY, 120.0);
-        assert_eq!(p.size.percent(), 60);
+        assert_eq!(p.size.percent(), 80);
         let from = p.at;
         p.play(GAME, 600.0);
-        assert_eq!(p.percents()[2..], [60, 70, 80, 90, 100], "{:?}", p.said);
-        assert!(p.sizes[3].0 - from > 20.0, "{:?}", p.sizes);
-        assert!(p.sizes[3..].windows(2).all(|s| s[1].0 - s[0].0 > 20.0), "{:?}", p.sizes);
+        assert_eq!(p.percents()[1..], [80, 90, 100], "{:?}", p.said);
+        assert!(p.sizes[2].0 - from > 20.0, "{:?}", p.sizes);
+        assert!(p.sizes[2..].windows(2).all(|s| s[1].0 - s[0].0 > 20.0), "{:?}", p.sizes);
     }
 
     /// A game whose load goes up and down between what fits and what does not.
