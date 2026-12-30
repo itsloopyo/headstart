@@ -43,9 +43,13 @@ struct Clean {
 };
 inline Clean CleanOf(const Vec3& origin, const Rot& angles) { return {source::ToNeutral(origin), ToUnreal(source::ToNeutral(angles))}; }
 
+inline Rot AnglesOf(const headset::Place& place) {
+    const auto r = ::cameraunlock::unreal::QuatToRotator(place.turn);
+    return source::ToSource(Rot{r.Pitch, r.Yaw, r.Roll});
+}
+
 inline Pass PassAt(const headset::Place& eye, const Lens& lens) {
-    const auto r = ::cameraunlock::unreal::QuatToRotator(eye.turn);
-    return {source::ToSource(Vec3{eye.at.X, eye.at.Y, eye.at.Z}), source::ToSource(Rot{r.Pitch, r.Yaw, r.Roll}), lens};
+    return {source::ToSource(Vec3{eye.at.X, eye.at.Y, eye.at.Z}), AnglesOf(eye), lens};
 }
 
 inline Lens LensOf(const vr::Fov& centred) { return {std::tan(centred.right), std::tan(centred.up)}; }

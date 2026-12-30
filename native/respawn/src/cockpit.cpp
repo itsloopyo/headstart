@@ -18,17 +18,35 @@ void TurnCockpit(const FramePose& frame, Vec3& origin, Rot& angles) {
     source::CarryPose(frame.cleanOrigin, frame.cleanAngles, frame.cleanOrigin, frame.posedAngles, origin, angles);
 }
 
+void TurnCockpitInside(const Vec3& eye, const Rot& aim, const Rot& head, Vec3& origin, Rot& angles) {
+    angles.pitch = 0;
+    source::CarryPose(eye, {0, aim.yaw, aim.roll}, eye, head, origin, angles);
+}
+
 void CockpitPlacement::Place(std::uint8_t* setup, const std::optional<FramePose>& frame) {
+    PutBack(setup);
+    if (frame) Put(setup, [&](Vec3& origin, Rot& angles) { TurnCockpit(*frame, origin, angles); });
+}
+
+void CockpitPlacement::PlaceInside(std::uint8_t* setup, const Vec3& eye, const Rot& aim, const Rot& head) {
+    PutBack(setup);
+    Put(setup, [&](Vec3& origin, Rot& angles) { TurnCockpitInside(eye, aim, head, origin, angles); });
+}
+
+void CockpitPlacement::PutBack(std::uint8_t* setup) {
     if (last_ && last_->setup == setup && Read(setup) == last_->turned) Write(setup, last_->clean);
     last_.reset();
-    if (!frame) return;
+}
+
+template <typename Turn>
+void CockpitPlacement::Put(std::uint8_t* setup, const Turn& turn) {
     const Bytes clean = Read(setup);
     float f[6];
     static_assert(sizeof(f) == sizeof(Bytes));
     std::memcpy(f, clean.data(), sizeof(f));
     Vec3 origin{f[0], f[1], f[2]};
     Rot angles{f[3], f[4], f[5]};
-    TurnCockpit(*frame, origin, angles);
+    turn(origin, angles);
     const float t[6] = {static_cast<float>(origin.x),     static_cast<float>(origin.y),   static_cast<float>(origin.z),
                         static_cast<float>(angles.pitch), static_cast<float>(angles.yaw), static_cast<float>(angles.roll)};
     Bytes turned;

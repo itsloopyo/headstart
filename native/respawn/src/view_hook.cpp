@@ -14,6 +14,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include <cameraunlock/hooks/hook_manager.h>
@@ -61,7 +62,7 @@ struct State {
     std::uint64_t playerLevel = 0;
     bool loggedAiming = false;
     bool loggedCrosshair = false;
-    bool loggedCockpit = false;
+    std::string_view saidCockpit;
     // The main view BuildRenderView last built, while it was posed.
     std::optional<FramePose> frame;
     // How far along the clean aim the crosshair goes for that view, in inches,
@@ -305,7 +306,13 @@ double Magnifies(double fovDeg) {
     return times;
 }
 
-// The main view before it is built: the head's pose, and with 3D or VR on what the first picture of the frame is drawn from.
+void SayCockpit(const char* with) {
+    if (!g.cockpit || g.saidCockpit == with) return;
+    g.saidCockpit = with;
+    log::Line("cockpit: the Titan cockpit's placement is turned with %s from here", with);
+}
+
+// The main view before it is built: the head's pose, the Titan cockpit turned to match, and with 3D or VR on what the first picture of the frame is drawn from.
 std::optional<eyes::Pass> Prepare(std::uint8_t* setup) {
     const RenderFound& r = g.setup.render;
     const Vec3 origin = ReadVec(setup + r.origin);
@@ -324,9 +331,15 @@ std::optional<eyes::Pass> Prepare(std::uint8_t* setup) {
         at.mark = Aims();
         at.times = Magnifies(*fov);
         g.player = nullptr;
-        if (const auto pass = eyes::BeginInside(origin, angles, at)) return pass;
+        if (const auto inside = eyes::BeginInside(origin, angles, at)) {
+            if (g.cockpit) g.cockpit->PlaceInside(setup, origin, angles, inside->head);
+            SayCockpit("the headset");
+            return inside->pass;
+        }
     }
     Apply(setup);
+    if (g.cockpit) g.cockpit->Place(setup, g.frame);
+    if (g.frame) SayCockpit("the head");
     if (how != eyes::How::Deep) return std::nullopt;
     const FramePose frame = g.frame.value_or(FramePose{origin, origin, angles, angles, *fov});
     return eyes::BeginDeep(frame, aim(frame));
@@ -339,19 +352,13 @@ std::uintptr_t __fastcall BuildDetour(std::uint8_t* setup, std::uint8_t* out) {
     g.mainSetup = setup;
     g.mainView = out;
     const std::optional<eyes::Pass> pass = Prepare(setup);
-    if (g.cockpit) g.cockpit->Place(setup, g.frame);
     {
         const std::lock_guard<std::mutex> lock(g_markerLock);
         g_marker = g.frame;
         g_markerAtMs = NowMs();
     }
     if (pass) PutPass(setup, *pass);
-    const std::uintptr_t result = g_build(setup, out);
-    if (g.frame && g.cockpit && !g.loggedCockpit) {
-        g.loggedCockpit = true;
-        log::Line("cockpit: the first posed view was built with the Titan cockpit's placement turned to match");
-    }
-    return result;
+    return g_build(setup, out);
 }
 
 std::uintptr_t __fastcall SubmitDetour(void* player, std::uintptr_t a, std::uintptr_t b, std::uintptr_t c) {

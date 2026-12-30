@@ -20,6 +20,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <cameraunlock/hooks/hook_manager.h>
 
@@ -258,6 +259,73 @@ void Cockpit() {
     }
 }
 
+constexpr double kInch = 2.54, kHalfEyeCm = 3.2;
+
+uht::vr::View Headset() {
+    uht::vr::View v;
+    v.id = 1;
+    for (auto* const turn : {v.head.turn, v.eyes[0].fromHead.turn, v.eyes[1].fromHead.turn}) turn[0] = turn[1] = turn[2] = 0, turn[3] = 1;
+    for (auto* const at : {v.head.at, v.eyes[0].fromHead.at, v.eyes[1].fromHead.at}) at[0] = at[1] = at[2] = 0;
+    v.eyes[0].fromHead.at[0] = static_cast<float>(-kHalfEyeCm / 100), v.eyes[1].fromHead.at[0] = static_cast<float>(kHalfEyeCm / 100);
+    v.eyes[0].fov = {-0.9f, 0.7f, 0.8f, -0.85f};
+    v.eyes[1].fov = {-0.7f, 0.9f, 0.8f, -0.85f};
+    return v;
+}
+
+// In the headset the window stays before the player's face, whatever the head and the mouse do.
+void CockpitInside() {
+    using uht::test::Near;
+    const Vec3 edges[] = {{40, 25, 15}, {40, -25, 15}, {40, 0, -20}};
+    const Vec3 eye{100, -200, 64};
+    const Rot heads[] = {{0, 170, 0}, {0, -130, 0}, {-35, 170, 0}, {30, 110, 20}};
+    // The aim's pitch and the fraction of it that the game gives the cockpit, and the aim off to the side of the body.
+    const std::pair<Rot, double> aims[] = {{{0, 170, 0}, 0}, {{40, 170, 0}, 16}, {{-50, 195, 0}, -20}};
+    for (const Rot& head : heads)
+        for (const auto& [aim, pitch] : aims) {
+            Vec3 o = eye;
+            Rot a{pitch, aim.yaw, 0};
+            TurnCockpitInside(eye, aim, head, o, a);
+            CHECK(Near(o.x, eye.x, 1e-6) && Near(o.y, eye.y, 1e-6) && Near(o.z, eye.z, 1e-6));
+            for (const Vec3& e : edges) {
+                const Pixel ahead = Drawn(e, {}, {}, {}, {});
+                const Pixel seen = Drawn(e, o, a, eye, head);
+                CHECK(Near(seen.x, ahead.x, 1e-6) && Near(seen.y, ahead.y, 1e-6));
+            }
+        }
+    {
+        // The game's sway to the side is kept.
+        Vec3 o = eye;
+        Rot a{16, 173, 2};
+        TurnCockpitInside(eye, {40, 170, 0}, {0, 90, 0}, o, a);
+        CHECK(Near(a.pitch, 0, 1e-6) && Near(a.yaw, 93, 1e-6) && Near(a.roll, 2, 1e-6));
+    }
+    {
+        // The head of a headset turned a quarter to the left, from a camera that looks down.
+        uht::vr::View v = Headset();
+        v.head.turn[1] = std::sqrt(0.5f), v.head.turn[3] = std::sqrt(0.5f);
+        const Rot faces = eyes::AnglesOf(eyes::StandIn(eyes::CleanOf(eye, Rot{30, 0, 0}), v, std::nullopt).head);
+        CHECK(Near(faces.pitch, 0, 1e-3) && Near(faces.yaw, 90, 1e-3) && Near(faces.roll, 0, 1e-3));
+    }
+    {
+        // A second frame starts from the game's own placement and not from the last turn, and so does one without the headset.
+        std::array<std::uint8_t, 0x190> setup{};
+        const std::array<float, 6> game{100, -200, 64, 16, 170, 0};
+        std::memcpy(setup.data() + 0x174, game.data(), sizeof(game));
+        CockpitPlacement cockpit(CockpitFound{0x174, 0x180});
+        const auto yaw = [&] {
+            float f;
+            std::memcpy(&f, setup.data() + 0x184, sizeof(f));
+            return f;
+        };
+        for (int frame = 0; frame < 2; ++frame) {
+            cockpit.PlaceInside(setup.data(), eye, {40, 170, 0}, {0, 120, 0});
+            CHECK(Near(yaw(), 120, 1e-3));
+        }
+        cockpit.Place(setup.data(), std::nullopt);
+        CHECK(std::memcmp(setup.data() + 0x174, game.data(), sizeof(game)) == 0);
+    }
+}
+
 // The placement in a setup's bytes, as the main view's build finds it and as
 // the game reads it afterwards.
 void CockpitInTheSetup() {
@@ -325,19 +393,6 @@ void CockpitInTheSetup() {
 
     for (std::size_t n = 0; n < setup.size(); ++n)
         if (n < 0x174 || n >= 0x18C) CHECK(setup[n] == 0xCD);
-}
-
-constexpr double kInch = 2.54, kHalfEyeCm = 3.2;
-
-uht::vr::View Headset() {
-    uht::vr::View v;
-    v.id = 1;
-    for (auto* const turn : {v.head.turn, v.eyes[0].fromHead.turn, v.eyes[1].fromHead.turn}) turn[0] = turn[1] = turn[2] = 0, turn[3] = 1;
-    for (auto* const at : {v.head.at, v.eyes[0].fromHead.at, v.eyes[1].fromHead.at}) at[0] = at[1] = at[2] = 0;
-    v.eyes[0].fromHead.at[0] = static_cast<float>(-kHalfEyeCm / 100), v.eyes[1].fromHead.at[0] = static_cast<float>(kHalfEyeCm / 100);
-    v.eyes[0].fov = {-0.9f, 0.7f, 0.8f, -0.85f};
-    v.eyes[1].fov = {-0.7f, 0.9f, 0.8f, -0.85f};
-    return v;
 }
 
 bool Near(const Vec3& a, double x, double y, double z) { return std::fabs(a.x - x) < 1e-3 && std::fabs(a.y - y) < 1e-3 && std::fabs(a.z - z) < 1e-3; }
@@ -623,6 +678,7 @@ int main() {
     uht::test::Run("EyesInTheWorld", [] { EyesInTheWorld(); });
     uht::test::Run("MarksOnThePanel", [] { MarksOnThePanel(); });
     uht::test::Run("Cockpit", [] { Cockpit(); });
+    uht::test::Run("CockpitInside", [] { CockpitInside(); });
     uht::test::Run("CockpitInTheSetup", [] { CockpitInTheSetup(); });
     if (const char* dir = std::getenv("TITANFALL2_GAME_DIR")) {
         try {

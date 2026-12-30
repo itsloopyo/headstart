@@ -46,8 +46,12 @@ struct Aim {
 };
 // After Begin said Deep, with the head pose in `frame`: what the main view is to be built for. Nothing for one drawn once.
 std::optional<Pass> BeginDeep(const FramePose& frame, const Aim& aim);
-// The same after Inside, from the clean camera.
-std::optional<Pass> BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim);
+// The same after Inside, from the clean camera, and the way the player's head faces in the game.
+struct Inside {
+    Pass pass;
+    Rot head;
+};
+std::optional<Inside> BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim);
 
 // The picture that is being drawn is one the crosshair is left out of. The thread that builds the main view.
 bool WithoutCrosshair();
