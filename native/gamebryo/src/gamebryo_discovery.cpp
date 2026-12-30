@@ -39,6 +39,11 @@ bool Discover(const uint8_t* mappedImage, size_t size, uint32_t imageBase, const
         } catch (const std::runtime_error& error) {
             result.noRenderFrame = error.what();
         }
+        try {
+            DiscoverSeenRooms(image, result);
+        } catch (const std::runtime_error& error) {
+            result.noSeenRooms = error.what();
+        }
         output = std::move(result);
         return true;
     } catch (const std::runtime_error& error) {

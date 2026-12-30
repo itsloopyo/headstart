@@ -58,6 +58,12 @@ struct Addresses {
     // The renderer, and the function that ends its frame where that is one drawn into a texture. Found with renderFrame.
     std::uintptr_t renderer = 0;
     std::uintptr_t endFrame = 0;
+    // The three calls with which the game's loop decides, once a frame and before it draws, which rooms and bounded groups of
+    // objects the world camera sees: all of them are forgotten (the world, true, true), then the occluders are tested (the
+    // scene, the camera) and then the rooms and groups (the world, the camera). 0 where they were not found, for noSeenRooms.
+    std::uintptr_t forgetSeen = 0;
+    std::uintptr_t seeOccluders = 0;
+    std::uintptr_t seeRooms = 0;
     // The absolute operand of each load in the aim pick that reads the
     // SceneGraph global only to take its camera next (Fallout 3: three; New
     // Vegas: none).
@@ -163,6 +169,7 @@ struct Bindings {
     std::uint32_t accumulatorVtable = 0;
     std::uint32_t rigTranslationCaller = 0;
     std::string noRenderFrame;
+    std::string noSeenRooms;
 };
 
 // Discovery over a copy of the mapped image (`size` is SizeOfImage) loaded at

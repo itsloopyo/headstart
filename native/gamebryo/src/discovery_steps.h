@@ -37,6 +37,8 @@ void DiscoverAimPick(Image& image, Bindings& bindings);
 
 void DiscoverFrame(Image& image, Bindings& bindings);
 
+void DiscoverSeenRooms(Image& image, Bindings& bindings);
+
 void DiscoverCollisionFilter(Image& image, Bindings& bindings);
 
 void DiscoverRayQuery(Image& image, Bindings& bindings);

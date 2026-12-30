@@ -50,6 +50,10 @@ using RenderFrameFn = void(__thiscall*)(void* main, void* texture, bool menu, bo
 // Addresses::renderWays, neither of which draws that still picture.
 using RenderWayFn = void(__thiscall*)(void* main, void* texture, bool third);
 
+// Addresses::forgetSeen, seeOccluders and seeRooms.
+using ForgetSeenFn = void(__thiscall*)(void* world, bool, bool);
+using SeeFn = void(__thiscall*)(void* worldOrScene, void* camera);
+
 constexpr double kCmPerMetre = 100;
 
 class Eyes {
@@ -67,12 +71,15 @@ public:
 
     RenderFrameFn step = nullptr;
     std::array<RenderWayFn, 2> ways{};
+    SeeFn seeOccluders = nullptr;
+    void* scene = nullptr;  // that the game tested for the world camera in this frame
 
 private:
     bool Wanted() { return !refused_ && !live::Failed() && presenter_.Wanted(); }
     void PutIn();
     void TakeOut();
     void Refuse(const std::string& why);
+    void SeeRooms(std::uint8_t* camera);
     bool DrawDeep(std::uint8_t* camera, const auto& draw);
     bool DrawInside(std::uint8_t* camera, const auto& draw);
     bool PresentPictures(IDirect3DDevice9* device, IDirect3DSurface9* screen, bool up);
@@ -124,9 +131,18 @@ void __fastcall RenderWay(void* main, void*, void* texture, bool third) {
     eyes.Draw(texture != nullptr, [&] { eyes.ways[N](main, texture, third); });
 }
 
+void __fastcall SeeOccluders(void* scene, void*, void* camera) {
+    Eyes& eyes = *g_eyes.load();
+    if (camera == live::Camera()) eyes.scene = scene;
+    eyes.seeOccluders(scene, camera);
+}
+
 std::vector<std::uintptr_t> Hooked() {
     const Addresses& a = live::A();
-    return a.renderWays[0] ? std::vector<std::uintptr_t>(a.renderWays.begin(), a.renderWays.end()) : std::vector<std::uintptr_t>{a.renderFrame};
+    std::vector<std::uintptr_t> all{a.renderFrame};
+    if (a.renderWays[0]) all.assign(a.renderWays.begin(), a.renderWays.end());
+    if (a.seeOccluders) all.push_back(a.seeOccluders);
+    return all;
 }
 
 void Eyes::Refuse(const std::string& why) {
@@ -145,6 +161,7 @@ void Eyes::PutIn() {
             } else {
                 hooks::CreateHookOrThrow(live::A().renderFrame, &RenderFrame, &step, "the step that draws a frame");
             }
+            if (live::A().seeOccluders) hooks::CreateHookOrThrow(live::A().seeOccluders, &SeeOccluders, &seeOccluders, "the test of the occluders");
         }
         for (const std::uintptr_t at : Hooked()) hooks::EnableHookOrThrow(reinterpret_cast<void*>(at), "the drawing of a frame");
     } catch (const std::exception& e) {
@@ -188,6 +205,16 @@ void Eyes::Draw(bool still, const auto& draw) {
     if (!drawn) draw();
 }
 
+// The game keeps which rooms and groups of objects are in view from before the frame is drawn, and leaves out whatever is in one
+// that was not. Its own camera's answer is not the eye's, so it is asked again from the camera as it is now.
+void Eyes::SeeRooms(std::uint8_t* camera) {
+    if (!scene) return;
+    void* const world = *reinterpret_cast<void**>(live::A().tesWorld);
+    reinterpret_cast<ForgetSeenFn>(live::A().forgetSeen)(world, true, true);
+    seeOccluders(scene, camera);
+    reinterpret_cast<SeeFn>(live::A().seeRooms)(world, camera);
+}
+
 // The frame's two pictures, from the posed camera and from one aside from it. What the game draws after it is the HUD.
 bool Eyes::DrawDeep(std::uint8_t* camera, const auto& draw) {
     const std::optional<stereo::Plan> plan = presenter_.Begin(g->profile.stereo.screenM * kUnitsPerMetre);
@@ -203,6 +230,7 @@ bool Eyes::DrawDeep(std::uint8_t* camera, const auto& draw) {
         turns_.LeftDone(device_);
         EndFrame();
         PutEyeAside(camera, position, stereo::Separation(depth, 1 / g->aim.tanX));
+        SeeRooms(camera);
         draw();
         turns_.RightDone(device_);
         frame_ = Frame{plan->slot};
@@ -281,6 +309,7 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
         const vr::Edges e = headset::EdgesOf(lenses->eyes[i].fov);
         const float lens[4] = {e.left, e.right, e.up, e.down};
         PutEyeInside(camera, clean, cleanEye, matrix, at, lens);
+        SeeRooms(camera);
     };
     const vr::Edges left = headset::EdgesOf(lenses->eyes[0].fov);
     try {
@@ -289,6 +318,7 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
             const float across = vr::GlassLens(times), square[4] = {-across, across, across, -across};
             turns_.MagnifiedBegins(device_);
             PutEyeInside(camera, clean, cleanEye, clean, cleanEye, square);
+            SeeRooms(camera);
             draw();
             turns_.MagnifiedDone(device_, static_cast<UINT>(vr::GlassPixels(*lenses)));
             EndFrame();
@@ -305,6 +335,8 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
         if (!stereo::d3d9::Lost(device_)) Refuse(e.what());
     }
     TakeEyesOff(camera, clean, position, edges);
+    // The picture of a save is drawn from the game's camera, with no answer asked for before it.
+    SeeRooms(camera);
     if (scope && glass) scopeDown_ = true;
     else if (scope) *scope = 1;
     return true;
@@ -312,6 +344,7 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
 
 bool Eyes::Present(IDirect3DDevice9* device) {
     device_ = device;
+    scene = nullptr;
     if (std::exchange(scopeDown_, false)) crosshair::PutScopeUp();
     if (const bool wanted = Wanted(); wanted != in_) wanted ? PutIn() : TakeOut();
     if (!in_) return false;

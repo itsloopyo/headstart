@@ -226,6 +226,11 @@ void RunBackend(HMODULE self) {
     if (flat.empty()) {
         view::eyes::Install(uht::stereo::SettingsFile(uht::paths::ForModule(self)));
         feature::On("stereo");
+        if (live::B().noSeenRooms.empty())
+            log::Line("discovery: what the camera sees is forgotten by 0x%08X and asked for by 0x%08X and 0x%08X", static_cast<unsigned>(live::A().forgetSeen),
+                      static_cast<unsigned>(live::A().seeOccluders), static_cast<unsigned>(live::A().seeRooms));
+        else
+            log::Line("3d: rooms and groups of objects off to the side of the game's own view may be missing: %s", live::B().noSeenRooms.c_str());
         if (!live::L().hudScope) log::Line("vr: the HUD's flag for a scope was not found, so a scope covers the view and has no glass of its own");
     } else {
         feature::Off("stereo", flat);

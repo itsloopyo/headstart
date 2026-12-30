@@ -389,6 +389,74 @@ void TestFrameStep() {
     Reject([&] { DiscoverFrame(lone, found); });
 }
 
+// The loop's three calls that decide which rooms the camera sees, as New Vegas has them (`asks`: the scene comes from a
+// function) and as Fallout 3 does.
+void TestSeenRooms() {
+    constexpr uint32_t kPlanes = 0x1000, kFrustum = 0x1040, kOccluders = 0x1080, kRooms = 0x10C0, kForget = 0x1100, kScene = 0x1140, kLoop = 0x1180,
+                       kOther = 0x1240, kWorld = 0x3000, kSceneAt = 0x3010;
+    struct Shape {
+        bool asks = false;
+        uint8_t second = 1, pops = 8;
+        bool onWorld = true;
+        bool twice = false;
+    };
+    const auto discovered = [&](const Shape& shape) {
+        Fixture f;
+        const auto call = [&f](uint32_t& at, uint32_t target) {
+            f.Code(at, {0xE8});
+            f.Put(at + 1, target - (at + 5));
+            at += 5;
+        };
+        const auto load = [&f](uint32_t& at, uint32_t from) {
+            f.Code(at, {0x8B, 0x0D});  // mov ecx, [from]
+            f.Pointer(at + 2, from);
+            at += 6;
+        };
+        f.Code(kPlanes, {0xC2, 8, 0});
+        f.Code(kOccluders - 1, {0xC3});  // the end of another function, with no padding after it
+        for (const auto& [from, to] : {std::pair{kFrustum, kPlanes}, std::pair{kOccluders, kFrustum}, std::pair{kRooms, kFrustum}}) {
+            uint32_t at = from;
+            call(at, to);
+            f.Code(at, {0xC2, 4, 0});
+        }
+        f.Code(kForget, {0xC2, shape.pops, 0});
+        f.Code(kScene, {0xC3});
+        const auto loop = [&](uint32_t at) {
+            f.Code(at, {0x6A, 1, 0x6A, shape.second});
+            at += 4;
+            load(at, shape.onWorld ? kWorld : kSceneAt);
+            call(at, kForget);
+            f.Code(at++, {0x56});  // push esi
+            if (shape.asks) {
+                call(at, kScene);
+                f.Code(at, {0x8B, 0xC8});  // mov ecx, eax
+                at += 2;
+            } else {
+                load(at, kSceneAt);
+            }
+            call(at, kOccluders);
+            f.Code(at++, {0x56});
+            load(at, kWorld);
+            call(at, kRooms);
+            f.Code(at, {0xC3});
+        };
+        loop(kLoop);
+        if (shape.twice) loop(kOther);
+        Bindings b;
+        b.addr.calcCullingPlanes = f.base + kPlanes;
+        b.addr.tesWorld = f.base + kWorld;
+        auto image = f.Open();
+        DiscoverSeenRooms(image, b);
+        CHECK(b.addr.forgetSeen == f.base + kForget && b.addr.seeOccluders == f.base + kOccluders && b.addr.seeRooms == f.base + kRooms);
+    };
+    discovered(Shape{});
+    discovered(Shape{.asks = true});
+    Reject([&] { discovered(Shape{.second = 0}); });
+    Reject([&] { discovered(Shape{.pops = 4}); });
+    Reject([&] { discovered(Shape{.onWorld = false}); });
+    Reject([&] { discovered(Shape{.twice = true}); });
+}
+
 void TestConstructorTypes() {
     Fixture f;
     // Only what ReadConstructor reads, so it is not a working constructor.
@@ -1319,6 +1387,7 @@ int main() {
     uht::test::Run("TestWeaponView", [] { TestWeaponView(); });
     uht::test::Run("TestWeaponForEyes", [] { TestWeaponForEyes(); });
     uht::test::Run("TestFrameStep", [] { TestFrameStep(); });
+    uht::test::Run("TestSeenRooms", [] { TestSeenRooms(); });
     uht::test::Run("TestRigLean", [] { TestRigLean(); });
     uht::test::Run("TestProfiles", [] { TestProfiles(); });
     return uht::test::Tally();

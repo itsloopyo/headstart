@@ -40,6 +40,7 @@ namespace vr = uht::vr;
 namespace live = uht::gamebryo::live;
 namespace gamebryo = uht::gamebryo;
 namespace view = uht::gamebryo::view;
+using uht::gamebryo::Addresses;
 using uht::gamebryo::Bindings;
 using uht::test::Gpu9;
 using uht::test::Image;
@@ -66,6 +67,8 @@ struct Drawn {
     float matrix[9], at[3], lens[4], aside;
     float gun[12];  // the rotation and place of the gun's camera as the gun is drawn
     bool scope;
+    float seenFrom[16];  // the rotation, place and lens that the rooms in view were last asked for with
+    int asked;           // how often in this frame, the game's own time included
 };
 
 struct Game {
@@ -80,6 +83,12 @@ struct Game {
     std::int32_t* renderer = &frame;
     std::uint8_t menus[4]{};  // a conversation, and a trader's goods over it
     std::vector<Drawn> drawn;
+    std::uint8_t world = 0, shadowScene = 0;
+    void* worldAt = &world;
+    bool forgotten = false, occluders = false;
+    float seenFrom[16]{};
+    int asked = 0;
+    bool asks = true;
     std::filesystem::path file = std::filesystem::temp_directory_path() / (L"uht-gamebryo-eyes-" + std::to_wstring(GetCurrentProcessId()) + L".settings");
 } * g_game = nullptr;
 
@@ -88,6 +97,23 @@ __declspec(noinline) void __cdecl DrawGun(void* camera, void*, std::uint32_t) {
 }
 __declspec(noinline) void __fastcall NoSky(void*, void*, void*) { g_game->none = nullptr; }
 __declspec(noinline) void __fastcall NoSkeleton(void*, void*) { g_game->none = &g_game->none, g_game->none = nullptr; }
+
+__declspec(noinline) void __fastcall ForgetSeen(void* world, void*, bool cells, bool rooms) {
+    CHECK(world == g_game->worldAt && cells && rooms);
+    g_game->forgotten = true, g_game->occluders = false;
+}
+__declspec(noinline) void __fastcall SeeOccluders(void* scene, void*, void* camera) {
+    CHECK(scene == &g_game->shadowScene && camera == g_game->cameraAt && g_game->forgotten);
+    g_game->occluders = true;
+}
+__declspec(noinline) void __fastcall SeeRooms(void* world, void*, void* camera) {
+    Game& game = *g_game;
+    CHECK(world == game.worldAt && camera == game.cameraAt && game.forgotten && game.occluders);
+    std::memcpy(game.seenFrom, game.cameraAt + 0x68, 12 * sizeof(float));
+    std::memcpy(game.seenFrom + 12, game.cameraAt + 0xDC, 4 * sizeof(float));
+    game.forgotten = game.occluders = false;
+    ++game.asked;
+}
 
 // Of its own in the image, so that MinHook has room in it.
 __declspec(noinline) void DrawWorld() {
@@ -98,6 +124,8 @@ __declspec(noinline) void DrawWorld() {
     std::memcpy(d.lens, game.cameraAt + 0xDC, sizeof d.lens);
     d.aside = view::g->weapon.aside;
     d.scope = game.hud[0x1FC] != 0;
+    std::memcpy(d.seenFrom, game.seenFrom, sizeof d.seenFrom);
+    d.asked = game.asked;
     // The gun's camera has the world camera's rotation and a place of its own, which knows nothing of the head.
     std::memcpy(game.gunAt + 0x68, game.gunClean ? kClean : d.matrix, sizeof d.matrix);
     std::memcpy(game.gunAt + 0x8C, kEye, sizeof kEye);
@@ -121,6 +149,13 @@ __declspec(noinline) void __fastcall RenderWay(void*, void*, void*, bool third) 
 
 // What the game does for a frame: it takes one of the two ways itself, or goes through its step.
 void Step(Game& game, void* texture = nullptr, bool menu = false, int way = 0) {
+    game.asked = 0;
+    if (game.asks) {
+        const Addresses& a = live::A();
+        reinterpret_cast<void(__fastcall*)(void*, void*, bool, bool)>(a.forgetSeen)(game.worldAt, nullptr, true, true);
+        reinterpret_cast<void(__fastcall*)(void*, void*, void*)>(a.seeOccluders)(&game.shadowScene, nullptr, game.cameraAt);
+        reinterpret_cast<void(__fastcall*)(void*, void*, void*)>(a.seeRooms)(game.worldAt, nullptr, game.cameraAt);
+    }
     const auto& ways = live::A().renderWays;
     if (ways[0]) return reinterpret_cast<void(__fastcall*)(void*, void*, void*, bool)>(ways[way])(&game, nullptr, texture, way == 1);
     reinterpret_cast<void(__fastcall*)(void*, void*, void*, bool, bool)>(live::A().renderFrame)(&game, nullptr, texture, menu, false);
@@ -174,6 +209,12 @@ bool Lens(const Drawn& d, float left, float right, float up, float down) {
     return Near(d.lens[0], left, 1e-4) && Near(d.lens[1], right, 1e-4) && Near(d.lens[2], up, 1e-4) && Near(d.lens[3], down, 1e-4);
 }
 
+// The rooms that the game takes for seen are the ones that this picture's own camera sees.
+bool RoomsOfItsOwn(const Drawn& d) {
+    return std::memcmp(d.seenFrom, d.matrix, sizeof d.matrix) == 0 && std::memcmp(d.seenFrom + 9, d.at, sizeof d.at) == 0 &&
+           std::memcmp(d.seenFrom + 12, d.lens, sizeof d.lens) == 0;
+}
+
 // The gun is seen from where the world is, so it stays where it points as the head turns.
 bool GunWithWorld(const Drawn& d) {
     for (int i = 0; i < 9; ++i)
@@ -187,6 +228,7 @@ void TestFlat(Game& game) {
     std::printf("-- with 3D and VR off the frame is the game's own\n");
     const Image i = Frame(game);
     CHECK(game.drawn.size() == 1 && At(game.drawn[0], 0) && Lens(game.drawn[0], -1, 1, 0.5f, -0.5f));
+    CHECK(game.drawn[0].asked == 1 && RoomsOfItsOwn(game.drawn[0]));
     CHECK(Same(i.At(20, 20), kFirst) && Same(i.At(60, 20), kFirst) && Same(i.At(20, 1), kHud));
 }
 
@@ -204,6 +246,7 @@ void TestDeep(Game& game) {
     CHECK(At(left, 0) && At(right, apart) && apart > 1 && apart < 40);
     CHECK(Turned(left, kClean) && Turned(right, kClean));
     CHECK(left.aside == 0 && Near(right.aside, apart, 1e-3));
+    CHECK(RoomsOfItsOwn(left) && RoomsOfItsOwn(right));
     CHECK(Lens(left, -1, 1, 0.5f, -0.5f) && Lens(right, -1, 1, 0.5f, -0.5f));
     CHECK(Same(i.At(20, 20), kFirst) && Same(i.At(60, 20), kSecond));
     CHECK(Same(i.At(20, 1), kHud) && Same(i.At(60, 1), kHud));
@@ -260,6 +303,7 @@ void TestInside(Game& game) {
     const float turned[9]{-s, 0, c, c, 0, s, 0, 1, 0};
     CHECK(Turned(game.drawn[0], turned) && Turned(game.drawn[1], turned));
     CHECK(GunWithWorld(game.drawn[0]) && GunWithWorld(game.drawn[1]));
+    CHECK(RoomsOfItsOwn(game.drawn[0]) && RoomsOfItsOwn(game.drawn[1]) && game.drawn[1].asked == 3);
     game.gunClean = true;
     frame(0.25f, 30);
     CHECK(game.drawn.size() == 2 && Turned(game.drawn[0], turned) && GunWithWorld(game.drawn[0]) && GunWithWorld(game.drawn[1]));
@@ -271,8 +315,15 @@ void TestInside(Game& game) {
     Step(game);
     CHECK(std::memcmp(game.cameraAt + 0x68, kClean, sizeof kClean) == 0 && std::memcmp(game.cameraAt + 0x8C, kEye, sizeof kEye) == 0 &&
           std::memcmp(game.cameraAt + 0xDC, kLens, sizeof kLens) == 0);
+    CHECK(std::memcmp(game.seenFrom, kClean, sizeof kClean) == 0 && std::memcmp(game.seenFrom + 12, kLens, 4 * sizeof(float)) == 0);
     view::eyes::Present(game.gpu.device.Get());
     game.frame = 0;
+
+    // A frame before which the game asked for no scene, as while it loads, is drawn without asking either.
+    game.asks = false;
+    frame(0.25f, 30);
+    CHECK(game.drawn.size() == 2 && game.drawn[1].asked == 0);
+    game.asks = true;
 
     std::printf("-- VR: a scope magnifies in its glass alone\n");
     game.hud[0x1FC] = 1;
@@ -288,7 +339,7 @@ void TestInside(Game& game) {
     CHECK(At(game.drawn[0], 0) && Turned(game.drawn[0], kClean) && Lens(game.drawn[0], -across, across, across, -across));
     CHECK(Lens(game.drawn[1], -1.3f, 0.9f, 1.1f, -1.2f) && Lens(game.drawn[2], -0.9f, 1.3f, 1.1f, -1.2f));
     // With the flag up the game would draw a band of the picture and the scope over it.
-    for (const Drawn& d : game.drawn) CHECK(!d.scope);
+    for (const Drawn& d : game.drawn) CHECK(!d.scope && RoomsOfItsOwn(d));
     game.hud[0x1FC] = 0;
 
     std::printf("-- VR: where the headset has no glass for it, the game's own scope is over the HUD\n");
@@ -409,6 +460,10 @@ int main(int count, char**) {
     if (ways) b.addr.renderWays = {reinterpret_cast<std::uintptr_t>(&RenderWay<0>), reinterpret_cast<std::uintptr_t>(&RenderWay<1>)};
     b.addr.renderer = reinterpret_cast<std::uintptr_t>(&game.renderer);
     b.addr.endFrame = reinterpret_cast<std::uintptr_t>(&EndFrame);
+    b.addr.tesWorld = reinterpret_cast<std::uintptr_t>(&game.worldAt);
+    b.addr.forgetSeen = reinterpret_cast<std::uintptr_t>(&ForgetSeen);
+    b.addr.seeOccluders = reinterpret_cast<std::uintptr_t>(&SeeOccluders);
+    b.addr.seeRooms = reinterpret_cast<std::uintptr_t>(&SeeRooms);
     b.addr.menuVisibility = reinterpret_cast<std::uintptr_t>(game.menus);
     b.menus = {{"DialogMenu", 1}, {"BarterMenu", 2}};
     b.layout.sceneCamera = 0x10;

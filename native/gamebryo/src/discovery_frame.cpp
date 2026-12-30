@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include <array>
 #include <compare>
 #include <optional>
 
@@ -145,6 +146,61 @@ void DiscoverFrame(Image& image, Bindings& bindings) {
     }
     bindings.addr.renderFrame = step;
     if (scopes.size() == 1) bindings.layout.hudScope = *scopes.begin();
+}
+
+// In the game's loop: forget(world, true, true), occluders(scene, camera), rooms(world, camera), each called from there alone.
+// The last two build a culling process of their own and hand it the camera's frustum.
+void DiscoverSeenRooms(Image& image, Bindings& bindings) {
+    // New Vegas asks for the scene between the first two.
+    constexpr std::size_t kCallsBetween = 1, kArgumentsWithin = 4;
+    const auto world = static_cast<uint32_t>(bindings.addr.tesWorld);
+    const auto enclosing = [&image](uint32_t function) {
+        std::set<uint32_t> found;
+        for (const uint32_t site : image.CallSites(function))
+            for (const uint32_t entry : image.Enclosing(site)) found.insert(entry);
+        return found;
+    };
+    const auto onWorld = [&](const Code& code, std::size_t n) {
+        const Instruction* const receiver = EcxSource(code, n);
+        return receiver && receiver->Op() == 0x8B && receiver->Absolute() == world;
+    };
+    const std::set<uint32_t> takeFrustum = enclosing(static_cast<uint32_t>(bindings.addr.calcCullingPlanes));
+    const auto culls = [&](uint32_t function) {
+        const Code* const code = image.CallSites(function).size() == 1 ? Called(image, function) : nullptr;
+        return code && ReturnsPopping(image, function, 4) &&
+               std::any_of(code->begin(), code->end(), [&](const Instruction& i) { return i.Call() && takeFrustum.count(i.Target()); });
+    };
+    std::set<uint32_t> candidates;
+    for (const uint32_t takes : takeFrustum) candidates.merge(enclosing(takes));
+    std::set<std::array<uint32_t, 3>> found;
+    for (const uint32_t rooms : candidates) {
+        if (!culls(rooms)) continue;
+        const uint32_t site = image.CallSites(rooms).front();
+        for (const uint32_t loop : image.Enclosing(site)) {
+            const Code& code = image.Function(loop);
+            const std::size_t last = IndexOf(code, site);
+            if (!onWorld(code, last)) continue;
+            std::vector<std::size_t> before;
+            for (std::size_t n = last; n-- > 0 && before.size() < 2 + kCallsBetween;)
+                if (code[n].Call()) before.push_back(n);
+            // No padding comes before this one in New Vegas, so it is known by the call to it.
+            if (before.empty() || !culls(code[before[0]].Target())) continue;
+            for (std::size_t k = 1; k < before.size(); ++k) {
+                const std::size_t first = before[k];
+                const uint32_t forget = code[first].Target();
+                if (!onWorld(code, first) || image.CallSites(forget).size() != 1 || !Called(image, forget) || !ReturnsPopping(image, forget, 8)) continue;
+                int trues = 0;
+                for (std::size_t n = first; n-- > 0 && first - n <= kArgumentsWithin && !code[n].Call();)
+                    trues += code[n].Op() == 0x6A && code[n].decoded.imm.imm8 == 1;
+                if (trues == 2) found.insert({forget, code[before[0]].Target(), rooms});
+            }
+        }
+    }
+    Require(found.size() == 1, "the calls that decide which rooms the camera sees: expected one candidate, found " + std::to_string(found.size()));
+    const auto& [forget, occluders, rooms] = *found.begin();
+    bindings.addr.forgetSeen = forget;
+    bindings.addr.seeOccluders = occluders;
+    bindings.addr.seeRooms = rooms;
 }
 
 }  // namespace uht::gamebryo::discovery
