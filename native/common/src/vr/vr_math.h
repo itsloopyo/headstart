@@ -61,6 +61,13 @@ inline float AimOpacity(double metres) {
     return static_cast<float>(std::clamp((metres - 0.2) / 0.3, 0.0, 1.0));
 }
 
+// How far a game's reticle reaches from its middle, one unit ahead, at that distance, where on a screen it reaches `reach`.
+// It keeps its size in the world like something on the wall it is over: drawn at one angle at all distances it looks larger
+// the further off it is. Nearer than 2 m it would cover too much, and further than 12 m it could not be made out.
+inline float ReticleReach(float reach, double metres) {
+    return static_cast<float>(reach * 4 / std::clamp(metres, 2.0, 12.0));
+}
+
 struct AimLimits {
     float left = 0, right = 0;
 };

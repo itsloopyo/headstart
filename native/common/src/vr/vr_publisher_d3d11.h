@@ -28,8 +28,14 @@ struct Mark {
     float opacity = 1;
     // How far from it a ring round it lies, one unit ahead too. 0 for no ring.
     float ring = 0;
-    // How far from it Drawn::reticle reaches each way, one unit ahead too.
-    float reticle = 0;
+    // How far ahead of the eye it is, in the engine's own units.
+    float ahead = 0;
+    // Where Drawn::reticle lies in the world, in any unit and by OpenXR's axes as this eye has them: x to the right, y up and
+    // z back. From its middle to its right and upper edge.
+    struct Reticle {
+        bool shown = false;
+        Vec middle{}, right{}, up{};
+    } reticle;
 };
 
 // What the game has drawn of one frame.

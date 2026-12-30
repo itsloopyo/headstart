@@ -109,6 +109,7 @@ struct Playing final : TwoEyes::Game {
 struct Pictures final : TwoEyes::Screen {
     EyeFields eye = EyeAt();
     bool deep = false, headset = false, ready = true, keeps = true;
+    std::array<vr::Mark, 2> marks{};
     std::optional<std::array<vr::Glass, 2>> glass;
     std::string refused;
     std::vector<std::string> said;
@@ -123,8 +124,8 @@ struct Pictures final : TwoEyes::Screen {
     bool KeepsGlass(bool through) override { return through && keeps; }
     void GlassDraws() override { said.push_back("scope begins"); }
     void GlassDrawn() override { said.push_back("scope"); }
-    int BeginInside(int width, int height, const std::array<vr::Mark, 2>&, const std::optional<std::array<vr::Glass, 2>>& through) override {
-        glass = through;
+    int BeginInside(int width, int height, const std::array<vr::Mark, 2>& aim, const std::optional<std::array<vr::Glass, 2>>& through) override {
+        marks = aim, glass = through;
         said.push_back("inside " + std::to_string(width) + "x" + std::to_string(height));
         return 3;
     }

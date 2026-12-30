@@ -50,10 +50,10 @@ struct PassConstants {
     float lens[4]{};
     // Glass, with its radius in pixels behind the middle, which is 0 where there is none, and 1 behind up where it has a cross.
     float glassMiddle[4]{}, glassRight[4]{}, glassUp[4]{};
-    // How far the game's reticle reaches from the middle of the aim mark across and down, in pixels. 0 where there is none.
-    float reticle[4]{};
+    // The game's reticle as Mark::Reticle has it, with 1 behind its middle, which is 0 where there is none.
+    float reticleMiddle[4]{}, reticleRight[4]{}, reticleUp[4]{};
 };
-static_assert(sizeof(PassConstants) == 192);
+static_assert(sizeof(PassConstants) == 224);
 
 inline constexpr char kPassShader[] = R"hlsl(
 cbuffer Constants : register(b0) {
@@ -78,7 +78,9 @@ cbuffer Constants : register(b0) {
     float4 glassMiddle;
     float4 glassRight;
     float4 glassUp;
-    float4 reticle;
+    float4 reticleMiddle;
+    float4 reticleRight;
+    float4 reticleUp;
 };
 Texture2D<float4> source : register(t0);
 Texture2D<float4> pointerImage : register(t1);
@@ -136,14 +138,21 @@ float4 Light(int2 at) {
     return float4(c.rgb > cover ? max(held, glow) : held, cover);
 }
 
-// The glass over an eye's picture. `at` is in pixels from that one's left top corner.
-float3 Glass(float3 c, float2 at) {
+// Where an eye sees a flat thing in the world, from -1 to 1 to its right and up. `at` is in pixels from the left top corner
+// of that eye's picture. False where it is behind the eye.
+bool Meets(float2 at, float3 middle, float3 right, float3 up, out float2 on) {
     float3 ray = float3(lerp(lens.x, lens.y, at.x / size.x), lerp(lens.z, lens.w, at.y / size.y), -1);
-    float3 faces = cross(glassRight.xyz, glassUp.xyz);
-    float along = dot(glassMiddle.xyz, faces) / dot(ray, faces);
-    if (!(along > 0)) return c;
-    float3 off = ray * along - glassMiddle.xyz;
-    float2 on = float2(dot(off, glassRight.xyz) / dot(glassRight.xyz, glassRight.xyz), dot(off, glassUp.xyz) / dot(glassUp.xyz, glassUp.xyz));
+    float3 faces = cross(right, up);
+    float along = dot(middle, faces) / dot(ray, faces);
+    float3 off = ray * along - middle;
+    on = float2(dot(off, right) / dot(right, right), dot(off, up) / dot(up, up));
+    return along > 0;
+}
+
+// The glass over an eye's picture.
+float3 Glass(float3 c, float2 at) {
+    float2 on;
+    if (!Meets(at, glassMiddle.xyz, glassRight.xyz, glassUp.xyz, on)) return c;
     float reach = length(on), px = 1 / glassMiddle.w;
     if (reach > 1.03 + px) return c;
     float3 seen = saturate(magnified.SampleLevel(smooth, float2(on.x, upsideDown ? on.y : -on.y) * 0.5 + 0.5, 0).rgb);
@@ -164,9 +173,15 @@ float4 PSMain(float4 position : SV_Position) : SV_Target {
         int2 texel = int2(at);
         if (upsideDown) texel.y = int(size.y) - 1 - texel.y;
         float3 c = saturate(source.Load(int3(texel.x + from, texel.y, 0)).rgb);
-        float2 across = reticle.x > 0 ? (at - mark.xy) / reticle.xy : 2;
-        if (all(abs(across) < 1)) {
-            float4 r = saturate(reticleImage.SampleLevel(smooth, across * 0.5 + 0.5, 0)) * markOpacity;
+        if (reticleMiddle.w > 0) {
+            // Far away its picture is several times as fine as the eye's.
+            float4 r = 0;
+            for (int i = 0; i < 4; ++i) {
+                float2 on;
+                if (Meets(at + float2(i % 2, i / 2) * 0.5 - 0.25, reticleMiddle.xyz, reticleRight.xyz, reticleUp.xyz, on) && all(abs(on) < 1))
+                    r += saturate(reticleImage.SampleLevel(smooth, float2(on.x, -on.y) * 0.5 + 0.5, 0));
+            }
+            r *= markOpacity / 4;
             c = saturate(r.rgb + c * (1 - r.a));
         }
         if (mark.z > 0) {

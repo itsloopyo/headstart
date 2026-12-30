@@ -770,7 +770,7 @@ void TestPictures() {
     halves.Fill(0, 0, 10, 20, {0, 0, 255, 255});
     halves.Fill(10, 0, 20, 10, {128, 64, 0, 128});
     const auto reticle = p.gpu.Texture(halves);
-    aimed.marks[0] = {.shown = true, .reticle = 0.1f};
+    aimed.marks[0] = {.shown = true, .reticle = {true, {0, 0, -3}, {0.3f, 0, 0}, {0, 0.3f, 0}}};
     aimed.reticle = reticle.Get();
     const Image round = p.Show(aimed);
     const int reach = column(aimed.fov[0], 0.1f) - x0;
@@ -778,6 +778,15 @@ void TestPictures() {
     const Px mixed = round.At(x0 + reach / 2, y0 - reach / 2);
     CHECK(std::abs(mixed.r - (128 + 200 * 127 / 255)) <= 2 && std::abs(mixed.g - 64) <= 2);
     CHECK(Same(round.At(x0 - reach - 4, y0), kRed) && round.At(x0, y0).g > 200 && Same(round.At(kWide + x1 + 8, y1), kBlue));
+    // The head tipped by a right angle: the reticle's top is to the eye's right, and what was at its left is above.
+    aimed.marks[0].reticle.right = {0, -0.3f, 0}, aimed.marks[0].reticle.up = {0.3f, 0, 0};
+    const Image tipped = p.Show(aimed);
+    CHECK(Same(tipped.At(x0 + reach / 2, y0 - reach / 2), {0, 0, 255, 255}) && Same(tipped.At(x0 - reach / 2, y0 - reach / 2), {0, 0, 255, 255}));
+    CHECK(std::abs(tipped.At(x0 + reach / 2, y0 + reach / 2).g - 64) <= 2 && Same(tipped.At(x0 - reach / 2, y0 + reach / 2), kRed));
+    // Twice as far off, it is half as large.
+    aimed.marks[0].reticle = {true, {0, 0, -6}, {0.3f, 0, 0}, {0, 0.3f, 0}};
+    const Image further = p.Show(aimed);
+    CHECK(Same(further.At(x0 - reach / 4, y0 + reach / 4), {0, 0, 255, 255}) && Same(further.At(x0 - reach * 3 / 4, y0 + reach / 4), kRed));
 
     // No world: the whole screen, for each eye.
     Drawn flat;

@@ -190,8 +190,10 @@ bool TwoEyes::DrawInside(std::uint8_t* setup, int whatToDraw, const Draw& draw) 
     const cu::FVector ahead{way.x / kInchToCm, way.y / kInchToCm, way.z / kInchToCm};
     const double along = game_.AimedAt(frame, reach) * kInchToCm;
     auto marks = headset::AimMarks(eyes, ToUnreal(from), ahead, scale_.cmPerMetre, along, aimDepth_, game_.NowMs());
-    // As large as on a screen at the engine's 90 degrees across 4:3.
-    for (vr::Mark& mark : marks) mark.reticle = static_cast<float>(0.75 * stereo::TurnsD3D9::kReticlePart);
+    // On a screen at the engine's 90 degrees across 4:3 it is this large. The headset's world stays level while the game
+    // rolls its camera back upright after a portal in the floor, so the reticle does too.
+    headset::LayReticle(marks, eyes, cu::QuatFromEulerDeg(faces.Pitch, faces.Yaw, 0), scale_.cmPerMetre,
+                        static_cast<float>(0.75 * stereo::TurnsD3D9::kReticlePart));
     const double times = game_.Magnifies(clean, size[0], size[1]);
     std::optional<std::array<vr::Glass, 2>> glass;
     if (Shown()->KeepsGlass(times > 1)) {

@@ -80,7 +80,7 @@ inline vr::Mark MarkAt(const Place& eye, const cu::FVector& point) {
     const cu::FVector at = cu::QuatRotateVec(cu::QuatInv(eye.turn), {point.X - eye.at.X, point.Y - eye.at.Y, point.Z - eye.at.Z});
     // Nearer than a centimetre in front of the eye, or behind it.
     if (!(at.X > 1)) return {};
-    return {true, static_cast<float>(at.Y / at.X), static_cast<float>(at.Z / at.X)};
+    return {.shown = true, .right = static_cast<float>(at.Y / at.X), .up = static_cast<float>(at.Z / at.X), .ahead = static_cast<float>(at.X)};
 }
 
 inline std::array<vr::Mark, 2> AimMarks(const std::array<Place, 2>& eyes, const cu::FVector& from, const cu::FVector& direction,
@@ -95,6 +95,28 @@ inline std::array<vr::Mark, 2> AimMarks(const std::array<Place, 2>& eyes, const 
     std::array marks{MarkAt(eyes[0], at), MarkAt(eyes[1], at)};
     for (auto& mark : marks) mark.opacity = opacity, mark.ring = ring;
     return marks;
+}
+
+// The game's own reticle round the marks AimMarks gave, square to the aim and upright as the clean camera is, however the
+// head is turned. On a screen it reaches `reach` one unit ahead.
+inline void LayReticle(std::array<vr::Mark, 2>& marks, const std::array<Place, 2>& eyes, const cu::FQuat4d& clean, double cmPerMetre, float reach) {
+    // One size for both eyes, by how far off it is from between them.
+    double away = 0;
+    int seenBy = 0;
+    for (const vr::Mark& m : marks) if (m.shown) away += m.ahead * std::hypot(m.right, m.up, 1.0f), ++seenBy;
+    if (!seenBy) return;
+    away /= seenBy;
+    const double size = away * vr::ReticleReach(reach, away / cmPerMetre);
+    for (std::size_t i = 0; i < 2; ++i) {
+        vr::Mark& m = marks[i];
+        if (!m.shown) continue;
+        const cu::FQuat4d back = cu::QuatInv(eyes[i].turn);
+        const auto edge = [&](const cu::FVector& way) {
+            const cu::FVector t = cu::QuatRotateVec(back, cu::QuatRotateVec(clean, way));
+            return vr::Vec{static_cast<float>(t.Y * size), static_cast<float>(t.Z * size), static_cast<float>(-t.X * size)};
+        };
+        m.reticle = {true, {m.right * m.ahead, m.up * m.ahead, -m.ahead}, edge({0, 1, 0}), edge({0, 0, 1})};
+    }
 }
 
 // The glass before the aim, as each eye has it. `head` is where the head is, `aimed` a point the shot goes to and `clean` the

@@ -115,6 +115,33 @@ void TestInside() {
     CHECK(r.Next().size() == 1 && !r.drawn[0].cut && r.screen.said.empty());
 }
 
+void TestReticle() {
+    const double tip = 30 * std::acos(-1.0) / 180;
+    // The game's own camera rolled as well, as after a portal in the floor.
+    for (const float roll : {0.0f, 40.0f}) {
+        Rig r;
+        r.screen.headset = true;
+        r.screen.lenses.head.turn[2] = static_cast<float>(-std::sin(tip / 2)), r.screen.lenses.head.turn[3] = static_cast<float>(std::cos(tip / 2));
+        const auto half = [&](double aimed) {
+            r.game.aimed = aimed;
+            Setup view = View();
+            SourceView clean = ReadView(view.data(), kView);
+            clean.angles.pitch = 0, clean.angles.roll = roll;
+            WriteView(view.data(), kView, clean.origin, clean.angles);
+            r.Next(std::move(view));
+            const vr::Mark::Reticle& at = r.screen.marks[0].reticle;
+            CHECK(r.screen.marks[0].shown && r.screen.marks[1].shown && at.shown && r.screen.marks[1].reticle.shown);
+            // To an eye whose head is tipped to the right the world is tipped to the left.
+            const double wide = std::hypot(at.right[0], at.right[1], at.right[2]);
+            CHECK(std::abs(at.right[0] / wide - std::cos(tip)) < 1e-3 && std::abs(at.right[1] / wide - std::sin(tip)) < 1e-3);
+            CHECK(std::abs(at.up[0] / wide + std::sin(tip)) < 1e-3 && std::abs(at.up[1] / wide - std::cos(tip)) < 1e-3);
+            return wide / -at.middle[2];
+        };
+        const double close = half(120), distant = half(360);
+        CHECK(std::abs(close / distant - 3) < 0.02);
+    }
+}
+
 void TestScope() {
     std::printf("-- a scope in a headset\n");
     Rig r;
@@ -549,6 +576,7 @@ void TwoEyesTests() {
     TestOffAsBefore();
     TestDeep();
     TestInside();
+    TestReticle();
     TestScope();
     TestOwnScope();
     TestNested();

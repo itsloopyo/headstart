@@ -2124,6 +2124,39 @@ void TestStandingMark() {
     }
 }
 
+void TestStandingReticle() {
+    const vr::View view = StandingView();
+    const cu::FQuat4d clean = cu::QuatFromEulerDeg(10, 75, 0);
+    const cu::FVector ahead = cu::QuatRotateVec(clean, {1, 0, 0}), right = cu::QuatRotateVec(clean, {0, 1, 0}), up = cu::QuatRotateVec(clean, {0, 0, 1});
+    constexpr double scale = 50;
+    constexpr float reach = 0.2f;
+    double wide = 0;
+    // However the head is turned and tipped, it is at one place in the world, upright and square to the aim.
+    for (const cu::FRotator& turned : {cu::FRotator{0, 75, 0}, cu::FRotator{0, 75, 30}, cu::FRotator{-20, 50, -40}}) {
+        const headset::Place head{{100, 200, 300}, cu::QuatFromEulerDeg(turned.Pitch, turned.Yaw, turned.Roll)};
+        const std::array eyes{headset::EyeOf(view, 0, head, scale), headset::EyeOf(view, 1, head, scale)};
+        for (double metres : {1.0, 2.0, 4.0, 8.0, 12.0, 60.0}) {
+            vr::AimDepth depth;
+            auto marks = headset::AimMarks(eyes, head.at, ahead, scale, scale * metres, depth, 0);
+            headset::LayReticle(marks, eyes, clean, scale, reach);
+            for (int i = 0; i < 2; ++i) {
+                const auto world = [&](const vr::Vec& v) { return cu::QuatRotateVec(eyes[i].turn, {-v[2], v[0], v[1]}); };
+                const auto same = [](const cu::FVector& a, const cu::FVector& b) { return Near(a.X, b.X, 1e-2) && Near(a.Y, b.Y, 1e-2) && Near(a.Z, b.Z, 1e-2); };
+                const auto times = [](const cu::FVector& v, double by) { return cu::FVector{v.X * by, v.Y * by, v.Z * by}; };
+                const vr::Mark::Reticle& r = marks[i].reticle;
+                CHECK(r.shown && same(headset::Plus(eyes[i].at, world(r.middle)), headset::Plus(head.at, times(ahead, metres * scale))));
+                wide = std::hypot(r.right[0], r.right[1], r.right[2]);
+                CHECK(same(world(r.right), times(right, wide)) && same(world(r.up), times(up, wide)));
+                // One size in the world from 2 m to 12 m, and one angle before and beyond.
+                CHECK(Near(wide / scale, reach * 4 * metres / std::clamp(metres, 2.0, 12.0), 2e-3));
+            }
+        }
+    }
+    std::array<vr::Mark, 2> none{};
+    headset::LayReticle(none, {}, clean, scale, reach);
+    CHECK(!none[0].reticle.shown && !none[1].reticle.shown);
+}
+
 void TestStandingGlass() {
     const vr::View view = StandingView();
     const headset::Place head{{100, 200, 300}, headset::Base({0, 70, 0})};
@@ -2780,6 +2813,7 @@ int main() {
     uht::test::Run("TestWallHold", [] { TestWallHold(); });
     uht::test::Run("TestSeenVolume", [] { TestSeenVolume(); });
     uht::test::Run("TestWorkOut", [] { TestWorkOut(); });
+    uht::test::Run("TestStandingReticle", [] { TestStandingReticle(); });
     uht::test::Run("TestStandingGlass", [] { TestStandingGlass(); });
     uht::test::Run("TestFindSettings", [] { TestFindSettings(); });
     uht::test::Run("TestFlatFor", [] { TestFlatFor(); });

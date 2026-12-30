@@ -243,9 +243,9 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
         k.size[1] = static_cast<float>(source.height);
         const Fov& f = drawn.fov[eye];
         const Edges e = EdgesOf(f.left, f.right, f.up, f.down);
+        const float lens[4] = {e.left, e.right, e.up, e.down};
+        std::ranges::copy(lens, k.lens);
         if (const Glass& glass = drawn.glass[eye]; magnified && glass.shown) {
-            const float lens[4] = {e.left, e.right, e.up, e.down};
-            std::ranges::copy(lens, k.lens);
             std::ranges::copy(glass.middle, k.glassMiddle);
             std::ranges::copy(glass.right, k.glassRight);
             std::ranges::copy(glass.up, k.glassUp);
@@ -261,7 +261,12 @@ void PublisherD3D11::DrawEyes(const Drawn& drawn, Slot& slot) {
             k.mark[3] = kMarkReach * tall;
             k.markOpacity = mark.opacity;
             k.markRing = mark.ring / kMarkReach;
-            if (reticle) k.reticle[0] = mark.reticle * across, k.reticle[1] = mark.reticle * tall;
+            if (reticle && mark.reticle.shown) {
+                std::ranges::copy(mark.reticle.middle, k.reticleMiddle);
+                std::ranges::copy(mark.reticle.right, k.reticleRight);
+                std::ranges::copy(mark.reticle.up, k.reticleUp);
+                k.reticleMiddle[3] = 1;
+            }
         }
         ID3D11DeviceContext* const c = context_.Get();
         c->UpdateSubresource(constants_.Get(), 0, nullptr, &k, 0, 0);
