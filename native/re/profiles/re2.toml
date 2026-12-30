@@ -9,6 +9,8 @@ local_players = "one: the Steam store page lists no Shared/Split Screen (app 883
 exe = "re2.exe"
 engine = "re-engine"
 steam = 883710
+# Both eyes' pictures captured in play on 2026-12-30, in 3D and in VR, in the game's view and in first person.
+seen_in = ["3d", "vr"]
 # Single player only. No anti-cheat files beside the game and no EasyAntiCheat,
 # BattlEye, PunkBuster or "VAC Secured" in re2.exe.
 anticheat = []
@@ -210,8 +212,9 @@ hide_fields = [
 # 2026-11-10). The controls below turn him for real only while he stands;
 # this turns the drawing alone, so the way he walks stays the game's, and a
 # step to the side or back plays whatever walk the game gives it under a body
-# that faces the view. Not seen in the game: it was not installed on
-# 2026-11-16, when this was added. A sidestep and a walk back of the game's
+# that faces the view. Seen in the police station on 2026-12-30: with the mouse
+# still and the view down, left, right, back and forward each held in turn, the
+# view kept its direction and his arm and shoulder kept their place in it. A sidestep and a walk back of the game's
 # own would be better and are not used: whether it has them with the sights
 # down, and what would pick them, could not be read without the game. By name
 # in the type database the places to look are
@@ -234,9 +237,8 @@ turn_body_after = "LateUpdateBehavior"
 # the rig (2026-11-09, run4 12:33) the angles were learnt from two still
 # cameras, the view took over, the body was turned toward it standing, and the
 # game put its camera back within 0.06 degrees of the view; a grab took the
-# camera and the controls let go until it ended. No rig run moved the mouse
-# or held a move key, so the mouse turning the view and a walk along it have
-# not been seen. The busy controller is the camera the game is using
+# camera and the controls let go until it ended. The mouse turns the view, and
+# with it still the move keys leave the view where it is (rig run, 2026-12-30). The busy controller is the camera the game is using
 # (app.ropeway.camera.CameraSystem.get_BusyCameraController); the
 # CameraControlType enum has PLAYER and PLAYER_SIGHT, and both controllers
 # below are TwirlerCameraControllerRoots, which keep <Yaw>, <Pitch> and
