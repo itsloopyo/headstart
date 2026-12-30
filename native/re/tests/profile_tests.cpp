@@ -675,6 +675,12 @@ void TestResidentEvil2() {
     Check(p.markers && p.markers->gui.empty() &&
               p.markers->through == std::vector<std::string>{"app.ropeway.gui.FloatIconBehavior.transformWorldToScreen"},
           "re2: [markers] hands the float icons' projection the point the drawn view sees");
+    {
+        const auto& cam = p.markers->camera;
+        Check(cam && cam->singleton == "app.ropeway.camera.CameraSystem" && cam->method == "get_MainCameraStatus" &&
+                  p.markers->cameraMatrix == "<WorldMatrix>k__BackingField",
+              "re2: the icons are projected from the main camera's status, not from the eye");
+    }
     Check(p.head && p.head->copiesComponent == "app.ropeway.survivor.player.PlayerCondition" && p.head->copiesFields.size() == 2 &&
               p.head->copiesFields[0] == std::vector<std::string>{"<CostumeChanger>k__BackingField", "<Face>k__BackingField"} &&
               p.head->copiesFields[1] == std::vector<std::string>{"<CostumeChanger>k__BackingField", "<Hair>k__BackingField"},
@@ -733,6 +739,12 @@ void TestResidentEvil3() {
     Check(p.markers && p.markers->gui.empty() &&
               p.markers->through == std::vector<std::string>{"offline.gui.FloatIconBehavior.transformWorldToScreen"},
           "re3: [markers] hands the float icons' projection the point the drawn view sees");
+    {
+        const auto& cam = p.markers->camera;
+        Check(cam && cam->singleton == "offline.camera.CameraSystem" && cam->method == "get_MainCameraStatus" &&
+                  p.markers->cameraMatrix == "<WorldMatrix>k__BackingField",
+              "re3: the icons are projected from the main camera's status, not from the eye");
+    }
     Check(p.reticle && p.reticle->castFilters.size() == 2 && p.reticle->castFilters[0].layer == "Bullet" &&
               p.reticle->castFilters[0].mask == 0xA && p.reticle->castFilters[1].layer == "AimChecker" && p.reticle->castFilters[1].mask == 1 &&
               p.reticle->blockLayers == std::vector<std::string>{"Terrain", "Press", "Effect", "AimTarget"},

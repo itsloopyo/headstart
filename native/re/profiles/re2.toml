@@ -139,6 +139,16 @@ forward = "+z"
 [markers]
 through = ["app.ropeway.gui.FloatIconBehavior.transformWorldToScreen"]
 
+# transformWorldToScreen projects from the CameraStatus of
+# app.ropeway.camera.CameraSystem.get_MainCameraStatus, as in Resident Evil 3
+# (re3.toml [markers.camera]). Repinned about the eye, the typewriter's icon in
+# the police station was 50 to 210 pixels (of 1280) beside it as the head turned
+# 30 degrees each way; about this camera it stays on the paper, 1 and 2 m away.
+[markers.camera]
+singleton = "app.ropeway.camera.CameraSystem"
+method = "get_MainCameraStatus"
+matrix = "<WorldMatrix>k__BackingField"
+
 # The flashlight's beam: the player's condition keeps the flashlight's
 # GameObject in <FlashLight>k__BackingField, and the app.ropeway.FlashLight on
 # it keeps the via.render.IESLight that lights in <IESLight>k__BackingField
