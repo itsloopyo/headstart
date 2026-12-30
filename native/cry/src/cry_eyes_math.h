@@ -46,6 +46,25 @@ inline std::array<int, 2> Drawn(int width, int height, bool smaller, float acros
 // another than the left. Nor is it that of the frame before, which is still on what only the left eye saw then.
 inline std::uint32_t RightNumber(std::uint32_t frame) { return frame - 2; }
 
+// Whose last picture the left eye's world is culled by: the game's own pipeline's, or the one that the left eye has in VR. Only one
+// of them draws the world in a frame. The engine never asks how old a picture is, so the other is gone over to once its new ones
+// have come back from the graphics card.
+class CulledBy {
+public:
+    static constexpr int kFrames = 8;  // taken to be more than are on their way back at once; not measured
+
+    // Once for each frame of the world.
+    void Drew(bool eye) {
+        frames_ = std::exchange(last_, eye) == eye ? std::min(frames_ + 1, kFrames) : 1;
+        if (frames_ == kFrames) eye_ = eye;
+    }
+    bool Eye() const { return eye_; }
+
+private:
+    int frames_ = 0;
+    bool last_ = false, eye_ = false;
+};
+
 // While it lives, two numbers of the engine's say another size.
 class SizeHeld {
 public:

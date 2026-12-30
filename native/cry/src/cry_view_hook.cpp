@@ -442,6 +442,8 @@ void __fastcall OcclusionPrepDetour(void* cullThread, void* camera, void* a3, vo
     }
     if (g_poseIn.load(std::memory_order_acquire)) return g_occlusionPrep(cullThread, camera, a3, a4);
     cryeyes::Begin(system);
+    // Before any way out, or the first flat frames after a headset would be culled by a picture from before it.
+    a3 = const_cast<int*>(cryeyes::CullsBy(static_cast<const int*>(a3)));
     if (!PreparedFor(static_cast<const float*>(camera))) {
         g_prepared = Prepare(system, g_preparedClean, g_preparedTracked, g_preparedFov);
         g_preparedGameFov = static_cast<const float*>(camera)[g_fovField / sizeof(float)];

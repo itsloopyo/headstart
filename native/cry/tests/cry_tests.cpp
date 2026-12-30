@@ -4889,13 +4889,15 @@ void ShippedProfileTests() {
     };
     CHECK(cry::profile::Load(dir, L"KingdomCome.exe", product("KCD")).name == "Kingdom Come: Deliverance");
     CHECK(cry::profile::Load(dir, L"kingdomcome.exe", product("KCD2")).name == "Kingdom Come: Deliverance II");
-    // A headset's left eye went by a depth picture from before it, and showed no room behind a door that was opened since.
+    // What an eye's last picture hides is left out. Moved by the engine's own way, that took a wall out of a headset's view. With
+    // nothing hidden the engine drew five times as much, at less than half the speed.
     {
         using cry::profile::Eyes;
         const cry::profile::Profile p = cry::profile::Load(dir, L"kingdomcome.exe", product("KCD2"));
-        const auto old = std::ranges::find(p.cvars, "e_CoverageBufferReproj", &cry::profile::CVarHold::name);
-        CHECK(old != p.cvars.end() && old->value == 0.0 && cry::profile::Holds(*old, true, 1, Eyes::Vr) && !cry::profile::Holds(*old, true, 1, Eyes::Stereo) &&
-              !cry::profile::Holds(*old, true, 1, Eyes::Flat));
+        const auto moved = std::ranges::find(p.cvars, "wh_e_CoverageBufferReprojMethod", &cry::profile::CVarHold::name);
+        CHECK(moved != p.cvars.end() && moved->value == 0.0 && cry::profile::Holds(*moved, true, 1, Eyes::Vr) && !cry::profile::Holds(*moved, true, 1, Eyes::Stereo) &&
+              !cry::profile::Holds(*moved, true, 1, Eyes::Flat));
+        CHECK(std::ranges::find(p.cvars, "e_CoverageBufferReproj", &cry::profile::CVarHold::name) == p.cvars.end());
     }
     const cry::profile::Profile unknown = cry::profile::Load(dir, L"KingdomCome.exe", product("KCD3"));
     CHECK(unknown.source == "engine defaults");
@@ -5022,6 +5024,31 @@ void KeptRegistersTests() {
     VirtualFree(at, 0, MEM_RELEASE);
 }
 
+// The picture that the world is culled by is never one from before the last change, however short that was.
+void CulledByTests() {
+    cry::eyes::CulledBy by;
+    const auto draws = [&by](bool eye, int frames) { for (int i = 0; i < frames; ++i) by.Drew(eye); };
+    constexpr int kFrames = cry::eyes::CulledBy::kFrames;
+    CHECK(!by.Eye());
+    draws(false, 100);
+    CHECK(!by.Eye());
+    draws(true, kFrames - 1);
+    CHECK(!by.Eye());
+    draws(true, 1);
+    CHECK(by.Eye());
+    // A menu that is up for a moment.
+    draws(false, kFrames - 1);
+    CHECK(by.Eye());
+    draws(true, 1);
+    CHECK(by.Eye());
+    draws(false, kFrames);
+    CHECK(!by.Eye());
+    // And VR that is on for a moment.
+    draws(true, kFrames - 1);
+    draws(false, 1);
+    CHECK(!by.Eye());
+}
+
 void NearNumbersTests() {
     auto* const code = static_cast<std::uint8_t*>(VirtualAlloc(nullptr, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
     const std::uint8_t reads[] = {0x8B, 0x05, 0xFA, 0x07, 0, 0, 0xC3};
@@ -5140,6 +5167,7 @@ int main() {
     run("AimMarkTests", AimMarkTests);
     run("NearNumbersTests", NearNumbersTests);
     run("FogListTests", FogListTests);
+    run("CulledByTests", CulledByTests);
     run("KeptRegistersTests", KeptRegistersTests);
     run("EyeSitesTests", EyeSitesTests);
     run("BodyTests", BodyTests);

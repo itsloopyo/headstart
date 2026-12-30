@@ -109,11 +109,11 @@ name = "r_MotionBlur"
 value = 0
 eyes = "both"
 
-# The engine leaves out what the depth of the last picture of the game's own pipeline hides (RVA 0x4e47d4), and never asks how old
-# that picture is. In a headset that pipeline draws no world, so a room stayed empty in the left eye once its door was opened. At 0
-# the engine starts each frame with nothing in front.
+# The engine leaves out what the depth of an eye's last picture hides, once it has moved that depth to where the eye is now. Its own
+# way (1) goes by the camera's place and the size of its lens, as if the lens were even, and a headset's is not: a wall seen through
+# a small window was gone from both eyes. By the picture's matrix (0, "CryEngine way" in WHGame.dll) it was there.
 [[cvar]]
-name = "e_CoverageBufferReproj"
+name = "wh_e_CoverageBufferReprojMethod"
 value = 0
 eyes = "vr"
 

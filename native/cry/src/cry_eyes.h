@@ -52,6 +52,9 @@ void PutLeft(float* camera);
 void GiveBack(float* camera);
 // For the camera that the world is culled by before the left eye is drawn, while Inside: there, with a lens that has all of it.
 void PutCulling(float* camera);
+// Which pipeline's last picture that culling goes by, where the engine has the game's own, `key`. That one draws no picture of the
+// world while Inside, and a door in its last one would hide what is seen now that it is open.
+const int* CullsBy(const int* key);
 
 // Any other frame, once it is known what it is drawn through: how deep it is, with the aim along `clean`.
 void Depth(const float clean[12], const float drawn[12], float fov, float ratio);

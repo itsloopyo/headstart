@@ -168,6 +168,7 @@ struct State {
     bool drewRight = false, drewLast = false;  // the right eye, in this frame and in the one before
     bool wasVr = false;
     std::array<Side, 2> sides;  // the left one is made and used for VR alone
+    eyes::CulledBy culledBy;
     Camera left, right, lastRight, lastTheirs, systemWas;
     std::uint8_t* system = nullptr;
     std::optional<cu::FQuat4d> body;
@@ -638,14 +639,19 @@ void __fastcall DrawWorld(void* engine, void* pass, const char* name) {
     void* const view = Get<void*>(pass, kPassView);
     // Views go round, and one that had an eye is given the screen, or what its own drawing gives it.
     if (view && EyeOf(Get<void*>(view, kViewOutput)) >= 0) Into(view, Shared{});
-    if (!s.frame.begun || s.ours || !view || !name || std::strcmp(name, "CSystem::Render")) return g_drawWorld(engine, pass, name);
+    const bool game = !s.ours && view && name && !std::strcmp(name, "CSystem::Render");
+    if (game && !s.frame.inside) s.culledBy.Drew(false);
+    if (!game || !s.frame.begun) return g_drawWorld(engine, pass, name);
     void* const renderer = Renderer();
     const bool wanted = s.on.Now() == eyes::Switch::Step::Starting || s.on.Now() == eyes::Switch::Step::On;
     if (s.frame.drawn && !s.frame.inside) Into(view, s.pair->outputs[0]);
     // The engine keeps the game's own pipeline at the size of its screen, so for a headset both eyes have one of ours.
     if (!s.frame.inside) g_drawWorld(engine, pass, name);
     try {
-        if (s.frame.inside) DrawEye(engine, pass, name, 0);
+        if (s.frame.inside) {
+            DrawEye(engine, pass, name, 0);
+            s.culledBy.Drew(true);
+        }
         if (s.frame.drawn) DrawEye(engine, pass, name, 1);
         s.ready = wanted && Prepare(renderer);
     } catch (const std::exception& e) {
@@ -1011,6 +1017,8 @@ void PutCulling(float* camera) {
     std::ranges::copy(g->frame.at[0], camera);
     cry::lens::DrawEye(camera, *g->frame.lens, eyes::Around(g->frame.view));
 }
+
+const int* CullsBy(const int* key) { return g && g->culledBy.Eye() ? &g->sides[0].key : key; }
 
 void GiveBack(float* camera) {
     Frame& f = g->frame;
