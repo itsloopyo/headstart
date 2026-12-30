@@ -42,7 +42,7 @@ count = 4
 # lawn bare at head yaw 50 has its tufts when the mouse turns the camera there (seen 2026-11-07).
 # pose_first puts the pose ahead of it. Not hold = "tick": GameplayCamera's own OnPreCull fades out
 # every character within 2.5 m of the camera (CharacterCustomize.OnCameraPreCull), and posed at the
-# tick it would measure from the first-person eye and hide the player's body and anyone beside them.
+# tick it would measure from the eye flying in or out (first person's hold stops the fade only at the eye).
 [apply]
 mode = "transform_relative"
 pose_first = true
@@ -79,6 +79,12 @@ reason = "the camera is on something other than the player (free camera, cutscen
 # so while it is limp none of it is drawn for that player's camera (limp_hides_body). The hat and
 # clothes are renderers of their own bound to the body's bones, with their root bone on it
 # (ClothingPiece.AttachBones), so they shrink with the head and go with the body. The FOV is the player's own setting. Ragdoll on purpose: hold X.
+# The game fades a character out as its own third-person camera comes within 3.5 m of the hip, and draws none of it
+# inside 2.5 m (CharacterCustomize.OnCameraPreCull, the shader's _Cutoff). That camera comes in to 2 m of the
+# character as the view tilts up or down, and closer than 6 m by a wall (CameraFocusPlayerCharacter.UpdateCamera),
+# so from the eyes the arms went see-through on a look down at them (owner, 2026-12-30). It asks the camera first
+# whether to fade at all (GameplayCamera.IsUsingCharacterCutoff), which is answered no while the view is at the eyes:
+# that player then sees every character solid, other people included.
 [first_person]
 body = "$item.GetPlayerController().GetPlayerCharacter().GetPlayerBody()"
 bone_child = "Head"
@@ -90,6 +96,7 @@ smoothing_s = 0.04
 upright = "$item.GetPlayerController().GetPlayerCharacter().GetRagdollController().IsActiveRagdoll()"
 limp_smoothing_s = 0.2
 limp_hides_body = true
+hold = [{ method = "GameplayCamera.IsUsingCharacterCutoff", value = false }]
 
 # GameplayCamera eases the field of view between 30 and 90 degrees on the FovZoom action (the mouse
 # wheel). No weapon, gun or scope type in Game.dll; the observatory telescope is a 2D screen

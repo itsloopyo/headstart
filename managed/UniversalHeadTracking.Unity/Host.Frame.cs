@@ -33,6 +33,7 @@ namespace UniversalHeadTracking.Unity
             }
             _controls?.Update();
             _holds?.Update();
+            _itemHolds?.Update();
             foreach (Player p in _players)
             {
                 bool receiving = p.Receiver.IsReceiving;

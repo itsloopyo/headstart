@@ -85,6 +85,7 @@ namespace UniversalHeadTracking.Unity
         private readonly ImageEffects _imageEffects = new ImageEffects();
         private FirstPersonControls _controls;
         private FirstPersonHolds _holds;
+        private FirstPersonItemHolds _itemHolds;
         private Stereo _stereo;
         // [stereo] without and [vr] without.
         private TurnedOff _without, _withoutInside;
@@ -186,7 +187,10 @@ namespace UniversalHeadTracking.Unity
                 throw new InvalidOperationException("[first_person] facing = \"camera\" and a [[module]] that steers the view itself both say where the eye looks");
             if (_profile.FirstPerson?.Controls != null) _controls = new FirstPersonControls(_profile.FirstPerson.Controls, _types, _rig);
             if (_profile.FirstPerson != null && _profile.FirstPerson.Holds.Count > 0)
-                _holds = new FirstPersonHolds(_profile.FirstPerson.Holds, _types, this, _rig, _controls);
+            {
+                if (_profile.FirstPerson.OnItem) _itemHolds = new FirstPersonItemHolds(_profile.FirstPerson.Holds, _types, AtEyeOnItem);
+                else _holds = new FirstPersonHolds(_profile.FirstPerson.Holds, _types, this, _rig, _controls);
+            }
             // A module's aim test comes with a rig it hands the lean to (The Forest's sights).
             bool moduleAims = _modules.Exists(m => m.AimTest);
             _players[0].Shaper.Aims = _profile.Ads != null || moduleAims;
@@ -894,6 +898,7 @@ namespace UniversalHeadTracking.Unity
                 if (p.Rig.FirstPerson != null && p.Rig.FirstPerson.OnItem) p.Rig.FirstPerson.Lost();
             }
             _holds?.Dispose();
+            _itemHolds?.Dispose();
             _controls?.Dispose();
             foreach (Module m in _modules) m.Dispose();
             foreach (Player p in _players) p.Aim?.Restore();

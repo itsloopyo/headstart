@@ -128,14 +128,7 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         private void ResolveMethod(Hold h, Type type)
         {
-            MethodInfo method = null;
-            foreach (MethodInfo m in type.GetMethods(Declared))
-            {
-                if (m.Name != h.Section.Member) continue;
-                if (method != null) throw new InvalidOperationException(Where + h.Name + ": " + type.FullName + " declares more than one " + h.Section.Member);
-                method = m;
-            }
-            if (method == null || method.IsAbstract) throw new InvalidOperationException(Where + h.Name + ": " + type.FullName + " declares no " + h.Section.Member + " with a body");
+            MethodInfo method = DeclaredMethod(type, h.Section.Member, h.Name);
             if (h.Section.Scale > 0)
             {
                 ParameterInfo[] args = method.GetParameters();
@@ -147,10 +140,28 @@ namespace UniversalHeadTracking.Unity.Runtime
                 _harmony.Patch(method, prefix: new HarmonyMethod(typeof(FirstPersonHolds).GetMethod(nameof(Multiply), BindingFlags.NonPublic | BindingFlags.Static)));
                 return;
             }
-            if (method.ReturnType != typeof(bool)) throw new InvalidOperationException(Where + h.Name + " returns " + method.ReturnType.Name + ", not bool");
+            NeedBool(method, h.Name);
             h.Value = (bool)h.Section.Value ? True : False;
             ByMethod[method] = h;
             _harmony.Patch(method, postfix: new HarmonyMethod(typeof(FirstPersonHolds).GetMethod(nameof(Answer), BindingFlags.NonPublic | BindingFlags.Static)));
+        }
+
+        internal static MethodInfo DeclaredMethod(Type type, string member, string name)
+        {
+            MethodInfo method = null;
+            foreach (MethodInfo m in type.GetMethods(Declared))
+            {
+                if (m.Name != member) continue;
+                if (method != null) throw new InvalidOperationException(Where + name + ": " + type.FullName + " declares more than one " + member);
+                method = m;
+            }
+            if (method == null || method.IsAbstract) throw new InvalidOperationException(Where + name + ": " + type.FullName + " declares no " + member + " with a body");
+            return method;
+        }
+
+        internal static void NeedBool(MethodInfo method, string name)
+        {
+            if (method.ReturnType != typeof(bool)) throw new InvalidOperationException(Where + name + " returns " + method.ReturnType.Name + ", not bool");
         }
 
         private static void ResolveField(Hold h, Type type)

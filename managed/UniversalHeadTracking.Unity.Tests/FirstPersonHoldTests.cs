@@ -196,13 +196,60 @@ namespace UniversalHeadTracking.Unity.Tests
                 Parse("{ method = \"Game.Player.Face\", value = true }, { method = \"Game.Player.Face\", value = false }")).Message);
         }
 
+        private const string OnItem = "schema = 1\n[players]\ncameras = \"find_all(Cam)\"\nindex = \"$item.Id()\"\ncount = 2\n" +
+                                      "[first_person]\nbody = \"$item.Character()\"\n";
+
+        [Fact]
+        public void A_body_on_each_item_takes_a_method_answered_on_the_item()
+        {
+            FirstPersonHold h = Assert.Single(Profile.Parse(OnItem + "hold = [{ method = \"Cam.Fades\", value = false }]\n", "i.toml").FirstPerson.Holds);
+            Assert.True(h.IsMethod);
+            Assert.Equal("Fades", h.Member);
+            Assert.Equal(false, h.Value);
+        }
+
+        [Theory]
+        [InlineData("{ field = \"Cam.fades\", value = false }")]
+        [InlineData("{ method = \"Cam.Move\", scale = 2 }")]
+        [InlineData("{ method = \"Cam.Fades\", value = false, unless = [\"Cam.x\"] }")]
+        public void A_body_on_each_item_takes_nothing_else(string hold)
+        {
+            Assert.Contains("a body on $item", Assert.Throws<ProfileException>(() => Profile.Parse(OnItem + "hold = [" + hold + "]\n", "i.toml")).Message);
+        }
+
+        // The host needs Unity and the patch needs Harmony, neither of which is here, so their source is read.
+        [Fact]
+        public void An_item_is_answered_only_for_the_player_whose_own_view_is_at_the_eye()
+        {
+            string host = Source("Host.cs"), rig = Source("Runtime/CameraRig.cs"), holds = Source("Runtime/FirstPersonItemHolds.cs");
+            Assert.Contains("if (ReferenceEquals(_assignedItems[i], item)) return _players[i].Rig.AtEye;", Source("Host.Players.cs"));
+            Assert.Contains("if (_profile.FirstPerson.OnItem) _itemHolds = new FirstPersonItemHolds(_profile.FirstPerson.Holds, _types, AtEyeOnItem);", host);
+            Assert.Contains("_itemHolds?.Dispose();", host.Substring(host.IndexOf("void OnDestroy()", System.StringComparison.Ordinal)));
+            Assert.Contains("_itemHolds?.Update();", Source("Host.Frame.cs"));
+            Assert.Contains("public bool AtEye => _active && NearOrAtEye;", rig);
+            Assert.Contains("private bool NearOrAtEye => _firstPersonView || (_flying && _flyingNearEye);", rig);
+            Assert.Contains("if (!ByMethod.TryGetValue(__originalMethod, out bool value) || !_atEye(__instance)) return;", holds);
+            Assert.Contains("_harmony.UnpatchAll(HarmonyId);", holds);
+        }
+
+        private static string Source(string file, [CallerFilePath] string here = "") =>
+            File.ReadAllText(Path.Combine(Path.GetDirectoryName(here), "..", "UniversalHeadTracking.Unity", file)).Replace("\r\n", "\n");
+
+        [Fact]
+        public void Wobbly_Life_does_not_fade_the_body_out_while_the_view_is_at_the_eyes()
+        {
+            FirstPersonSection f = Shipped("Wobbly Life.toml").FirstPerson;
+            Assert.True(f.OnItem);
+            FirstPersonHold h = Assert.Single(f.Holds);
+            Assert.Equal("GameplayCamera", h.Type);
+            Assert.Equal("IsUsingCharacterCutoff", h.Member);
+            Assert.Equal(false, h.Value);
+        }
+
         [Fact]
         public void Holds_are_refused_where_there_is_no_one_body_to_hold_them_on()
         {
             const string hold = "hold = [{ field = \"Game.Player.mode\", value = true }]\n";
-            Assert.Contains("a body on $item",
-                Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[players]\ncameras = \"find_all(Cam)\"\nindex = \"$item.Id()\"\ncount = 2\n" +
-                                                                    "[first_person]\nbody = \"$item.Character()\"\n" + hold, "i.toml")).Message);
             Assert.Contains("eye = \"game\" has no body",
                 Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[first_person]\neye = \"game\"\n" + hold +
                                                                     "[[module]]\nname = \"unity.vrising.camera\"\nlook_at_up_m = 1.05\n", "e.toml")).Message);

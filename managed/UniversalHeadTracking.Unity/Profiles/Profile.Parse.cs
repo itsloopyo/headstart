@@ -705,7 +705,8 @@ namespace UniversalHeadTracking.Unity.Profiles
             if (f.Holds.Exists(h => h.AlongPushS > 0) && (f.Controls == null || f.Controls.Move == null))
                 r.Fail("[first_person] hold along_push_s needs [first_person.controls] with move, which is where the push is read");
             if (f.Holds.Count > 0 && f.GameEye) r.Fail("[first_person] hold is held on the body's own component, and eye = \"game\" has no body");
-            if (f.Holds.Count > 0 && f.OnItem) r.Fail("[first_person] hold is held on player one's character, and a body on $item gives every player a first person");
+            if (f.OnItem && f.Holds.Exists(h => !h.IsMethod || h.Scale > 0 || h.Unless.Count > 0))
+                r.Fail("[first_person] hold with a body on $item answers a method of each player's own item, so it takes method and value alone");
             p.FirstPerson = f;
         }
 

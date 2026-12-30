@@ -81,6 +81,15 @@ namespace UniversalHeadTracking.Unity
             }
         }
 
+        // Whether `item` is a player's, and that player's view is at the character's eye.
+        private bool AtEyeOnItem(object item)
+        {
+            if (_assignedItems == null) return false;
+            for (int i = 0; i < _assignedItems.Length; i++)
+                if (ReferenceEquals(_assignedItems[i], item)) return _players[i].Rig.AtEye;
+            return false;
+        }
+
         // One listed item ($item, set by the caller) to the player its index reads. A null link on
         // the way (a screen with no player in its slot yet) is nothing to assign, said nowhere.
         private void AssignItem(object item, Camera[] cameras, GameObject[] reticles, object[] assigned)

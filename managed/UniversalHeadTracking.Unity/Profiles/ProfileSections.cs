@@ -324,7 +324,8 @@ namespace UniversalHeadTracking.Unity.Profiles
         public bool LimpHidesBody;
         /// <summary>[first_person.controls], or null: the first-person view played like a shooter.</summary>
         public FirstPersonControlsSection Controls;
-        /// <summary>hold: what the game reads to pick its own strafe or aim movement, held while first person is played.</summary>
+        /// <summary>hold: what the game reads to pick its own strafe or aim movement, held while first person is played.
+        /// With a body on $item, a bool method of the item itself, answered for each player whose view is at the eye.</summary>
         public List<FirstPersonHold> Holds = new List<FirstPersonHold>();
     }
 

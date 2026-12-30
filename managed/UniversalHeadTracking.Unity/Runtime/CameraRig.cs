@@ -214,6 +214,15 @@ namespace UniversalHeadTracking.Unity.Runtime
             }
         }
 
+        /// <summary>
+        /// Whether the view was at the character's eye, or flying close to it, when it was last worked
+        /// out. Reads nothing from the camera, so a patched method of the game's can ask it while the
+        /// game has the camera moved for a render.
+        /// </summary>
+        public bool AtEye => _active && NearOrAtEye;
+
+        private bool NearOrAtEye => _firstPersonView || (_flying && _flyingNearEye);
+
         /// <summary>The vertical field of view the tracked camera is drawn at this frame (DrawnFieldOfView).</summary>
         public float DrawnFov
         {
@@ -870,7 +879,7 @@ namespace UniversalHeadTracking.Unity.Runtime
                     if (!posed.Moved && !ReferenceEquals(cam, _camera) && !TransformMoved(_camera)) Undo(cam);
                     // Body on $item: this player's head is shrunk only for its own camera's render.
                     else if (ReferenceEquals(cam, _camera) && FirstPerson != null && FirstPerson.OnItem)
-                        FirstPerson.ShrinkHead(_firstPersonView || (_flying && _flyingNearEye));
+                        FirstPerson.ShrinkHead(NearOrAtEye);
                 }
                 _held.Remove(cam);
                 Apply(cam);
@@ -961,7 +970,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             // Body on $item: this player's head is shrunk while its own camera renders, and only then,
             // so the other players' views and the physics between frames see it whole.
             if (!atTick && ReferenceEquals(cam, _camera) && FirstPerson != null && FirstPerson.OnItem)
-                FirstPerson.ShrinkHead(_firstPersonView || (_flying && _flyingNearEye));
+                FirstPerson.ShrinkHead(NearOrAtEye);
         }
 
         // The pose on the camera's view matrix or its transform, as the mode says.
