@@ -264,3 +264,10 @@ main_rotations = ["<CameraObjectRotation>k__BackingField", "<CameraRotation>k__B
 switching = "get_SwitchingCamera"
 held_component = "app.ropeway.JackDominator"
 held_method = "get_Jacked"
+
+# Asked every frame by RayTracingManager.updateRayTracingStatus (exe+1f4fd90 in build 11636119), which switches the
+# renderer's ray tracing and what goes with it by the answer. set_IsRayTracingOn is no use here: it writes the player's option.
+# With ray tracing on, both eyes lost the light that bounces off the walls, and with it off they look as the flat game does with that option off.
+[stereo]
+ray_tracing = "hikako.raytracing.RayTracingManager.get_IsRayTracingOn"
+ray_tracing_update = "updateRayTracingStatus"

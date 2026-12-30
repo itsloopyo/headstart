@@ -92,8 +92,8 @@ filter_component = "via.physics.CharacterController"
 # (src/camera/gui_compensation.cpp:25-28,52-73). Layer names as Resident Evil 2's.
 # Cast with the filter the game sees where a bullet lands with
 # (offline.Collision.CollisionSystem.Filter.EffectCheckBullet: layer Bullet,
-# MaskBits 0xa, read in the game). A TerrainHitRay with MaskBits 0, as Resident
-# Evil 2 casts, stops on walls that only the player is held back by: at the
+# MaskBits 0xa, read in the game). A TerrainHitRay with MaskBits 0
+# stops on walls that only the player is held back by: at the
 # wall where the pistol is found it met one 1.0 m away and the bullet's hole
 # was on the bricks 0.6 m behind, about 90 pixels off the reticle at 1280 x 720; and
 # 0.7 m away where the bricks were 3.3 m away. AimChecker finds the enemies: a
@@ -272,3 +272,9 @@ main_rotations = ["<CameraObjectRotation>k__BackingField", "<CameraRotation>k__B
 switching = "get_SwitchingCamera"
 held_component = "offline.JackDominator"
 held_method = "get_Jacked"
+
+# The class is Resident Evil 2's (re2.toml). Here the game asks only when the option changes: with the answer alone changed
+# the renderer went on tracing and both eyes were dark, and with the update run as well they had their light (rig run, 2026-12-30).
+[stereo]
+ray_tracing = "hikako.raytracing.RayTracingManager.get_IsRayTracingOn"
+ray_tracing_update = "updateRayTracingStatus"

@@ -161,6 +161,24 @@ void TestReticleCastFilters() {
           "[reticle] cast_filters takes a hex mask, and one layer with two masks");
 }
 
+void TestStereo() {
+    Check(!Parse(kGame, "test.toml").stereo, "no [stereo]: the game's ray tracing is left alone");
+    const auto p = Parse(kGame + "[stereo]\nray_tracing = \"a.b.Manager.get_On\"\nray_tracing_update = \"look\"\n", "test.toml");
+    Check(p.stereo && p.stereo->rayTracing == "a.b.Manager.get_On" && p.stereo->rayTracingUpdate == "look", "[stereo] ray_tracing is read");
+    Refuses(kGame + "[stereo]\n", "[stereo] needs ray_tracing");
+    Refuses(kGame + "[stereo]\nray_tracing = \"a.b\"\n", "[stereo] needs ray_tracing_update");
+    for (const char* bad : {"get_On", ".get_On", "a."}) Refuses(kGame + "[stereo]\nray_tracing = \"" + bad + "\"\nray_tracing_update = \"look\"\n", "must be a Type.member");
+    for (const wchar_t* exe : {L"re2.exe", L"re3.exe"}) {
+        const auto game = uht::re::profile::Load(UHT_RE_PROFILES, exe);
+        Check(game.stereo && game.stereo->rayTracing == "hikako.raytracing.RayTracingManager.get_IsRayTracingOn" && game.stereo->rayTracingUpdate == "updateRayTracingStatus",
+              "the question both eyes are answered no to is the one that does not write the player's option");
+    }
+    const auto seven = uht::re::profile::Load(UHT_RE_PROFILES, L"re7.exe");
+    Check(seven.stereo && seven.stereo->rayTracing == "hikako.raytracing.RayTracingManager.IsRayTracingOn" &&
+              seven.stereo->rayTracingUpdate == "updateRayTracingStatus",
+          "re7: both eyes are drawn without ray tracing by the field the game switches its renderer by");
+}
+
 void TestReticleFire() {
     const std::string reticle = "[player]\ncomponent = \"app.P\"\n[reticle]\ngui = \"G\"\nblock_layers = [\"Terrain\"]\n[reticle.fire]\n";
     const std::string keys = "from = [\"get_E\", \"get_W\"]\ngun = \"app.Gun\"\nmatrix = \"getFireMatrix\"\n";
@@ -835,6 +853,7 @@ void RunProfileTests() {
     TestReticlePanels();
     TestReticleBeside();
     TestReticleCastFilters();
+    TestStereo();
     TestReticleFire();
     TestControlledFirstPersonAimsFromTheGun();
     TestMarkersThrough();

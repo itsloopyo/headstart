@@ -191,3 +191,11 @@ head = "Head"
 after = "LateUpdateBehavior"
 shadow_child = "ShadowBody/ShadowHead"
 shadow_after = "LateUpdateBehavior"
+
+# With ray tracing on, both eyes lost the light that bounces off the walls (rig run, 2026-12-30), so it is off and the
+# game's own SSR and SSAO stand in for it. The manager's doLateUpdate runs updateRayTracingStatus every frame, which
+# switches via.render.ExperimentalRayTrace, SSR and SSAO by this field (exe+cccae0 in build 22773795).
+# GetRayTracingOn answers the player's option and is not asked there.
+[stereo]
+ray_tracing = "hikako.raytracing.RayTracingManager.IsRayTracingOn"
+ray_tracing_update = "updateRayTracingStatus"

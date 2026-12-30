@@ -42,6 +42,7 @@
 #include "player.h"
 #include "profile_shared.h"
 #include "pose_applier.h"
+#include "ray_tracing.h"
 #include "re_frame.h"
 #include "rt/rt.h"
 #include "said.h"
@@ -672,7 +673,9 @@ void BeforeRendering() {
         g.early = false;
         if (g.pins) pinned::Clear();
         g.eyes->Drawn();
-        g.eyes->Flat(rt::Tdb::Get().ThreadContext());
+        void* const ctx = rt::Tdb::Get().ThreadContext();
+        g.eyes->Flat(ctx);
+        ray_tracing::Hold(false, *g.scene, ctx);  // Flat keeps it while 3D is wanted, and no frame comes here again
         throw;
     }
 }
@@ -813,6 +816,10 @@ void Install(view::Trackers& trackers, const Config& config, const profile::Prof
     view::SetTrackingEnabled(config.enable_on_startup);
     view::SetWorldSpaceYaw(config.world_space_yaw);
     g.eyes.emplace(*g.scene, g.headset);
+    if (game.stereo) {
+        const std::string rayTracingOff = Build([&] { ray_tracing::Install(game.stereo->rayTracing, game.stereo->rayTracingUpdate); });
+        if (!rayTracingOff.empty()) log::Line("3d: %s, so with the game's ray tracing on, 3D and VR lack the light that bounces off walls", rayTracingOff.c_str());
+    }
     rt::AppEntries::Get().Hook({{"BeginRendering", &BeforeRendering, &AfterRendering}});
     log::Line("camera: the head pose goes on the primary camera through BeginRendering");
     const std::string earlyOff = Build([] { rt::AppEntries::Get().Hook({{"UpdateBehavior", &BeforeUpdate, nullptr}}); });

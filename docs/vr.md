@@ -90,8 +90,8 @@ you're inside a Unity game it also turns off the vignette, lens distortion, colo
 and film grain it knows, which are drawn for a flat picture, and URP's Panini projection. In an Unreal Engine
 4 or 5 game it's the vignette, colour fringes, lens flares and dirt, film grain, motion blur and depth of
 field, and in most of them the shafts of light around the sun. An Unreal Engine 3 game keeps all of these.
-A Source game loses its motion blur, and SnowRunner its motion blur, vignette, depth of field, film grain and lens flares. Resident Evil 3 and Resident Evil 7 lose their
-motion blur, depth of field, lens flares, colour fringes, film grain and lens distortion.
+A Source game loses its motion blur, and SnowRunner its motion blur, vignette, depth of field, film grain and lens flares. Resident Evil 2, Resident Evil 3 and Resident Evil 7 lose their
+motion blur, depth of field, lens flares, colour fringes, film grain and lens distortion. In all three ray tracing is off as well while VR is on.
 Kingdom Come: Deliverance II and Cyberpunk 2077 lose the same as SnowRunner and their colour fringes. Cyberpunk 2077 also loses the haze in its air in a headset whose screens are set at an angle to each other.
 In Portal the arm behind the gun isn't drawn: the game has no texture for it, and a flat
 screen never shows it. In Titanfall 2 a scope magnifies nothing in VR.

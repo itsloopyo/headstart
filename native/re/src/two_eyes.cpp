@@ -20,6 +20,7 @@
 #include "layer_turns.h"
 #include "off_centre.h"
 #include "paths.h"
+#include "ray_tracing.h"
 #include "stereo/stereo_pointer.h"
 
 namespace uht::re {
@@ -946,6 +947,7 @@ bool TwoEyes::Depth(const Shot& shot, double screenM, double scaleX) {
         if (width < kLeast || height < kLeast) return Tell(false);
         Compose();
         effects_.Back(shot.ctx);
+        ray_tracing::Hold(true, scene_, shot.ctx);
         const std::optional<stereo::Plan> plan = presenter_.Begin(screenM);
         flatFor_ = "the frames before have not reached the screen yet";
         if (!plan) return Tell(false);
@@ -970,6 +972,7 @@ bool TwoEyes::Inside(const Shot& shot) {
         }
         Look(shot.ctx);
         effects_.Off(shot.ctx);
+        ray_tracing::Hold(true, scene_, shot.ctx);
         const int slot = headset_.Draw();
         const bool drawn = Tell(Draw(shot, static_cast<int>(view->width), static_cast<int>(view->height), eyes, kDepthSlots + slot));
         if (!drawn) headset_.Drop(slot);
@@ -994,6 +997,7 @@ void TwoEyes::Flat(void* ctx) {
     Destroy(ctx, hudOnWhite_);
     effects_.Back(ctx);
     if (Wanted()) return;
+    ray_tracing::Hold(false, scene_, ctx);
     LetGo();
     const std::lock_guard<std::mutex> hold(g_huds.lock);
     g_huds.now = {};

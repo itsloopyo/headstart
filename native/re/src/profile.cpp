@@ -334,6 +334,14 @@ Ads ReadAds(const toml::table& t, const std::string& source, bool hasPlayer) {
     return a;
 }
 
+Stereo ReadStereo(const toml::table& t, const std::string& source) {
+    OnlyKeys(t, {"ray_tracing", "ray_tracing_update"}, source, "[stereo]");
+    Stereo s{Text(t, "ray_tracing", source, "[stereo]"), Text(t, "ray_tracing_update", source, "[stereo]")};
+    const std::size_t dot = s.rayTracing.rfind('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 == s.rayTracing.size()) Fail(source, "[stereo] ray_tracing must be a Type.member");
+    return s;
+}
+
 Collision ReadCollision(const toml::table& t, const std::string& source, bool hasPlayer) {
     OnlyKeys(t, {"filter_component"}, source, "[collision]");
     if (!hasPlayer) Fail(source, "[collision] takes its filter from the player, so it needs [player]");
@@ -713,7 +721,7 @@ Profile Parse(const std::string& text, const std::string& source) {
         Fail(source, std::string(e.description()) + " at line " + std::to_string(e.source().begin.line));
     }
     OnlyKeys(doc, {"schema", "game", "gate", "player", "ads", "collision", "reticle", "markers", "light", "head",
-                    "first_person"},
+                    "first_person", "stereo"},
              source, "the profile");
 
     const auto schema = doc["schema"].value_exact<int64_t>();
@@ -738,6 +746,7 @@ Profile Parse(const std::string& text, const std::string& source) {
     if (const toml::table* t = Section(doc, "light", source)) p.light = ReadLight(*t, source, hasPlayer, p.ads.has_value());
     if (const toml::table* t = Section(doc, "head", source)) p.head = ReadHead(*t, source, hasPlayer);
     if (const toml::table* t = Section(doc, "first_person", source)) p.firstPerson = ReadFirstPerson(*t, source, hasPlayer);
+    if (const toml::table* t = Section(doc, "stereo", source)) p.stereo = ReadStereo(*t, source);
     return p;
 }
 

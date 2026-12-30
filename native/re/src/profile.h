@@ -340,6 +340,13 @@ struct FirstPerson {
     std::optional<FirstPersonControls> controls;
 };
 
+// [stereo]: what the game itself has to do otherwise while both eyes are drawn.
+struct Stereo {
+    // "Type.member", which says whether the game's ray tracing is on, and the type's method that goes by it (ray_tracing.h).
+    std::string rayTracing;
+    std::string rayTracingUpdate;
+};
+
 struct Profile {
     // Where the profile came from: a file path, or "engine defaults".
     std::string source;
@@ -360,6 +367,7 @@ struct Profile {
     std::optional<Light> light;
     std::optional<Head> head;
     std::optional<FirstPerson> firstPerson;
+    std::optional<Stereo> stereo;
 };
 
 // Parses profile text. Throws std::runtime_error naming `source` and the bad key on
