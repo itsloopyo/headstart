@@ -401,6 +401,16 @@ void TestSights() {
     CHECK(Near(all.at.position.x, 10, 1e-5) && Near(all.at.rotation.y, right.y, 1e-6));
     for (const Edges& e : edges) CHECK(all.edges.left < e.left && all.edges.right > e.right && all.edges.up > e.up && all.edges.down < e.down);
     CHECK(Near(all.field, 108 * 1.2, 1e-2) && Near(unity::FieldAround(all.edges, 1), all.field, 1e-2));
+
+    // Some headsets' eyes are turned outwards. The head looks between them: by the left eye alone the character's head in
+    // PEAK stood 3 degrees to the left. The same turn with its sign the other way is the same turn.
+    for (const float sign : {1.0f, -1.0f}) {
+        unity::Placed outwards[2]{{{9.97f, 2, 5}, InUnity(About(1, 45))}, {{10.03f, 2, 5}, InUnity(About(1, 35))}};
+        unity::Quaternion& second = outwards[1].rotation;
+        second = {second.x * sign, second.y * sign, second.z * sign, second.w * sign};
+        const unity::Quaternion looks = unity::SightOfEyes(outwards, edges, 1).at.rotation, want = InUnity(About(1, 40));
+        CHECK(Near(looks.x, want.x, 1e-5) && Near(looks.y, want.y, 1e-5) && Near(looks.z, want.z, 1e-5) && Near(looks.w, want.w, 1e-5));
+    }
 }
 
 void TestRing() {

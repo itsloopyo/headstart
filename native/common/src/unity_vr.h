@@ -123,13 +123,21 @@ struct Sight {
     float field = 0;
 };
 
+// Half way from one turn to another.
+inline Quaternion Between(const Quaternion& a, const Quaternion& b) {
+    const float way = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 ? -1.0f : 1.0f;
+    const Quaternion sum{a.x + b.x * way, a.y + b.y * way, a.z + b.z * way, a.w + b.w * way};
+    const float size = std::sqrt(sum.x * sum.x + sum.y * sum.y + sum.z * sum.z + sum.w * sum.w);
+    return {sum.x / size, sum.y / size, sum.z / size, sum.w / size};
+}
+
 // All that both eyes see, as from between them, and some more: the head has turned on a little by the time they are drawn.
 inline Sight SightOfEyes(const Placed (&eyes)[2], const vr::Edges (&edges)[2], float aspect) {
     constexpr float kMore = 1.2f, kMost = 170;
     const float field = std::fmin(std::fmax(FieldAround(edges[0], aspect), FieldAround(edges[1], aspect)) * kMore, kMost);
     const float up = std::tan(field / 2 / 57.29577951f), across = up * aspect;
     const Vector3 &a = eyes[0].position, &b = eyes[1].position;
-    return {{{(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2}, eyes[0].rotation}, {-across, across, up, -up}, field};
+    return {{{(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2}, Between(eyes[0].rotation, eyes[1].rotation)}, {-across, across, up, -up}, field};
 }
 
 using vr::kHudDistance;
