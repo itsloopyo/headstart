@@ -264,7 +264,7 @@ fn a_game_is_asked_for_a_part_of_the_size_from_the_next_view_on() {
 #[test]
 fn a_game_is_told_how_far_the_aim_goes_before_the_view_turns() {
     let mut rig = Rig::with(|_| {});
-    assert_eq!(rig.look(Posef::IDENTITY).turn_at, 35f32.to_radians());
+    assert_eq!(rig.look(Posef::IDENTITY).turn_at, 15f32.to_radians());
     for degrees in [0, 50] {
         rig.vr.turn_at(degrees);
         rig.headset.frame();

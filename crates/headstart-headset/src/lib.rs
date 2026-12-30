@@ -31,7 +31,7 @@ use screen::{Log, Screen, State, SteamVr};
 
 /// How many degrees the player's aim goes to either side of straight ahead before the view turns with it,
 /// until the player sets it. kUsualTurnAt of native/common/src/vr/vr_view.h is the same.
-pub const DEFAULT_TURN_AT: u32 = 35;
+pub const DEFAULT_TURN_AT: u32 = 15;
 
 /// How often the headset's pose goes out while its screen is up.
 const POSE_EVERY: Duration = Duration::from_nanos(1_000_000_000 / 120);

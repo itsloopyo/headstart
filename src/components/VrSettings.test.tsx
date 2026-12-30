@@ -114,7 +114,7 @@ describe("the VR settings", () => {
   it("have how far the aim goes before the view turns, inside a game only", async () => {
     await show({ set: { mode: false, key: false, resolution: false, turn_at: true } });
     const slider = container.querySelector<HTMLInputElement>("#vr-turn_at")!;
-    expect([slider.min, slider.max, slider.value, slider.parentElement!.textContent]).toEqual(["0", "60", "35", "35°"]);
+    expect([slider.min, slider.max, slider.value, slider.parentElement!.textContent]).toEqual(["0", "60", "15", "15°"]);
     await act(async () => {
       slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider, "20");

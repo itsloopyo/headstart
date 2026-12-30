@@ -135,6 +135,8 @@ void TestFreeAim() {
     view.eyes[0].fov = {-50 * kDeg, 40 * kDeg, 0, 0};
     view.eyes[1].fov = {-40 * kDeg, 50 * kDeg, 0, 0};
     for (auto& eye : view.eyes) eye.fromHead.turn[3] = 1;
+    CHECK(Near(AimLimitsOf(view).left, -15 * kDeg, 1e-5) && Near(AimLimitsOf(view).right, 15 * kDeg, 1e-5));
+    view.turnAt = 60 * kDeg;
     const auto limits = AimLimitsOf(view);
     CHECK(Near(limits.left, -35 * kDeg, 1e-5) && Near(limits.right, 35 * kDeg, 1e-5));
     view.turnAt = 20 * kDeg;
@@ -142,14 +144,13 @@ void TestFreeAim() {
     view.turnAt = 0;
     CHECK(AimLimitsOf(view).left == 0 && AimLimitsOf(view).right == 0);
     view.turnAt = 60 * kDeg;
-    CHECK(Near(AimLimitsOf(view).left, -35 * kDeg, 1e-5) && Near(AimLimitsOf(view).right, 35 * kDeg, 1e-5));
     const auto left = About(1, 5), right = About(1, -8);
     std::copy(left.begin(), left.end(), view.eyes[0].fromHead.turn);
     std::copy(right.begin(), right.end(), view.eyes[1].fromHead.turn);
     const auto wide = AimLimitsOf(view);
     CHECK(Near(wide.left, -40 * kDeg, 1e-5) && Near(wide.right, 43 * kDeg, 1e-5));
     view.turnAt = kUsualTurnAt;
-    CHECK(Near(AimLimitsOf(view).left, -35 * kDeg, 1e-5) && Near(AimLimitsOf(view).right, 35 * kDeg, 1e-5));
+    CHECK(Near(AimLimitsOf(view).left, -15 * kDeg, 1e-5) && Near(AimLimitsOf(view).right, 15 * kDeg, 1e-5));
     for (auto& eye : view.eyes) eye.fov = {-5 * kDeg, 5 * kDeg, 0, 0};
     CHECK(AimLimitsOf(view).left == 0 && AimLimitsOf(view).right == 0);
     for (std::size_t up : {1u, 2u}) {
@@ -1898,7 +1899,9 @@ void TestUnityFrames12() {
     CHECK(present(0) && !block.After(2));
 
     // The extra pixels drawn for a centred lens aren't part of the headset's view.
+    app.turnAt = 60 * kDeg;
     app.Write(1, 8);
+    app.turnAt.reset();
     const Pose straight{{}, {0, 0, 0, 1}};
     app.Put(52, Eye{straight, {-55 * kDeg, 40 * kDeg, 0.8f, -0.8f}});
     app.Put(96, Eye{straight, {-40 * kDeg, 50 * kDeg, 0.8f, -0.8f}});

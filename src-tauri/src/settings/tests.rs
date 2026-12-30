@@ -1164,7 +1164,7 @@ fn each_3d_setting_is_kept_and_told_to_the_games_until_reset() {
 }
 
 fn usual_vr() -> Vr {
-    Vr { enabled: false, mode: Mode::Inside, headset_tracking: true, resolution: 100, automatic_resolution: true, turn_at: 35 }
+    Vr { enabled: false, mode: Mode::Inside, headset_tracking: true, resolution: 100, automatic_resolution: true, turn_at: 15 }
 }
 
 #[test]
@@ -1189,8 +1189,8 @@ fn how_a_headset_shows_games_is_kept_until_reset_and_no_game_is_told_of_it() {
         ("mode", "\"screen\"", "mode = \"screen\"", "\"inside\""),
         ("resolution", "80", "resolution = 80", "100"),
         ("automatic_resolution", "false", "automatic_resolution = false", "true"),
-        ("turn_at", "0", "turn_at = 0", "35"),
-        ("turn_at", "60", "turn_at = 60", "35"),
+        ("turn_at", "0", "turn_at = 0", "15"),
+        ("turn_at", "60", "turn_at = 60", "15"),
         ("key", "\"f9\"", "key = \"F9\"", "\"Home, Ctrl+Shift+V\""),
         ("key", "\"\"", "key = \"\"", "\"Home, Ctrl+Shift+V\""),
     ] {

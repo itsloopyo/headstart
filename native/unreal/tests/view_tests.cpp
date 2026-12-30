@@ -1359,6 +1359,7 @@ void TestStandingBase() {
 void TestFreeAim() {
     vr::View v = StandingView();
     v.eyes[1].fov.right = static_cast<float>(50 * std::acos(-1.0) / 180);
+    v.turnAt = static_cast<float>(35 * std::acos(-1.0) / 180);
     const auto limits = vr::AimLimitsOf(v);
     const auto initial = headset::Base({0, 30, 0});
     const auto body = headset::Base({35, 75, 0}, limits, initial);

@@ -61,7 +61,7 @@ static_assert(sizeof(ViewBlock) == 176 && offsetof(ViewBlock, head) == 24 && off
               offsetof(ViewBlock, panel) == 140 && offsetof(ViewBlock, width) == 156 && offsetof(ViewBlock, turnAt) == 164 && offsetof(ViewBlock, holds) == 168);
 
 // Where a HeadStart from before the setting has the view turn: DEFAULT_TURN_AT of crates/headstart-headset/src/lib.rs.
-inline constexpr float kUsualTurnAt = 35 * std::numbers::pi_v<float> / 180;
+inline constexpr float kUsualTurnAt = 15 * std::numbers::pi_v<float> / 180;
 
 struct View {
     std::uint64_t id = 0;
