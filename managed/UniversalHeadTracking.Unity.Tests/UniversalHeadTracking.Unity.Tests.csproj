@@ -38,6 +38,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\ScreenOffset.cs" Link="UnderTest\ScreenOffset.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WeaponView.cs" Link="UnderTest\WeaponView.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\Riding.cs" Link="UnderTest\Riding.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\StandInBones.cs" Link="UnderTest\StandInBones.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\ElementOffset.cs" Link="UnderTest\ElementOffset.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\UnderGlass.cs" Link="UnderTest\UnderGlass.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\PlacementLog.cs" Link="UnderTest\PlacementLog.cs" />

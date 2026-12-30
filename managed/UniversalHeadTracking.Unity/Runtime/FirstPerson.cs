@@ -54,6 +54,8 @@ namespace UniversalHeadTracking.Unity.Runtime
         private Vector3 _shrunkScale;
         // The bone last said to be shrunk: with a body on $item the head is shrunk afresh for each render.
         private Transform _saidShrunk;
+        // Null with a body on $item, whose head is shrunk only within its own camera's render.
+        private readonly HeadShadow _shadow;
 
         // Body on $item with shrink_head: the skinned renderers that skin to the body, made to skin again
         // for each camera, and the setting each had.
@@ -87,6 +89,7 @@ namespace UniversalHeadTracking.Unity.Runtime
             _roots = roots;
             _label = label;
             On = section.StartOn;
+            if (section.ShrinkHead && !section.OnItem) _shadow = new HeadShadow(label);
             // Skinning runs once a frame for every camera; the head is shrunk for one player's camera
             // alone only where Unity can skin again per render (2021.2 on).
             if (section.OnItem && section.ShrinkHead && PerRenderSkinning == null)
@@ -389,6 +392,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// the game's animation), so the head's skin and what hangs from the bone collapse into the neck
         /// instead of filling the view; the eye is read from the bone's position alone, so it does not
         /// move. Otherwise, or when the bone changes, the scale it had is put back.
+        /// The head's shadow stays whole (HeadShadow).
         /// </summary>
         public void ShrinkHead(bool atEye)
         {
@@ -411,7 +415,11 @@ namespace UniversalHeadTracking.Unity.Runtime
                 if (!MemberPath.IsNull(_shrunk)) _shrunk.localScale = _shrunkScale;
                 _shrunk = null;
             }
-            if (!on) return;
+            if (!on)
+            {
+                _shadow?.Drop();
+                return;
+            }
             if (_shrunk == null)
             {
                 _shrunk = target;
@@ -420,7 +428,11 @@ namespace UniversalHeadTracking.Unity.Runtime
                 _saidShrunk = target;
             }
             target.localScale = _shrunkScale * HeadShrink;
+            _shadow?.Follow(_body, target, _shrunkScale);
         }
+
+        /// <summary>As a camera is about to draw.</summary>
+        public void PlaceHeadShadow() => _shadow?.Place();
 
         private void HideBody(bool hide)
         {

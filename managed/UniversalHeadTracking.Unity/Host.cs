@@ -510,6 +510,7 @@ namespace UniversalHeadTracking.Unity
             try
             {
                 EachRig((r, c) => r.OnPreRender(c), cam);
+                foreach (Player p in _players) p.Rig.FirstPerson?.PlaceHeadShadow();
             }
             catch (Exception e)
             {

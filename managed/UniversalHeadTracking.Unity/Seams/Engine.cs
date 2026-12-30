@@ -33,6 +33,12 @@ namespace UniversalHeadTracking.Unity
 
         public static void CastNoShadows(Renderer r) => r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
+        public static bool CanCastOnlyShadows => true;
+
+        public static bool CastsShadows(Renderer r) => r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off;
+
+        public static void CastOnlyShadows(Renderer r) => r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+
         public static int Raycast(Vector3 origin, Vector3 direction, RaycastHit[] hits, float distance, int mask, bool triggers) =>
             Physics.RaycastNonAlloc(origin, direction, hits, distance, mask, triggers ? QueryTriggerInteraction.Collide : QueryTriggerInteraction.Ignore);
 

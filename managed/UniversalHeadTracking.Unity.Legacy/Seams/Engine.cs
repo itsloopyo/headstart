@@ -81,6 +81,14 @@ namespace UniversalHeadTracking.Unity
 
         public static void CastNoShadows(Renderer r) => r.castShadows = false;
 
+        // Renderer.shadowCastingMode came in Unity 5.
+        public static bool CanCastOnlyShadows => false;
+
+        public static bool CastsShadows(Renderer r) => r.castShadows;
+
+        public static void CastOnlyShadows(Renderer r) =>
+            throw new NotSupportedException("a renderer that only casts a shadow needs Renderer.shadowCastingMode, which Unity 4.3 does not have");
+
         // Unity 4.3's casts allocate and cannot be told to leave triggers out, so those are taken
         // out here. A cast that may hit triggers is Unity's own, so it hits them as the game's own
         // casts do, by the game's physics settings, not always as QueryTriggerInteraction.Collide
