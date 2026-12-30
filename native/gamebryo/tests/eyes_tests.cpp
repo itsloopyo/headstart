@@ -352,6 +352,8 @@ void TestWays(Game& game) {
     Frame(game);
     Frame(game);
     CHECK(game.drawn.size() == 1);
+    // Both are the game's own code again: a hook begins with a jump.
+    for (const std::uintptr_t at : live::A().renderWays) CHECK(*reinterpret_cast<const std::uint8_t*>(at) != 0xE9);
 }
 
 }  // namespace

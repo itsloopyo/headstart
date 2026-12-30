@@ -29,8 +29,8 @@ void HudBytes(const Code& code, uint32_t hud, std::set<uint32_t>& flags) {
     }
 }
 
-// A function called from the drawing of a frame, or null for one that does not read as a whole (Fallout 3's calls some whose
-// instructions the decoder does not know). Neither the HUD's flag nor the end of a frame is in one of those.
+// A function called from the drawing of a frame, or null for one that does not read as a whole: Fallout 3's calls some with
+// instructions that the decoder does not know. The end of a frame and the HUD's flag are looked for in the others.
 const Code* Called(Image& image, uint32_t function) {
     try {
         return &image.Function(function);
@@ -75,7 +75,9 @@ std::optional<FrameEnd> EndsFrame(const Code& code, uint32_t function) {
             return i.decoded.imm.imm32 == 0 ? std::optional(end) : std::nullopt;
         } else if (compared && i.Op() == 0x89 && field() && static_cast<uint32_t>(i.Disp()) == end.state) {
             return i.decoded.modrm_reg == zero ? std::optional(end) : std::nullopt;
-        } else if (clears && i.decoded.modrm_reg != reg) {
+        } else if (reg != -1 && Writes(i, reg)) {
+            return std::nullopt;
+        } else if (clears) {
             zero = i.decoded.modrm_reg;
         } else if (zero != -1 && Writes(i, zero)) {
             zero = -1;
@@ -130,8 +132,12 @@ void DiscoverFrame(Image& image, Bindings& bindings) {
     bindings.addr.renderer = ends.begin()->renderer;
     bindings.layout.rendererFrame = ends.begin()->state;
     std::vector<uint32_t> shared;
-    for (const uint32_t way : choosers[step])
+    for (const uint32_t way : choosers[step]) {
+        // A caller that cannot be read may be the frame in play.
+        for (const uint32_t site : image.CallSites(way))
+            Require(!image.Enclosing(site).empty(), "a way to draw the world is called from code that cannot be read");
         if (callers(way) != std::set<uint32_t>{step}) shared.push_back(way);
+    }
     if (!shared.empty()) {
         Require(shared.size() == 2, "the ways to draw the world that are called past the step were not found as two");
         for (const uint32_t way : shared) Require(ReturnsPopping(image, way, 8), "a way to draw the world takes other arguments than expected");

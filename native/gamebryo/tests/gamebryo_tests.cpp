@@ -218,7 +218,7 @@ void TestMenuModes() {
     CHECK(MenuPredicates(equality.Function(f.base + 0x1000)).empty());
 }
 
-// The step that draws a frame: the one that picks between the two callers of the function that calls the accumulator twice.
+// The step that draws a frame: the one that picks between the ways which come to the accumulator through a function each.
 void TestFrameStep() {
     constexpr uint32_t kRender = 0x1000, kWorld = 0x1100, kOther = 0x1180, kWayA = 0x1200, kWayB = 0x1280, kStep = 0x1300, kLoop = 0x1400,
                        kAsks = 0x1480, kScope = 0x14A0, kEffects = 0x1500, kEnd = 0x1580, kShown = 0x15C0, kGame = 0x1600, kRenderer = 0x3020, kMain = 0x3000, kHud = 0x3010;
@@ -238,7 +238,7 @@ void TestFrameStep() {
         };
         f.Code(kRender, {0x55, 0x8B, 0xEC, 0x5D, 0xC3});
         calls(kWorld, {kRender, kRender}, 0);
-        // Twice as well, and called from one place.
+        // Called by one of the ways alone.
         calls(kOther, {kRender, kRender}, 0);
         calls(kWayA, {kWorld, kOther, kEffects}, 0);
         calls(kEffects, {kEnd, kShown}, 0);
@@ -357,6 +357,29 @@ void TestFrameStep() {
     // What is read through a register that no longer holds the HUD is not its flag.
     apart.Code(kScope + 5, {0x8B, 0xC1, 0x90, 0x90});  // mov eax, ecx
     CHECK(discovered(apart).layout.hudScope == 0);
+    // A frame in play that cannot be read is not taken for one that goes through the step.
+    Fixture unread = chosen;
+    unread.Code(kWayB + 26, {0xC2, 8, 0});
+    unread.Code(kGame + 15, {0xCC});
+    Reject([&] { discovered(unread); });
+    // Two steps that would both do are no answer.
+    Fixture twice = make(false);
+    const auto from = twice.data.begin() + kStep;
+    std::copy(from, from + 0x80, twice.data.begin() + kGame);
+    twice.Put(kGame + 11, kWayA - (kGame + 15));
+    twice.Put(kGame + 19, kWayB - (kGame + 23));
+    twice.Code(kGame + 0x80, {0x55, 0x8B, 0xEC, 0x8B, 0x0D});
+    twice.Pointer(kGame + 0x85, kMain);
+    twice.Code(kGame + 0x89, {0xE8});
+    twice.Put(kGame + 0x8A, kGame - (kGame + 0x8E));
+    twice.Code(kGame + 0x8E, {0x5D, 0xC3});
+    Reject([&] { discovered(twice); });
+    // Another function's answer in the renderer's register is not the renderer.
+    Fixture answered = tight;
+    // mov eax, [kRenderer]; mov eax, ecx; cmp dword [eax+200h], 2; jne; mov dword [eax+200h], 0; ret
+    answered.Code(kEnd, {0xA1, 0, 0, 0, 0, 0x8B, 0xC1, 0x83, 0xB8, 0, 2, 0, 0, 2, 0x75, 0x0A, 0xC7, 0x80, 0, 2, 0, 0, 0, 0, 0, 0, 0xC3});
+    answered.Pointer(kEnd + 1, kRenderer);
+    Reject([&] { discovered(answered); });
     // Another object's.
     found.addr.gameMain = f.base + kMain + 4;
     Reject([&] { DiscoverFrame(image, found); });
@@ -907,7 +930,8 @@ void TestProfiles() {
     CHECK(profile::DiscoveryRequest(menus).fovSetting.empty());
 
     CHECK(nv.stereo.off.empty() && nv.vr.staysIn.size() == 1 && nv.vr.staysIn[0].name == "DialogMenu");
-    CHECK(!profile::Parse(ReadText(std::filesystem::path(UHT_PROFILES_DIR) / "Fallout3.toml"), "Fallout3.toml").stereo.off.empty());
+    const auto three = profile::Parse(ReadText(std::filesystem::path(UHT_PROFILES_DIR) / "Fallout3.toml"), "Fallout3.toml");
+    CHECK(three.stereo.off.empty() && three.vr.staysIn.size() == 1 && three.vr.staysIn[0].name == "DialogMenu");
     const auto deep = profile::Parse(base + "[stereo]\nscreen_m = 2.5\noff = \"flat\"\n[vr]\nstays_in = [\"menu.A\"]\n", "t");
     CHECK(deep.stereo.screenM == 2.5 && deep.stereo.off == "flat");
     CHECK((profile::DiscoveryRequest(deep).menus == std::vector<std::string>{"A"}));
