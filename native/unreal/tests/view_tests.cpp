@@ -29,6 +29,7 @@
 #include "com_object.h"
 #include "eye_by_eye.h"
 #include "particle_lights.h"
+#include "decal_pass.h"
 #include "first_person_hide.h"
 #include "first_person_hold.h"
 #include "vr/headset.h"
@@ -353,6 +354,104 @@ struct OwnMemory : cameraunlock::memory::Memory {
         return true;
     }
 };
+
+// The right eye's decals leave the left one's: the engine takes it for the second of a stereo pair when it asks, and never else.
+void TestDecals() {
+    std::printf("-- decals of both eyes\n");
+    using Code = std::vector<std::uint8_t>;
+    // cmp dword [rsi+0AF0h], 1 | ja | nop ... | xor r9d, r9d | mov rdx, rsi | mov rcx, rdi | call
+    constexpr std::size_t kCompare = 0x20, kCall = 0x90;
+    Code site(kCall + 5, 0x90);
+    const auto put = [](Code& code, std::size_t at, const Code& bytes) { std::copy(bytes.begin(), bytes.end(), code.begin() + at); };
+    put(site, kCompare, {0x83, 0xbe, 0xf0, 0x0a, 0, 0, 1, 0x77, 0x5b});
+    put(site, kCall - 9, {0x45, 0x33, 0xc9, 0x48, 0x8b, 0xd6, 0x48, 0x8b, 0xcf, 0xe8});
+    CHECK(eyes::StereoPassAskedBefore(site, kCall) == 0xaf0u);
+    const auto with = [&](std::size_t at, const Code& bytes) {
+        Code code = site;
+        put(code, at, bytes);
+        return eyes::StereoPassAskedBefore(code, kCall);
+    };
+    // Another view's, another number, no jump past it, another stage, the question twice, and no call.
+    CHECK(!with(kCompare + 1, {0xbf}) && !with(kCompare + 6, {2}) && !with(kCompare + 7, {0x90}) && !with(kCall - 9, {0x90}));
+    CHECK(!with(kCompare + 0x20, {0x83, 0xbe, 0xf4, 0x0a, 0, 0, 1, 0x77, 0x5b}) && !with(kCall, {0xe9}));
+    // The view in r14, and the far jump.
+    Code extended = site;
+    put(extended, kCompare - 1, {0x41, 0x83, 0xbe, 0xf0, 0x0a, 0, 0, 1, 0x0f, 0x87, 0x5b, 0, 0, 0});
+    CHECK(!eyes::StereoPassAskedBefore(extended, kCall));
+    put(extended, kCall - 6, {0x49});
+    CHECK(eyes::StereoPassAskedBefore(extended, kCall) == 0xaf0u);
+
+    // A module with that call: its function counts only where it names the texture.
+    struct Functions final : cameraunlock::memory::CodeMap {
+        std::uintptr_t base = 0;
+        cameraunlock::memory::Range PartAt(std::uintptr_t) const override { return {}; }
+        std::uintptr_t RootOf(std::uintptr_t at) const override { return base + (at - base) / 0x200 * 0x200; }
+        std::vector<cameraunlock::memory::Range> Parts(std::uintptr_t root) const override { return {{root, root + 0x200}}; }
+    };
+    Code image(0x800, 0xcc);
+    Functions functions;
+    functions.base = reinterpret_cast<std::uintptr_t>(image.data());
+    cameraunlock::memory::ModuleMap module;
+    module.base = functions.base, module.end = module.base + image.size();
+    module.code = {{module.base, module.base + 0x600}}, module.readonly = {{module.base + 0x600, module.end}};
+    const auto passes = [&] { return eyes::DecalPasses(OwnMemory{}, functions, module); };
+    put(image, 0x200, site);
+    const auto rel = [&](std::size_t at, std::int32_t v) { std::memcpy(image.data() + at, &v, sizeof v); };
+    rel(0x200 + kCall + 1, 0x400 - static_cast<int>(0x200 + kCall + 5));
+    const char name[] = "\0\0D\0B\0u\0f\0f\0e\0r\0A\0\0";
+    std::memcpy(image.data() + 0x640, name, sizeof name);
+    CHECK(passes().empty());
+    put(image, 0x480, {0x4c, 0x8d, 0x05});
+    rel(0x483, 0x642 - 0x487);
+    CHECK((passes() == std::set<eyes::DecalPass>{{functions.base + 0x400, 0xaf0}}));
+
+    // The engine: each view that is not the second of a pair clears what is gathered, and the world is drawn at the end.
+    struct View {
+        std::uintptr_t family = 0;
+        std::int32_t pass = 0;
+        std::int32_t during = -1, asked = -1;
+    };
+    constexpr std::size_t kPass = offsetof(View, pass);
+    std::array<View, 3> views{};
+    std::array<std::uintptr_t, 3> pointers{};
+    eyes::FrameViewList family{pointers.data(), 2, 3};
+    for (std::size_t i = 0; i < views.size(); ++i) {
+        views[i].family = reinterpret_cast<std::uintptr_t>(&family);
+        pointers[i] = reinterpret_cast<std::uintptr_t>(&views[i]);
+    }
+    eyes::SecondOfTwo second;
+    std::vector<int> gathered;
+    int beside = 0;
+    const auto frame = [&](int stage) {
+        gathered.clear(), beside = 0;
+        for (int i = 0; i < family.num; ++i) {
+            if ((views[i].asked = views[i].pass) <= 1) gathered.clear();
+            beside += second.Around(pointers[i], stage, kPass, [&] { gathered.push_back(i), views[i].during = views[i].pass; });
+        }
+    };
+    for (int again = 0; again < 2; ++again) {
+        frame(0);
+        CHECK((gathered == std::vector{0, 1}) && beside == 1);
+        CHECK(views[0].during == 0 && views[1].during == 0 && views[0].pass == 0 && views[1].pass == 0);
+    }
+    // A later stage, one view and three are the engine's own.
+    frame(1);
+    CHECK((gathered == std::vector{1}) && !beside);
+    // A frame that ended after its left eye, and the next one with the same views.
+    second.Around(pointers[0], 0, kPass, [] {});
+    CHECK(views[1].pass == 2);
+    frame(0);
+    CHECK((gathered == std::vector{0, 1}) && !views[0].pass && !views[1].pass);
+    for (const std::int32_t other : {1, 3}) {
+        family.num = other, views[1].asked = 0;
+        frame(0);
+        CHECK(gathered == std::vector{other - 1} && !beside && !views[1].pass && !views[1].asked);
+    }
+    // A pair of the game's own is left as it is.
+    family.num = 2, views[0].pass = 1, views[1].pass = 2;
+    frame(0);
+    CHECK((gathered == std::vector{0, 1}) && views[0].pass == 1 && views[1].pass == 2 && views[1].during == 2 && !beside);
+}
 
 // Particle lights that a frame of two eyes leaves without a word whose places are whose are gathered again for one of them.
 void TestParticleLights() {
@@ -2603,6 +2702,7 @@ int main() {
     uht::test::Run("TestUnderDraw", [] { TestUnderDraw(); });
     uht::test::Run("TestOneByOne", [] { TestOneByOne(); });
     uht::test::Run("TestParticleLights", [] { TestParticleLights(); });
+    uht::test::Run("TestDecals", [] { TestDecals(); });
     uht::test::Run("TestGamesBetweenOurs", [] { TestGamesBetweenOurs(); });
     uht::test::Run("TestEmptyEngineField", [] { TestEmptyEngineField(); });
     uht::test::Run("TestKeptObjects", [] { TestKeptObjects(); });

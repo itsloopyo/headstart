@@ -23,6 +23,7 @@
 #include <cameraunlock/unreal/ue_math.h>
 #include <cameraunlock/unreal/ue_reflection.h>
 
+#include "decal_pass.h"
 #include "discovery.h"
 #include "eye_by_eye.h"
 #include "particle_lights.h"
@@ -389,6 +390,7 @@ private:
     std::map<std::wstring, int> sets_;  // how often each was said to be set, and to have stayed as it was
     std::optional<EyeByEye> eyeByEye_;
     ParticleLights lights_;
+    DecalsOfBoth decals_;
     std::optional<EyeCopy> copy_;
     HeldSettings grows_, apart_;
     std::vector<std::string> engineLimits_;  // those that the engine is still to be told
