@@ -32,6 +32,7 @@ endif()
 add_library(UniversalHeadTracking.Unity SHARED
     src/dllmain.cpp
     src/host_choice.cpp
+    src/marks9.cpp
     src/mono_api.cpp
     src/quit.cpp
     src/vr_calls.cpp
@@ -64,7 +65,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     set(UNITY_HOST_OUT $<TARGET_FILE_DIR:UniversalHeadTracking.Unity>/host)
     add_custom_target(UniversalHeadTracking.Unity.Host ALL
         COMMAND dotnet build ${UNITY_HOST_DIR}/UniversalHeadTracking.Unity.csproj -c Release --nologo -v q -p:UhtDevInput=$<IF:$<BOOL:${UHT_DEV_INPUT}>,true,false>
-        COMMAND dotnet build ${UNITY_LEGACY_HOST_DIR}/UniversalHeadTracking.Unity.Legacy.csproj -c Release --nologo -v q
+        COMMAND dotnet build ${UNITY_LEGACY_HOST_DIR}/UniversalHeadTracking.Unity.Legacy.csproj -c Release --nologo -v q -p:UhtDevInput=$<IF:$<BOOL:${UHT_DEV_INPUT}>,true,false>
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${UNITY_HOST_OUT}
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${UNITY_HOST_DIR}/bin/Release/net35 ${UNITY_HOST_OUT}/net35
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${UNITY_HOST_DIR}/bin/Release/net472 ${UNITY_HOST_OUT}/net472
@@ -83,6 +84,11 @@ add_test(NAME unity COMMAND uht_unity_tests)
 add_executable(uht_unity_quit_tests tests/quit_tests.cpp src/quit.cpp)
 target_include_directories(uht_unity_quit_tests PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 add_test(NAME unity_quit COMMAND uht_unity_quit_tests)
+
+add_executable(uht_unity_marks9_tests tests/marks9_tests.cpp src/marks9.cpp)
+target_include_directories(uht_unity_marks9_tests PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests ${CORE_DIR}/include)
+target_link_libraries(uht_unity_marks9_tests PRIVATE cameraunlock cameraunlock_hooks minhook d3d9)
+add_test(NAME unity_marks9 COMMAND uht_unity_marks9_tests)
 
 # A game's own Mono runtime stopping its threads with the host's watcher running, as it does on
 # close. Runs for the Unity game folders named in UNITY_MONO_GAMES; the host is built in the

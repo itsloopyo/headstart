@@ -467,6 +467,7 @@ namespace UnityEngine {
         public static bool showCursor { get; set; }
         public static bool lockCursor { get; set; }
     }
+    public static class SystemInfo { public static string graphicsDeviceVersion { get; } }
     public static class QualitySettings {
         public static int vSyncCount { get; set; }
         public static int GetQualityLevel() => 0;
@@ -569,6 +570,7 @@ namespace UnityEngine {
         public static void PopMatrix() { }
         public static void LoadPixelMatrix() { }
         public static void LoadOrtho() { }
+        public static void Clear(bool clearDepth, bool clearColor, Color backgroundColor, float depth) { }
         public static void Begin(int mode) { }
         public static void End() { }
         public static void Vertex3(float x, float y, float z) { }

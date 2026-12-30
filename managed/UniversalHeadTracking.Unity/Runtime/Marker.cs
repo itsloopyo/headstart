@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
-using System;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using UnityEngine;
 
@@ -23,10 +21,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             if (_started) return;
             _started = true;
-            // Not in the stubs the host builds against; there since Unity 5.
-            PropertyInfo device = typeof(Application).Assembly.GetType("UnityEngine.SystemInfo")?.GetProperty("graphicsDeviceType", BindingFlags.Public | BindingFlags.Static)
-                ?? throw new MissingMemberException("UnityEngine.SystemInfo", "graphicsDeviceType");
-            Start(device.GetValue(null, null).ToString());
+            Start(RenderThread.Renderer());
         }
 
         /// <summary>Once a frame: the aim in NDC (x right, y up) and the marker's opacity, 0 drawing none.</summary>

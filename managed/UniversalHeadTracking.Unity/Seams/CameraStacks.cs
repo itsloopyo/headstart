@@ -52,7 +52,7 @@ namespace UniversalHeadTracking.Unity
             if (data == null || !(_stack.GetValue(data) is List<Camera> stack)) return over;
             foreach (Camera c in stack)
             {
-                if (c != null && c.isActiveAndEnabled && DrawnWithAnother(c)) over.Add(c);
+                if (c != null && Engine.ActiveAndEnabled(c) && DrawnWithAnother(c)) over.Add(c);
             }
             return over;
         }

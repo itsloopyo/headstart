@@ -2,6 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace UniversalHeadTracking.Unity
@@ -26,11 +27,37 @@ namespace UniversalHeadTracking.Unity
         public static string ParentOffset(Transform t, Camera cam, Vector2 ndc, out float x, out float y) => throw new NotSupportedException(NoUgui);
     }
 
+    /// <summary>[vr] and [stereo] name parts of a uGUI HUD, and this Unity has none.</summary>
     internal static class HudPart
     {
-        public static UniversalHeadTracking.Unity.Runtime.IHudPart Of(object value) => throw new NotSupportedException(NoVr);
+        public static UniversalHeadTracking.Unity.Runtime.IHudPart Of(object value) => throw new NotSupportedException("the Unity 4 host has no uGUI");
+    }
 
-        private const string NoVr = "the Unity 4 host has no VR";
+    internal sealed class HudCanvases
+    {
+        public void Raise(List<Camera> cameras) { }
+        public void GiveBack() { }
+    }
+
+    internal sealed class SceneCanvases
+    {
+        internal sealed class One
+        {
+            public Transform Transform { get; set; }
+            public Camera On { get; set; }
+            public float Reach { get; set; }
+            public float Across { get; set; }
+            public float Wide { get; set; }
+            public Vector3 Right { get; set; }
+            public Vector3 Scale { get; set; }
+        }
+
+        private static readonly List<One> None = new List<One>();
+
+        public void Find(List<Camera> cameras) { }
+        public void Drawing(Camera cam) { }
+        public List<One> Lift() => None;
+        public void GiveBack() { }
     }
 
     internal sealed class CanvasElement

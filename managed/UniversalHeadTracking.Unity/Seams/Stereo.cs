@@ -141,13 +141,12 @@ namespace UniversalHeadTracking.Unity
             pictures = null;
             if (section.Off != null) return section.Off;
             if (CameraRig.RenderPipelineName() != null && !PipelineLoop.Exists) return "this Unity's render pipeline does not say when it has drawn";
-            MethodInfo m = typeof(GL).GetMethod("IssuePluginEvent", new[] { typeof(IntPtr), typeof(int) });
-            if (m == null) return "this Unity has no GL.IssuePluginEvent that takes a callback";
             if (types.Find("UnityEngine.WaitForEndOfFrame") == null) return "this Unity does not say when a frame is drawn";
-            var issue = (Action<IntPtr, int>)Delegate.CreateDelegate(typeof(Action<IntPtr, int>), m);
-            string renderer = Property("SystemInfo", "graphicsDeviceType");
+            Action<IntPtr, int> issue = RenderThread.Events(out string why);
+            if (issue == null) return why;
+            string renderer = RenderThread.Renderer();
             Start(renderer);
-            pictures = StereoPictures.For(renderer, issue, out string why);
+            pictures = StereoPictures.For(renderer, issue, out why);
             return why;
         }
 
@@ -281,7 +280,7 @@ namespace UniversalHeadTracking.Unity
         {
             var go = new GameObject("Headstart 3D");
             go.hideFlags = HideFlags.HideAndDontSave;
-            go.transform.SetParent(_under, false);
+            Engine.ParentKeepingLocal(go.transform, _under);
             var c = (Camera)go.AddComponent(typeof(Camera));
             c.enabled = false;
             c.clearFlags = CameraClearFlags.Nothing;
@@ -542,7 +541,7 @@ namespace UniversalHeadTracking.Unity
         {
             foreach (Camera c in _scene)
             {
-                if (c == null || !c.isActiveAndEnabled || (_stacks != null && _stacks.DrawnWithAnother(c))) continue;
+                if (c == null || !Engine.ActiveAndEnabled(c) || (_stacks != null && _stacks.DrawnWithAnother(c))) continue;
                 if (_hdrp) Move(c);
                 _stacks?.EmitCanvases(c);
                 c.Render();

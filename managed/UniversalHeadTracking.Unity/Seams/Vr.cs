@@ -225,26 +225,26 @@ namespace UniversalHeadTracking.Unity
         {
             if (_issue == null)
             {
-                string renderer = Stereo.Property("SystemInfo", "graphicsDeviceType");
+                string renderer = RenderThread.Renderer();
+                Action<IntPtr, int> issue = null;
                 string refusal = _refusal();
                 if (refusal == null) refusal = ReadHdrp();
                 if (refusal == null) _eyes = EyePictures.For(renderer, out refusal);
+                if (refusal == null) issue = RenderThread.Events(out refusal);
                 if (refusal != null)
                 {
                     _failed = true;
                     Log.Line("vr: the player cannot be inside this game: " + refusal + "; it is drawn as without a VR headset");
                     return;
                 }
-                MethodInfo m = typeof(GL).GetMethod("IssuePluginEvent", new[] { typeof(IntPtr), typeof(int) })
-                    ?? throw new MissingMethodException("UnityEngine.GL", "IssuePluginEvent(IntPtr, int)");
-                if (!Start(RenderTextures.Native(Texture2D.whiteTexture), Stereo.Property("QualitySettings", "activeColorSpace") == "Linear", UiBlend.AlphaSquared()))
+                if (!Start(RenderThread.AnyTexture(), Stereo.Property("QualitySettings", "activeColorSpace") == "Linear", UiBlend.AlphaSquared()))
                 {
                     _failed = true;
                     return;
                 }
                 ReadPipeline();
                 _events = Events();
-                _issue = (Action<IntPtr, int>)Delegate.CreateDelegate(typeof(Action<IntPtr, int>), m);
+                _issue = issue;
             }
             Up = true;
             Log.Line("vr: up, " + _seen.Width + " x " + _seen.Height + " for each eye");
@@ -465,7 +465,7 @@ namespace UniversalHeadTracking.Unity
             if (_composed) return Compose() && _views.Contains(rig.Camera);
             for (int i = _views.Count - 1; i >= 0; i--)
             {
-                if (_views[i] != null && _views[i].isActiveAndEnabled) continue;
+                if (_views[i] != null && Engine.ActiveAndEnabled(_views[i])) continue;
                 _views.RemoveAt(i);
                 _toScreen.RemoveAt(i);
             }

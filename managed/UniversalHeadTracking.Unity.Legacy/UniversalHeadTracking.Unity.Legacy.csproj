@@ -18,6 +18,7 @@
     <NoWarn>CS1591</NoWarn>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <DefineConstants>$(DefineConstants);NET35</DefineConstants>
+    <DefineConstants Condition="'$(UhtDevInput)' == 'true'">$(DefineConstants);UHT_DEV_INPUT</DefineConstants>
     <MSBuildWarningsAsMessages>MSB3258</MSBuildWarningsAsMessages>
   </PropertyGroup>
 
@@ -29,6 +30,8 @@
   <ItemGroup>
     <Compile Include="$(SharedHost)**\*.cs" Exclude="$(SharedHost)obj\**;$(SharedHost)bin\**;$(SharedHost)Seams\**;$(SharedHost)Runtime\Modules\**" LinkBase="Shared" />
     <Compile Include="Seams\**\*.cs" />
+    <!-- What the Unity host's own seams do as it is on Unity 4: 3D and VR. -->
+    <Compile Include="$(SharedHost)Seams\Stereo.cs;$(SharedHost)Seams\StereoPictures.cs;$(SharedHost)Seams\Vr.cs;$(SharedHost)Seams\EyePictures.cs;$(SharedHost)Seams\EyeLenses.cs;$(SharedHost)Seams\RenderTextures.cs;$(SharedHost)Seams\ScreenCameras.cs;$(SharedHost)Seams\TemporalEffects.cs;$(SharedHost)Seams\Textures12.cs;$(SharedHost)Seams\RenderingPaths.cs;$(SharedHost)Seams\PipelineLoop.cs;$(SharedHost)Seams\PipelineUi.cs;$(SharedHost)Seams\CameraStacks.cs;$(SharedHost)Seams\HdrpSettings.cs;$(SharedHost)Seams\ResidentDrawer.cs" LinkBase="Shared" />
     <Compile Include="Modules\**\*.cs" />
     <Compile Include="$(CoreUnity)Effects\HeadFollowLight.cs;$(CoreUnity)Rendering\IMGUIReticle.cs" LinkBase="CameraUnlock.Core.Unity" />
   </ItemGroup>

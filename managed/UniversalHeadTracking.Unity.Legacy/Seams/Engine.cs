@@ -49,6 +49,12 @@ namespace UniversalHeadTracking.Unity
 
         public static bool ActiveAndEnabled(Behaviour b) => b.enabled && b.gameObject.activeInHierarchy;
 
+        // Unity 4 has the one window.
+        public static bool OnOtherDisplay(Camera c) => false;
+
+        // The tick is the first camera's OnPreCull (Host.Render.cs), and by then Unity has its list of the cameras that draw.
+        public static bool TickBeforeCameras => false;
+
         // GetComponentInParent<T>() as Unity 5 has it: the nearest on an active GameObject, itself first.
         public static T InParent<T>(Component c) where T : Component
         {

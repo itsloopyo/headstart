@@ -27,5 +27,19 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.True(shown >= 0, "DrawVr hands no picture over");
             Assert.True(body.IndexOf("_rig.Hold()", StringComparison.Ordinal) > shown, "DrawVr holds the view before the picture has gone out");
         }
+
+        // Unity 4's frame tick is inside its camera loop, where a camera that has just been turned on does not draw. The one
+        // that clears never did, and the headset's HUD was the last frame 3D had left on the screen (Tesla Effect, 2026-12-30).
+        [Fact]
+        public void TheScreenIsClearedWhereTheClearingCameraComesTooLate()
+        {
+            Assert.Contains("TickBeforeCameras => false;", Read("..", "UniversalHeadTracking.Unity.Legacy", "Seams", "Engine.cs"));
+            Match clear = Regex.Match(Read("..", "UniversalHeadTracking.Unity", "Seams", "ScreenCameras.cs"), @"void ClearAt\(.*?\n        \}", RegexOptions.Singleline);
+            Assert.True(clear.Success, "ScreenCameras.cs has no ClearAt");
+            Assert.Contains("if (!Engine.TickBeforeCameras) RenderTextures.ClearScreen();", clear.Value);
+        }
+
+        private static string Read(string up, string project, string folder, string file, [CallerFilePath] string here = "") =>
+            File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here), up, project, folder, file)));
     }
 }

@@ -58,7 +58,7 @@ namespace UniversalHeadTracking.Unity
             _views.Clear();
             foreach (Camera c in Camera.allCameras)
             {
-                if (ReferenceEquals(c, ours) || ReferenceEquals(c, _clear) || c.targetTexture != null || c.targetDisplay != 0) continue;
+                if (ReferenceEquals(c, ours) || ReferenceEquals(c, _clear) || c.targetTexture != null || Engine.OnOtherDisplay(c)) continue;
                 int at = All.Count;
                 while (at > 0 && Depths[at - 1] > c.depth) at--;
                 All.Insert(at, c);
@@ -119,13 +119,15 @@ namespace UniversalHeadTracking.Unity
             if (_clear == null) _clear = MakeClear(under);
             _clear.depth = depth;
             _clear.enabled = true;
+            // It comes too late to draw in this frame, but nothing else has drawn yet either.
+            if (!Engine.TickBeforeCameras) RenderTextures.ClearScreen();
         }
 
         private static Camera MakeClear(Transform under)
         {
             var go = new GameObject("Headstart clear");
             go.hideFlags = HideFlags.HideAndDontSave;
-            go.transform.SetParent(under, false);
+            Engine.ParentKeepingLocal(go.transform, under);
             var c = (Camera)go.AddComponent(typeof(Camera));
             c.enabled = false;
             c.clearFlags = CameraClearFlags.SolidColor;

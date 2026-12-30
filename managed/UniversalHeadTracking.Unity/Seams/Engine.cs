@@ -20,6 +20,12 @@ namespace UniversalHeadTracking.Unity
 
         public static bool ActiveAndEnabled(Behaviour b) => b.isActiveAndEnabled;
 
+        /// <summary>It draws to a second monitor's window.</summary>
+        public static bool OnOtherDisplay(Camera c) => c.targetDisplay != 0;
+
+        /// <summary>Whether a camera that is turned on at the frame tick still draws in that frame.</summary>
+        public static bool TickBeforeCameras => true;
+
         public static T InParent<T>(Component c) where T : Component => c.GetComponentInParent<T>();
 
         /// <summary>Parents <paramref name="child"/> keeping its local position, rotation and scale.</summary>

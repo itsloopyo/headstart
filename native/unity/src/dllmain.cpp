@@ -25,6 +25,7 @@
 #include "aim_marker_overlay.h"
 #include "dev_frame9.h"
 #include "host_choice.h"
+#include "marks9.h"
 #include "mono_api.h"
 #include "paths.h"
 #include "quit.h"
@@ -355,6 +356,19 @@ void RequireFullCorlib(const uht::mono::Api& api) {
                              "it is not loaded");
 }
 
+// UniversalHeadTracking.Unity.RenderThread.Watch/Mark of the Unity 4 host (marks9.h).
+std::uint8_t WatchClears(IUnknown* texture) {
+    try {
+        uht::unity::marks9::Watch(texture);
+        return 1;
+    } catch (const std::exception& e) {
+        log::Line("render: %s", e.what());
+        return 0;
+    }
+}
+
+float MarkClear(void* call, int id) { return uht::unity::marks9::Mark(reinterpret_cast<uht::unity::marks9::EventFn>(call), id); }
+
 void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Log::Native", reinterpret_cast<const void*>(&LogLine));
     api.add_internal_call("UniversalHeadTracking.Unity.Log::NativeDevBuild", reinterpret_cast<const void*>(&DevBuild));
@@ -363,6 +377,8 @@ void RegisterInternalCalls(const uht::mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Start", reinterpret_cast<const void*>(&MarkerStart));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Marker::Publish", reinterpret_cast<const void*>(&MarkerPublish));
     api.add_internal_call("UniversalHeadTracking.Unity.Runtime.Swoop::Step", reinterpret_cast<const void*>(&SwoopStep));
+    api.add_internal_call("UniversalHeadTracking.Unity.RenderThread::Watch", reinterpret_cast<const void*>(&WatchClears));
+    api.add_internal_call("UniversalHeadTracking.Unity.RenderThread::Mark", reinterpret_cast<const void*>(&MarkClear));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Start", reinterpret_cast<const void*>(&StereoStart));
     api.add_internal_call("UniversalHeadTracking.Unity.Stereo::Ui", reinterpret_cast<const void*>(&StereoUi));
     api.add_internal_call("UniversalHeadTracking.Unity.StereoPicturesD3D11::Events", reinterpret_cast<const void*>(&StereoEvents));
