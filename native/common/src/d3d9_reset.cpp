@@ -25,6 +25,7 @@ std::array<void*, kKinds> g_targets{};
 std::array<ResetFn, kKinds> g_originals{};
 std::mutex g_adding;
 std::array<std::atomic<Before>, 4> g_listeners{};
+std::atomic<After> g_after{nullptr};
 // What the last Reset returned when it failed: a game may ask again every frame until one works.
 std::atomic<HRESULT> g_failed{D3D_OK};
 
@@ -35,7 +36,13 @@ template <std::size_t I>
 HRESULT STDMETHODCALLTYPE Reset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params) noexcept {
     for (const std::atomic<Before>& listener : g_listeners)
         if (const Before before = listener.load(std::memory_order_acquire)) before(device, params);
-    const HRESULT result = g_originals[I](device, params);
+    HRESULT result = g_originals[I](device, params);
+    if (const After after = g_after.load(std::memory_order_acquire); after && after(device, params, result)) {
+        result = g_originals[I](device, params);
+        if (FAILED(result))
+            cameraunlock::logging::Line("d3d9: FAILED: the device could not be reset the game's own way either (0x%08lX), so the game may show nothing from here",
+                                        static_cast<unsigned long>(result));
+    }
     const HRESULT before = g_failed.exchange(FAILED(result) ? result : D3D_OK);
     if (FAILED(result) && result != before)
         cameraunlock::logging::Line("d3d9: Reset returned 0x%08lX", static_cast<unsigned long>(result));
@@ -75,6 +82,11 @@ void Listen(IDirect3DDevice9* device, Before before) {
         return;
     }
     throw std::logic_error("more than four listeners on IDirect3DDevice9::Reset");
+}
+
+void ListenAfter(After after) {
+    After none = nullptr;
+    if (!g_after.compare_exchange_strong(none, after) && none != after) throw std::logic_error("two parts of a backend that hear what a Reset came to");
 }
 
 }  // namespace uht::d3d9_reset

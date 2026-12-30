@@ -24,4 +24,9 @@ inline constexpr std::size_t kResetSlot = 16;
 // At most four kinds of device and four listeners.
 void Listen(IDirect3DDevice9* device, Before before);
 
+// Hears what every hooked Reset came to. Answers true to have it done once more, with what `params` holds by then.
+using After = bool (*)(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params, HRESULT result);
+// There is one, for all devices.
+void ListenAfter(After after);
+
 }  // namespace uht::d3d9_reset

@@ -26,6 +26,9 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "check.h"
+#include "borderless_window.h"
+#include "d3d9_borderless.h"
+#include "d3d9_gamma.h"
 #include "d3d9_reset.h"
 #include "gpu9.h"
 #include "stereo/d3d9_bridge.h"
@@ -2428,6 +2431,306 @@ void TestResetFailureIsLogged() {
                                             "d3d9: Reset returned 0x8876086C"}));
 }
 
+// A game that has the screen to itself. Its window is a real one, on a desktop where no one sees it, and nothing can be
+// presented there: of its device there is what is asked about how it presents, and each Reset is written down.
+struct FullscreenGame {
+    void* chainMethods[10]{};
+    void* deviceMethods[23]{};
+    void** chain = chainMethods;
+    void** object = deviceMethods;
+    D3DPRESENT_PARAMETERS own{};      // the copy it resets with
+    D3DPRESENT_PARAMETERS current{};  // what the last Reset that worked was given
+    HRESULT windowed = D3D_OK;        // what a Reset into a window comes to
+    int resets = 0;
+    bool noMonitor = false;
+    bool noRamp = false;
+    HWND window = nullptr;
+    ComPtr<IDirect3D9> d3d;
+
+    FullscreenGame(UINT width, UINT height);
+    ~FullscreenGame();
+    IDirect3DDevice9* Device() { return reinterpret_cast<IDirect3DDevice9*>(&object); }
+    // As a game calls them: through the table.
+    HRESULT Test() { return Method<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*)>(3)(Device()); }
+    HRESULT Reset() { return Method<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, D3DPRESENT_PARAMETERS*)>(uht::d3d9_reset::kResetSlot)(Device(), &own); }
+    template <class Fn>
+    Fn Method(std::size_t slot) {
+        return reinterpret_cast<Fn>(*const_cast<void* volatile*>(&deviceMethods[slot]));
+    }
+    RECT Client() const {
+        RECT r{};
+        GetClientRect(window, &r);
+        return r;
+    }
+}* g_fullscreenGame = nullptr;
+
+__declspec(noinline) HRESULT STDMETHODCALLTYPE TestIt(IDirect3DDevice9*) { return g_fullscreenGame->window ? D3D_OK : E_FAIL; }
+__declspec(noinline) HRESULT STDMETHODCALLTYPE ResetIt(IDirect3DDevice9*, D3DPRESENT_PARAMETERS* p) {
+    ++g_fullscreenGame->resets;
+    if (p->Windowed && FAILED(g_fullscreenGame->windowed)) return g_fullscreenGame->windowed;
+    g_fullscreenGame->current = *p;
+    return D3D_OK;
+}
+HRESULT STDMETHODCALLTYPE GiveDirect3D(IDirect3DDevice9*, IDirect3D9** d3d) { return g_fullscreenGame->d3d.CopyTo(d3d); }
+HRESULT STDMETHODCALLTYPE GiveCreation(IDirect3DDevice9*, D3DDEVICE_CREATION_PARAMETERS* p) {
+    if (g_fullscreenGame->noMonitor) return D3DERR_INVALIDCALL;
+    *p = {D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, g_fullscreenGame->window, 0};
+    return D3D_OK;
+}
+HRESULT STDMETHODCALLTYPE GiveChain(IDirect3DDevice9*, UINT, IDirect3DSwapChain9** chain) {
+    *chain = reinterpret_cast<IDirect3DSwapChain9*>(&g_fullscreenGame->chain);
+    return D3D_OK;
+}
+__declspec(noinline) void STDMETHODCALLTYPE SetRamp(IDirect3DDevice9*, UINT, DWORD, const D3DGAMMARAMP*) { ++g_fullscreenGame->resets, --g_fullscreenGame->resets; }
+void STDMETHODCALLTYPE GiveRamp(IDirect3DDevice9*, UINT, D3DGAMMARAMP* ramp) {
+    for (WORD(&channel)[256] : {std::ref(ramp->red), std::ref(ramp->green), std::ref(ramp->blue)})
+        for (int i = 0; i < 256; ++i) channel[i] = static_cast<WORD>(g_fullscreenGame->noRamp ? i : i * 257);
+}
+ULONG STDMETHODCALLTYPE ReleaseChain(IUnknown*) { return 1; }
+HRESULT STDMETHODCALLTYPE GivePresent(IDirect3DSwapChain9*, D3DPRESENT_PARAMETERS* p) {
+    *p = g_fullscreenGame->current;
+    return D3D_OK;
+}
+
+FullscreenGame::FullscreenGame(UINT width, UINT height) {
+    d3d.Attach(Direct3DCreate9(D3D_SDK_VERSION));
+    if (!d3d) throw std::runtime_error("no Direct3D 9");
+    deviceMethods[3] = reinterpret_cast<void*>(&TestIt);
+    deviceMethods[6] = reinterpret_cast<void*>(&GiveDirect3D);
+    deviceMethods[9] = reinterpret_cast<void*>(&GiveCreation);
+    deviceMethods[14] = reinterpret_cast<void*>(&GiveChain);
+    deviceMethods[uht::d3d9_reset::kResetSlot] = reinterpret_cast<void*>(&ResetIt);
+    deviceMethods[21] = reinterpret_cast<void*>(&SetRamp);
+    deviceMethods[22] = reinterpret_cast<void*>(&GiveRamp);
+    chainMethods[2] = reinterpret_cast<void*>(&ReleaseChain);
+    chainMethods[9] = reinterpret_cast<void*>(&GivePresent);
+    WNDCLASSEXW wc{sizeof(wc)};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = L"uht-fullscreen-game";
+    RegisterClassExW(&wc);
+    window = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"", WS_OVERLAPPEDWINDOW, 10, 10, 200, 150, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!window) throw std::runtime_error("no window for the game");
+    own.SwapEffect = D3DSWAPEFFECT_DISCARD;
+    own.BackBufferFormat = D3DFMT_X8R8G8B8;
+    own.BackBufferCount = 1;
+    own.BackBufferWidth = width;
+    own.BackBufferHeight = height;
+    own.hDeviceWindow = window;
+    own.MultiSampleType = D3DMULTISAMPLE_4_SAMPLES;
+    own.FullScreen_RefreshRateInHz = 144;
+    own.PresentationInterval = D3DPRESENT_INTERVAL_TWO;
+    current = own;
+    g_fullscreenGame = this;
+}
+FullscreenGame::~FullscreenGame() {
+    DestroyWindow(window);
+    g_fullscreenGame = nullptr;
+}
+
+template <class F>
+void OnAnotherDesktop(F&& f) {
+    const HDESK desktop = CreateDesktopW((L"uht-test-" + std::to_wstring(GetCurrentProcessId())).c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    if (!desktop) throw std::runtime_error("no desktop for the test");
+    std::exception_ptr failed;
+    std::thread([&] {
+        try {
+            if (!SetThreadDesktop(desktop)) throw std::runtime_error("the test's desktop could not be used");
+            f();
+        } catch (...) {
+            failed = std::current_exception();
+        }
+    }).join();
+    CloseDesktop(desktop);
+    if (failed) std::rethrow_exception(failed);
+}
+
+void TestFullscreenBecomesAWindow() {
+    std::printf("-- a game that has the screen to itself is put in a borderless window over it by a Reset of its own\n");
+    namespace borderless = uht::d3d9_borderless;
+    OnAnotherDesktop([] {
+        const LONG across = GetSystemMetrics(SM_CXSCREEN), high = GetSystemMetrics(SM_CYSCREEN);
+        // Square, so that there is black beside it on any screen that is not.
+        FullscreenGame game(256, 256);
+        IDirect3DDevice9* const d = game.Device();
+        const HWND other = reinterpret_cast<HWND>(0x1234);
+        CHECK(game.Test() == D3D_OK && borderless::Target(d, nullptr) == nullptr);
+        borderless::Start(d);
+        // It is asked for until the game does it, and frames shown till then go where they went.
+        // Lost first, as a device is: that is when a game lets go of what a Reset cannot keep.
+        CHECK(game.Test() == D3DERR_DEVICELOST && borderless::Target(d, nullptr) == nullptr && game.Test() == D3DERR_DEVICELOST);
+        Sleep(300);
+        CHECK(game.Test() == D3DERR_DEVICENOTRESET && game.Test() == D3DERR_DEVICENOTRESET);
+        CHECK(game.Reset() == D3D_OK && game.Test() == D3D_OK);
+        CHECK(game.current.Windowed && game.current.FullScreen_RefreshRateInHz == 0 && game.current.PresentationInterval == D3DPRESENT_INTERVAL_ONE);
+        CHECK(game.current.BackBufferWidth == 256 && game.current.BackBufferHeight == 256 && game.current.BackBufferFormat == D3DFMT_X8R8G8B8);
+        CHECK(game.current.MultiSampleType == D3DMULTISAMPLE_4_SAMPLES && game.current.SwapEffect == D3DSWAPEFFECT_DISCARD);
+
+        const HWND picture = borderless::Target(d, nullptr);
+        CHECK(picture && GetParent(picture) == game.window && !IsWindowEnabled(picture));
+        const LONG_PTR style = GetWindowLongPtrW(game.window, GWL_STYLE);
+        CHECK((style & WS_CAPTION) == 0 && (style & WS_POPUP) && !(GetWindowLongPtrW(game.window, GWL_EXSTYLE) & WS_EX_TOPMOST));
+        CHECK(game.Client().right == across && game.Client().bottom == high);
+        RECT inside{};
+        GetClientRect(picture, &inside);
+        CHECK(inside.right == (std::min)(across, high) && inside.bottom == inside.right);
+        // A window the game names itself is the game's business.
+        CHECK(borderless::Target(d, other) == other && borderless::Target(d, nullptr) == picture);
+
+        // A mode picked in its options, of the screen's shape: nothing is beside the picture.
+        game.own.Windowed = FALSE;
+        game.own.BackBufferWidth = static_cast<UINT>(across);
+        game.own.BackBufferHeight = static_cast<UINT>(high);
+        CHECK(game.Reset() == D3D_OK && game.current.Windowed);
+        CHECK(borderless::Target(d, nullptr) == nullptr && !IsWindow(picture) && game.Client().right == across);
+    });
+}
+
+void TestFullscreenGivenBack() {
+    std::printf("-- a game whose device does not reset into a window has its fullscreen back in the same Reset\n");
+    namespace borderless = uht::d3d9_borderless;
+    OnAnotherDesktop([] {
+        FullscreenGame game(256, 256);
+        const D3DPRESENT_PARAMETERS asked = game.own;
+        borderless::Start(game.Device());
+        game.windowed = D3DERR_INVALIDCALL;
+        // Fallout 3 does not try a second time.
+        CHECK(game.Reset() == D3D_OK && game.resets == 2);
+        CHECK(std::memcmp(&game.current, &asked, sizeof asked) == 0 && std::memcmp(&game.own, &asked, sizeof asked) == 0);
+        CHECK(game.Test() == D3D_OK && borderless::Target(game.Device(), nullptr) == nullptr);
+        CHECK(game.Client().right < GetSystemMetrics(SM_CXSCREEN));
+        // Nor is it asked for again.
+        CHECK(game.Reset() == D3D_OK && game.resets == 3 && !game.current.Windowed);
+    });
+}
+
+void TestFullscreenAskedForAWhile() {
+    std::printf("-- a game that does not ask after its device is let be\n");
+    OnAnotherDesktop([] {
+        FullscreenGame game(256, 256);
+        uht::d3d9_borderless::Start(game.Device(), game.own, 50);
+        Sleep(100);
+        CHECK(game.Test() == D3D_OK && game.Reset() == D3D_OK && !game.current.Windowed);
+    });
+    std::printf("-- one that has heard that its device is lost is told to reset it, however late\n");
+    OnAnotherDesktop([] {
+        FullscreenGame game(256, 256);
+        uht::d3d9_borderless::Start(game.Device(), game.own, 50);
+        CHECK(game.Test() == D3DERR_DEVICELOST);
+        Sleep(400);
+        CHECK(game.Test() == D3DERR_DEVICENOTRESET && game.Reset() == D3D_OK && game.current.Windowed && game.Test() == D3D_OK);
+    });
+}
+
+void TestFullscreenPlacedLater() {
+    std::printf("-- resets with no frame between them stay in the window, and a minimised one is placed once it is back\n");
+    namespace borderless = uht::d3d9_borderless;
+    OnAnotherDesktop([] {
+        FullscreenGame game(256, 256);
+        IDirect3DDevice9* const d = game.Device();
+        borderless::Start(d);
+        CHECK(game.Reset() == D3D_OK && game.Reset() == D3D_OK && game.current.Windowed);
+        ShowWindow(game.window, SW_SHOWMINNOACTIVE);
+        CHECK(borderless::Target(d, nullptr) == nullptr);
+        ShowWindow(game.window, SW_SHOWNOACTIVATE);
+        CHECK(borderless::Target(d, nullptr) != nullptr && game.Client().right == GetSystemMetrics(SM_CXSCREEN));
+        // A monitor that cannot be found leaves the picture in its window.
+        const HWND picture = borderless::Target(d, nullptr);
+        game.noMonitor = true;
+        CHECK(game.Reset() == D3D_OK && borderless::Target(d, nullptr) == picture && borderless::Target(d, nullptr) == picture);
+        game.noMonitor = false;
+        CHECK(borderless::Target(d, nullptr) == picture && IsWindow(picture));
+        // Once in it, a Reset that fails is the game's to do again, in the window.
+        game.windowed = D3DERR_DEVICELOST;
+        CHECK(game.Reset() == D3DERR_DEVICELOST && game.own.Windowed);
+        game.windowed = D3D_OK;
+        CHECK(game.Reset() == D3D_OK && game.current.Windowed && borderless::Target(d, nullptr) != nullptr);
+    });
+}
+
+void TestNoBrightness() {
+    std::printf("-- a device that was never given a brightness, and answers one from 0 to 255, is not drawn black\n");
+    OnAnotherDesktop([] {
+        FullscreenGame game(256, 256);
+        game.noRamp = true;
+        D3DGAMMARAMP answered{}, dim{};
+        GiveRamp(nullptr, 0, &answered);
+        CHECK(answered.red[255] == 255 && uht::d3d9_gamma::Plain(uht::d3d9_gamma::Meant(answered)) && uht::d3d9_gamma::Plain(uht::d3d9_gamma::Meant(dim)));
+        dim.red[255] = 0x4000;
+        CHECK(!uht::d3d9_gamma::Plain(uht::d3d9_gamma::Meant(dim)));
+        uht::d3d9_borderless::Start(game.Device());
+        CHECK(game.Reset() == D3D_OK && uht::d3d9_borderless::Target(game.Device(), nullptr) != nullptr);
+        // It would be drawn with calls that this device does not have.
+        uht::d3d9_borderless::Brighten(game.Device());
+    });
+}
+
+void TestBrightness() {
+    std::printf("-- the brightness of a game in a window is drawn, and the device is as it was\n");
+    D3DGAMMARAMP plain, twice;
+    for (int i = 0; i < 256; ++i) {
+        plain.red[i] = plain.green[i] = plain.blue[i] = static_cast<WORD>(i * 256);
+        twice.red[i] = static_cast<WORD>((std::min)(i * 2, 255) * 257);
+        twice.green[i] = static_cast<WORD>(i * 257);
+        twice.blue[i] = static_cast<WORD>((255 - i) * 257);
+    }
+    CHECK(uht::d3d9_gamma::Plain(plain) && !uht::d3d9_gamma::Plain(twice));
+    Gpu9 gpu;
+    IDirect3DDevice9* const d = gpu.device.Get();
+    ComPtr<IDirect3DSurface9> screen, bound;
+    d->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &screen);
+    d->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 50, 60, 70), 1, 0);
+    const D3DRECT corner{0, 0, 1, 1};
+    d->Clear(1, &corner, D3DCLEAR_TARGET, D3DCOLOR_ARGB(255, 200, 0, 255), 1, 0);
+    d->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    uht::d3d9_gamma::Pass pass(d);
+    pass.Draw(twice);
+    const Image i = gpu.Read(screen.Get());
+    const auto is = [&i](int x, int y, int r, int g, int b) {
+        const Px p = i.At(x, y);
+        return std::abs(p.r - r) <= 1 && std::abs(p.g - g) <= 1 && std::abs(p.b - b) <= 1;
+    };
+    CHECK(is(0, 0, 255, 0, 0) && is(1, 0, 100, 60, 185) && is(Gpu9::kWidth - 1, Gpu9::kHeight - 1, 100, 60, 185));
+    DWORD blends = FALSE;
+    d->GetRenderState(D3DRS_ALPHABLENDENABLE, &blends);
+    d->GetRenderTarget(0, &bound);
+    CHECK(blends == TRUE && bound == screen);
+}
+
+decltype(&SetWindowLongPtrW) g_setWindowLong = nullptr;
+template <class R, class V>
+R WINAPI SetWindowLongAfterAnError(HWND w, int index, V value) {
+    SetLastError(ERROR_INVALID_HANDLE);
+    return g_setWindowLong(w, index, value);
+}
+
+void TestStyleSetPastAHook() {
+    std::printf("-- a hook on SetWindowLong that leaves an error behind does not keep a window from the monitor\n");
+    decltype(&SetWindowLongPtrW) const hook = &SetWindowLongAfterAnError;
+    void* const target = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), sizeof(void*) == 8 ? "SetWindowLongPtrW" : "SetWindowLongW"));
+    cameraunlock::hooks::InitializeHooksOrThrow();
+    cameraunlock::hooks::CreateHookOrThrow(target, reinterpret_cast<void*>(hook), &g_setWindowLong, "SetWindowLong");
+    cameraunlock::hooks::EnableHookOrThrow(target, "SetWindowLong");
+    OnAnotherDesktop([] {
+        FullscreenGame game(256, 256);
+        SetWindowLongPtrW(game.window, GWL_STYLE, WS_POPUP);
+        // One without any extended style: the old value is 0 then, as after a failure.
+        SetWindowPos(game.window, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowLongPtrW(game.window, GWL_EXSTYLE, 0);
+        CHECK(GetWindowLongPtrW(game.window, GWL_EXSTYLE) == 0);
+        uht::borderless::Cover(game.window, MonitorFromWindow(game.window, MONITOR_DEFAULTTOPRIMARY));
+        CHECK(game.Client().right == GetSystemMetrics(SM_CXSCREEN) && game.Client().bottom == GetSystemMetrics(SM_CYSCREEN));
+    });
+    MH_DisableHook(target);
+}
+
+void TestWindowLeftAlone() {
+    std::printf("-- a game that is in a window already is left in it\n");
+    Gpu9 gpu;
+    uht::d3d9_borderless::Start(gpu.device.Get());
+    CHECK(gpu.device->TestCooperativeLevel() == D3D_OK && uht::d3d9_borderless::Target(gpu.device.Get(), nullptr) == nullptr);
+}
+
 }  // namespace
 
 int main() {
@@ -2475,5 +2778,13 @@ int main() {
     Run("TestBridgeWaits", TestBridgeWaits);
     Run("TestBridgeDeviceGone", TestBridgeDeviceGone);
     Run("TestLostEx", TestLostEx);
+    Run("TestWindowLeftAlone", TestWindowLeftAlone);
+    Run("TestFullscreenBecomesAWindow", TestFullscreenBecomesAWindow);
+    Run("TestFullscreenGivenBack", TestFullscreenGivenBack);
+    Run("TestFullscreenAskedForAWhile", TestFullscreenAskedForAWhile);
+    Run("TestFullscreenPlacedLater", TestFullscreenPlacedLater);
+    Run("TestNoBrightness", TestNoBrightness);
+    Run("TestBrightness", TestBrightness);
+    Run("TestStyleSetPastAHook", TestStyleSetPastAHook);
     return uht::test::Tally();
 }

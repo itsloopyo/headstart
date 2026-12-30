@@ -5,8 +5,10 @@
 
 #include <Windows.h>
 #include <d3d9.h>
+#include <wrl/client.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -24,6 +26,7 @@
 #ifdef UHT_DEV_INPUT
 #include "dev_frame.h"
 #endif
+#include "d3d9_borderless.h"
 #include "d3d9_probe.h"
 #include "head_bone.h"
 #include "live.h"
@@ -421,8 +424,61 @@ void __fastcall SetCameraFov(void* sceneGraph, void*, float fov, bool force, voi
 
 // ---- Present ----------------------------------------------------------------------
 
+void LeaveFullscreen(IDirect3DDevice9* device) {
+    try {
+#ifdef UHT_DEV_INPUT
+        // A test's guard has the game in a window from the start, whatever the game asked for.
+        if (GetEnvironmentVariableW(L"UHT_DEV_FULLSCREEN", nullptr, 0)) {
+            Microsoft::WRL::ComPtr<IDirect3DSurface9> screen;
+            D3DSURFACE_DESC desc{};
+            if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &screen)) || FAILED(screen->GetDesc(&desc))) return;
+            D3DPRESENT_PARAMETERS as{};
+            as.BackBufferWidth = desc.Width;
+            as.BackBufferHeight = desc.Height;
+            d3d9_borderless::Start(device, as);
+            return;
+        }
+#endif
+        d3d9_borderless::Start(device);
+    } catch (const std::exception& e) {
+        log::Line("display: the game is left as it is, so Alt+Tab may not work from exclusive fullscreen: %s", e.what());
+    }
+}
+
+std::chrono::milliseconds ProcessAge() {
+    FILETIME made{}, exited{}, kernel{}, user{}, now{};
+    if (!GetProcessTimes(GetCurrentProcess(), &made, &exited, &kernel, &user)) throw std::runtime_error("GetProcessTimes failed: " + std::to_string(GetLastError()));
+    GetSystemTimeAsFileTime(&now);
+    const auto ticks = [](const FILETIME& t) { return (static_cast<std::int64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    return std::chrono::milliseconds((ticks(now) - ticks(made)) / 10000);
+}
+
+// The game's loop (Fallout 3 0x9B3E6B, New Vegas 0x86B3AA, Steam) resets a device that says it has to be. In the main
+// menu that works. Once a save is loaded Direct3D refuses the Reset (0x8876086C) whatever it is given, a window or the
+// game's own fullscreen, and both games go on with a black screen: measured in Fallout 3 and New Vegas.
+// Whether it works again after a player has quit to the main menu is not known, and the menu does not tell that a save was
+// loaded before, so HeadStart has to have been there from about the game's start.
+void MaybeLeaveFullscreen(IDirect3DDevice9* device) {
+    static bool settled = false;
+    static const bool fromTheStart = ProcessAge() < std::chrono::seconds(90);
+    if (settled || live::Failed()) return;
+    if (!fromTheStart || live::Truth({profile::Path::Kind::InWorld, {}}).value_or(false)) {
+        settled = true;
+        log::Line("display: HeadStart came to a game that had been running for a while, so its window is left as it is; one in "
+                  "exclusive fullscreen may not let go of the screen on Alt+Tab until it is started again with HeadStart running");
+        return;
+    }
+    const auto& menus = live::B().menus;
+    const auto start = menus.find("StartMenu");
+    if (start == menus.end() || reinterpret_cast<const std::uint8_t*>(live::A().menuVisibility)[start->second] == 0) return;
+    settled = true;
+    LeaveFullscreen(device);
+}
+
 HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* device, const RECT* source, const RECT* destination, HWND window,
                                   const RGNDATA* dirty) {
+    MaybeLeaveFullscreen(device);
+    window = d3d9_borderless::Target(device, window);
     const bool shown = eyes::Present(device);
     if (!live::Failed()) {
         if (!shown) crosshair::Show(device);
@@ -444,6 +500,7 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* device, const RECT* source, 
     RestoreCamera();
     pick::AtPresent(rigApplied);
     if (uht::view::LeavesOut9(device)) return D3D_OK;
+    d3d9_borderless::Brighten(device);
     return g_present(device, source, destination, window, dirty);
 }
 

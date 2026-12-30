@@ -85,16 +85,7 @@ std::string Hex(HRESULT hr) {
     return text;
 }
 
-void Win32(bool ok, const char* what) {
-    if (!ok) throw std::runtime_error(std::string(what) + " failed: " + std::to_string(GetLastError()));
-}
-
-// SetWindowLongPtr returns the old value, which may be 0, so a failure is
-// told apart by the last error.
-void SetLong(HWND w, int index, LONG_PTR value, const char* what) {
-    SetLastError(0);
-    Win32(SetWindowLongPtrW(w, index, value) != 0 || GetLastError() == 0, what);
-}
+using ::uht::borderless::Win32;
 
 // The window covers the monitor it is on, not topmost, with the picture
 // letterboxed in it and black round it (the class's background, painted by
@@ -103,32 +94,10 @@ void Show(IDirect3DDevice9* d) {
     const D3DPRESENT_PARAMETERS p = Current(d);
     const HWND w = WindowOf(d, p);
     if (!w) throw std::runtime_error("the device has no window");
-    // The adapter's own monitor: the window may still be where Direct3D put it
-    // back after fullscreen, which need not be that monitor.
-    D3DDEVICE_CREATION_PARAMETERS created{};
-    Check(d->GetCreationParameters(&created), "GetCreationParameters");
-    IDirect3D9* d3d = nullptr;
-    Check(d->GetDirect3D(&d3d), "GetDirect3D");
-    const HMONITOR monitor = d3d->GetAdapterMonitor(created.AdapterOrdinal);
-    d3d->Release();
-    if (!monitor) throw std::runtime_error("adapter " + std::to_string(created.AdapterOrdinal) + " has no monitor");
-    MONITORINFO m{};
-    m.cbSize = sizeof(m);
-    Win32(GetMonitorInfoW(monitor, &m), "GetMonitorInfo");
-    const RECT& mon = m.rcMonitor;
-    SetLong(w, GWL_STYLE, static_cast<LONG_PTR>(BorderlessStyle(static_cast<DWORD>(GetWindowLongPtrW(w, GWL_STYLE)))), "SetWindowLongPtr (style)");
-    SetLong(w, GWL_EXSTYLE, static_cast<LONG_PTR>(BorderlessExStyle(static_cast<DWORD>(GetWindowLongPtrW(w, GWL_EXSTYLE)))),
-            "SetWindowLongPtr (extended style)");
-    SetLastError(0);
-    Win32(SetClassLongPtrW(w, GCLP_HBRBACKGROUND, reinterpret_cast<LONG_PTR>(GetStockObject(BLACK_BRUSH))) != 0 || GetLastError() == 0,
-          "SetClassLongPtr (background)");
-    Win32(SetWindowPos(w, HWND_NOTOPMOST, mon.left, mon.top, mon.right - mon.left, mon.bottom - mon.top,
-                       SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_SHOWWINDOW),
-          "SetWindowPos");
+    const RECT mon = ::uht::borderless::Cover(w, ::uht::borderless::MonitorOf(d));
     RECT client{};
     Win32(GetClientRect(w, &client), "GetClientRect");
     const RECT picture = Letterbox(client.right, client.bottom, p.BackBufferWidth, p.BackBufferHeight);
-    Win32(InvalidateRect(w, nullptr, TRUE), "InvalidateRect");
     const bool changed = !g_windowed || !EqualRect(&picture, &g_loggedPicture) || !EqualRect(&mon, &g_loggedMonitor);
     g_loggedPicture = picture;
     g_loggedMonitor = mon;
