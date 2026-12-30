@@ -1205,6 +1205,17 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn of_the_source_games_only_portal_with_rtx_has_not_been_seen_in_3d_and_vr() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/source");
+        let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
+        for p in &set {
+            let seen = p.name != "Portal with RTX";
+            assert_eq!(p.seen_in, if seen { vec![SeenIn::Stereo, SeenIn::Vr] } else { vec![] }, "{}", p.name);
+        }
+        assert!(set.iter().any(|p| p.name == "The Stanley Parable"));
+    }
+
+    #[test]
     fn cyberpunk_is_listed_as_seen_in_3d_and_vr() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/red");
         let backend = parse("red", &folder.join(MANIFEST_NAME), &std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap()).unwrap();
