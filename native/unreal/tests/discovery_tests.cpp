@@ -1438,7 +1438,7 @@ forbid = ["*"]
             // Without this High on Life crashes as a level comes up in 3D.
             // With both eyes in one frame it crashed as its meshes' draws were recorded anew between the two.
             if (name == "Oregon-Win64-Shipping.toml")
-                CHECK(shippedProfile.stereo.eyeByEye && shippedProfile.stereo.flatUntilPlay == std::vector<std::string>{"ORMainMenu_PlayerController"});
+                CHECK(shippedProfile.aimPoint && shippedProfile.stereo.eyeByEye && shippedProfile.stereo.flatUntilPlay == std::vector<std::string>{"ORMainMenu_PlayerController"});
             // Without these Voices of the Void's tutorial has a checkerboard over the picture.
             if (name == "VotV-Win64-Shipping.toml") {
                 for (const auto& flat : {shippedProfile.stereo.flatWhile, shippedProfile.vr.flatWhile})
@@ -1841,6 +1841,17 @@ void TestStereoProfile() {
     CHECK(Throws([&] { profile::Parse(moved + "[\"Dot\"]\n", "a name it does not have"); }));
     CHECK((*profile::Parse("schema = 1\n[game]\ncrosshair = \"backend: native/unreal/src/view_hook.cpp: the shot goes to it\"\n[vr]\ncrosshair = [\"Dot_C\"]\n", "no [reticle]").vr.crosshair == std::vector<std::string>{"Dot_C"}));
     CHECK(Throws([] { profile::Parse("schema = 1\n[vr]\ncrosshair = [\"Dot_C\"]\n", "nothing to show the aim"); }));
+    {
+        const std::string projects = "schema = 1\n[game]\ncrosshair = \"backend: native/unreal/src/view_hook.cpp: the game projects it\"\n";
+        const std::string point = "[aim_point]\nfunction = \"/Script/A.B:C\"\ntraced = \"bTrace\"\n";
+        CHECK(!profile::Parse(projects, "no aim point").aimPoint);
+        const auto p = profile::Parse(projects + point, "aim point").aimPoint;
+        CHECK(p && p->function == "/Script/A.B:C" && p->traced == "bTrace");
+        CHECK(Throws([&] { profile::Parse("schema = 1\n" + point, "whose crosshair is not on the world"); }));
+        CHECK(Throws([&] { profile::Parse(projects + "[reticle]\nwidget = \"Dot_C\"\n" + point, "moved as well"); }));
+        CHECK(Throws([&] { profile::Parse(projects + "[aim_point]\nfunction = \"C\"\ntraced = \"bTrace\"\n", "no path"); }));
+        CHECK(Throws([&] { profile::Parse(projects + "[aim_point]\nfunction = \"/Script/A.B:C\"\n", "nothing that traces"); }));
+    }
     CHECK(!profile::Parse("schema = 1\n[vr]\nscale = 1\n", "no marks").vr.marksBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nmarks_before_draw = true\n", "marks").vr.marksBeforeDraw);
     CHECK(profile::Parse("schema = 1\n[vr]\nscale = 1\n", "none late").vr.marksLate.empty());

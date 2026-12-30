@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "aim_point.h"
 #include "check.h"
 #include "body_copy_flag.h"
 #include "body_copy_map.h"
@@ -2420,6 +2421,30 @@ struct FakeConsole : eyes::EngineSettings {
 
 constexpr eyes::HeldSetting kHeld[] = {{L"occlusion", 0}, {L"frames", 0}};
 
+// High on Life's crosshair is projected from a point 40.96 m out, and stood beside the shot from a head that leaned.
+void TestAimPointTraced() {
+    struct Params {
+        bool traced = false;
+        float point[3] = {1, 2, 4096};
+    };
+    const aim_point::Block block{offsetof(Params, traced), 1, offsetof(Params, point), sizeof(float) * 3};
+    int traces = 0;
+    const auto ask = [&](bool traced, bool player) {
+        Params p;
+        p.traced = traced;
+        aim_point::Answer(block, reinterpret_cast<std::uint8_t*>(&p), [&] { return player; },
+                          [&](std::uint8_t* point) {
+                              ++traces;
+                              const float hit[3] = {1, 2, 260};
+                              std::memcpy(point, hit, sizeof hit);
+                          });
+        CHECK(p.traced == traced && p.point[0] == 1);
+        return p.point[2];
+    };
+    CHECK(ask(false, true) == 260 && traces == 1);
+    CHECK(ask(true, true) == 4096 && ask(false, false) == 4096 && traces == 1);  // a shot's, and another's
+}
+
 // The Outer Worlds' left eye flickered as the sky's light was taken a step a frame, and each eye is a frame of its own.
 void TestSkyTakenWhole() {
     const std::wstring sky = L"r.SkyLight.RealTimeReflectionCapture.TimeSlice";
@@ -2735,6 +2760,7 @@ int main() {
     uht::test::Run("TestSamePlace", [] { TestSamePlace(); });
     uht::test::Run("TestObjectOf", [] { TestObjectOf(); });
     uht::test::Run("TestSettledSize", [] { TestSettledSize(); });
+    uht::test::Run("TestAimPointTraced", [] { TestAimPointTraced(); });
     uht::test::Run("TestSkyTakenWhole", [] { TestSkyTakenWhole(); });
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });

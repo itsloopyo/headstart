@@ -429,7 +429,12 @@ The tests fail if a shipped profile leaves any of these out.
   the head is turned
 - `[game] crosshair = "none: <why>"` if the game has none. In Unreal and HPL3 profiles,
   `[absent] crosshair` works too.
-- `[game] crosshair = "backend: <source file>: <how>"` if the backend's own code moves it
+- `[game] crosshair = "backend: <source file>: <how>"` if the backend's own code moves it. An Unreal 4 or 5 game that
+  puts its crosshair on the world itself may do so from a point at a fixed distance, which is off the shot once the head
+  leans. If the function it asks for that point has a parameter that makes it trace, as the shot does, name both in
+  `[aim_point]`: `function = "/Script/Module.Class:Function"`, a function of a component of the weapon, and `traced =
+  "bParameter"`. It may take nothing else. While head tracking is on the crosshair then shows the traced point, with any aim
+  assist that is in it. Check that the player's shots pass it as true, since only calls without it are answered anew
 
 **Culling.** Games skip drawing what's off screen, so things can vanish when you turn your head.
 `[game] culling` says how that's avoided:

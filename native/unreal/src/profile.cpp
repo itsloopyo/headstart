@@ -346,6 +346,15 @@ Profile Parse(const std::string& text, const std::string& source) {
             r.Fail("[reticle] a lens and markers take the stage to be the screen, so neither goes with fitted = true");
         p.reticle = std::move(ret);
     }
+    if (const toml::table* t = r.Section("aim_point")) {
+        const auto function = r.String(*t, "function"), traced = r.String(*t, "traced");
+        if (!function || !function->starts_with("/Script/") || function->find(':') == std::string::npos)
+            r.Fail("[aim_point] function must be a function's path, as \"/Script/Module.Class:Function\"");
+        if (!traced || traced->empty()) r.Fail("[aim_point] traced must name the bool parameter that has the function trace");
+        if (p.reticle || !p.crosshair.starts_with("backend:"))
+            r.Fail("[aim_point] is for a game that puts its crosshair on the shot itself, with [game] crosshair = \"backend: ...\" and no [reticle]");
+        p.aimPoint = AimPoint{*function, *traced};
+    }
     if (const toml::table* t = r.Section("ads")) {
         if (const auto stop = r.Number(*t, "forward_stop_m")) {
             if (!(*stop > 0 && *stop <= 1)) r.Fail("[ads] forward_stop_m must be a distance in metres above 0, at most 1");

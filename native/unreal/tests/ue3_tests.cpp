@@ -6174,6 +6174,7 @@ void TestProfileChecks() {
     CHECK(Refused("[stereo]\nengine_limits = [\"Pool.Threshold 4000\"]", true));
     CHECK(Refused("[stereo]\nengine_lens = true", true));
     CHECK(Refused("[stereo]\nclient_viewport = true", true));
+    CHECK(RefusedFor("[game]\ncrosshair = \"backend: a.cpp: it projects it\"\n[aim_point]\nfunction = \"/Script/A.B:C\"\ntraced = \"bTrace\"", "[aim_point] is taken in UE4 and UE5"));
     CHECK(profile::Parse("schema = 1\n[player]\nactor = \"<Hero>\"", "test").playerActor);
     CHECK(RefusedFor("[player]\nactor = \"<Hero>\"", "[player] actor is UE4's and UE5's"));
     const std::string gameLine = "[collision]\nline_function = \"/Script/G.I:F\"\nline_on = \"pawn.Iface\"\nline_params = [\"a\", \"b\", \"c\", \"d\"]";

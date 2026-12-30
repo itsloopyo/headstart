@@ -40,6 +40,7 @@
 #include "gta_trilogy_steering.h"
 #include "weird_west_steering.h"
 #include "aim_hold.h"
+#include "aim_point.h"
 #include "camera_view.h"
 #include "feature_log.h"
 #include "eye_follow.h"
@@ -164,6 +165,7 @@ struct State {
 };
 State g;
 std::optional<Scene> g_scene;
+std::optional<aim_point::Traced> g_aimPoint;
 std::optional<Gates> g_gates;
 std::array<std::optional<PoseApplier>, Trackers::kMaxPlayers> g_appliers;
 // GameFov per player, and the FOV the game thread last drew each player's view at for the
@@ -2014,7 +2016,8 @@ void StartCrosshair(const ue::Discovery& discovery, const cameraunlock::memory::
         // the shot with no [reticle] (the game projecting it through the view
         // point this backend gives the head pose, or a steering module).
         log::Line("crosshair: %s", g.profile.crosshair.c_str());
-        feature::On("crosshair");
+        if (!g.profile.aimPoint) return feature::On("crosshair");
+        TryCrosshair([&] { g_aimPoint.emplace(discovery, *g.refl, *g_scene, *g.profile.aimPoint); });
     } else {
         feature::Off("crosshair", profile::OffReason(g.profile, "crosshair", "no profile names the game's crosshair, so HeadStart leaves it where the game draws it"));
     }

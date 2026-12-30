@@ -72,13 +72,16 @@ aiming = "pawn.ADSOn"
 # gives the head pose. So it follows the head with no key: seen 2026-11-06 with
 # Kenny on the Blim City plaza, head yawed 25 degrees, the cross sat about 155 px
 # left of centre on the shot's splat, and on the splat at centre at yaw 0.
-# Known limit: the game calls GetAimLocation with bUseAimCorrections false, so
-# the aim point is the ray's end at 40.96 m, not what it hits. Under a lean the
-# cross is off by lean * (1/distance - 1/40.96 m): about 1 degree for a 10 cm
-# lean at a target 5 m away. Turning the head alone has no such error. The mod
-# passed true at that one call to get the impact point.
+# The game asks for that point with bUseAimCorrections false, and gets the
+# ray's end at 40.96 m, not what it hits. From a head that leans 25 cm the mark
+# was then beside the hole of a shot 2.6 m off (seen in 3D, 2026-12-30). Every
+# shot of the player's passes true, which traces, so the crosshair's ask gets
+# that answer (read off the callers of GetAimLocation in the exe, 2026-12-30).
 # high-on-life-headtracking's notes, "The reticle comes free from the
 # game's own projection"; src/aim_point.cpp
+[aim_point]
+function = "/Script/SquanchInventory.SQFiringResultComponent:GetAimLocation"
+traced = "bUseAimCorrections"
 
 # With both eyes in one frame the game crashes about a tenth of a second after a level's first picture (exe +0x1f1efd0,
 # nearly every load, 2026-12-27 and 2026-12-30): it plays back a depth draw of the left eye that has no view any more. The

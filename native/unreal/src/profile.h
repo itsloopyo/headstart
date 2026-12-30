@@ -555,7 +555,15 @@ struct Vr : BasicGlass<ue::Path> {
     std::string off;
 };
 
+// [aim_point] (UE4 and UE5): the game's function that says where a weapon aims, asked for the crosshair without the trace
+// that it makes for the shot.
+struct AimPoint {
+    std::string function;  // by path, of a component of the weapon; its ReturnValue is the point
+    std::string traced;    // its bool parameter that has it trace
+};
+
 struct Profile : Shared<ue::Path> {
+    std::optional<AimPoint> aimPoint;
     bool cursorGate = true;
     std::vector<ue::Path> cursorUnless;  // the cursor gate stands aside while all of these read truthy
     bool pausedGate = true;

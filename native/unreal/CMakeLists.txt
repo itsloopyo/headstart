@@ -92,6 +92,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/eye_follow.cpp
         src/foreground_hook.cpp
         src/skeleton.cpp
+        src/aim_point.cpp
         src/weapon_view_fov.cpp
         src/head_bones.cpp
         src/first_person.cpp
