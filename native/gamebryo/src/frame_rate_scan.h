@@ -52,8 +52,6 @@ struct Timer {
     std::uint32_t physicsStep = 0; // the physics step setting's float value
     std::uint32_t floorMs = 0;     // the shortest frame the update counts, and sleeps up to
     std::uint32_t capMs = 0;       // the longest frame it counts
-    bool othersEachFrame = false; // the game updates other timers too in the frames it draws
-    bool easesEachFrame = false;   // the game eases the multiplier by a tenth ahead of each update
     Fields fields;
 };
 

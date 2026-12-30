@@ -348,7 +348,6 @@ bool Find(const std::uint8_t* mapped, std::size_t size, std::uint32_t base, cons
         const bool newVegas = std::none_of(clampReads.begin(), clampReads.end(), [&](std::uint32_t at) { return Loads(image, at); }) &&
                               !Mentions(image, clamp).empty();
         t.fields = newVegas ? kNewVegasFields : kFallout3Fields;
-        t.othersEachFrame = t.easesEachFrame = newVegas;
         t.timer = newVegas ? TimerHandedClamp(image, clamp) : ClampField(image, clamp + settingValue) - t.fields.clamp;
         std::set<std::uint32_t> methods = MethodsCalledOn(image, t.timer);
         if (newVegas) {

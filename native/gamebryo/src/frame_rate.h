@@ -15,10 +15,10 @@
 // floor and no Sleep, and the game's cap kept; the physics step setting
 // follows the frame so Havok steps every frame at the frame's own length,
 // never longer than the game's setting. Everything else the update does, the
-// game's own update still does: with the clamp set or the timer disabled, or
-// on any other timer object. In New Vegas the other timers, updated in the same
-// frames, count the main timer's frame instead of sleeping one out again, and
-// slow motion eases in and out at its speed at 60 frames a second.
+// game's own update still does: with the clamp set or the timer disabled. The
+// game's other timers (the HUD's, the menus' tiles), updated in the same frames,
+// count the main timer's frame instead of sleeping one out again, and slow
+// motion eases in and out at its speed at 60 frames a second.
 namespace uht::gamebryo::frame_rate {
 
 // The shortest physics step the unlock sets. A frame shorter than half of it
@@ -40,7 +40,7 @@ inline double Counted(double seconds, unsigned capMs) {
     return seconds > cap ? cap : seconds;
 }
 
-// New Vegas eases the multiplier into and out of slow motion by a tenth of itself a frame, whatever the
+// The games ease the multiplier into and out of slow motion by a tenth of itself a frame, whatever the
 // frame's length, and stops at its target. `before` is what the last frame left and `after` what this
 // one was handed: a tenth's change goes as it would at 60 frames a second, and any other is the game's.
 inline float Eased(float before, float after, double seconds) {

@@ -72,7 +72,7 @@ double FrameNow() {
 void __fastcall Update(std::uint8_t* timer, void*, std::uint32_t tick) {
     const bool main = reinterpret_cast<std::uintptr_t>(timer) == g->t.timer;
     const bool runsFree = timer[kDisabled] == 0 && *reinterpret_cast<const float*>(timer + g->t.fields.clamp) == 0.0f;
-    if (!main && runsFree && g->t.othersEachFrame)
+    if (!main && runsFree)
         if (const double frame = FrameNow(); frame > 0) return Count(timer, tick, frame);
     if (!main || !runsFree) {
         if (main) {
@@ -100,7 +100,7 @@ void __fastcall Update(std::uint8_t* timer, void*, std::uint32_t tick) {
     g->last = now.QuadPart;
     const double counted = Counted(seconds, g->t.capMs);
     float& multiplier = At(g->t.multiplier);
-    if (g->t.easesEachFrame) multiplier = Eased(g->multiplier, multiplier, counted);
+    multiplier = Eased(g->multiplier, multiplier, counted);
     g->multiplier = multiplier;
     Count(timer, tick, counted);
     g->counted = counted;

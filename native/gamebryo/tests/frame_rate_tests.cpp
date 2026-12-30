@@ -315,12 +315,10 @@ void TestFindsTheNewVegasTimer() {
     CHECK(t.multiplier == kBase + Fixture::kMultiplier);
     CHECK(t.physicsStep == kBase + Fixture::kStepSetting + 4);
     CHECK(t.floorMs == 5 && t.capMs == 200);
-    CHECK(t.othersEachFrame && t.easesEachFrame);
     CHECK(t.fields.startTick == 0x18 && t.fields.elapsedMs == 0x14 && t.fields.realStep == 0x10 && t.fields.noTimePassed == 0x1D);
 
     frame_rate::Timer fallout3;
     CHECK(Fixture().Find(fallout3, why));
-    CHECK(!fallout3.othersEachFrame && !fallout3.easesEachFrame);
     CHECK(fallout3.fields.startTick == 0x14 && fallout3.fields.elapsedMs == 0x10 && fallout3.fields.realStep == 0 &&
           fallout3.fields.noTimePassed == 0x19);
 }
@@ -515,7 +513,30 @@ void TestDetour() {
     update(g_timer, 2251);
     CHECK(g_gameCounted == 3);
 
-    // A disabled timer, and any other timer object, are the game's.
+    // The HUD's own timer, updated in the same frame, counts that frame and does not sleep one out; and the easing
+    // into slow motion, a tenth a frame, is softened in a short one.
+    bool inTime = false;
+    for (int attempt = 0; attempt < 50 && !inTime; ++attempt) {
+        update(g_timer, 2252);
+        const std::int64_t from = Now();
+        // Two updates can come within one tick of the counter, which no two frames do.
+        while (Seconds(Now() - from) < 0.001) {}
+        g_multiplier = 0.9f;
+        update(g_timer, 2253);
+        const float eased = g_multiplier, step = Step(g_timer);
+        update(g_otherTimer, 2253);
+        const float other = Step(g_otherTimer);
+        g_multiplier = 1.0f;
+        inTime = Seconds(Now() - from) < 0.010;
+        if (!inTime) continue;
+        CHECK(eased > 0.9f && eased < 1.0f && step < 0.010f);
+        CHECK(other == step);
+    }
+    CHECK(inTime);
+    g_gameCounted = 3;
+    *reinterpret_cast<float*>(g_otherTimer + kFields.step) = 0;
+
+    // A disabled timer is the game's, and so is any other once no frame is being counted.
     g_timer[frame_rate::kDisabled] = 1;
     update(g_timer, 2260);
     CHECK(g_gameCounted == 4);
@@ -549,7 +570,6 @@ void TestNewVegasDetour() {
     t.floorMs = 10;
     t.capMs = 166;
     t.fields = f;
-    t.othersEachFrame = t.easesEachFrame = true;
     frame_rate::Install(t);
     Update volatile gameCalls = reinterpret_cast<Update>(reinterpret_cast<void*>(&NewVegasGameUpdate));
     const Update update = gameCalls;
