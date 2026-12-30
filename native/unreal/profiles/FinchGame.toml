@@ -50,9 +50,12 @@ flat_while = ["controller.bShowMouseCursor"]
 # The game's own limit, in MB, on the pictures it keeps to draw into. Past it, it
 # throws them away and makes them anew in every frame. With VR eyes of 2064 x 2208
 # that was about 27 a frame, and in one run 11 to 18 frames a second with 14.3 GB
-# of the card in use. With this alone it draws 90 a second in 4.1 GB. Measured in
-# the game, 2026-12-28.
-engine_limits = ["RenderTargetPool.Threshold 4000"]
+# of the card in use. 4000 was enough in one place (2026-12-28) and not in Thomas's
+# room, where it was still 11 to 18. With 8000 that room is
+# at 90 a second in 3.4 GB, at 2112 x 2304 too, and at 88 with eyes of 3072 x 3216.
+# It keeps the pictures of sizes it has left: 9.4 GB after six sizes up to that one.
+# Measured in the game, 2026-12-30.
+engine_limits = ["RenderTargetPool.Threshold 8000"]
 
 # The game picks what the player can use by where the clean view points, and shows
 # nothing of it. On a flat screen that is the middle of the picture. Inside the game
