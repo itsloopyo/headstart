@@ -304,7 +304,7 @@ void ReadGame(Reader& r, const char* engine, std::string& name, std::vector<std:
     // VR on, stereo_args is what Play starts it with then, and online_warning, online_advice and online_mode are the warning
     // Headstart shows before it loads (src-tauri/src/online.rs); no backend has a use for them,
     // and Headstart checks the table's keys.
-    for (const char* key : {"steam", "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "seated", "seen_in", "stereo_args", "online_warning", "online_advice", "online_mode"})
+    for (const char* key : {"steam", "epic", "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "seated", "seen_in", "stereo_args", "steam_flat_option", "online_warning", "online_advice", "online_mode"})
         r.Node(*game, key);
     if (const auto e = r.String(*game, "engine"); e && *e != engine)
         r.Fail("[game] engine is " + *e + ", and this is the " + engine + " backend");

@@ -13,6 +13,7 @@ local_players = "one: the Steam store page lists no Shared/Split Screen (app 275
 exe = "NMS.exe"
 engine = "nms"
 steam = 275850
+steam_flat_option = 0
 gog = 1446213994
 # No anti-cheat. Steam's store data for 275850 lists PvP and Online PvP but no
 # Valve Anti-Cheat (appdetails categories, read 2026-11-04 and 2026-11-07); no

@@ -8,6 +8,7 @@ seen_in = ["3d", "vr"]
 exe = "Subnautica.exe"
 engine = "unity"
 steam = 264710
+steam_flat_option = 0
 culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/Scopes.cs: the drawn [[scope]] runs WaterSurfaceOnCamera.OnUpdate, which culls the water surface's patches against the frustum planes of the camera before the render, with the head pose on the camera's transform and view matrix and the lens at GameFov; Host.OnPreRender poses the camera in Camera.onPreCull before Unity culls the rest"
 
 [[gate]]

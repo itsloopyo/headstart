@@ -470,6 +470,10 @@ game with this unsettled has to say "held gun" in its `[game] prerelease`.
 on. If it's running, its page says it's parked, and why. Debug builds list it, marked Pre-release, and
 it works like any other.
 
+**`[game] steam_flat_option = 0`** selects Steam launch option zero when Play starts the game with HeadStart immersive VR.
+Use the number of the game's desktop entry in Steam's launch configuration. SteamVR can close a game running its own
+VR session when HeadStart takes over the scene. This choice applies to that launch only.
+
 **`[game] seated = true`** is for a game the player drives or flies for the whole of. **Raise my view**, the player's
 own setting for VR, isn't for it, as its camera is already where the seat has the driver's eyes. Leave it out for a game
 where the player also walks.

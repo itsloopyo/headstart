@@ -6,6 +6,7 @@ local_players = "one: the Steam store page lists no Shared/Split Screen (app 305
 exe = "AssettoCorsaEVO.exe"
 engine = "kunos"
 steam = 3058630
+steam_flat_option = 0
 # What becomes of the crosshair (reticle audit 2026-11-05).
 crosshair = "none: a racing sim; nothing is aimed"
 culling = "backend: native/kunos/src/view_hook.cpp: Apply writes the pose into the transform each driving camera's Compute outputs (vtable Thunk), at the source and left on, so the view and frustum built from it later carry the head"

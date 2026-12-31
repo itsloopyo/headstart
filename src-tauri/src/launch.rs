@@ -268,10 +268,17 @@ pub fn start(app: &AppHandle, key: &str, attach: bool, accepted: (bool, bool)) -
     }
     // The wait for the game counts from its start, not from the click a download followed.
     let watch = watch.since(Instant::now());
-    let started = stereo_on(app).and_then(|on| in_3d(&game, launch, attach && on, steam_user, steam_options)).map_err(Msg::from).and_then(|start| match start {
-        Start::Store(l) => stores::launch(&l).map_err(|e| e.to_string().into()),
-        Start::Direct { start, .. } => start_direct(app, start),
-    });
+    let started = app.state::<App>().settings_with(|f| (f.stereo().enabled, f.vr()))
+        .and_then(|(stereo, vr)| {
+            let on = stereo || vr.enabled;
+            let launch = for_headset(&game, launch, attach, vr);
+            in_3d(&game, launch, attach && on, steam_user, steam_options)
+        })
+        .map_err(Msg::from)
+        .and_then(|start| match start {
+            Start::Store(l) => stores::launch(&l).map_err(|e| e.to_string().into()),
+            Start::Direct { start, .. } => start_direct(app, start),
+        });
     if let Err(e) = started {
         plugin_games::not_started(key);
         return Err(e);
@@ -280,8 +287,17 @@ pub fn start(app: &AppHandle, key: &str, attach: bool, accepted: (bool, bool)) -
     Ok(())
 }
 
-fn stereo_on(app: &AppHandle) -> Result<bool, String> {
-    app.state::<App>().settings_with(|f| f.stereo().enabled || f.vr().enabled)
+// Steam can choose the native VR entry when a headset is connected. SteamVR then
+// asks the game to quit when HeadStart requests the scene for its own eyes.
+pub(super) fn for_headset(game: &CatalogGame, mut launch: Start, attach: bool, vr: crate::vr::Vr) -> Start {
+    if attach && vr.enabled && (!cfg!(windows) || vr.mode == crate::vr::Mode::Inside) {
+        if let (Start::Store(l), Some(id), Some(option)) = (&mut launch, game.stores.steam, game.steam_flat_option) {
+            if l.store == stores::Store::Steam {
+                l.file = format!("steam://launch/{id}/option{option}");
+            }
+        }
+    }
+    launch
 }
 
 /// The account that is logged in to Steam, None while Steam does not run.
@@ -564,6 +580,48 @@ mod tests {
         assert!(after.contains("in_3d(&game, launch, attach && on,"));
         let before = after.split("plugin_games::not_started(key);").next().unwrap();
         assert!(!before.contains("?;") && !before.contains("? {"), "{before}");
+    }
+
+    #[test]
+    fn steam_starts_the_desktop_entry_when_headstart_supplies_the_vr_scene() {
+        let mut vr = crate::settings::File::default().vr();
+        vr.enabled = true;
+        for (profile, id) in [
+            ("unity/profiles/Subnautica", 264710),
+            ("unity/profiles/SubnauticaZero", 848450),
+            ("unity/profiles/TheForest", 242760),
+            ("unreal/profiles/acr", 3917090),
+            ("kunos/profiles/AssettoCorsaEVO", 3058630),
+            ("nms/profiles/NMS", 275850),
+        ] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../native/{profile}.toml"));
+            let game = catalog::parse_profile(profile, &std::fs::read_to_string(path).unwrap()).unwrap();
+            let launch = Launch { store: stores::Store::Steam, file: format!("steam://rungameid/{id}"), args: None, root: Some("install".into()) };
+            let Start::Store(actual) = for_headset(&game, Start::Store(launch.clone()), true, vr) else { panic!("{profile}") };
+            assert_eq!(actual, Launch { file: format!("steam://launch/{id}/option0"), ..launch }, "{profile}");
+        }
+    }
+
+    #[test]
+    fn ordinary_launches_keep_the_store_choice() {
+        let mut game = catalog::parse_profile("x.toml", "[game]\nname = \"A\"\nsteam = 5\nsteam_flat_option = 2").unwrap();
+        let mut vr = crate::settings::File::default().vr();
+        let steam = Launch { store: stores::Store::Steam, file: "steam://rungameid/5".into(), args: None, root: None };
+        let start = |g: &CatalogGame, l: &Launch, attach, vr| {
+            let Start::Store(actual) = for_headset(g, Start::Store(l.clone()), attach, vr) else { panic!("expected a store launch") };
+            actual
+        };
+        assert_eq!(start(&game, &steam, true, vr), steam);
+        vr.enabled = true;
+        assert_eq!(start(&game, &steam, false, vr), steam);
+        let gog = Launch { store: stores::Store::Gog, file: "GOG".into(), ..steam.clone() };
+        assert_eq!(start(&game, &gog, true, vr), gog);
+        vr.mode = crate::vr::Mode::Screen;
+        let expected = if cfg!(windows) { "steam://rungameid/5" } else { "steam://launch/5/option2" };
+        assert_eq!(start(&game, &steam, true, vr).file, expected);
+        vr.mode = crate::vr::Mode::Inside;
+        game.steam_flat_option = None;
+        assert_eq!(start(&game, &steam, true, vr), steam);
     }
 
     #[test]

@@ -12,6 +12,7 @@ seen_in = ["3d", "vr"]
 exe = "SubnauticaZero.exe"
 engine = "unity"
 steam = 848450
+steam_flat_option = 0
 # Single player only; no anti-cheat files, and none of EasyAntiCheat, BattlEye or VAC in the
 # exe, UnityPlayer.dll or the Managed assemblies.
 anticheat = []

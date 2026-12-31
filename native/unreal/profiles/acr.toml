@@ -9,6 +9,7 @@ exe = "acr.exe"
 # Driven for the whole of the game, so the height a player sets for VR would only lift them out of the car.
 seated = true
 steam = 3917090
+steam_flat_option = 0
 culling = "backend: native/unreal/src/view_hook.cpp: Detour and ApplyTo pose the FMinimalViewInfo that GetPlayerViewPoint fills for a ULocalPlayer caller (GetViewPoint under CalcSceneView), the view the FSceneView, its frustum, occlusion and LOD are built from; gameplay callers keep the clean view"
 weapon = "none: a rally game; nothing is held"
 

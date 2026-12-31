@@ -96,6 +96,7 @@ struct ProfileGame {
     seen_in: Vec<SeenIn>,
     /// `[game] stereo_args`: see [`CatalogGame::stereo_args`].
     stereo_args: Option<Vec<String>>,
+    steam_flat_option: Option<u32>,
     /// `[game] gamesdb`: the game's id in GOG's games database (gamesdb.gog.com), which finds
     /// its box art when no store id does.
     gamesdb: Option<u64>,
@@ -209,6 +210,9 @@ pub struct CatalogGame {
     /// the backend has no second eye for.
     #[serde(skip)]
     pub stereo_args: Option<Vec<String>>,
+    /// Steam launch option that leaves the headset to HeadStart when the game also has native VR.
+    #[serde(skip)]
+    pub steam_flat_option: Option<u32>,
     /// The id of the catalog package that is this game's head tracking, for a game Headstart's
     /// catalog lists rather than a profile. Such a game has no profile file and no settings
     /// Headstart edits: the package keeps its own.
@@ -318,6 +322,14 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
     let refused = refused_anticheat(&anticheat);
     let exes: Vec<String> = game.exe.into_iter().chain(game.also_exe).collect();
     check_starts(source, game.no_anticheat.as_ref(), game.direct_start.as_ref(), refused, &exes)?;
+    if game.steam_flat_option.is_some() {
+        if game.stores.steam.is_none() {
+            return Err(format!("{source}: [game] steam_flat_option needs a steam id"));
+        }
+        if game.stereo_args.is_some() || game.direct_start.is_some() || game.no_anticheat.is_some() || refused.is_some() {
+            return Err(format!("{source}: [game] steam_flat_option requires Steam to start the game directly"));
+        }
+    }
     if let Some(args) = &game.stereo_args {
         if args.is_empty() || args.iter().any(|a| a.trim().is_empty()) {
             return Err(format!("{source}: [game] stereo_args must be what the game is started with in 3D and VR"));
@@ -363,6 +375,7 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
         seated: game.seated,
         seen_in: game.seen_in,
         stereo_args: game.stereo_args,
+        steam_flat_option: game.steam_flat_option,
         ..CatalogGame::default()
     })
 }
@@ -916,6 +929,16 @@ evidence = "the launcher stops with Initialization error"
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nsteam = \"220\"\n").unwrap_err().starts_with("x.toml: "));
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nsteam = 0\n").unwrap_err().contains("steam must be"));
         assert!(parse_profile("x.toml", "[game]\nname = \"A\"\nubisoft = 0\n").unwrap_err().contains("ubisoft must be"));
+    }
+
+    #[test]
+    fn a_flat_option_needs_a_steam_launch() {
+        let read = |keys: &str| parse_profile("x.toml", &format!("[game]\nname = \"A\"\nexe = \"A.exe\"\n{keys}")).map(|g| g.steam_flat_option);
+        assert_eq!(read("steam = 5"), Ok(None));
+        assert_eq!(read("steam = 5\nsteam_flat_option = 0"), Ok(Some(0)));
+        assert!(read("steam_flat_option = 0").unwrap_err().contains("needs a steam id"));
+        assert!(read("steam = 5\nsteam_flat_option = -1").is_err());
+        assert!(read("steam = 5\nsteam_flat_option = 0\nstereo_args = [\"-force-d3d11\"]").unwrap_err().contains("requires Steam"));
     }
 
     #[test]

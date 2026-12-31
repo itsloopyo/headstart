@@ -9,6 +9,7 @@ exe = "TheForest.exe"
 also_exe = ["TheForestVR.exe"]
 engine = "unity"
 steam = 242760
+steam_flat_option = 0
 culling = "backend: managed/UniversalHeadTracking.Unity/Runtime/CameraRig.cs: hold frame sets the tracked view matrix in CameraRig.Hold from LateUpdate and again in Host.OnPreRender from Camera.onPreCull, before Unity culls; the owner's log of 2026-11-07 23:59 lists no game onPreCull callback ahead of it"
 
 [[gate]]

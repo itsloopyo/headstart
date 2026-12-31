@@ -306,16 +306,17 @@ fn fail(step: &'static str, message: impl Into<Msg>) -> Failure {
 /// it had.
 enum Again {
     Play(Start),
-    Steam(stores::Launch),
     Exe { exe: PathBuf, args: Vec<String> },
 }
 
 fn how_again(app: &AppHandle, offer: &Offer, by_play: bool) -> Result<Again, Msg> {
+    let game = catalog_game(app, &offer.game_key)?;
+    let vr = app.state::<App>().settings_with(|f| f.vr())?;
     if by_play {
         let start = store_installs(app)?.launches.remove(&offer.game_key).ok_or_else(|| format!("{} is no longer installed where Play started it from", offer.game_name))?;
-        return Ok(Again::Play(start));
+        return Ok(Again::Play(crate::launch::for_headset(&game, start, true, vr)));
     }
-    if catalog_game(app, &offer.game_key)?.direct_start.is_some() {
+    if game.direct_start.is_some() {
         if let Some(Start::Direct { start, store }) = store_installs(app)?.launches.remove(&offer.game_key) {
             if start.exe.to_string_lossy().to_lowercase() == offer.exe.to_string_lossy().to_lowercase() {
                 return Ok(Again::Play(Start::Direct { start, store }));
@@ -323,7 +324,8 @@ fn how_again(app: &AppHandle, offer: &Offer, by_play: bool) -> Result<Again, Msg
         }
     }
     if let Some(id) = stores::steam_app_id(&offer.exe)? {
-        return Ok(Again::Steam(stores::Launch { store: stores::Store::Steam, file: format!("steam://rungameid/{}", id.id), args: None, root: None }));
+        let start = Start::Store(stores::Launch { store: stores::Store::Steam, file: format!("steam://rungameid/{}", id.id), args: None, root: None });
+        return Ok(Again::Play(crate::launch::for_headset(&game, start, game.stores.steam == Some(id.id), vr)));
     }
     Ok(Again::Exe { exe: offer.exe.clone(), args: offer.args.iter().skip(1).cloned().collect() })
 }
@@ -341,10 +343,6 @@ fn start_again(app: &AppHandle, game: &str, again: Again) -> Result<Msg, Msg> {
                 Some(ac) => msg!("oldmod.rust.started.without_anticheat", game = game, store = store, anticheat = ac),
                 None => msg!("oldmod.rust.started.without_launcher", game = game, store = store),
             })
-        }
-        Again::Steam(l) => {
-            stores::launch(&l)?;
-            Ok(msg!("oldmod.rust.started.store", game = game, store = l.store.label()))
         }
         Again::Exe { exe, args } => {
             let dir = exe.parent().expect("an executable is in a folder");

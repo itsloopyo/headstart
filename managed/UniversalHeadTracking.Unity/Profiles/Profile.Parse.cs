@@ -87,7 +87,7 @@ namespace UniversalHeadTracking.Unity.Profiles
             // Headstart shows before it loads (src-tauri/src/online.rs); the backend has no use for
             // them, and Headstart checks the table's keys.
             r.OnlyKeys(t, "[game]", "name", "exe", "also_exe", "product", "files", "engine", "anticheat", "no_anticheat", "crosshair", "culling", "weapon", "prerelease", "steam", "epic",
-                "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "seated", "seen_in", "stereo_args", "online_warning", "online_advice", "online_mode");
+                "gog", "microsoft", "ubisoft", "gamesdb", "direct_start", "local_players", "seated", "seen_in", "stereo_args", "steam_flat_option", "online_warning", "online_advice", "online_mode");
             string prerelease = r.String(t, "prerelease", null);
             if (prerelease != null && prerelease.Trim().Length == 0)
                 r.Fail("[game] prerelease must say what is still wrong with the profile");
