@@ -1366,18 +1366,18 @@ fn a_file_that_goes_on_telling_the_games_3d_is_on_is_said_with_3d_off() {
     let dir = temp_dir();
     Store::load(path_in(&dir)).unwrap().change(&set(Setting::StereoEnabled(true))).unwrap();
     std::fs::write(path_in(&dir), format!("version = {VERSION}\n")).unwrap();
-    // A read-only file is not replaced.
-    let file = dir.join("games").join("stereo.settings");
-    let mut access = std::fs::metadata(&file).unwrap().permissions();
+    // Windows does not replace a read-only file. Linux does, unless its folder is read-only.
+    let games = dir.join("games");
+    let held = if cfg!(windows) { games.join("stereo.settings") } else { games };
+    let was = std::fs::metadata(&held).unwrap().permissions();
+    let mut access = was.clone();
     access.set_readonly(true);
-    std::fs::set_permissions(&file, access.clone()).unwrap();
+    std::fs::set_permissions(&held, access).unwrap();
     let mut store = Store::load(path_in(&dir)).unwrap();
     let why = store.write_stereo().unwrap_err();
     assert!(!store.file().stereo().enabled && told_games(&store).unwrap().contains("Enabled=true\n"));
     assert_eq!(store.view().stereo.unwritten, Some(why));
-    #[allow(clippy::permissions_set_readonly_false)]
-    access.set_readonly(false);
-    std::fs::set_permissions(&file, access).unwrap();
+    std::fs::set_permissions(&held, was).unwrap();
     store.write_stereo().unwrap();
     assert!(told_games(&store).unwrap().contains("Enabled=false\n"));
     assert_eq!(store.view().stereo.unwritten, None);
