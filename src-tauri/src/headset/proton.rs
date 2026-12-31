@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use headstart_headset::proton::{Options, State};
+use headstart_headset::proton::{Options, ResumeRequest, State};
 use parking_lot::Mutex;
 
 use super::{HeadsetView, Holder, Wanted};
@@ -117,40 +117,69 @@ impl Session {
     }
 }
 
-fn game_overlay_visible(overlays: &str, id: u32) -> bool {
-    let theater = format!("valve.steam.desktopgame.{id}");
-    let overlay = format!("valve.steam.gamepadui.appoverlay.{id}.");
-    overlays.lines().any(|line| {
-        let Some((key, details)) = line.strip_prefix('\'').and_then(|line| line.split_once("' -- ")) else {
-            return false;
-        };
-        (key == theater || key.strip_prefix(&overlay).is_some_and(|pid| pid.parse::<u32>().is_ok()))
-            && details.contains(" visible VROverlayType_Dashboard_Main ")
+fn visible_overlays(overlays: &str) -> impl Iterator<Item = &str> {
+    overlays.lines().filter_map(|line| {
+        let (key, details) = line.strip_prefix('\'')?.split_once("' -- ")?;
+        let (_, flags) = details.rsplit_once("', ")?;
+        flags.split_whitespace().take(2).any(|word| word == "visible").then_some(key)
     })
 }
 
-fn hide_dashboard(game: Option<u32>, requested: Instant) -> Result<(), String> {
+fn game_overlay_visible(overlays: &str, id: u32) -> bool {
+    let theater = format!("valve.steam.desktopgame.{id}");
+    let overlay = format!("valve.steam.gamepadui.appoverlay.{id}.");
+    visible_overlays(overlays).any(|key| key == theater || key.strip_prefix(&overlay).is_some_and(|pid| pid.parse::<u32>().is_ok()))
+}
+
+fn theater_to_dock(overlays: &str, id: u32) -> Option<String> {
+    let theater = format!("valve.steam.desktopgame.{id}");
+    let mut found = false;
+    for key in visible_overlays(overlays) {
+        if key == "valve.steam.gamepadui.bar" {
+            return None;
+        }
+        found |= key == theater;
+    }
+    found.then_some(theater)
+}
+
+fn hide_dashboard(pid: u32, request: ResumeRequest, requested: Instant) -> Result<(), String> {
     let config = dirs::config_dir().ok_or("no Linux configuration folder")?;
     let runtime = headstart_headset::vrpath::runtime(&headstart_headset::vrpath::file_in(&config))?.ok_or("SteamVR runtime folder not found")?;
     let tool = runtime.join("bin/linux64/vrcmd");
-    let run = |arg: &str| {
-        let output = Command::new(&tool).arg(arg).output().map_err(|e| format!("{} {arg}: {e}", tool.display()))?;
+    let run = |args: &[&str]| {
+        let output = Command::new(&tool).args(args).output().map_err(|e| format!("{} {args:?}: {e}", tool.display()))?;
         if !output.status.success() {
-            return Err(format!("{} {arg} exited with {}: {}", tool.display(), output.status, String::from_utf8_lossy(&output.stderr)));
+            return Err(format!("{} {args:?} exited with {}: {}", tool.display(), output.status, String::from_utf8_lossy(&output.stderr)));
         }
         Ok(output.stdout)
     };
-    if let Some(pid) = game {
+    let stale = || requested.elapsed() >= Duration::from_millis(400);
+    if request != ResumeRequest::Dashboard {
         let exe = headstart_core::process::exe_path(pid).map_err(|e| e.to_string())?;
         let Some(app) = headstart_core::stores::steam_app_id(&exe)? else { return Ok(()) };
-        if !game_overlay_visible(&String::from_utf8_lossy(&run("--overlays")?), app.id) {
+        let output = run(&["--overlays"])?;
+        let overlays = String::from_utf8_lossy(&output);
+        if stale() {
             return Ok(());
         }
-    }
-    if requested.elapsed() >= Duration::from_millis(400) {
+        if request == ResumeRequest::Theater {
+            let Some(key) = theater_to_dock(&overlays, app.id) else { return Ok(()) };
+            // SteamVR processes docking asynchronously. Only close the dashboard showing this game.
+            run(&["--dock-overlay", "dashboard", &key])?;
+            applog::line(&format!("Proton VR: asked SteamVR to move {key} from theater to the dashboard"));
+            let after = run(&["--overlays"])?;
+            let after = String::from_utf8_lossy(&after);
+            if stale() || !visible_overlays(&after).any(|k| k == "valve.steam.gamepadui.bar") || !game_overlay_visible(&after, app.id) {
+                return Ok(());
+            }
+        } else if !game_overlay_visible(&overlays, app.id) {
+            return Ok(());
+        }
+    } else if stale() {
         return Ok(());
     }
-    run("--hidedashboard")?;
+    run(&["--hidedashboard"])?;
     applog::line("Proton VR: asked SteamVR to hide the startup dashboard");
     Ok(())
 }
@@ -188,12 +217,17 @@ fn exchange(command: &mut Command, pid: u32, options: &Mutex<Options>, state: &M
                     sent = None;
                     break;
                 }
-                if matches!(text.trim_end(), "HeadStartResume" | "HeadStartGameOverlay") {
-                    let game = (text.trim_end() == "HeadStartGameOverlay").then_some(pid);
+                let resume = match text.trim_end() {
+                    "HeadStartResume" => Some(ResumeRequest::Dashboard),
+                    "HeadStartGameOverlay" => Some(ResumeRequest::GameOverlay),
+                    "HeadStartTheater" => Some(ResumeRequest::Theater),
+                    _ => None,
+                };
+                if let Some(request) = resume {
                     let requested = Instant::now();
                     // The SteamVR utility must not hold up headset updates or shutdown.
                     if let Err(e) = std::thread::Builder::new().name("vr-resume".into()).spawn(move || {
-                        if let Err(e) = hide_dashboard(game, requested) {
+                        if let Err(e) = hide_dashboard(pid, request, requested) {
                             applog::line(&format!("Proton VR: could not dismiss the startup dashboard: {e}"));
                         }
                     }) {
@@ -236,6 +270,17 @@ fn exchange(command: &mut Command, pid: u32, options: &Mutex<Options>, state: &M
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_move_the_active_games_theater_when_the_dashboard_is_closed() {
+        let theater = "'valve.steam.desktopgame.1771300' -- 'Kingdom Come: Deliverance II', size=2560x1440 visible VROverlayType_Dashboard_Main flags=0x23c28040";
+        let bar = "'valve.steam.gamepadui.bar' -- 'SteamVR', size=1800x120 visible VROverlayType_Basic flags=0x69a20000";
+        assert_eq!(theater_to_dock(theater, 1771300).as_deref(), Some("valve.steam.desktopgame.1771300"));
+        assert!(theater_to_dock(theater, 177130).is_none());
+        assert!(theater_to_dock(&format!("{theater}\n{bar}"), 1771300).is_none());
+        assert!(theater_to_dock(&theater.replace(" visible", " not_visible"), 1771300).is_none());
+        assert!(theater_to_dock(&theater.replace("desktopgame.1771300", "gamepadui.appoverlay.1771300.1234"), 1771300).is_none());
+    }
 
     #[test]
     fn only_the_current_games_visible_dashboard_panel_matches() {

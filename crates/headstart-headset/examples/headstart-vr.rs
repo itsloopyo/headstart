@@ -46,6 +46,7 @@ mod helper {
             vr.raise(options.height, games(options.seated));
             match vr.take_resume_request() {
                 Some(ResumeRequest::Dashboard) => println!("HeadStartResume"),
+                Some(ResumeRequest::Theater) => println!("HeadStartTheater"),
                 Some(ResumeRequest::GameOverlay) => println!("HeadStartGameOverlay"),
                 None => {}
             }

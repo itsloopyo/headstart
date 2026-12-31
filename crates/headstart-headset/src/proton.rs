@@ -61,6 +61,7 @@ pub enum State {
 pub enum ResumeRequest {
     Dashboard,
     GameOverlay,
+    Theater,
 }
 
 // Steam Link can open its dashboard just after giving the new scene input focus.
@@ -77,7 +78,7 @@ pub(crate) enum Startup {
     Armed(std::time::Instant),
     Resume(std::time::Instant),
     Resuming(std::time::Instant),
-    Refocused(std::time::Instant),
+    Refocused { at: std::time::Instant, until: std::time::Instant },
     Overlay(std::time::Instant),
     Done,
 }
@@ -85,9 +86,7 @@ pub(crate) enum Startup {
 #[cfg(any(test, all(windows, feature = "proton")))]
 impl Startup {
     pub(crate) fn begin(&mut self, runtime: &str) {
-        if matches!(self, Self::Waiting) && runtime == "SteamVR/OpenXR" {
-            *self = Self::SteamVr;
-        }
+        *self = if runtime == "SteamVR/OpenXR" { Self::SteamVr } else { Self::Waiting };
     }
 
     pub(crate) fn focus_changed(&mut self, focused: bool, visible: bool, now: std::time::Instant) {
@@ -95,10 +94,10 @@ impl Startup {
             Self::SteamVr if visible => *self = Self::Visible(now),
             Self::SteamVr | Self::Visible(_) | Self::AwaitingFocus if focused => *self = Self::Armed(now),
             Self::Armed(at) if visible => *self = Self::Resume(at),
-            Self::Resuming(until) if focused && now < until => {
-                *self = Self::Refocused(until.min(now + std::time::Duration::from_millis(200)));
+            Self::Resuming(until) if focused => {
+                *self = Self::Refocused { at: now, until: until.min(now + std::time::Duration::from_millis(200)) };
             }
-            Self::Refocused(until) if visible => *self = Self::Overlay(until),
+            Self::Refocused { until, .. } if visible => *self = Self::Overlay(until),
             Self::Waiting | Self::SteamVr | Self::Done => {}
             _ => *self = Self::Done,
         }
@@ -117,15 +116,21 @@ impl Startup {
                 *self = Self::Resuming(at + Duration::from_millis(800));
                 Some(ResumeRequest::Dashboard)
             }
-            Self::Overlay(until) => {
+            Self::Overlay(until) if now < until => {
+                *self = Self::Resuming(now);
+                Some(ResumeRequest::GameOverlay)
+            }
+            // On Steam Link reconnect the theater can appear several seconds after focus,
+            // without another OpenXR event. Check once while focus is uninterrupted.
+            Self::Armed(at) | Self::Refocused { at, .. } if now.duration_since(at) >= Duration::from_secs(5) => {
                 *self = Self::Done;
-                (now < until).then_some(ResumeRequest::GameOverlay)
+                (now.duration_since(at) < Duration::from_secs(6)).then_some(ResumeRequest::Theater)
             }
             Self::Visible(_) => {
                 *self = Self::AwaitingFocus;
                 None
             }
-            Self::Resume(_) => {
+            Self::Resume(_) | Self::Overlay(_) => {
                 *self = Self::Done;
                 None
             }
@@ -200,4 +205,38 @@ fn a_scene_that_starts_behind_theater_only_checks_the_game_overlay() {
     startup.focus_changed(true, false, start + Duration::from_millis(900));
     startup.focus_changed(false, true, start + Duration::from_millis(990));
     assert_eq!(startup.take(start + Duration::from_millis(1020)), Some(ResumeRequest::Dashboard));
+}
+
+#[test]
+fn reconnect_can_put_kingdom_come_in_theater_without_taking_focus() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut startup = Startup::default();
+    startup.begin("SteamVR/OpenXR");
+    startup.focus_changed(true, false, start);
+    startup.focus_changed(false, true, at(326));
+    assert_eq!(startup.take(at(350)), Some(ResumeRequest::Dashboard));
+    startup.focus_changed(true, false, at(423));
+    assert!(startup.take(at(3542)).is_none());
+    assert_eq!(startup.take(at(5450)), Some(ResumeRequest::Theater));
+    assert!(startup.take(at(5500)).is_none());
+
+    startup.begin("SteamVR/OpenXR");
+    startup.focus_changed(true, false, at(300000));
+    assert_eq!(startup.take(at(305000)), Some(ResumeRequest::Theater));
+}
+
+#[test]
+fn a_menu_or_a_stalled_helper_cancels_the_theater_check() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let mut startup = Startup::default();
+    startup.begin("SteamVR/OpenXR");
+    startup.focus_changed(true, false, start);
+    startup.focus_changed(false, true, start + Duration::from_secs(4));
+    assert!(startup.take(start + Duration::from_secs(5)).is_none());
+    startup.begin("SteamVR/OpenXR");
+    startup.focus_changed(true, false, start);
+    assert!(startup.take(start + Duration::from_secs(10)).is_none());
 }
