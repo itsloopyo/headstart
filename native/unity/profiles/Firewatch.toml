@@ -46,6 +46,10 @@ elements = ["find(vgHudManager).reticuleParent.transform.parent.parent"]
 # vgPlayerController.IsZoomed is true while Henry looks closer. He holds nothing up for it.
 [vr]
 glass = ["find(vgPlayerController).IsZoomed()"]
+# The game cuts away what is nearer than 30 cm. In a headset, looking down cut Henry's chest, shoulders and upper arms
+# open, with the map, the compass or the radio in his hand as well. At 5 cm they are whole, nothing of his head comes
+# into view, and the far hills are drawn the same (seen on 2026-12-31).
+near_clip_m = 0.05
 
 # A walking and talking game: Henry carries no weapon.
 [absent]

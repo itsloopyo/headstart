@@ -24,6 +24,11 @@ namespace UniversalHeadTracking.Unity.Tests
         public void The_Forest_is_two_and_a_half_units_to_a_metre() =>
             Assert.Equal(2.5, FirstPersonHoldTests.Shipped("TheForest.toml").Vr.Scale);
 
+        // Looking down in a headset cut Henry's chest and arms open (2026-12-31).
+        [Fact]
+        public void Firewatch_draws_Henrys_chest_and_arms_whole_in_a_headset() =>
+            Assert.Equal(0.05, FirstPersonHoldTests.Shipped("Firewatch.toml").Vr.NearClipM);
+
         // The player's own shoulder straps hung across the view as black shapes when the head leaned back (2026-12-27).
         [Fact]
         public void The_Forest_leaves_the_backpack_out_in_a_headset() =>
