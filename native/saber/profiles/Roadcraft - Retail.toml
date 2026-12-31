@@ -9,9 +9,6 @@ local_players = "one: the Steam store page lists no Shared/Split Screen (app 210
 exe = "Roadcraft - Retail.exe"
 engine = "saber"
 steam = 2104890
-# Seen in the running game on 2026-12-29, in 3D and with the scripted headset: from the chase camera and the cab,
-# parked and driving, with leans and quick turns of the head, a place marker, and the pause menu flat.
-seen_in = ["3d", "vr"]
 # What becomes of the crosshair (reticle audit 2026-11-05).
 crosshair = "none: a construction vehicle sim; nothing is aimed"
 culling = "backend: native/saber/src/gs/hook.cpp: SetTransformDetour composes the pose into Camera::SetTransform's arguments, and SetTransform tail-calls Camera::Update, which builds the view, frustum planes and corners from them"

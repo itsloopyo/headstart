@@ -1200,7 +1200,7 @@ files = ["../Data/*.pak"]
         }
         let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
         let seen: Vec<_> = set.iter().filter(|p| !p.seen_in.is_empty()).map(|p| p.name.as_str()).collect();
-        assert_eq!(seen, ["RoadCraft", "SnowRunner"]);
+        assert_eq!(seen, ["SnowRunner"]);
         assert!(set.iter().filter(|p| !p.seen_in.is_empty()).all(|p| p.seen_in == [SeenIn::Stereo, SeenIn::Vr]));
     }
 
