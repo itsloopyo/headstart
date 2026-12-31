@@ -29,13 +29,9 @@ Ask g_ask;
 LeanObstruction g_answer;
 bool g_failed = false;
 
-double g_radiusCm = 15, g_asideCm = 0;
-
-}  // namespace
+double g_radiusCm = 15, g_asideCm = 0, g_restMetCm = 0;
 
 double KeptOffCm() { return g_radiusCm + g_asideCm; }
-
-namespace {
 
 Ask AskOf(const cameraunlock::math::Vec3& start, const cameraunlock::math::Vec3& direction, float maxDistance) {
     const double reach = maxDistance + KeptOffCm();
@@ -88,7 +84,9 @@ LeanObstruction Asked(void*, const cameraunlock::math::Vec3& start, const camera
 
 // On the main thread, so there is an answer in the first frame after a load too.
 LeanObstruction AskedNow(void*, const cameraunlock::math::Vec3& start, const cameraunlock::math::Vec3& direction, float maxDistance) {
-    return Kept(Cast(AskOf(start, direction, maxDistance)));
+    const LeanObstruction o = Cast(AskOf(start, direction, maxDistance));
+    if (o.blocked) g_restMetCm = o.distance;
+    return Kept(o);
 }
 
 }  // namespace
@@ -106,6 +104,8 @@ uht::view::LeanQuery RestQuery(const profile::Profile& profile) {
 }
 
 void SetAside(double cm) { g_asideCm = cm; }
+
+double RestMetCm() { return g_restMetCm; }
 
 void Cast() {
     AcquireSRWLockExclusive(&g_lock);

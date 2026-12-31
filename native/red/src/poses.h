@@ -4,10 +4,13 @@
 #pragma once
 
 #include <algorithm>
+#include <exception>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include <cameraunlock/logging/file_log.h>
 
 #include "red_path.h"
 
@@ -46,6 +49,40 @@ private:
         bool any = false;
     };
     std::vector<Field> fields_;
+};
+
+// The same for one run of the game. If the game lacks a pose, or a read of one throws, the player has the game's own eye height
+// for the rest of the run, and all else goes on.
+class PosesOfRun {
+public:
+    bool Asked() const { return asked_; }
+
+    template <class ValueOf>
+    void Know(const std::vector<path::Path>& unless, ValueOf&& valueOf) {
+        asked_ = true;
+        try {
+            poses_.emplace(unless, valueOf);
+            cameraunlock::logging::Line("vr: the game knows all %zu poses that the eyes are not raised in", unless.size());
+        } catch (const std::exception& e) {
+            cameraunlock::logging::Line("vr: the eyes stay at the game's camera in a headset: %s", e.what());
+        }
+    }
+
+    template <class Read>
+    bool Stands(bool mounted, Read&& read) {
+        if (!poses_) return false;
+        try {
+            return poses_->Stands(mounted, read);
+        } catch (const std::exception& e) {
+            cameraunlock::logging::Line("vr: the eyes stay at the game's camera for this run: %s", e.what());
+            poses_.reset();
+            return false;
+        }
+    }
+
+private:
+    std::optional<Poses> poses_;
+    bool asked_ = false;
 };
 
 }  // namespace uht::red::game

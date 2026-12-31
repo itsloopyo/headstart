@@ -96,18 +96,21 @@ std::optional<double> MarkAlong(bool mounted, double pastM, Cast&& cast) {
 }
 
 // How far off the mark is. While the player gets into a vehicle or out of it the eye is inside its hull before the game says
-// so, and that is met at once. Nothing so close can be aimed at, so the mark stays as far off as it was.
+// so, and that is met at once. Nothing so close can be aimed at, so the mark stays as far off as it was,
+// for as long as that takes.
 class MarkDistance {
 public:
-    double Next(const std::optional<double>& met, double farM) {
-        constexpr double kInsideM = 0.1;
-        if (!met) last_ = farM;
-        else if (*met >= kInsideM || !last_) last_ = std::max(*met, kInsideM);
+    double Next(const std::optional<double>& met, double farM, double seconds) {
+        constexpr double kInsideM = 0.1, kMostSeconds = 2;
+        const bool inside = met && *met < kInsideM;
+        if (!inside) since_ = seconds;
+        if (!inside || !last_ || seconds - since_ > kMostSeconds) last_ = std::max(met.value_or(farM), kInsideM);
         return *last_;
     }
 
 private:
     std::optional<double> last_;
+    double since_ = 0;
 };
 
 // Whether "Bullet logic" still is a preset of the game's: one that it does not know meets nothing. The player's own body is

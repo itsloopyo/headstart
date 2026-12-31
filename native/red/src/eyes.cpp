@@ -771,7 +771,7 @@ void Aim() {
     frame::ToRed(end, b);
     const float from[3] = {static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2])};
     const float to[3] = {static_cast<float>(b[0]), static_cast<float>(b[1]), static_cast<float>(b[2])};
-    const double along = 100 * s.mark.Next(game::MarkCast(from, to), vr::kFarAimMetres);
+    const double along = 100 * s.mark.Next(game::MarkCast(from, to), vr::kFarAimMetres, static_cast<double>(uht::view::SteadyNowUs()) / 1e6);
     s.headset.MarkAt(s.aim.slot, headset::AimMarks(s.aim.eyes, {s.aim.from.x, s.aim.from.y, s.aim.from.z}, ahead, 100, along, s.aimDepth,
                                                    static_cast<double>(uht::view::SteadyNowUs()) / 1000));
 }

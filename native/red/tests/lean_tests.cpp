@@ -88,6 +88,17 @@ void Run() {
         // One so low that the eye would be in it, at once.
         g_ceilingM = 1.9;
         CHECK(std::fabs(rises(rise, now += 1.0 / 90, true, 160) - 25) < 0.01);
+        // Closer than the room that is kept over the eye, down to where it is not inside.
+        for (const double overCm : {12.0, 6.0, 3.0}) {
+            g_ceilingM = 0;
+            eyes::Rise under;
+            double at = 1;
+            rises(under, at, true, 160);
+            g_ceilingM = (160 + overCm) / 100;
+            CHECK(std::fabs(rises(under, at += 1.0 / 90, true, 160) - std::max(0.0, overCm - 5)) < 0.01);
+            for (int i = 0; i < 20; ++i) rises(under, at += 1.0 / 90, true, 160);
+            CHECK(rises(under, at += 1.0 / 90, true, 160) == 0);
+        }
         // A load goes straight to what fits.
         g_ceilingM = 1.95;
         CHECK(std::fabs(rises(rise, now += 1.0 / 90, true, 1600) - 44) < 0.01);

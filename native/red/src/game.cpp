@@ -35,8 +35,7 @@ profile::LeanGroups g_leanGroups;
 // and seated_unless). Main thread only, like the cast that reads it.
 bool g_seated = false;
 bool g_mounted = false;
-std::optional<Poses> g_poses;
-bool g_posesAsked = false;
+PosesOfRun g_poses;
 std::atomic<DWORD> g_mainThread{0};
 
 SRWLOCK g_lock = SRWLOCK_INIT;
@@ -218,18 +217,6 @@ bool ReadAiming(Frame& f) {
     return aiming;
 }
 
-// Looks up the poses that the raised eye is not for, once there is a player. A game that lacks one keeps its own eye height,
-// and all else goes on.
-void KnowPoses() {
-    g_posesAsked = true;
-    try {
-        g_poses.emplace(g_notStanding, rtti::EnumValue);
-        log::Line("vr: the game knows all %zu poses that the eyes are not raised in", g_notStanding.size());
-    } catch (const std::exception& e) {
-        log::Line("vr: the eyes stay at the game's camera in a headset: %s", e.what());
-    }
-}
-
 }  // namespace
 
 void Init(const profile::Profile& profile) {
@@ -252,7 +239,7 @@ void Tick() {
     std::string held;
     std::string why;
     if (!f.Player(why)) held = why;
-    else if (!g_posesAsked && !g_notStanding.empty()) KnowPoses();
+    else if (!g_poses.Asked() && !g_notStanding.empty()) g_poses.Know(g_notStanding, rtti::EnumValue);
     for (const Gate& g : g_gates) {
         if (!held.empty()) break;
         held = Check(f, g);
@@ -270,21 +257,15 @@ Zoom CameraZoom() { return g_zoom; }
 bool Seated() { return g_seated; }
 bool Mounted() { return g_mounted; }
 bool Stands() {
-    if (!g_poses) return false;
-    try {
-        Frame f;
-        return g_poses->Stands(g_mounted, [&](const path::Path& p) -> std::optional<double> {
-            double v = 0;
-            std::string why;
-            if (Read(f, p, v, why)) return v;
-            if (FirstUnreadable(p, why)) log::Line("vr: %s unreadable, so the eyes stay at the game's camera: %s", p.text.c_str(), why.c_str());
-            return std::nullopt;
-        });
-    } catch (const std::exception& e) {
-        log::Line("vr: the eyes stay at the game's camera for this run: %s", e.what());
-        g_poses.reset();
-        return false;
-    }
+    std::optional<Frame> f;
+    return g_poses.Stands(g_mounted, [&](const path::Path& p) -> std::optional<double> {
+        if (!f) f.emplace();
+        double v = 0;
+        std::string why;
+        if (Read(*f, p, v, why)) return v;
+        if (FirstUnreadable(p, why)) log::Line("vr: %s unreadable, so the eyes stay at the game's camera: %s", p.text.c_str(), why.c_str());
+        return std::nullopt;
+    });
 }
 
 rtti::Handle detail::PlayerOf(void* playerSystem) {

@@ -24,7 +24,7 @@ void Cast();
 
 // How far an eye is to the side of what leans, which is kept out of walls as well. Main thread.
 void SetAside(double cm);
-// How far off a wall what the queries answer is.
-double KeptOffCm();
+// How far off the wall itself was that RestQuery met last. Main thread.
+double RestMetCm();
 
 }  // namespace uht::red::lean

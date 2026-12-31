@@ -209,16 +209,30 @@ void ThePosesThatAreNotStanding() {
         threw = true;
     }
     CHECK(threw);
+
+    // Nor does it stop the run: the eyes are the game's from then on.
+    game::PosesOfRun run;
+    move = swims = 0;
+    CHECK(!run.Asked() && !run.Stands(false, read));
+    run.Know(poses({"player_bb.S.Move == Moves.Crawl"}), valueOf);
+    CHECK(run.Asked() && !run.Stands(false, read));
+    game::PosesOfRun broken;
+    broken.Know(poses({"player_bb.S.Move == Moves.Crouch"}), valueOf);
+    CHECK(broken.Stands(false, read));
+    CHECK(!broken.Stands(false, [](const path::Path&) -> std::optional<double> { throw std::runtime_error("no such field"); }));
+    CHECK(!broken.Stands(false, read));
 }
 
 void TheMarkOutlastsAHull() {
     game::MarkDistance mark;
-    CHECK(mark.Next(12.0, 100) == 12);
+    CHECK(mark.Next(12.0, 100, 1) == 12);
     // Getting in or out.
-    CHECK(mark.Next(0.0, 100) == 12 && mark.Next(0.02, 100) == 12);
-    CHECK(mark.Next(0.4, 100) == 0.4 && mark.Next(std::nullopt, 100) == 100 && mark.Next(0.0, 100) == 100);
+    CHECK(mark.Next(0.0, 100, 1.1) == 12 && mark.Next(0.02, 100, 2.9) == 12);
+    CHECK(mark.Next(0.4, 100, 3) == 0.4 && mark.Next(std::nullopt, 100, 60) == 100 && mark.Next(0.0, 100, 60.1) == 100);
+    // Getting in takes no longer than this, so it is something else that is so close.
+    CHECK(mark.Next(0.0, 100, 61.9) == 100 && mark.Next(0.0, 100, 62.1) == 0.1);
     game::MarkDistance fresh;
-    CHECK(fresh.Next(0.0, 100) > 0);
+    CHECK(fresh.Next(0.0, 100, 1) > 0);
 
     const auto line = [](bool body, bool bullets) {
         return game::KnowsBullets([=](const game::Stop& stop) { return stop.preset ? bullets : body; });

@@ -59,7 +59,7 @@ public:
     }
     double Wanted() const { return want_; }
 
-    // `way` is up by Wanted. A lintel comes over the eye from one frame to the next. The room that is kept over the eye is
+    // `way` is up by Wanted, and `query` is lean::RestQuery's. A lintel comes over the eye from one frame to the next. The room that is kept over the eye is
     // more than it needs, so the eye comes down through that at a pace that can be followed, and at once only when it would
     // otherwise be against what is over it.
     cu::FVector Under(const cu::FVector& from, const cu::FVector& way, const uht::view::LeanQuery& query) {
@@ -76,7 +76,7 @@ public:
         bool cut = false;
         const cu::FVector held = OutOfWalls(hold_, headset::kRiseSkinCm, from, way, asks, &cut);
         const double fits = std::hypot(held.X, held.Y, held.Z);
-        const double clear = met.what.blocked ? std::max(0.0, met.what.distance + lean::KeptOffCm() - kClearCm) : std::numeric_limits<double>::infinity();
+        const double clear = met.what.blocked ? std::max(0.0, lean::RestMetCm() - kClearCm) : std::numeric_limits<double>::infinity();
         up_ = cut || !up_ ? fits : std::max(fits, std::min({want_, *up_ - kDownCmPerS * by_, clear}));
         const double share = want_ > 0 ? *up_ / want_ : 0;
         return {way.X * share, way.Y * share, way.Z * share};
