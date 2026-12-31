@@ -32,6 +32,7 @@ bool HoldsNoScene(const Image& i) {
 
 // Run x9 in Resident Evil 7: both eyes in one texture, each over all of it, showed the last one stretched over both halves.
 void TestSideBySide() {
+    if (NoGpu12()) return;
     Gpu12 gpu;
     EyePair12 pair;
     const auto left = gpu.Texture(Marked(40, 6, 0), kDrawn), right = gpu.Texture(Marked(40, 6, 1), kRead);
@@ -51,6 +52,7 @@ void TestSideBySide() {
 }
 
 void TestNewSize() {
+    if (NoGpu12()) return;
     Gpu12 gpu;
     EyePair12 pair;
     for (const int w : {16, 64, 24}) {
@@ -73,6 +75,7 @@ void TestNewSize() {
 // x18 in Resident Evil 7). It is not given to an eye that nothing was drawn into.
 void TestLevels() {
     constexpr uht::re::ScreenLevels kLevels = {0.9f, 0.01f, 0.97f};
+    if (NoGpu12()) return;
     Gpu12 gpu;
     EyePair12 pair;
     const auto left = gpu.Texture(Marked(40, 6, 0), kDrawn), right = gpu.Texture(Marked(40, 6, 1), kDrawn);
@@ -93,6 +96,7 @@ void TestBars() {
     CHECK(BarsFor(1280, 720, 2560, 1440) == Bars{} && BarsFor(5120, 1440, 5120, 1440) == Bars{} && BarsFor(1920, 1080, 3840, 1080) == Bars{});
     CHECK(BarsFor(1920, 1080, 16, 9000).both == D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION - 1080);
     CHECK(UnderBars(0, 540, {90, 180}) == 0.125f && UnderBars(0.5f, 540, {90, 180}) == 0.5f && UnderBars(0.3f, 720, {}) == 0.3f);
+    if (NoGpu12()) return;
     Gpu12 gpu;
     EyePair12 pair;
     for (const Bars bars : {Bars{2, 4}, Bars{1, 3}}) {

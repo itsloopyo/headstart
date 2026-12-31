@@ -33,6 +33,7 @@ void TestCover() {
     Image black(kWide, 2), white(kWide, 2);
     for (int x = 0; x < kWide; ++x)
         for (int y = 0; y < 2; ++y) black.Set(x, y, Over(kHud[x], 0)), white.Set(x, y, Over(kHud[x], 255));
+    if (NoGpu12()) return;
     Gpu12 gpu;
     HudCover12 cover;
     const auto b = gpu.Texture(black, kCopied), w = gpu.Texture(white, kCopied);
@@ -53,6 +54,7 @@ void TestLevels() {
     constexpr uht::re::ScreenLevels kLevels = {0.9f, 0.02f, 0.95f};
     Image black(3, 1), white(3, 1);
     for (int x = 0; x < 3; ++x) black.Set(x, 0, Over(kHud[x], 0)), white.Set(x, 0, Over(kHud[x], 255));
+    if (NoGpu12()) return;
     Gpu12 gpu;
     HudCover12 cover;
     const auto b = gpu.Texture(black, kCopied), w = gpu.Texture(white, kCopied);
@@ -71,6 +73,7 @@ void TestThrough() {
     constexpr int kWide = static_cast<int>(std::size(kCovers));
     Image black(kWide, 1), white(kWide, 1);
     for (int x = 0; x < kWide; ++x) black.Set(x, 0, Over({{}, kCovers[x]}, 0)), white.Set(x, 0, Over({{}, kCovers[x]}, 255));
+    if (NoGpu12()) return;
     Gpu12 gpu;
     HudCover12 cover;
     const auto b = gpu.Texture(black, kCopied), w = gpu.Texture(white, kCopied);
@@ -90,6 +93,7 @@ void TestBars() {
     Image black(3, 4), white(3, 4);
     for (int y = 0; y < 4; ++y)
         for (int x = 0; x < 3; ++x) black.Set(x, y, {40 * y, 200, 0, 255}), white.Set(x, y, {40 * y, 200, 0, 255});
+    if (NoGpu12()) return;
     Gpu12 gpu;
     HudCover12 cover;
     const auto b = gpu.Texture(black, kCopied), w = gpu.Texture(white, kCopied);
@@ -103,6 +107,7 @@ void TestBars() {
 }
 
 void TestNothing() {
+    if (NoGpu12()) return;
     Gpu12 gpu;
     HudCover12 cover;
     for (const UINT wide : {8u, 32u}) {

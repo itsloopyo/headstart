@@ -28,6 +28,7 @@
 #include "gpu.h"
 #include "two_eyes.h"
 #include "vr_blocks.h"
+#include "wine.h"
 
 namespace uht::prism3d {
 
@@ -409,6 +410,7 @@ void TheUiIsOverBothEyesAndGoneFromTheNextFrame() {
 }
 
 void InAHeadsetTheEyesAreItsOwn() {
+    if (test::SkippedUnderWine("its DXGI has no GetSharedHandle")) return;
     test::App app(GetCurrentProcessId());
     std::array<float, 33> numbers{};
     const auto pose = [&](std::size_t at, float x) { numbers[at] = x, numbers[at + 6] = 1; };

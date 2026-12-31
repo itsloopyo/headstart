@@ -2264,6 +2264,7 @@ void TestUnityFrames11() {
     };
     frames::Begin({[] { ++g_stoodAside; }, [] { ++g_composed; }});
     CHECK(!look(1) && look(2));
+    if (uht::test::SkippedUnderWine("its Direct3D 11 has no CreateFence and no OpenSharedResource")) return;
     const auto left = game.Texture(Image(kW, kH, kRed)), right = game.Texture(Image(kW, kH, kBlue));
     const auto inGlass = game.Texture(Image(64, 64, {250, 120, 0}));
     const auto screen = game.Texture(Image(kW, kH, {50, 0, 0, 255}));

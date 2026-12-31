@@ -10,12 +10,16 @@
 #include <string>
 
 #include "gpu.h"
+#include "wine.h"
 
 namespace uht::test {
 
 inline void Must(HRESULT hr, const char* what) {
     if (FAILED(hr)) throw std::runtime_error(std::string(what) + " was refused");
 }
+
+// Asked before a Gpu12 is made: Wine answers E_NOTIMPL to the call that finds the software renderer.
+inline bool NoGpu12() { return SkippedUnderWine("its DXGI has no EnumWarpAdapter"); }
 
 // A Direct3D 12 game, with Direct3D's own checks on it where Windows has them installed.
 struct Gpu12 {

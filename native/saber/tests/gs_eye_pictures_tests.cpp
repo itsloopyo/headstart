@@ -155,6 +155,7 @@ struct Engine {
 std::uint8_t* At(Picture& p) { return reinterpret_cast<std::uint8_t*>(&p); }
 
 void Takes(int use) {
+    if (NoGpu12()) return;
     Engine e;
     gs::eyes::EyePictures pictures(Found(), Base());
     Picture left = e.Make(16, 8, kRed, D3D12_RESOURCE_STATE_RENDER_TARGET), right = e.Make(16, 8, kGreen, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -182,6 +183,7 @@ void Takes(int use) {
 }
 
 void AnotherSize() {
+    if (NoGpu12()) return;
     Engine e;
     gs::eyes::EyePictures pictures(Found(), Base());
     Picture little = e.Make(16, 8, kRed, D3D12_RESOURCE_STATE_COMMON), big = e.Make(24, 8, kGreen, D3D12_RESOURCE_STATE_COMMON);
@@ -198,6 +200,7 @@ void AnotherSize() {
 }
 
 void OtherQueue() {
+    if (NoGpu12()) return;
     Engine e;
     e.queues[1] = 1;
     gs::eyes::EyePictures pictures(Found(), Base());

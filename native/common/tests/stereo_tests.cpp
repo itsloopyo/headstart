@@ -599,6 +599,7 @@ void TestPresenter() {
 // What HeadStart shows in a headset (crates/headstart-headset): the picture by its handle, both eyes at full width.
 void TestShared() {
     std::printf("-- the picture shared with HeadStart\n");
+    if (uht::test::SkippedUnderWine("its DXGI has no GetSharedHandle")) return;
     Game g("Enabled=false\nHeadset=true\nDepth=2.5\n");
     const std::optional<Plan> plan = g.presenter->Begin(1.0);
     g.Draw({Step::Left, Step::Hud, Step::Right}, plan->slot);
@@ -1182,6 +1183,7 @@ void TestCoarseHud() {
 
 void TestDirect3D12() {
     std::printf("-- a Direct3D 12 game\n");
+    if (uht::test::NoGpu12()) return;
     Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
     Gpu12& gpu = g.gpu12;
 
@@ -1259,6 +1261,7 @@ void TestDirect3D12() {
 // the GPU has still to read must be there when it goes on, and the game must not be kept waiting for it.
 void TestStoodStill() {
     std::printf("-- a Direct3D 12 queue that stands still as 3D goes off\n");
+    if (uht::test::NoGpu12()) return;
     Game12 g("Enabled=true\nOutput=half-side-by-side\n");
     Gpu12& gpu = g.gpu12;
     const auto eyes = gpu.Texture(Game12::Eyes(false));
@@ -1315,6 +1318,7 @@ void DrawEyes(ID3D12GraphicsCommandList* list, D3D12_CPU_DESCRIPTOR_HANDLE view)
 void TestSplit12() {
     std::printf("-- the HUD kept apart in a Direct3D 12 back buffer\n");
     constexpr D3D12_RESOURCE_STATES kDrawn = D3D12_RESOURCE_STATE_RENDER_TARGET, kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    if (uht::test::NoGpu12()) return;
     // The engine leaves its picture ready to be read, or a render target for good.
     for (const bool named : {true, false}) {
         Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
@@ -1472,6 +1476,7 @@ void TestSplit12() {
 void TestSplitAlso12() {
     std::printf("-- the state of another picture\n");
     constexpr D3D12_RESOURCE_STATES kDrawn = D3D12_RESOURCE_STATE_RENDER_TARGET, kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    if (uht::test::NoGpu12()) return;
     Game12 g("Enabled=true\nOutput=half-side-by-side\n");
     Gpu12& gpu = g.gpu12;
     const auto split = std::make_unique<SplitD3D12>(g.presenter12);
@@ -1514,6 +1519,7 @@ void TestSplitAlso12() {
 void TestListOrder() {
     std::printf("-- command lists recorded out of order\n");
     constexpr D3D12_RESOURCE_STATES kDrawn = D3D12_RESOURCE_STATE_RENDER_TARGET, kRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    if (uht::test::NoGpu12()) return;
     Game12 g("Enabled=true\nOutput=half-side-by-side\n");
     Gpu12& gpu = g.gpu12;
     const auto split = std::make_unique<SplitD3D12>(g.presenter12);
@@ -1558,6 +1564,7 @@ void TestListOrder() {
 // lasted. It is back as soon as they can be told, however long that took.
 void TestNeverForetold() {
     std::printf("-- a Direct3D 12 back buffer that is never the one foretold\n");
+    if (uht::test::NoGpu12()) return;
     Game12 g("Enabled=true\nOutput=half-side-by-side\n");
     Gpu12& gpu = g.gpu12;
     const auto patience = std::chrono::milliseconds(300);
@@ -1603,6 +1610,7 @@ void TestNeverForetold() {
 
 void TestCopiedUnder() {
     std::printf("-- a back buffer copied into and drawn over on one queue\n");
+    if (uht::test::NoGpu12()) return;
     Game12 g("Enabled=true\nOutput=half-side-by-side\n");
     Gpu12& gpu = g.gpu12;
     const auto split = std::make_unique<SplitD3D12>(g.presenter12);
@@ -1663,6 +1671,7 @@ void TestCopiedUnder() {
 void TestCopiedOver(bool named) {
     std::printf("-- a back buffer that is only ever copied into, on a second queue%s\n", named ? "" : ", from eyes that are never named");
     constexpr D3D12_RESOURCE_STATES kCommon = D3D12_RESOURCE_STATE_COMMON, kDrawn = D3D12_RESOURCE_STATE_RENDER_TARGET, kFilled = D3D12_RESOURCE_STATE_COPY_DEST;
+    if (uht::test::NoGpu12()) return;
     Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
     Gpu12& gpu = g.gpu12;
     ComPtr<ID3D12CommandQueue> shows;
@@ -1895,6 +1904,7 @@ void TestCopiedOver(bool named) {
 // The thread that draws may be frames ahead of the one that presents.
 void TestDrawnInTurn() {
     std::printf("-- Direct3D 12 frames, each drawn and then presented\n");
+    if (uht::test::NoGpu12()) return;
     Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
     // A quarter in alpha is half the picture to a HUD whose cover is squared, which the last frame's is.
     const auto hud = g.gpu12.Texture(Image(kW, kH, {40, 40, 40, 64}));
@@ -1930,6 +1940,7 @@ void TestDrawnInTurn() {
 // A swap chain cannot be resized while anything holds one of its buffers.
 void TestResized12() {
     std::printf("-- a Direct3D 12 swap chain resized under 3D\n");
+    if (uht::test::NoGpu12()) return;
     Game12 g("Enabled=true\nOutput=half-side-by-side\nDepth=2.5\n");
     Gpu12& gpu = g.gpu12;
     const HWND window = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, kW, kH, nullptr, nullptr, nullptr, nullptr);
@@ -1979,6 +1990,7 @@ void TestResized12() {
 // HeadStart opens the headset's picture on a Direct3D 11 device of its own, whatever the game draws with.
 void TestShared12() {
     std::printf("-- a Direct3D 12 game's picture shared with HeadStart\n");
+    if (uht::test::NoGpu12()) return;
     Game12 g("Headset=true\nDepth=2.5\n");
     const auto eyes = g.gpu12.Texture(Game12::Eyes(false));
     Pictures12 p;
