@@ -58,7 +58,8 @@ pub enum State {
 }
 
 // Steam Link can open its dashboard just after giving the new scene input focus.
-// Only the first loss of focus during startup is a candidate for dismissal.
+// When Steam moves a game out of theater, its game overlay can reopen the
+// dashboard immediately after the scene gets focus back.
 #[cfg(any(test, all(windows, feature = "proton")))]
 #[derive(Default)]
 pub(crate) enum Startup {
@@ -67,6 +68,9 @@ pub(crate) enum Startup {
     SteamVr,
     Armed(std::time::Instant),
     Resume(std::time::Instant),
+    Resuming(std::time::Instant),
+    Refocused(std::time::Instant),
+    Overlay(std::time::Instant),
     Done,
 }
 
@@ -82,23 +86,37 @@ impl Startup {
         match *self {
             Self::SteamVr if focused => *self = Self::Armed(now),
             Self::Armed(at) if visible => *self = Self::Resume(at),
-            Self::Armed(_) => *self = Self::Done,
-            Self::Resume(_) => *self = Self::Done,
-            _ => {}
+            Self::Resuming(until) if focused && now < until => {
+                *self = Self::Refocused(until.min(now + std::time::Duration::from_millis(200)));
+            }
+            Self::Refocused(until) if visible => *self = Self::Overlay(until),
+            Self::Waiting | Self::SteamVr | Self::Done => {}
+            _ => *self = Self::Done,
         }
     }
 
     pub(crate) fn take(&mut self, now: std::time::Instant) -> bool {
-        if let Self::Resume(at) = *self {
-            *self = Self::Done;
-            return now.duration_since(at) < std::time::Duration::from_millis(400);
+        use std::time::Duration;
+        match *self {
+            Self::Resume(at) if now.duration_since(at) < Duration::from_millis(400) => {
+                *self = Self::Resuming(at + Duration::from_millis(800));
+                true
+            }
+            Self::Overlay(until) => {
+                *self = Self::Done;
+                now < until
+            }
+            Self::Resume(_) => {
+                *self = Self::Done;
+                false
+            }
+            _ => false,
         }
-        false
     }
 }
 
 #[test]
-fn only_steamvr_losing_focus_at_launch_can_request_resume_once() {
+fn only_steamvr_losing_focus_at_launch_can_request_resume() {
     use std::time::{Duration, Instant};
     let now = Instant::now();
     let mut startup = Startup::default();
@@ -125,4 +143,25 @@ fn only_steamvr_losing_focus_at_launch_can_request_resume_once() {
     regained.focus_changed(false, true, now);
     regained.focus_changed(true, false, now);
     assert!(!regained.take(now));
+}
+
+#[test]
+fn deep_rock_game_overlay_can_reopen_the_dashboard_during_startup() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    for (regain, loss, expected) in [(267, 334, true), (267, 500, false), (750, 810, false), (900, 950, false)] {
+        let mut startup = Startup::default();
+        startup.begin("SteamVR/OpenXR");
+        startup.focus_changed(true, false, start);
+        startup.focus_changed(false, true, at(100));
+        assert!(startup.take(at(130)));
+        assert!(!startup.take(at(180)));
+        startup.focus_changed(true, false, at(regain));
+        startup.focus_changed(false, true, at(loss));
+        assert_eq!(startup.take(at(loss + 20)), expected);
+        startup.focus_changed(true, false, at(loss + 40));
+        startup.focus_changed(false, true, at(loss + 60));
+        assert!(!startup.take(at(loss + 80)));
+    }
 }
