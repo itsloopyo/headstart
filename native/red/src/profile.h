@@ -30,6 +30,10 @@ struct LeanGroups {
 struct Profile : uht::profile::Shared<path::Path> {
     uht::profile::CollisionShared collision;
     LeanGroups lean;
+    // [vr] eye_raise_m: how far over the game's camera the player's eyes are in a headset, but while one of eye_raise_unless
+    // reads true, the player is in a vehicle or aims down the sights. The aim stays the camera's.
+    double eyeRaiseM = 0;
+    std::vector<path::Path> eyeRaiseUnless;
 };
 
 // The groups the lean is cast against, seated or not.

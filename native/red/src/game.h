@@ -51,6 +51,9 @@ bool Seated();
 // Whether every seated_when path read true, the vehicle's chase camera
 // included. Main thread only.
 bool Mounted();
+// Whether the player stands or walks, by the profile's [vr] eye_raise_unless, and is in no vehicle. It asks the game, so it is
+// for a headset. False when the game cannot say. Main thread only.
+bool Stands();
 
 // The local player, or empty when there is none. Main thread only.
 rtti::Handle LocalPlayer();

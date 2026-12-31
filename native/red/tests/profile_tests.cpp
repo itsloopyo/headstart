@@ -11,6 +11,8 @@
 #include "check.h"
 #include "mark_stops.h"
 #include "profile.h"
+#include "poses.h"
+#include "vr/standing.h"
 
 namespace uht::red::profile_tests {
 namespace {
@@ -126,6 +128,89 @@ void TheRoomOfTheirOwnVehicle() {
     CHECK(leaves(beside, on, car) == -1);
 }
 
+void TheEyesAreRaisedWhileTheCharacterStands() {
+    CHECK(profile::Parse(kGame, "test.toml").eyeRaiseM == 0);
+    const profile::Profile p = profile::Parse(kGame + "[vr]\neye_raise_m = 0.1\neye_raise_unless = [\"player_bb.A.B\"]\n", "test.toml");
+    CHECK(p.eyeRaiseM == 0.1 && p.eyeRaiseUnless.size() == 1);
+    CHECK(ThrowsWith(kGame + "[vr]\neye_raise_m = 1\n", "eye_raise_m") && ThrowsWith(kGame + "[vr]\neye_raise_m = -0.1\n", "eye_raise_m"));
+    CHECK(ThrowsWith(kGame + "[vr]\neye_raise_unless = [\"player_bb.A.B\"]\n", "eye_raise_m"));
+
+    for (const double fps : {30.0, 90.0})
+        for (const double players : {0.0, 30.0}) {
+            headset::Raised raised;
+            double now = 0, last = 0;
+            // For a second, and how fast at most. It never turns round on the way.
+            const auto goes = [&](bool stands, bool aims) {
+                double fastest = 0, way = 0;
+                for (int i = 0; i < fps; ++i, now += 1 / fps) {
+                    const double up = raised.Next(14, stands, players, aims, now), by = up - last;
+                    CHECK(by * way >= -1e-9);
+                    if (std::fabs(by) > 1e-9) way = by;
+                    fastest = std::max(fastest, std::fabs(by) * fps);
+                    last = up;
+                }
+                return fastest;
+            };
+            // The first frame, after a load or a menu, is where it belongs.
+            last = raised.Next(14, true, players, false, now);
+            CHECK(last == 14 + players);
+            CHECK(goes(true, false) == 0);
+            // A crouch takes the game's part alone, and the sights take both.
+            CHECK(goes(false, false) <= 40 + 1e-6 && std::fabs(last - players) < 1e-9);
+            CHECK(goes(true, false) <= 40 + 1e-6 && std::fabs(last - 14 - players) < 1e-9);
+            CHECK(goes(true, true) <= 130 + 1e-6 && last == 0);
+            CHECK(goes(true, false) <= 130 + 1e-6 && std::fabs(last - 14 - players) < 1e-9);
+        }
+    // Someone who has set nothing, in a game that needs nothing.
+    headset::Raised none;
+    CHECK(none.Next(0, true, 0, false, 0) == 0 && none.Next(0, true, 0, true, 1) == 0);
+    // Moving the setting is felt at once, as without the rest.
+    headset::Raised set;
+    CHECK(set.Next(0, false, 0, false, 0) == 0 && set.Next(0, false, 25, false, 0.01) == 25);
+}
+
+void ThePosesThatAreNotStanding() {
+    const auto poses = [](std::vector<std::string> texts) {
+        std::vector<path::Path> all;
+        for (const std::string& t : texts) all.push_back(path::Parse(t));
+        return all;
+    };
+    const auto valueOf = [](const std::string& of, const std::string& name) -> std::int64_t {
+        if (of == "Moves" && name == "Crouch") return 1;
+        if (of == "Moves" && name == "Slide") return 3;
+        throw std::runtime_error("enum " + of + " has no member " + name);
+    };
+    const game::Poses known(poses({"player_bb.S.Move == Moves.Crouch", "player_bb.S.Swims", "player_bb.S.Move == Moves.Slide"}), valueOf);
+    // What the player's state says, and how often it is asked.
+    std::optional<double> move = 0, swims = 0;
+    int reads = 0;
+    const auto read = [&](const path::Path& p) {
+        ++reads;
+        return p.b == "Move" ? move : swims;
+    };
+    CHECK(known.Stands(false, read) && reads == 2);
+    CHECK(!known.Stands(true, read));
+    for (const double pose : {1.0, 3.0}) {
+        move = pose;
+        CHECK(!known.Stands(false, read));
+    }
+    move = 5;
+    CHECK(known.Stands(false, read));
+    swims = 2;
+    CHECK(!known.Stands(false, read));
+    // Unreadable, as while there is no player.
+    swims = std::nullopt;
+    CHECK(!known.Stands(false, read));
+    // A game that has lost one of them says so where they are looked up, not in every frame.
+    bool threw = false;
+    try {
+        game::Poses lost(poses({"player_bb.S.Move == Moves.Crawl"}), valueOf);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    CHECK(threw);
+}
+
 void TheMarkOutlastsAHull() {
     game::MarkDistance mark;
     CHECK(mark.Next(12.0, 100) == 12);
@@ -146,6 +231,8 @@ void TheShippedProfileLoadsForTheGame() {
     CHECK(p.name == "Cyberpunk 2077" && p.anticheat && p.anticheat->empty());
     CHECK(p.gates.size() == 4 && p.ads && p.ads->aiming.size() == 1);
     CHECK(p.collision.radiusCm == 10.0);
+    // The game's camera is under V's chin, so a player in a headset looked out from the neck.
+    CHECK(p.eyeRaiseM == 0.14 && p.eyeRaiseUnless.size() == 16);
     // Seated in a car's first person the eye is inside the car's hull: a
     // Vehicle cast there stops every lean at 0 m, so the seated groups must
     // leave Vehicle out and bound the cabin with PhotoModeCamera, while on foot
@@ -166,6 +253,8 @@ void Run() {
     UnknownKeysAndBadPathsAreRefused();
     TheMarkLiesOnWhatAShotStopsOn();
     TheRoomOfTheirOwnVehicle();
+    TheEyesAreRaisedWhileTheCharacterStands();
+    ThePosesThatAreNotStanding();
     TheMarkOutlastsAHull();
     TheShippedProfileLoadsForTheGame();
 }

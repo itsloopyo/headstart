@@ -50,6 +50,11 @@ Profile Parse(const std::string& text, const std::string& source) {
         uht::profile::ReadCollision(r, *t, p.collision);
         ReadLeanGroups(r, rules, *t, p.lean);
     }
+    if (const toml::table* t = r.Section("vr")) {
+        p.eyeRaiseM = r.Number(*t, "eye_raise_m").value_or(0);
+        if (!(p.eyeRaiseM > 0 && p.eyeRaiseM <= 0.5)) r.Fail("[vr] eye_raise_m must be over 0 and at most 0.5");
+        p.eyeRaiseUnless = uht::profile::detail::Paths(r, rules, *t, "eye_raise_unless", true);
+    }
     r.Finish();
     return p;
 }

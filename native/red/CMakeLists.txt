@@ -78,7 +78,7 @@ add_custom_command(TARGET UniversalHeadTracking.Red POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DFROM=${CMAKE_CURRENT_SOURCE_DIR} "-DPRIVATE=${UHT_PRERELEASE_NATIVE}" -DTO=$<TARGET_FILE_DIR:UniversalHeadTracking.Red> -P ${UHT_COPY_PROFILES}
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/manifest.toml $<TARGET_FILE_DIR:UniversalHeadTracking.Red>/manifest.toml)
 
-add_executable(uht_red_tests tests/red_tests.cpp tests/profile_tests.cpp)
+add_executable(uht_red_tests tests/red_tests.cpp tests/profile_tests.cpp tests/lean_tests.cpp src/lean.cpp)
 target_include_directories(uht_red_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
 target_link_libraries(uht_red_tests PRIVATE uht_red_discovery uht_red_aim_stub uht_red_profile)
 target_compile_definitions(uht_red_tests PRIVATE UHT_RED_PROFILES=L"${CMAKE_CURRENT_SOURCE_DIR}/profiles")

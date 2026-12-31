@@ -53,6 +53,32 @@ seated_when = "player_bb.PlayerStateMachine.MountedToVehicle"
 seated_unless = "player_bb.PlayerStateMachine.IsVehicleInTPP"
 seated_groups = ["Static", "Terrain", "Dynamic", "PhotoModeCamera"]
 
+# The game's camera is at V's neck. Measured in a headset's pictures on level ground (2026-12-31): the camera is 161 cm up,
+# the jacket's collar 5 cm under it, and by V's shadow the chin is at about 165 and the crown at about 188, give or take 5.
+# Eyes are some 12 cm below the crown, about 15 over the camera. That is V standing, walking, running and jumping. In the
+# poses below the camera is left where the game has it. They are read from the same blackboard as the scene tier in the
+# gates, in its fields of their own for how V moves. Workspot is V seated in a talk or on a vehicle (seen 2026-12-31).
+[vr]
+eye_raise_m = 0.14
+eye_raise_unless = [
+    "player_bb.PlayerStateMachine.Locomotion == gamePSMLocomotionStates.Crouch",
+    "player_bb.PlayerStateMachine.Locomotion == gamePSMLocomotionStates.CrouchSprint",
+    "player_bb.PlayerStateMachine.Locomotion == gamePSMLocomotionStates.CrouchDodge",
+    "player_bb.PlayerStateMachine.Locomotion == gamePSMLocomotionStates.Slide",
+    "player_bb.PlayerStateMachine.Locomotion == gamePSMLocomotionStates.SlideFall",
+    "player_bb.PlayerStateMachine.Locomotion == gamePSMLocomotionStates.Vault",
+    "player_bb.PlayerStateMachine.Locomotion == gamePSMLocomotionStates.Workspot",
+    "player_bb.PlayerStateMachine.LocomotionDetailed == gamePSMDetailedLocomotionStates.Climb",
+    "player_bb.PlayerStateMachine.LocomotionDetailed == gamePSMDetailedLocomotionStates.Ladder",
+    "player_bb.PlayerStateMachine.LocomotionDetailed == gamePSMDetailedLocomotionStates.LadderSprint",
+    "player_bb.PlayerStateMachine.LocomotionDetailed == gamePSMDetailedLocomotionStates.LadderSlide",
+    "player_bb.PlayerStateMachine.LocomotionDetailed == gamePSMDetailedLocomotionStates.LadderJump",
+    "player_bb.PlayerStateMachine.LocomotionDetailed == gamePSMDetailedLocomotionStates.Knockdown",
+    "player_bb.PlayerStateMachine.LocomotionDetailed == gamePSMDetailedLocomotionStates.VeryHardLand",
+    "player_bb.PlayerStateMachine.LocomotionDetailed == gamePSMDetailedLocomotionStates.DeathLand",
+    "player_bb.PlayerStateMachine.Swimming",
+]
+
 # Aiming down the sights: the player state machine's upper body reads Aim
 # (cyberpunk-2077-headtracking modules/state.lua:237-268).
 [ads]

@@ -20,8 +20,8 @@
 // runs, and the eyes' places are ours. The HUD is drawn once, into a picture of its own.
 namespace uht::red::eyes {
 
-// Finds what it takes. Hooks nothing until the player has 3D on. A game it is not found in stays flat, and the log says why.
-void Install(std::uintptr_t base, const image::Image& image, HMODULE self, const uht::view::LeanQuery& restQuery);
+// `raiseCm` is the profile's [vr] eye_raise_m. Finds what it takes. Hooks nothing until the player has 3D on. A game it is not found in stays flat, and the log says why.
+void Install(std::uintptr_t base, const image::Image& image, HMODULE self, const uht::view::LeanQuery& restQuery, double raiseCm);
 
 // The frame tick, on the main thread, before the view's: what this frame is drawn as.
 void Tick();

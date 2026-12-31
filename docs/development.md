@@ -545,7 +545,11 @@ field is left alone. In a Mono game on a newer Unity
 and all, as a custom pass of HDRP's does. Their canvases then go over the picture like any other HUD, in 3D and
 inside a VR headset.
 
-**`[vr]`** (Unity, Unreal 3, 4 and 5, and Source) is for standing inside the game with a VR headset on.
+**`[vr]`** (Unity, Unreal 3, 4 and 5, Source and REDengine) is for standing inside the game with a VR headset on.
+
+In REDengine it has `eye_raise_m`, how many metres over the game's camera the player's eyes are in a headset, for a game
+whose camera is under the character's own eyes, and `eye_raise_unless`, the paths of the poses in which the camera is left
+where the game has it, as in a crouch. It is also left there in a vehicle and down the sights. The aim stays the camera's.
 
 In Unity, `scale` is how many of the game's units make a metre, 1 by default: a number, or a path where the
 character grows and shrinks.

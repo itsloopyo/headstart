@@ -15,7 +15,7 @@ namespace uht::red::lean {
 // The query the pose asks through: an empty one when the profile turns
 // collision off.
 uht::view::LeanQuery Query(const profile::Profile& profile);
-// The same for how much higher the player has their eyes, which is asked in the same tick as the lean from there.
+// The same for how much higher the player has their eyes, which has its answer in the same frame.
 uht::view::LeanQuery RestQuery(const profile::Profile& profile);
 
 // The frame tick's share: casts what the pose asked this tick. After the first
@@ -24,5 +24,7 @@ void Cast();
 
 // How far an eye is to the side of what leans, which is kept out of walls as well. Main thread.
 void SetAside(double cm);
+// How far off a wall what the queries answer is.
+double KeptOffCm();
 
 }  // namespace uht::red::lean

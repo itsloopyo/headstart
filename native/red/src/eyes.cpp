@@ -33,6 +33,7 @@
 #include "paths.h"
 #include "pointer_fit.h"
 #include "red_frame.h"
+#include "rise.h"
 #include "vr/standing.h"
 #include "stereo/d3d12_bridge.h"
 #include "stereo/stereo_d3d12.h"
@@ -99,13 +100,11 @@ struct State {
     headset::FlatFor flatFor;
     std::optional<cu::FQuat4d> body;
     vr::AimDepth aimDepth;
-    game::MarkDistance mark;
-    struct OffWalls {
-        cameraunlock::camera::LeanClamp clamp;
-        Vec3 from;
-        std::uint64_t ms = 0;
-    } lean, rest;
+    OffWalls lean;
     uht::view::LeanQuery restQuery;
+    double raiseCm = 0;
+    std::optional<Rise> rise;
+    game::MarkDistance mark;
     bool stands = false, plays = false, enlarged = false;
     std::optional<stereo::Plan> plan;  // of this frame, in 3D
     struct {
@@ -676,22 +675,6 @@ void Separate(const stereo::Depth& depth) {
     g->separation.store(static_cast<float>(stereo::Separation(depth, 1 / across)), std::memory_order_relaxed);
 }
 
-// As PoseApplier's lean: a camera cut or a gap brings no walls along.
-cu::FVector OutOfWalls(State::OffWalls& hold, double skinCm, const cu::FVector& from, const cu::FVector& lean, const uht::view::LeanQuery& query) {
-    constexpr double kCutCm = 100;
-    constexpr std::uint64_t kCutMs = 250, kMostMs = 100;
-    const std::uint64_t now = GetTickCount64(), gap = now - std::exchange(hold.ms, now);
-    const Vec3 had = std::exchange(hold.from, Vec3{from.X, from.Y, from.Z});
-    if (gap > kCutMs || std::hypot(from.X - had.x, from.Y - had.y, from.Z - had.z) > kCutCm) hold.clamp.Reset();
-    if (!query.query || !uht::view::CollisionEnabled()) return lean;
-    hold.clamp.SetSettings({static_cast<float>(skinCm), uht::view::CollisionReleaseSmoothing()});
-    const cameraunlock::math::Vec3 allowed =
-        hold.clamp.Apply({static_cast<float>(from.X), static_cast<float>(from.Y), static_cast<float>(from.Z)},
-                         {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
-                         static_cast<float>(std::min(gap, kMostMs)) / 1000, query.query, query.context);
-    return {allowed.x, allowed.y, allowed.z};
-}
-
 }  // namespace
 
 std::optional<Standing> Stand(const Vec3& eye, const Rot& facing, bool plays, uht::view::PoseApplier& applier, const uht::view::LeanQuery& query) {
@@ -702,6 +685,7 @@ std::optional<Standing> Stand(const Vec3& eye, const Rot& facing, bool plays, uh
     if (!now) {
         lean::SetAside(0);
         s.body.reset();
+        s.rise.reset();
         s.aimDepth = {};
         s.mark = {};
         const std::lock_guard hold(s.lock);
@@ -714,9 +698,11 @@ std::optional<Standing> Stand(const Vec3& eye, const Rot& facing, bool plays, uh
     const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(*now), s.body);
     s.body = base;
     const cu::FVector from{eye.x, eye.y, eye.z};
+    if (!s.rise) s.rise.emplace();
+    s.rise->Want(s.raiseCm, s.raiseCm > 0 && game::Stands(), 100 * now->raise, game::Aiming(), static_cast<double>(uht::view::SteadyNowUs()) / 1e6);
     const cu::FVector lean = headset::FromClean(
-        from, headset::Rise(*now, base, 100), headset::Lean(*now, base, 100),
-        [&](const cu::FVector& at, const cu::FVector& way) { return OutOfWalls(s.rest, headset::kRiseSkinCm, at, way, s.restQuery); },
+        from, cu::QuatRotateVec(base, {0, 0, s.rise->Wanted()}), headset::Lean(*now, base, 100),
+        [&](const cu::FVector& at, const cu::FVector& way) { return s.rise->Under(at, way, s.restQuery); },
         [&](const cu::FVector& at, const cu::FVector& way) { return OutOfWalls(s.lean, 0, at, way, query); });
     const headset::Place head = headset::Head(*now, base, from, lean);
     applier.Stand(headset::HeadOff(cu::QuatToRotator(head.turn), faces), headset::kInside);
@@ -790,10 +776,11 @@ void Aim() {
                                                    static_cast<double>(uht::view::SteadyNowUs()) / 1000));
 }
 
-void Install(std::uintptr_t base, const image::Image& image, HMODULE self, const uht::view::LeanQuery& restQuery) {
+void Install(std::uintptr_t base, const image::Image& image, HMODULE self, const uht::view::LeanQuery& restQuery, double raiseCm) {
     auto* s = new State;
     s->base = base;
     s->restQuery = restQuery;
+    s->raiseCm = raiseCm;
     try {
         s->sites = stereo_sites::Find(image);
     } catch (const std::exception& e) {

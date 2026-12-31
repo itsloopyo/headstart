@@ -279,7 +279,7 @@ void RunBackend(HMODULE self) {
 #endif
     hotkeys::Register(config, *g_trackers, gameProfile.ads.has_value());
 
-    eyes::Install(base, image, self, lean::RestQuery(gameProfile));
+    eyes::Install(base, image, self, lean::RestQuery(gameProfile), 100 * gameProfile.eyeRaiseM);
 
     LogProfileFeatures(gameProfile);
     if (aimOff.empty()) InstallCrosshair(base, found, g_crosshairWanted);

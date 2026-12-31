@@ -38,6 +38,7 @@
 namespace uht::red::profile_tests {
 void Run();
 }
+namespace uht::red::lean_tests { void Run(); }
 
 namespace {
 
@@ -1682,5 +1683,6 @@ int main() {
     uht::test::Run("TheAimStubPeelsTheDirectionAndKeepsEverythingElse", [] { TheAimStubPeelsTheDirectionAndKeepsEverythingElse(); });
     uht::test::Run("TheAimHookRunsThroughMinHook", [] { TheAimHookRunsThroughMinHook(); });
     uht::test::Run("uht::red::profile_tests::Run", [] { uht::red::profile_tests::Run(); });
+    uht::test::Run("uht::red::lean_tests::Run", [] { uht::red::lean_tests::Run(); });
     return uht::test::Tally();
 }

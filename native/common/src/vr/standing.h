@@ -60,6 +60,32 @@ inline cu::FVector Rise(const vr::View& view, const cu::FQuat4d& base, double cm
     return cu::QuatRotateVec(base, {0, 0, view.raise * cmPerMetre});
 }
 
+// How far over the clean eye the player's are in a game whose camera is under the character's own eyes, in cm.
+class Raised {
+public:
+    // `games` is how far that is, for a character who `stands`: in any other pose the camera is left where the game has it. It
+    // comes and goes about as fast as a crouch does. `players` is what the player has set, and goes only while they aim down
+    // the sights, which are lined up with the clean eye.
+    double Next(double games, bool stands, double players, bool aims, double seconds) {
+        constexpr double kGamesCmPerS = 40, kPlayersCmPerS = 90, kMostS = 0.1;
+        const double own = stands && !aims ? games : 0, off = aims ? players : 0;
+        if (!last_) {
+            own_ = own;
+            off_ = off;
+        } else {
+            const double dt = std::clamp(seconds - *last_, 0.0, kMostS);
+            own_ += std::clamp(own - own_, -kGamesCmPerS * dt, kGamesCmPerS * dt);
+            off_ += std::clamp(off - off_, -kPlayersCmPerS * dt, kPlayersCmPerS * dt);
+        }
+        last_ = seconds;
+        return own_ + std::max(0.0, players - off_);
+    }
+
+private:
+    std::optional<double> last_;
+    double own_ = 0, off_ = 0;
+};
+
 // How much further than a lean the rise stays off what is over it, for a lean that is swept from there not to start against it.
 inline constexpr double kRiseSkinCm = 1;
 
