@@ -52,7 +52,7 @@ inline Standing StandIn(const basis::Basis& clean, const vr::View& view) {
     const basis::Neutral n = basis::ToNeutral(clean);
     const auto base = headset::Base({n.rotation.pitch, n.rotation.yaw, n.rotation.roll});
     const headset::Place head =
-        headset::Head(view, base, {n.location.x, n.location.y, n.location.z}, headset::Lean(view, base, kCmPerMetre));
+        headset::Head(view, base, {n.location.x, n.location.y, n.location.z}, headset::Plus(headset::Rise(view, base, kCmPerMetre), headset::Lean(view, base, kCmPerMetre)));
     Standing s;
     s.head = BasisAt(head, n.mirror);
     for (std::size_t i = 0; i < 2; ++i) s.eyes[i] = BasisAt(headset::EyeOf(view, i, head, kCmPerMetre), n.mirror);
@@ -97,8 +97,7 @@ inline PanelSight ThroughPanel(const basis::Basis& clean, const vr::View& view, 
     PanelSight s;
     s.from = BasisAt({{}, ::cameraunlock::unreal::QuatMul(base, headset::Turn(view.panel))}, n.mirror);
     std::ranges::copy(standing.head.eye, s.from.eye);
-    const vr::Vec off = vr::Turned({-view.panel[0], -view.panel[1], -view.panel[2], view.panel[3]}, {view.head.at[0], view.head.at[1], view.head.at[2]});
-    s.edges = vr::EdgesOfHud({off[0], off[1], -off[2]}, aspect);
+    s.edges = vr::EdgesOfHud(vr::FromPanel(view, view.panel), aspect);
     return s;
 }
 

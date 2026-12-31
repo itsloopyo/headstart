@@ -24,6 +24,12 @@ namespace uht::test {
 // under way at once.
 inline DWORD NoProcess(DWORD n) { return 0x80000000 | GetCurrentProcessId() << 3 | n; }
 
+inline std::uint32_t U32(const unsigned char* block, std::size_t at) {
+    std::uint32_t v;
+    std::memcpy(&v, block + at, sizeof v);
+    return v;
+}
+
 // The app's side of the View, written at the offsets of the table in share.rs and not through ViewBlock.
 class App {
 public:
@@ -51,6 +57,7 @@ public:
         Put<std::uint32_t>(156, 2064);
         Put<std::uint32_t>(160, 2208);
         if (turnAt) Put(164, *turnAt), Put<std::uint32_t>(12, flags | 2);
+        if (raiseMm) Put<std::uint32_t>(12, U32(at_, 12) | raiseMm << 8);
         Put<std::uint32_t>(8, ++sequence_);
     }
     // The same with numbers of the caller's: the 33 floats from the head's pose to the panel's turn.
@@ -64,22 +71,20 @@ public:
         Put<std::uint32_t>(156, width);
         Put<std::uint32_t>(160, height);
         if (turnAt) Put(164, *turnAt), Put<std::uint32_t>(12, flags | 2);
+        if (raiseMm) Put<std::uint32_t>(12, U32(at_, 12) | raiseMm << 8);
         Put<std::uint32_t>(8, ++sequence_);
     }
     std::uint32_t sequence_ = 0;
     // Radians. Nothing is a HeadStart from before the setting.
     std::optional<float> turnAt;
+    // It is in the numbers of the head's pose already.
+    std::uint32_t raiseMm = 0;
 
 private:
     HANDLE mapping_;
     unsigned char* at_;
 };
 
-inline std::uint32_t U32(const unsigned char* block, std::size_t at) {
-    std::uint32_t v;
-    std::memcpy(&v, block + at, sizeof v);
-    return v;
-}
 inline std::uint64_t U64(const unsigned char* block, std::size_t at) {
     std::uint64_t v;
     std::memcpy(&v, block + at, sizeof v);

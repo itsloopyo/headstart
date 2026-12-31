@@ -62,7 +62,7 @@ describe("the VR settings", () => {
     ]);
     expect(help("mode")).toContain("Puts you inside the game");
     expect(reset("Headset view")).toBeNull();
-    ipcMock.changeSettings.mockResolvedValue(view({ mode: "screen", set: { mode: true, key: false, resolution: false, turn_at: false } }));
+    ipcMock.changeSettings.mockResolvedValue(view({ mode: "screen", set: { mode: true, key: false, resolution: false, turn_at: false, height: false } }));
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, "screen");
       select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -74,7 +74,7 @@ describe("the VR settings", () => {
   });
 
   it("send a new resolution once, as the slider is let go of", async () => {
-    await show({ set: { mode: false, key: false, resolution: true, turn_at: false } });
+    await show({ set: { mode: false, key: false, resolution: true, turn_at: false, height: false } });
     const slider = container.querySelector<HTMLInputElement>("#vr-resolution")!;
     expect([slider.min, slider.max, slider.value, slider.parentElement!.textContent]).toEqual(["50", "100", "100", "100%"]);
     const drag = (to: string) =>
@@ -112,7 +112,7 @@ describe("the VR settings", () => {
   });
 
   it("have how far the aim goes before the view turns, inside a game only", async () => {
-    await show({ set: { mode: false, key: false, resolution: false, turn_at: true } });
+    await show({ set: { mode: false, key: false, resolution: false, turn_at: true, height: false } });
     const slider = container.querySelector<HTMLInputElement>("#vr-turn_at")!;
     expect([slider.min, slider.max, slider.value, slider.parentElement!.textContent]).toEqual(["0", "60", "15", "15°"]);
     await act(async () => {
@@ -130,6 +130,25 @@ describe("the VR settings", () => {
     expect(container.querySelector("#vr-turn_at")).toBeNull();
   });
 
+  it("have how high the player looks from, inside a game only", async () => {
+    await show({ height: 12, set: { mode: false, key: false, resolution: false, turn_at: false, height: true } });
+    const slider = container.querySelector<HTMLInputElement>("#vr-height")!;
+    expect([slider.min, slider.max, slider.step, slider.value, slider.parentElement!.textContent]).toEqual(["0", "30", "1", "12", "12 cm"]);
+    await act(async () => {
+      slider.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(slider, "20");
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => slider.dispatchEvent(new Event("pointerup", { bubbles: true })));
+    expect(ipcMock.changeSettings.mock.calls).toEqual([[{ kind: "set", setting: { key: "vr_height", value: 20 } }]]);
+    await act(async () => reset("Raise my view")!.click());
+    expect(ipcMock.changeSettings).toHaveBeenLastCalledWith({ kind: "reset", key: { key: "vr_height" } });
+    act(() => root.unmount());
+    root = createRoot(container);
+    await show({ mode: "screen" });
+    expect(container.querySelector("#vr-height")).toBeNull();
+  });
+
   it("say on Linux only that VR is not there", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
     await show({ enabled: true });
@@ -138,7 +157,7 @@ describe("the VR settings", () => {
   });
 
   it("say why a change was not saved", async () => {
-    await show({ set: { mode: true, key: false, resolution: false, turn_at: false } });
+    await show({ set: { mode: true, key: false, resolution: false, turn_at: false, height: false } });
     ipcMock.changeSettings.mockRejectedValue({ changed_outside: false, message: "making C:\\R\\games: Access is denied." });
     await act(async () => reset("Headset view")!.click());
     expect(container.querySelector('[role="alert"]')!.textContent).toBe("HeadStart could not save that setting.making C:\\R\\games: Access is denied.");
@@ -154,7 +173,7 @@ describe("the VR key", () => {
   };
 
   it("is shown before the key names are read, and taken off or reset once they are", async () => {
-    await show({ set: { mode: false, key: true, resolution: false, turn_at: false } });
+    await show({ set: { mode: false, key: true, resolution: false, turn_at: false, height: false } });
     expect(row().textContent).toContain("Home, Ctrl+Shift+V");
     await act(async () => publishDefaults(inGames("End")));
     expect(row().textContent).toContain("Home");

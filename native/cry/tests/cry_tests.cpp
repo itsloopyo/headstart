@@ -4974,6 +4974,14 @@ void AimMarkTests() {
         }
     }
 
+    // Eyes that are raised look through a panel that is where it was.
+    const auto panelOf = [&] { return cry::eyes::PanelOf(v, {0, 0, 0, 1}, headset::Head(v, {0, 0, 0, 1}, from, headset::Plus(headset::Rise(v, {0, 0, 0, 1}, 100), headset::Lean(v, {0, 0, 0, 1}, 100))), 16.0f / 9); };
+    const cry::eyes::Panel low = panelOf();
+    v.head.at[1] += 0.2f, v.raise = 0.2f;
+    const cry::eyes::Panel high = panelOf();
+    CHECK(std::fabs(high.edges.up - low.edges.up) < 1e-6f && std::fabs(high.edges.down - low.edges.down) < 1e-6f);
+    CHECK(std::fabs(high.camera[11] - low.camera[11]) > 0.1f);
+
     using cry::hud::OnThePanel;
     CHECK((OnThePanel(true, 0.5f, 0.5f, 640, 360, 8) == std::array{-640.0f, -360.0f}));
     CHECK((OnThePanel(false, 0.25f, 0.5f, 640, 360, 8) == std::array{160.0f, 180.0f}));

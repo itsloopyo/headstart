@@ -29,6 +29,8 @@ pub struct Relay {
     pub smoothing: Option<BackendSmoothing>,
     /// `EngineInfo::vr_full_size`.
     pub vr_full_size: bool,
+    /// `Profiled::Named`'s.
+    pub seated: bool,
 }
 
 /// Held from writing a game's UdpPort to the end of the load: two copies of one game share
@@ -230,7 +232,8 @@ pub fn load_backend(app: &AppHandle, dll: &Path, pid: u32, by_hand: Option<(bool
     game_files::make_folders(&place).map_err(|e| e.to_string())?;
     let exe = process::exe_path(pid).map_err(|e| e.to_string())?;
     let file = game_files::take_old_settings(&place, dll, &exe).map_err(|e| e.to_string())?;
-    let vr_full_size = identity_of(app, pid)?.info.vr_full_size;
+    let info = identity_of(app, pid)?.info;
+    let (vr_full_size, seated) = (info.vr_full_size, info.profile.as_ref().is_some_and(headstart_core::profiled::Profiled::seated));
     let loaded = {
         let _held = ENABLING.lock();
         if UPDATING.load(Ordering::Relaxed) {
@@ -240,7 +243,7 @@ pub fn load_backend(app: &AppHandle, dll: &Path, pid: u32, by_hand: Option<(bool
         // Listed before ENABLING is let go: the next load picks its ports clear of this game's,
         // whose players past the first may not have bound theirs yet.
         if let Ok((port, smoothing)) = &loaded {
-            state.relays.lock().insert(pid, Relay { port: *port, file, smoothing: Some(smoothing.clone()), vr_full_size });
+            state.relays.lock().insert(pid, Relay { port: *port, file, smoothing: Some(smoothing.clone()), vr_full_size, seated });
         }
         loaded
     };

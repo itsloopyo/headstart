@@ -88,6 +88,9 @@ struct ProfileGame {
     /// `[game] local_players`: how the game draws the players on one PC (see
     /// [`LocalPlayersDeclaration`]).
     local_players: Option<String>,
+    /// `[game] seated`: see [`CatalogGame::seated`].
+    #[serde(default)]
+    seated: bool,
     /// `[game] seen_in`: see [`CatalogGame::seen_in`].
     #[serde(default)]
     seen_in: Vec<SeenIn>,
@@ -194,6 +197,10 @@ pub struct CatalogGame {
     /// The profile has `[stereo] off`: the backend does not draw this game in 3D.
     #[serde(skip)]
     pub stereo_off: bool,
+    /// `[game] seated`: the player is in a driver's or pilot's seat for the whole of the game, whose camera is at the
+    /// height the seat has. The height a player sets for VR is not for it.
+    #[serde(skip)]
+    pub seated: bool,
     /// `[game] seen_in`: what the game has been seen working in, in play. With 3D or VR on, the
     /// Games page lists only the games that have it.
     pub seen_in: Vec<SeenIn>,
@@ -353,6 +360,7 @@ pub fn parse_profile(source: &str, text: &str) -> Result<CatalogGame, String> {
         prerelease: game.prerelease,
         online_warning,
         stereo_off,
+        seated: game.seated,
         seen_in: game.seen_in,
         stereo_args: game.stereo_args,
         ..CatalogGame::default()
@@ -926,6 +934,13 @@ evidence = "the launcher stops with Initialization error"
             let e = read(&keys).unwrap_err();
             assert!(e.contains(why), "{keys}: {e}");
         }
+    }
+
+    #[test]
+    fn a_profile_says_that_its_game_is_played_from_a_seat() {
+        let read = |keys: &str| parse_profile("x.toml", &format!("[game]\nname = \"A\"\n{keys}")).map(|g| g.seated);
+        assert_eq!(read(""), Ok(false));
+        assert_eq!(read("seated = true\n"), Ok(true));
     }
 
     #[test]

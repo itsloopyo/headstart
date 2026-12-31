@@ -17,6 +17,9 @@ pub const DEFAULT_RESOLUTION: u32 = 100;
 /// How many degrees to either side of straight ahead the aim may go before the view turns with it.
 pub const TURN_AT_RANGE: std::ops::RangeInclusive<i64> = 0..=60;
 
+/// How many centimetres above the game's camera the player may look from.
+pub const HEIGHT_RANGE: std::ops::RangeInclusive<i64> = 0..=30;
+
 /// How games come into the headset.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -40,6 +43,8 @@ pub struct Vr {
     pub automatic_resolution: bool,
     /// How far the aim goes to a side inside the game before the view turns, in `TURN_AT_RANGE`.
     pub turn_at: u32,
+    /// How much higher the player looks from inside a game they are on foot in, in `HEIGHT_RANGE`.
+    pub height: u8,
 }
 
 #[cfg(windows)]
@@ -203,7 +208,7 @@ mod tests {
         const GAME: u32 = 77;
         let app = auto_app();
         let set = |setting| app.change_settings(&Edit::Set { setting }).map(|_| ()).unwrap();
-        app.relays.lock().insert(GAME, Relay { port: 4243, file: std::env::temp_dir().join("headstart-vr-key.ini"), smoothing: None, vr_full_size: false });
+        app.relays.lock().insert(GAME, Relay { port: 4243, file: std::env::temp_dir().join("headstart-vr-key.ini"), smoothing: None, vr_full_size: false, seated: false });
         let hears = |front| listens(&app, front, |_| true);
         let unread = |_| -> bool { panic!("the game is not looked into while the key does nothing") };
         assert_eq!(listens(&app, Some(GAME), unread), None, "VR was never turned on");

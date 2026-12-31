@@ -114,8 +114,10 @@ public:
         virtual double Magnifies(const SourceView& clean, int width, int height) = 0;
         // The game's own flag that it draws a scope over the whole picture, while that is up. Null else.
         virtual std::uint8_t* OwnScope() = 0;
-        // As much of `lean` from the clean eye as the walls let the head have. Centimetres.
+        // As much of `lean` from there as the walls let the head have. Centimetres.
         virtual cameraunlock::unreal::FVector Lean(const Vec3& from, const cameraunlock::unreal::FVector& lean, float zNear) = 0;
+        // The same for headset::Rise.
+        virtual cameraunlock::unreal::FVector Rise(const Vec3& from, const cameraunlock::unreal::FVector& rise, float zNear) = 0;
         // The head as it is turned from the clean view in a frame for the lenses.
         virtual void Stands(const pose::HeadPose& head) = 0;
         // A frame's serial and what its aim passes through.

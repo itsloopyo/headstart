@@ -15,6 +15,8 @@ local_players = "split: the Steam store page lists Shared/Split Screen PvP (app 
 seen_in = ["3d", "vr"]
 exe = "Zeepkist.exe"
 engine = "unity"
+# Driven for the whole of the game, so the height a player sets for VR would only lift them out of the car.
+seated = true
 steam = 1440670
 # Checked 2026-11-17: Steam's appinfo for 1440670 carries no Valve Anti-Cheat category (8); no
 # EasyAntiCheat, BattlEye or PunkBuster files sit beside the game; Zeepkist.exe, UnityPlayer.dll,

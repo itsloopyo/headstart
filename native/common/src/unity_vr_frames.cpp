@@ -78,6 +78,8 @@ D3D_DRIVER_TYPE g_bridgeOn = D3D_DRIVER_TYPE_HARDWARE;
 
 // The main thread's.
 Frame g_frame;
+// What g_frame's View was read with, and how much less than that the player is raised.
+float g_toldRaise = 0, g_lessRaise = 0;
 Vector3 g_bodyForward{};
 vr::Ground g_ground;
 vr::AimLimits g_aimLimits;
@@ -336,12 +338,22 @@ int Look(bool next, bool centred, Seen* seen) {
         if (!g_frame.hudId) StandHudBy(*view);
         for (vr::Eye& eye : g_frame.view.eyes)
             if (centred) eye.fov = vr::Centred(eye.fov);
-        *seen = {static_cast<std::int64_t>(view->id), static_cast<std::int32_t>(view->width), static_cast<std::int32_t>(view->height), FromOpenXr(view->head.at)};
+        *seen = {static_cast<std::int64_t>(view->id), static_cast<std::int32_t>(view->width), static_cast<std::int32_t>(view->height),
+                 FromOpenXr({view->head.at[0], view->head.at[1] - view->raise, view->head.at[2]}), view->raise};
+        g_toldRaise = view->raise;
+        RaisedBy(std::max(0.0f, g_toldRaise - g_lessRaise));
         return 1;
     } catch (const std::exception& e) {
         Fail(e);
         return -1;
     }
+}
+
+void RaisedBy(float metres) {
+    vr::View& view = g_frame.view;
+    view.head.at[1] += metres - view.raise;
+    view.raise = metres;
+    g_lessRaise = g_toldRaise - metres;
 }
 
 Quaternion Body(const Quaternion& camera, const Vector3& up, bool hasAim) {
@@ -371,14 +383,16 @@ float FieldOfView(int eye, float aspect) { return FieldAround(EdgesOf(eye), aspe
 Sight SightOf(bool hud, const Vector3& from, const Quaternion& level, float scale, float aspect) {
     const vr::View& v = g_frame.view;
     const Vector3 head = FromOpenXr(v.head.at);
-    if (hud) return SightOfHud(from, level, g_frame.panel, head, scale, aspect);
+    if (hud) return SightOfHud(from, level, g_frame.panel, head, scale, aspect, v.raise);
     const Vector3 lean{head.x * scale, head.y * scale, head.z * scale};
     const Placed eyes[2]{EyeInWorld(from, level, lean, v.head, v.eyes[0].fromHead, scale), EyeInWorld(from, level, lean, v.head, v.eyes[1].fromHead, scale)};
     return SightOfEyes(eyes, {EdgesOf(0), EdgesOf(1)}, static_cast<float>(v.width) / static_cast<float>(v.height));
 }
 
 OnPanel CanvasOnPanel(const Vector3& eye, const Vector3& from, const Quaternion& level, float scale, float reach, float across) {
-    return unity::CanvasOnPanel(eye, from, level, g_frame.panel, scale, reach, across);
+    // The world is as much lower to the player as their eyes are raised, and the panel is not.
+    const Vector3 up = Turned(level, {0, g_frame.view.raise * scale, 0});
+    return unity::CanvasOnPanel(eye, {from.x + up.x, from.y + up.y, from.z + up.z}, level, g_frame.panel, scale, reach, across);
 }
 
 EventFn Events() { return &Event; }

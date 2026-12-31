@@ -56,7 +56,9 @@ public:
     // It is known as well where the player's head is.
     bool KnowsHead() const { return up_ && seen_.id != 0; }
     // In metres from where the player stands: to the right, up and ahead.
+    // From where their eyes are with no lean, and how many metres above the place they stand that is.
     const Vector3& Head() const { return seen_.head; }
+    float Raise() const { return seen_.raise; }
     Matrix4x4 Lens(int eye, float nearPlane, float farPlane) const;
 
     // Before any of the game's code runs in a frame: its frame rate limit is its own again.

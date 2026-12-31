@@ -86,6 +86,15 @@ impl Holder {
         }
     }
 
+    /// How much higher the player looks from, in centimetres, and the games that is not for.
+    #[cfg(windows)]
+    fn raise(&self, cm: u8, seated: Vec<u32>) {
+        match self {
+            Holder::Screen(_) => {}
+            Holder::Inside(vr) => vr.raise(cm, seated),
+        }
+    }
+
     #[cfg(windows)]
     fn turn_at(&self, degrees: u32) {
         match self {
@@ -324,6 +333,12 @@ struct Wanted {
     full_size: Vec<u32>,
     #[cfg(windows)]
     turn_at: u32,
+    /// In centimetres.
+    #[cfg(windows)]
+    height: u8,
+    /// Those of the games that the height is not for.
+    #[cfg(windows)]
+    seated: Vec<u32>,
 }
 
 /// None while nothing is to be shown in a headset.
@@ -338,15 +353,24 @@ fn wanted(state: &App) -> Option<Wanted> {
     };
     let mut games: Vec<u32> = state.relays.lock().keys().copied().collect();
     games.extend(state.headset.lock().windowless().filter(|pid| !games.contains(pid)));
+    // Within the literal, the first of two locks would still be held at the second.
+    #[cfg(windows)]
+    let those = |is: fn(&crate::relays::Relay) -> bool| -> Vec<u32> { state.relays.lock().iter().filter(|(_, r)| is(r)).map(|(pid, _)| *pid).collect() };
+    #[cfg(windows)]
+    let (full_size, seated) = (those(|r| r.vr_full_size), those(|r| r.seated));
     (!games.is_empty()).then_some(Wanted {
         way,
         games,
         #[cfg(windows)]
         resolution: if vr.automatic_resolution { Resolution::Automatic } else { Resolution::Percent(vr.resolution) },
         #[cfg(windows)]
-        full_size: state.relays.lock().iter().filter(|(_, r)| r.vr_full_size).map(|(pid, _)| *pid).collect(),
+        full_size,
         #[cfg(windows)]
         turn_at: vr.turn_at,
+        #[cfg(windows)]
+        height: vr.height,
+        #[cfg(windows)]
+        seated,
     })
 }
 
@@ -417,6 +441,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                     h.notices(notices, &slot.told);
                     h.draw_at(wanted.resolution, wanted.full_size);
                     h.turn_at(wanted.turn_at);
+                    h.raise(wanted.height, wanted.seated);
                 }
                 h.games(wanted.games);
                 #[cfg(windows)]
@@ -442,6 +467,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                         {
                             h.draw_at(wanted.resolution, wanted.full_size.clone());
                             h.turn_at(wanted.turn_at);
+                            h.raise(wanted.height, wanted.seated.clone());
                             if let Some(pid) = slot.front {
                                 h.front(pid);
                             }
@@ -745,7 +771,7 @@ mod tests {
     fn turn_on_game(app: &App, pid: u32) {
         let port = free_ports();
         let file = std::env::temp_dir().join(format!("headstart-headset-{}-{port}.ini", std::process::id()));
-        app.relays.lock().insert(pid, Relay { port, file, smoothing: Some(app.backend_smoothing().unwrap()), vr_full_size: false });
+        app.relays.lock().insert(pid, Relay { port, file, smoothing: Some(app.backend_smoothing().unwrap()), vr_full_size: false, seated: false });
         app.reconcile();
     }
 
@@ -1328,6 +1354,26 @@ mod tests {
             until("the game is told", || {
                 look_inside(&app, &headset);
                 game.view().is_some_and(|v| v.turn_at == (degrees as f32).to_radians())
+            });
+        }
+        end(&app);
+    }
+
+    #[test]
+    fn a_game_is_told_how_high_the_player_looks_from_unless_they_sit_in_it() {
+        let process = Process::new();
+        let (app, headset) = (playing_inside(process.id()), Runtime::default());
+        headset.script(|s| s.looks = false);
+        set(&app, Setting::VrHeight(20));
+        let mut game = Game::new(process.id(), software_card(), (6, 4), (8, 3));
+        game.show(0, None);
+        headset.run_free();
+        for (cm, seated, told) in [(20, false, 200), (5, false, 50), (5, true, 0)] {
+            set(&app, Setting::VrHeight(cm));
+            app.relays.lock().get_mut(&process.id()).unwrap().seated = seated;
+            until("the game is told", || {
+                look_inside(&app, &headset);
+                game.view().is_some_and(|v| v.raise == told)
             });
         }
         end(&app);

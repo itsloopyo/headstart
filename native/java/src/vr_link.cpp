@@ -50,10 +50,14 @@ std::int32_t VrLink::Look(HeadStartVrFrame& out) {
     const bool up = headset_.Begin(on);
     if (!headset_.Cannot().empty()) return HEADSTART_VR_FAILED;
     if (!up) return on ? HEADSTART_VR_WAITING : HEADSTART_VR_OFF;
-    const vr::View* const view = headset_.Now();
-    if (!view) return HEADSTART_VR_FLAT;
+    if (!headset_.Now()) return HEADSTART_VR_FLAT;
 
-    const Begun begun{++frames_, headset_.DrawWithHud(), *view};
+    Begun begun{++frames_, headset_.DrawWithHud(), *headset_.Now()};
+    if (!readsRaise_.load(std::memory_order_acquire)) {
+        begun.view.head.at[1] -= begun.view.raise;
+        begun.view.raise = 0;
+    }
+    const vr::View* const view = &begun.view;
     {
         const std::lock_guard<std::mutex> hold(lock_);
         begun_[static_cast<std::size_t>(begun.slot)] = begun;
@@ -71,6 +75,7 @@ std::int32_t VrLink::Look(HeadStartVrFrame& out) {
     const vr::AimLimits limits = vr::AimLimitsOf(*view);
     out.aim_left = limits.left;
     out.aim_right = limits.right;
+    out.head_raise = view->raise;
     return HEADSTART_VR_WORLD;
 }
 
@@ -107,6 +112,7 @@ std::uint64_t VrLink::PanelView(std::uint64_t frame, const Begun& world) {
 }
 
 std::int32_t VrLink::Show(const HeadStartVrPictures& pictures) {
+    readsRaise_.store((pictures.flags & HEADSTART_VR_READS_RAISE) != 0, std::memory_order_release);
     if (!headset_.Cannot().empty()) return HEADSTART_VR_FAILED;
     // The headset, or VR altogether, went between the frame's beginning and now. The app looks for a headset once there is
     // a picture, so a flat one goes out before there is one.

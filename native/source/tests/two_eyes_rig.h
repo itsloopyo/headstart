@@ -69,6 +69,8 @@ struct Playing final : TwoEyes::Game {
     bool sawOwnScope = false;   // when it was asked how many times it magnifies
     unsigned views = 0;
     int stood = 0;
+    double rises = 1;  // the share of a rise that what is over the player leaves
+    Vec3 leansFrom{};
 
     int Slot() const override { return slot; }
     PlayerView* ViewOf(int s) override { return s < 2 ? &players[static_cast<std::size_t>(s)] : nullptr; }
@@ -94,7 +96,11 @@ struct Playing final : TwoEyes::Game {
         return times;
     }
     std::uint8_t* OwnScope() override { return ownScope ? &ownScope : nullptr; }
-    cu::FVector Lean(const Vec3&, const cu::FVector& lean, float) override { return lean; }
+    cu::FVector Lean(const Vec3& from, const cu::FVector& lean, float) override {
+        leansFrom = from;
+        return lean;
+    }
+    cu::FVector Rise(const Vec3&, const cu::FVector& rise, float) override { return {rise.X * rises, rise.Y * rises, rise.Z * rises}; }
     void Stands(const pose::HeadPose&) override { ++stood; }
     FrameViews NewFrame() override {
         FrameViews f{};

@@ -138,9 +138,8 @@ struct Panel {
 
 inline Panel PanelOf(const vr::View& v, const cu::FQuat4d& base, const uht::headset::Place& head, float aspect) {
     const cu::FQuat4d turn = uht::headset::Turn(v.panel);
-    const cu::FVector at = cu::QuatRotateVec(cu::QuatInv(turn), uht::headset::Offset(v.head.at, 1));
     return {MatrixOf({head.at, cu::QuatMul(base, turn)}),
-            vr::EdgesOfHud({static_cast<float>(at.Y), static_cast<float>(at.Z), static_cast<float>(at.X)}, aspect)};
+            vr::EdgesOfHud(vr::FromPanel(v, v.panel), aspect)};
 }
 
 // Where `point` is on the panel, 0 to 1 from its top left, or outside that. False behind it.

@@ -498,6 +498,7 @@ impl Backends {
             refused_anticheat,
             manual_anticheat,
             starts_without_anticheat: false,
+            seated: false,
             prerelease,
             online_warning,
         };
@@ -1103,7 +1104,7 @@ files = ["../Data/*.pak"]
         let mut set = backends(&[("unreal", UNREAL)]);
         set.list[0].profiles.push(profile("Deep Rock Galactic", "FSD-Win64-Shipping.exe"));
         let drg = set.identify_with(&probe("FSD-Win64-Shipping.exe"), &fake_fs(&[]), &NoProcess).unwrap();
-        assert_eq!(drg.info.profile, Some(Profiled::Named { game: "Deep Rock Galactic".into(), path: std::path::PathBuf::new(), refused_anticheat: None, manual_anticheat: None, starts_without_anticheat: false, prerelease: None, online_warning: None }));
+        assert_eq!(drg.info.profile, Some(Profiled::Named { game: "Deep Rock Galactic".into(), path: std::path::PathBuf::new(), refused_anticheat: None, manual_anticheat: None, starts_without_anticheat: false, seated: false, prerelease: None, online_warning: None }));
         let abzu = set.identify_with(&probe("Abzu-Win64-Shipping.exe"), &fake_fs(&[]), &NoProcess).unwrap();
         assert!(abzu.info.supported, "an engine-wide claim offers the backend to a game no profile names");
         assert_eq!(abzu.info.profile, Some(Profiled::Untested));

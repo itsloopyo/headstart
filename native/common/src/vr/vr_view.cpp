@@ -93,6 +93,7 @@ std::optional<View> ViewReader::Newest(double nowMs) {
     View v;
     v.id = last_.id;
     v.head = last_.head;
+    v.raise = static_cast<float>(last_.flags >> ViewBlock::kRaiseShift & ViewBlock::kRaiseMask) / 1000;
     v.eyes[0] = last_.eyes[0];
     v.eyes[1] = last_.eyes[1];
     std::memcpy(v.panel, last_.panel, sizeof v.panel);

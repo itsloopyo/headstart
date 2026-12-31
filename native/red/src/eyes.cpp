@@ -98,9 +98,12 @@ struct State {
     headset::FlatFor flatFor;
     std::optional<cu::FQuat4d> body;
     vr::AimDepth aimDepth;
-    cameraunlock::camera::LeanClamp lean;
-    Vec3 stoodAt;
-    std::uint64_t stoodMs = 0;
+    struct OffWalls {
+        cameraunlock::camera::LeanClamp clamp;
+        Vec3 from;
+        std::uint64_t ms = 0;
+    } lean, rest;
+    uht::view::LeanQuery restQuery;
     bool stands = false, plays = false, enlarged = false;
     std::optional<stereo::Plan> plan;  // of this frame, in 3D
     struct {
@@ -332,13 +335,11 @@ float* OnScreen(void* interfaces, float* out, const float* world) {
     const Placement& p = g->placed.front();
     const cu::FQuat4d panel = headset::Turn(p.view.panel);
     const cu::FQuat4d faces = cu::QuatMul(cu::QuatMul(frame::QuatFromRed(p.q), cu::QuatInv(headset::Turn(p.view.head.turn))), panel);
-    const cu::FVector head = cu::QuatRotateVec(cu::QuatInv(panel), headset::Offset(p.view.head.at, 1));
     double off[3];
     for (int k = 0; k < 3; ++k) off[k] = world[k] - p.at[k] / frame::kFixedPerMetre;
     const Vec3 cm = frame::FromRed(off);
     const cu::FVector to = cu::QuatRotateVec(cu::QuatInv(faces), {cm.x / 100, cm.y / 100, cm.z / 100});
-    const vr::Edges edges = vr::EdgesOfHud({static_cast<float>(head.Y), static_cast<float>(head.Z), static_cast<float>(head.X)},
-                                           g->shape.load(std::memory_order_relaxed));
+    const vr::Edges edges = vr::EdgesOfHud(vr::FromPanel(p.view, p.view.panel), g->shape.load(std::memory_order_relaxed));
     std::ranges::copy(lens::Through(edges, {static_cast<float>(to.X), static_cast<float>(to.Y), static_cast<float>(to.Z)}), out);
     return out;
 }
@@ -674,19 +675,18 @@ void Separate(const stereo::Depth& depth) {
 }
 
 // As PoseApplier's lean: a camera cut or a gap brings no walls along.
-cu::FVector OutOfWalls(const Vec3& from, const cu::FVector& lean, const uht::view::LeanQuery& query) {
+cu::FVector OutOfWalls(State::OffWalls& hold, double skinCm, const cu::FVector& from, const cu::FVector& lean, const uht::view::LeanQuery& query) {
     constexpr double kCutCm = 100;
     constexpr std::uint64_t kCutMs = 250, kMostMs = 100;
-    State& s = *g;
-    const std::uint64_t now = GetTickCount64(), gap = now - std::exchange(s.stoodMs, now);
-    const Vec3 had = std::exchange(s.stoodAt, from);
-    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) s.lean.Reset();
+    const std::uint64_t now = GetTickCount64(), gap = now - std::exchange(hold.ms, now);
+    const Vec3 had = std::exchange(hold.from, Vec3{from.X, from.Y, from.Z});
+    if (gap > kCutMs || std::hypot(from.X - had.x, from.Y - had.y, from.Z - had.z) > kCutCm) hold.clamp.Reset();
     if (!query.query || !uht::view::CollisionEnabled()) return lean;
-    s.lean.SetSettings({0.0f, uht::view::CollisionReleaseSmoothing()});
+    hold.clamp.SetSettings({static_cast<float>(skinCm), uht::view::CollisionReleaseSmoothing()});
     const cameraunlock::math::Vec3 allowed =
-        s.lean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
-                     {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
-                     static_cast<float>(std::min(gap, kMostMs)) / 1000, query.query, query.context);
+        hold.clamp.Apply({static_cast<float>(from.X), static_cast<float>(from.Y), static_cast<float>(from.Z)},
+                         {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+                         static_cast<float>(std::min(gap, kMostMs)) / 1000, query.query, query.context);
     return {allowed.x, allowed.y, allowed.z};
 }
 
@@ -710,7 +710,11 @@ std::optional<Standing> Stand(const Vec3& eye, const Rot& facing, bool plays, uh
     const cu::FRotator faces{facing.pitch, facing.yaw, facing.roll};
     const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(*now), s.body);
     s.body = base;
-    const cu::FVector from{eye.x, eye.y, eye.z}, lean = OutOfWalls(eye, headset::Lean(*now, base, 100), query);
+    const cu::FVector from{eye.x, eye.y, eye.z};
+    const cu::FVector lean = headset::FromClean(
+        from, headset::Rise(*now, base, 100), headset::Lean(*now, base, 100),
+        [&](const cu::FVector& at, const cu::FVector& way) { return OutOfWalls(s.rest, headset::kRiseSkinCm, at, way, s.restQuery); },
+        [&](const cu::FVector& at, const cu::FVector& way) { return OutOfWalls(s.lean, 0, at, way, query); });
     const headset::Place head = headset::Head(*now, base, from, lean);
     applier.Stand(headset::HeadOff(cu::QuatToRotator(head.turn), faces), headset::kInside);
     const int slot = s.headset.Draw(Fovs(*now));
@@ -785,9 +789,10 @@ void Aim() {
                                                    static_cast<double>(uht::view::SteadyNowUs()) / 1000));
 }
 
-void Install(std::uintptr_t base, const image::Image& image, HMODULE self) {
+void Install(std::uintptr_t base, const image::Image& image, HMODULE self, const uht::view::LeanQuery& restQuery) {
     auto* s = new State;
     s->base = base;
+    s->restQuery = restQuery;
     try {
         s->sites = stereo_sites::Find(image);
     } catch (const std::exception& e) {

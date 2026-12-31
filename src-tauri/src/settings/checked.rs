@@ -12,7 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use super::{FOV_RANGE, MAX_TRACKER_PORT};
 use crate::boxart::{ArtId, RawArtId};
 use crate::stereo::{DEPTH_RANGE, HUD_DEPTH_RANGE, POP_OUT_RANGE};
-use crate::vr::{RESOLUTION_RANGE, TURN_AT_RANGE};
+use crate::vr::{HEIGHT_RANGE, RESOLUTION_RANGE, TURN_AT_RANGE};
 
 macro_rules! checked {
     ($name:ident, $inner:ty, $read:ty, $check:expr) => {
@@ -108,6 +108,14 @@ checked!(VrTurnAt, u32, i64, |v| {
         Ok(v as u32)
     } else {
         Err(format!("the VR turn_at is {v}; it is from {} to {} degrees", TURN_AT_RANGE.start(), TURN_AT_RANGE.end()))
+    }
+});
+
+checked!(VrHeight, u8, i64, |v| {
+    if HEIGHT_RANGE.contains(&v) {
+        Ok(v as u8)
+    } else {
+        Err(format!("the VR height is {v}; it is from {} to {} centimetres", HEIGHT_RANGE.start(), HEIGHT_RANGE.end()))
     }
 });
 

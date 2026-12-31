@@ -1310,7 +1310,7 @@ bool FlatInHeadset(const Roots& roots) {
     return flat;
 }
 
-lean::WallHold g_standingLean;
+lean::WallHold g_standingLean, g_standingRest;
 
 // What an eye at a character's head adds to [collision]'s radius: less than nothing, as its near plane is closer.
 double CloserAtHead() {
@@ -1329,11 +1329,11 @@ double Closer(int player) {
 
 // How far the head may be from the clean eye, out of the walls. An eye is off to the side of the head's middle, so
 // it is held that much further off them.
-cu::FVector StandingLean(const Roots& roots, const cu::FVector& from, const cu::FVector& lean) {
+cu::FVector StandingLean(const Roots& roots, const cu::FVector& from, const cu::FVector& lean, lean::WallHold& hold = g_standingLean, double skinCm = 0) {
     if (!g_lean) return lean;
     g_lean->Set(roots.pawn, from, LineOn(roots), Closer(0) + headset::kEyeAsideCm * g.profile.vr.scale);
     if (!CollisionEnabled()) return lean;
-    return g_standingLean.Apply(NowMs(), from, lean, {0.0f, CollisionReleaseSmoothing()}, &lean::Trace::Query, &*g_lean);
+    return hold.Apply(NowMs(), from, lean, {static_cast<float>(skinCm), CollisionReleaseSmoothing()}, &lean::Trace::Query, &*g_lean);
 }
 
 // [first_person] keep_off_walls: the character's eye, off the walls between it and the middle of the body, which the
@@ -1521,7 +1521,13 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         g_aimLimits = vr::AimLimitsOf(view);
         const cu::FQuat4d base = headset::Base(facing, g_aimLimits, g_vrBody);
         if (MarksAimInside()) g_vrBody = base;
-        const headset::Place head = headset::Head(view, base, clean, StandingLean(roots, clean, headset::Lean(view, base, cmPerMetre)));
+        const cu::FVector off = headset::FromClean(
+            clean, headset::Rise(view, base, cmPerMetre), headset::Lean(view, base, cmPerMetre),
+            [&](const cu::FVector& from, const cu::FVector& rest) {
+                return StandingLean(roots, from, rest, g_standingRest, headset::kRiseSkinCm * g.profile.vr.scale);
+            },
+            [&](const cu::FVector& from, const cu::FVector& lean) { return StandingLean(roots, from, lean); });
+        const headset::Place head = headset::Head(view, base, clean, off);
         const cu::FRotator turned = cu::QuatToRotator(head.turn);
         if (const std::optional<SIZE> window = GameWindowSize(); window && CountsFrames()) {
             const auto sight = [&](const vr::View& of) {

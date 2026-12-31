@@ -28,6 +28,8 @@ void PutEyeInside(std::uint8_t* camera, const float clean[9], const float cleanE
 void TakeEyesOff(std::uint8_t* camera, const float clean[9], const float position[3], const float edges[4]);
 
 // How far the head may be from `eye` (shared cm), out of the walls.
-cameraunlock::unreal::FVector StandingLean(const Vec3& eye, const cameraunlock::unreal::FVector& lean);
+cameraunlock::unreal::FVector StandingLean(const cameraunlock::unreal::FVector& eye, const cameraunlock::unreal::FVector& lean);
+// The same for headset::Rise.
+cameraunlock::unreal::FVector StandingRise(const cameraunlock::unreal::FVector& eye, const cameraunlock::unreal::FVector& rise);
 
 }  // namespace uht::gamebryo::view

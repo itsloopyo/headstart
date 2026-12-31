@@ -170,8 +170,11 @@ bool TwoEyes::DrawInside(std::uint8_t* setup, int whatToDraw, const Draw& draw) 
     const cu::FRotator faces{facing.pitch, facing.yaw, facing.roll};
     const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(*lenses), body_);
     body_ = base;
-    const headset::Place head =
-        headset::Head(*lenses, base, ToUnreal(from), game_.Lean(from, headset::Lean(*lenses, base, scale_.cmPerMetre), clean.zNear));
+    const cu::FVector off = headset::FromClean(
+        ToUnreal(from), headset::Rise(*lenses, base, scale_.cmPerMetre), headset::Lean(*lenses, base, scale_.cmPerMetre),
+        [&](const cu::FVector& at, const cu::FVector& rise) { return game_.Rise({at.X, at.Y, at.Z}, rise, clean.zNear); },
+        [&](const cu::FVector& at, const cu::FVector& lean) { return game_.Lean({at.X, at.Y, at.Z}, lean, clean.zNear); });
+    const headset::Place head = headset::Head(*lenses, base, ToUnreal(from), off);
     const std::array<headset::Place, 2> eyes{headset::EyeOf(*lenses, 0, head, scale_.cmPerMetre), headset::EyeOf(*lenses, 1, head, scale_.cmPerMetre)};
     const cu::FRotator turned = cu::QuatToRotator(head.turn);
     game_.Stands(headset::HeadOff(turned, faces));

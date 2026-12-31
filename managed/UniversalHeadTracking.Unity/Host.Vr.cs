@@ -163,7 +163,10 @@ namespace UniversalHeadTracking.Unity
             _rig.LeanNearClip = (float)_profile.Vr.NearClipM * scale;
             _rig.LeanNearFrom = _rig.Camera.nearClipPlane;
             var lean = new HeadPose { X = head.x, Y = head.y, Z = head.z };
-            if (_settings.CollisionEnabled) lean = one.Lean.Collide(lean, ref _vrRest, _rig.Camera, Engine.UnscaledDeltaTime);
+            float raise = _vr.Raise * scale;
+            if (_settings.CollisionEnabled) lean = one.Lean.Collide(lean, ref _vrRest, ref raise, _rig.Camera, Engine.UnscaledDeltaTime);
+            lean.Y += raise;
+            Vr.RaisedBy(raise / scale);
             float field = GlassField();
             Vector3 aim = _aim.Marks || field > 0f ? _aim.VrPoint(from, rotation * Vector3.forward, scale) : Vector3.zero;
             Vr.Glass? glass = field > 0f ? new Vr.Glass { From = from, Turn = rotation, Field = field, Aim = aim } : (Vr.Glass?)null;

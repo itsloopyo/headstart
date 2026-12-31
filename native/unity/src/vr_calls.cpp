@@ -32,6 +32,8 @@ std::uint8_t Start(IUnknown* texture, std::uint8_t linear, std::uint8_t alphaSqu
 
 int Look(std::uint8_t next, std::uint8_t centred, frames::Seen* seen) { return frames::Look(next != 0, centred != 0, seen); }
 
+void RaisedBy(float metres) { frames::RaisedBy(metres); }
+
 void LevelOf(const Quaternion* camera, const Vector3* up, int hasAim, Quaternion* level) { *level = frames::Body(*camera, *up, hasAim != 0); }
 
 void Stand(int ground, const Quaternion* turned) { frames::Stand(ground, *turned); }
@@ -98,6 +100,7 @@ void FreeGlass12() { frames::FreeGlass12(); }
 void Register(const mono::Api& api) {
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Start", reinterpret_cast<const void*>(&Start));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Look", reinterpret_cast<const void*>(&Look));
+    api.add_internal_call("UniversalHeadTracking.Unity.Vr::RaisedBy", reinterpret_cast<const void*>(&RaisedBy));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::LevelOf", reinterpret_cast<const void*>(&LevelOf));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Stand", reinterpret_cast<const void*>(&Stand));
     api.add_internal_call("UniversalHeadTracking.Unity.Vr::Place", reinterpret_cast<const void*>(&Place));

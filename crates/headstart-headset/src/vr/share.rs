@@ -12,7 +12,7 @@
 //! | 0 | magic, "HSV1" | | 0 | magic, "HST3" |
 //! | 4 | version, 2 | | 4 | version, 3 |
 //! | 8 | sequence | | 8 | sequence |
-//! | 12 | flags: bit 0, VR is up, and bit 1, 164 is given | | 12 | width and height of both eyes together, 2 u32 |
+//! | 12 | flags: bit 0, VR is up, bit 1, 164 is given, and bits 8 to 23, the raise | | 12 | width and height of both eyes together, 2 u32 |
 //! | 16 | id, u64 | | 20 | version of the View that the game reads, u32 |
 //! | 24 | the head's position, 3 f32 | | 24 | the picture's shared handle, u64 |
 //! | 36 | the head's orientation, x y z w | | 32 | frames, u64 |
@@ -29,6 +29,10 @@
 //! ahead of the centre once that has been turned by the panel's turn. A game may lay its HUD out by
 //! an earlier View than it draws the world from. `holds` is the picture being read, and is written
 //! by itself, whatever the sequence is.
+//!
+//! The raise is how many millimetres higher than it is the head is said to be, for a player who wants to
+//! look from higher up. It is in the head's position already. Nothing in the headset goes up with it, so a
+//! game takes it off again to work out where the head is from the HUD's panel.
 //!
 //! A game goes on with the HeadStart it was started with when another is installed, and takes a View
 //! of a version it does not read for none. So it says which version it reads, once it has seen a
@@ -58,6 +62,7 @@ const SEQUENCE_AT: usize = 2;
 const HOLDS_AT: usize = 42;
 const FLAG_UP: u32 = 1;
 const FLAG_TURN_AT: u32 = 2;
+const RAISE_SHIFT: u32 = 8;
 
 /// Where the head is, for the game to draw from.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -66,8 +71,10 @@ pub struct View {
     pub up: bool,
     /// Which one this is. It counts up, and 0 is no pose yet.
     pub id: u64,
-    /// In the runtime's LOCAL reference space.
+    /// In the runtime's LOCAL reference space, and `raise` higher than it is there.
     pub head: Posef,
+    /// In millimetres.
+    pub raise: u16,
     pub eyes: [Eye; 2],
     /// Which way the HUD's panel is from the centre.
     pub panel: Quaternionf,
@@ -87,12 +94,19 @@ impl View {
     /// VR is up, and where the head is is not known yet.
     pub fn unknown(size: (u32, u32)) -> View {
         let eye = Eye { from_head: Posef::IDENTITY, fov: Fovf::default() };
-        View { up: true, id: 0, head: Posef::IDENTITY, eyes: [eye; 2], panel: Quaternionf::IDENTITY, size, turn_at: (DEFAULT_TURN_AT as f32).to_radians() }
+        View { up: true, id: 0, head: Posef::IDENTITY, raise: 0, eyes: [eye; 2], panel: Quaternionf::IDENTITY, size, turn_at: (DEFAULT_TURN_AT as f32).to_radians() }
+    }
+
+    /// The same with the head `mm` higher.
+    pub fn raised(mut self, mm: u16) -> View {
+        self.head.position.y += f32::from(mm) / 1000.0;
+        self.raise = mm;
+        self
     }
 
     /// The words of the block from its flags to `holds`.
     fn words(&self) -> Vec<u32> {
-        let mut words = vec![FLAG_TURN_AT | if self.up { FLAG_UP } else { 0 }, self.id as u32, (self.id >> 32) as u32];
+        let mut words = vec![FLAG_TURN_AT | if self.up { FLAG_UP } else { 0 } | u32::from(self.raise) << RAISE_SHIFT, self.id as u32, (self.id >> 32) as u32];
         let mut numbers = pose_numbers(&self.head).to_vec();
         for eye in &self.eyes {
             numbers.extend(pose_numbers(&eye.from_head));
@@ -110,7 +124,7 @@ impl View {
             return None;
         }
         let eye = |at: usize| Eye { from_head: pose_at(block, at), fov: fov_at(block, at + 28) };
-        Some(View { up: u32_at(block, 12) & FLAG_UP != 0, id: u64_at(block, 16), head: pose_at(block, 24), eyes: [eye(52), eye(96)], panel: turn_at(block, 140), size: (u32_at(block, 156), u32_at(block, 160)), turn_at: f32_at(block, 164) })
+        Some(View { up: u32_at(block, 12) & FLAG_UP != 0, id: u64_at(block, 16), head: pose_at(block, 24), raise: (u32_at(block, 12) >> RAISE_SHIFT) as u16, eyes: [eye(52), eye(96)], panel: turn_at(block, 140), size: (u32_at(block, 156), u32_at(block, 160)), turn_at: f32_at(block, 164) })
     }
 }
 
@@ -321,7 +335,7 @@ mod tests {
     fn a_view_is_laid_out_as_the_game_reads_it() {
         let pid = u32::MAX - 1;
         let shown = ViewBlock::make(pid).unwrap();
-        let view = View { up: true, id: 0x2_0000_0003, head: numbered(1.0), eyes: [Eye { from_head: numbered(10.0), fov: fov(20.0) }, Eye { from_head: numbered(30.0), fov: fov(40.0) }], panel: numbered(47.0).orientation, size: (2064, 2208), turn_at: 0.5 };
+        let view = View { up: true, id: 0x2_0000_0003, head: numbered(1.0), raise: 0, eyes: [Eye { from_head: numbered(10.0), fov: fov(20.0) }, Eye { from_head: numbered(30.0), fov: fov(40.0) }], panel: numbered(47.0).orientation, size: (2064, 2208), turn_at: 0.5 };
         shown.show(&view);
         shown.hold(0x3_0000_0004);
         let read = || {
@@ -340,12 +354,17 @@ mod tests {
         let want: Vec<f32> = counted(1, 7).chain(counted(10, 7)).chain(counted(20, 4)).chain(counted(30, 7)).chain(counted(40, 4)).chain(counted(50, 4)).collect();
         assert_eq!(floats, want);
         assert_eq!(View::parse(&b), Some(view));
+        let raised = view.raised(300);
+        shown.show(&raised);
+        let b = read();
+        assert_eq!((u32_at(&b, 12), f32_at(&b, 24 + 4)), (3 | 300 << 8, view.head.position.y + 0.3));
+        assert_eq!(View::parse(&b), Some(raised));
 
         let game_has_it = ViewBlock::make(pid).unwrap();
         drop(shown);
         // SAFETY: as above.
         let b: [u8; VIEW_BYTES] = unsafe { game_has_it.at.Value.cast::<[u8; VIEW_BYTES]>().read() };
-        assert_eq!((u32_at(&b, 8), u32_at(&b, 12), u64_at(&b, 168)), (4, 0, 0), "the game is told that VR is not up");
+        assert_eq!((u32_at(&b, 8), u32_at(&b, 12), u64_at(&b, 168)), (6, 0, 0), "the game is told that VR is not up");
     }
 
     #[test]

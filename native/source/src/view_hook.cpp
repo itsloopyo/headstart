@@ -362,28 +362,31 @@ double ShotOf(const FrameViews& f, double reach) {
     return along;
 }
 
-cameraunlock::camera::LeanClamp g_standingLean;
-Vec3 g_standingFrom;
-double g_stoodAtMs = 0;
+struct OffWalls {
+    cameraunlock::camera::LeanClamp clamp;
+    Vec3 from;
+    double atMs = 0;
+} g_standingLean, g_standingRise;
 
 // How far the head may be from the clean eye, out of the walls. An eye is off to the side of the head's middle, so
 // it is held that much further off them.
-cameraunlock::unreal::FVector StandingLean(const Vec3& from, const cameraunlock::unreal::FVector& lean, float zNear, const EntityPass& pass) {
+cameraunlock::unreal::FVector OutOfWalls(OffWalls& hold, double skinCm, const Vec3& from, const cameraunlock::unreal::FVector& lean, float zNear,
+                                         const EntityPass& pass) {
     // As PoseApplier's: a camera cut or a gap brings no walls along.
     constexpr double kCutCm = 100, kCutMs = 250, kMostMs = 100;
-    const double now = NowMs(), gap = now - std::exchange(g_stoodAtMs, now);
-    const Vec3 had = std::exchange(g_standingFrom, from);
-    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) g_standingLean.Reset();
+    const double now = NowMs(), gap = now - std::exchange(hold.atMs, now);
+    const Vec3 had = std::exchange(hold.from, from);
+    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) hold.clamp.Reset();
     const view::LeanQuery query = LeanCollision(zNear);
     if (!query.query || !view::CollisionEnabled()) return lean;
     const double radius = g.trace->LeanRadius();
     g.trace->SetLeanRadius(radius + headset::kEyeAsideCm * g.profile.vr.scale);
     g.trace->SetLeanPass(g.profile.leanHitsEntities ? pass : EntityPass{});
-    g_standingLean.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
+    hold.clamp.SetSettings({static_cast<float>(skinCm), view::CollisionReleaseSmoothing()});
     const cameraunlock::math::Vec3 allowed =
-        g_standingLean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
-                             {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
-                             static_cast<float>(std::min(gap, kMostMs) / 1000), query.query, query.context);
+        hold.clamp.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
+                         {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+                         static_cast<float>(std::min(gap, kMostMs) / 1000), query.query, query.context);
     g.trace->SetLeanRadius(radius);
     return {allowed.x, allowed.y, allowed.z};
 }
@@ -424,7 +427,10 @@ public:
         return flag && *flag ? flag : nullptr;
     }
     cameraunlock::unreal::FVector Lean(const Vec3& from, const cameraunlock::unreal::FVector& lean, float zNear) override {
-        return StandingLean(from, lean, zNear, PassOf(LocalOf(0)));
+        return OutOfWalls(g_standingLean, 0, from, lean, zNear, PassOf(LocalOf(0)));
+    }
+    cameraunlock::unreal::FVector Rise(const Vec3& from, const cameraunlock::unreal::FVector& rise, float zNear) override {
+        return OutOfWalls(g_standingRise, headset::kRiseSkinCm * g.profile.vr.scale, from, rise, zNear, PassOf(LocalOf(0)));
     }
     void Stands(const pose::HeadPose& head) override {
         g_flatFor.Tell(false, 0);

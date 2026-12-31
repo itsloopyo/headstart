@@ -33,13 +33,18 @@ bool Direct3D12();
 struct Seen {
     std::int64_t id;
     std::int32_t width, height;  // of one eye's picture
+    // From where the player's eyes are with no lean, which is `raise` metres above the place they stand.
     Vector3 head;
+    float raise;
 };
 // 1 with VR up and the newest View taken in, 0 with VR down, -1 once something has failed for good. `next` waits
 // for one that no picture was drawn from yet. `centred` has each eye look at the middle of its picture, which then
 // shows more than the headset does. The HUD's panel is where the last View of the frame before has it: a game's scripts
 // lay the HUD out before the first Look of a frame.
 int Look(bool next, bool centred, Seen* seen);
+// How many metres of Seen's raise what is over the player leaves them. All that is here goes by that from then on, and the
+// Views to come are taken to be as far short of theirs until the next is said.
+void RaisedBy(float metres);
 
 Quaternion Body(const Quaternion& camera, const Vector3& up, bool hasAim);
 // Once a frame, before Body: vr::Ground's Turn for the way the player's body faces.

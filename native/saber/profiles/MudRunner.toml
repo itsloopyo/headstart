@@ -5,6 +5,8 @@ name = "MudRunner"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 675010, read 2026-12-03)"
 exe = "MudRunner.exe"
 engine = "saber"
+# Driven for the whole of the game, so the height a player sets for VR would only lift them out of the cab.
+seated = true
 steam = 675010
 # What becomes of the crosshair (reticle audit 2026-11-05).
 crosshair = "none: an off-road truck sim; nothing is aimed"

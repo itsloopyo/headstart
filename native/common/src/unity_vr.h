@@ -146,8 +146,8 @@ using vr::kHudWidth;
 // How the player sees the HUD's panel, which is `panel` from `level` about the place they stand. `head` is how many
 // metres to the right of, above and ahead of there the head is, and `aspect` the shape of the game's picture. What is on
 // an edge of the picture is on that of the panel.
-inline Sight SightOfHud(const Vector3& from, const Quaternion& level, const Quaternion& panel, const Vector3& head, float scale, float aspect) {
-    const Vector3 leaned = Turned(level, head), faces = Turned({-panel.x, -panel.y, -panel.z, panel.w}, head);
+inline Sight SightOfHud(const Vector3& from, const Quaternion& level, const Quaternion& panel, const Vector3& head, float scale, float aspect, float raise = 0) {
+    const Vector3 leaned = Turned(level, head), faces = Turned({-panel.x, -panel.y, -panel.z, panel.w}, {head.x, head.y - raise, head.z});
     const vr::Edges edges = vr::EdgesOfHud({faces.x, faces.y, faces.z}, aspect);
     return {{{from.x + leaned.x * scale, from.y + leaned.y * scale, from.z + leaned.z * scale}, Times(level, panel)}, edges, FieldAround(edges, aspect)};
 }

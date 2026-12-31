@@ -75,6 +75,7 @@ pub struct VrSet {
     pub key: bool,
     pub resolution: bool,
     pub turn_at: bool,
+    pub height: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -221,6 +222,7 @@ impl Store {
                     key: f.vr.as_ref().is_some_and(|v| v.key.is_some()),
                     resolution: f.vr.as_ref().is_some_and(|v| v.resolution.is_some()),
                     turn_at: f.vr.as_ref().is_some_and(|v| v.turn_at.is_some()),
+                    height: f.vr.as_ref().is_some_and(|v| v.height.is_some()),
                 },
             },
             path: self.path.display().to_string(),

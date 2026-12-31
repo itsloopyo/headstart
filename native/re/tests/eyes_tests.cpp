@@ -218,7 +218,9 @@ void TestPanel() {
     const std::array<float, 3> head{1.1f, 2.05f, 2.9f};
     // The game's lens has the shape of an eye's picture, and the HUD's picture its own.
     const float x = 1.2f, y = x * 2064 / 2208;
-    const Mat4 camera = eyes::PanelCamera(level, panel, head, 1, 16.f / 9, x, y);
+    const auto turned = eyes::On(level, {{0, 0, 0}, {panel[0], panel[1], panel[2], panel[3]}}, 1).turn;
+    const auto off = uht::vr::Turned({-turned[0], -turned[1], -turned[2], turned[3]}, {head[0] - level.at[0], head[1] - level.at[1], head[2] - level.at[2]});
+    const Mat4 camera = eyes::PanelCamera(level, panel, head, {off[0], off[1], -off[2]}, 16.f / 9, x, y);
     const Mat4 clean = eyes::World(level);
     const auto onScreen = [&](float right, float up) {
         const auto place = eyes::On({level.at, eyes::On(level, {{0, 0, 0}, {panel[0], panel[1], panel[2], panel[3]}}, 1).turn}, {{right, up, -2}, {0, 0, 0, 1}}, 1);

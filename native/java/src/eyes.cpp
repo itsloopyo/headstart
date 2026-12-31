@@ -84,18 +84,18 @@ void Eyes::Sits() {
     aimDepth_ = {};
 }
 
-cu::FVector Eyes::Walled(const Vec3& from, const cu::FVector& lean, const view::LeanQuery& walls) {
+cu::FVector Eyes::Walled(OffWalls& hold, double skinCm, const Vec3& from, const cu::FVector& lean, const view::LeanQuery& walls) {
     // As PoseApplier's: a camera cut or a gap brings no walls along.
     constexpr double kCutCm = 100, kCutMs = 250, kMostMs = 100;
-    const double now = NowMs(), gap = now - std::exchange(stoodMs_, now);
-    const Vec3 had = std::exchange(stoodAt_, from);
-    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) walls_.Reset();
+    const double now = NowMs(), gap = now - std::exchange(hold.atMs, now);
+    const Vec3 had = std::exchange(hold.from, from);
+    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) hold.clamp.Reset();
     if (!walls.query || !view::CollisionEnabled()) return lean;
     // An eye is off to the side of the head's middle, so that is held that much further off the walls.
-    walls_.SetSettings({static_cast<float>(headset::kEyeAsideCm), view::CollisionReleaseSmoothing()});
-    const cameraunlock::math::Vec3 allowed = walls_.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
-                                                          {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
-                                                          static_cast<float>(std::min(gap, kMostMs) / 1000), walls.query, walls.context);
+    hold.clamp.SetSettings({static_cast<float>(headset::kEyeAsideCm + skinCm), view::CollisionReleaseSmoothing()});
+    const cameraunlock::math::Vec3 allowed = hold.clamp.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
+                                                              {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+                                                              static_cast<float>(std::min(gap, kMostMs) / 1000), walls.query, walls.context);
     return {allowed.x, allowed.y, allowed.z};
 }
 
@@ -106,7 +106,11 @@ std::optional<Eyes::Standing> Eyes::Stand(const Vec3& location, const Rot& rotat
     const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(*view), body_);
     body_ = base;
     Standing s;
-    s.head = headset::Head(*view, base, ToUnreal(location), Walled(location, headset::Lean(*view, base, kCmPerMetre), walls));
+    const cu::FVector off = headset::FromClean(
+        ToUnreal(location), headset::Rise(*view, base, kCmPerMetre), headset::Lean(*view, base, kCmPerMetre),
+        [&](const cu::FVector& at, const cu::FVector& way) { return Walled(rise_, headset::kRiseSkinCm, {at.X, at.Y, at.Z}, way, walls); },
+        [&](const cu::FVector& at, const cu::FVector& way) { return Walled(lean_, 0, {at.X, at.Y, at.Z}, way, walls); });
+    s.head = headset::Head(*view, base, ToUnreal(location), off);
     s.off = headset::HeadOff(cu::QuatToRotator(s.head.turn), faces);
     s.width = static_cast<int>(view->width);
     s.height = static_cast<int>(view->height);

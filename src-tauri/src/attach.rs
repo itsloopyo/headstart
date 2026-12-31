@@ -242,6 +242,7 @@ mod tests {
             refused_anticheat: refused,
             manual_anticheat: manual,
             starts_without_anticheat: start,
+            seated: false,
             prerelease: None,
             online_warning: None,
         }
@@ -269,6 +270,7 @@ mod tests {
             refused_anticheat: None,
             manual_anticheat: None,
             starts_without_anticheat: false,
+            seated: false,
             prerelease: Some("the gun swings".into()),
             online_warning: None,
         };

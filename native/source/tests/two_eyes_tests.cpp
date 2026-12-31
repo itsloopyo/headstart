@@ -115,6 +115,26 @@ void TestInside() {
     CHECK(r.Next().size() == 1 && !r.drawn[0].cut && r.screen.said.empty());
 }
 
+void TestRaised() {
+    std::printf("-- a player who has their eyes set higher, under a low ceiling\n");
+    Rig r;
+    r.screen.headset = true;
+    const auto middle = [&] {
+        const std::vector<Drawn> d = r.Next();
+        const Vec3 a = d.at(0).view.origin, b = d.at(1).view.origin;
+        return Vec3{(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2};
+    };
+    const Vec3 level = middle(), from = r.game.leansFrom;
+    r.screen.lenses.head.at[0] = 0.2f;
+    const Vec3 leaned = middle();
+    r.screen.lenses.head.at[1] = r.screen.lenses.raise = 0.3f;
+    CHECK(Near(middle().z - level.z, 30 / kInchToCm, 1e-3));
+    r.game.rises = 0.1;
+    const Vec3 low = middle();
+    CHECK(Near(low.z - level.z, 3 / kInchToCm, 1e-3) && Near(low.x, leaned.x, 1e-3) && Near(low.y, leaned.y, 1e-3));
+    CHECK(Near(r.game.leansFrom.z - from.z, 3, 1e-3));
+}
+
 void TestReticle() {
     const double tip = 30 * std::acos(-1.0) / 180;
     // The game's own camera rolled as well, as after a portal in the floor.
@@ -576,6 +596,7 @@ void TwoEyesTests() {
     TestOffAsBefore();
     TestDeep();
     TestInside();
+    TestRaised();
     TestReticle();
     TestScope();
     TestOwnScope();

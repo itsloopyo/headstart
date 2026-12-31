@@ -577,19 +577,32 @@ void TakeEyesOff(std::uint8_t* camera, const float clean[9], const float positio
     cull_fit::Forget();
 }
 
-cameraunlock::unreal::FVector StandingLean(const Vec3& eye, const cameraunlock::unreal::FVector& lean) {
+namespace {
+
+cameraunlock::unreal::FVector OutOfWalls(State::OffWalls& hold, double skinCm, const cameraunlock::unreal::FVector& eye,
+                                         const cameraunlock::unreal::FVector& lean) {
     constexpr double kGapMs = 250, kMostMs = 100;
-    const double now = static_cast<double>(cameraunlock::time::QpcNowMicros()) / 1000, gap = now - std::exchange(g->stoodAtMs, now);
-    if (gap > kGapMs) g->standingLean.Reset();
+    const double now = static_cast<double>(cameraunlock::time::QpcNowMicros()) / 1000, gap = now - std::exchange(hold.atMs, now);
+    if (gap > kGapMs) hold.clamp.Reset();
     if (!g->profile.collision || !uht::view::CollisionEnabled()) return lean;
     // An eye is off to the side of the head's middle, so it is held that much further off the walls.
     static constexpr float kAside = static_cast<float>(headset::kEyeAsideCm / kCmPerUnit);
-    g->standingLean.SetSettings({0.0f, uht::view::CollisionReleaseSmoothing()});
-    const V3 allowed = g->standingLean.Apply(
-        {static_cast<float>(eye.x), static_cast<float>(eye.y), static_cast<float>(eye.z)},
+    hold.clamp.SetSettings({static_cast<float>(skinCm), uht::view::CollisionReleaseSmoothing()});
+    const V3 allowed = hold.clamp.Apply(
+        {static_cast<float>(eye.X), static_cast<float>(eye.Y), static_cast<float>(eye.Z)},
         {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)}, static_cast<float>(std::min(gap, kMostMs) / 1000),
         &QueryLean, const_cast<float*>(&kAside));
     return {allowed.x, allowed.y, allowed.z};
+}
+
+}  // namespace
+
+cameraunlock::unreal::FVector StandingLean(const cameraunlock::unreal::FVector& eye, const cameraunlock::unreal::FVector& lean) {
+    return OutOfWalls(g->standingLean, 0, eye, lean);
+}
+
+cameraunlock::unreal::FVector StandingRise(const cameraunlock::unreal::FVector& eye, const cameraunlock::unreal::FVector& rise) {
+    return OutOfWalls(g->standingRise, headset::kRiseSkinCm, eye, rise);
 }
 
 bool StillPosed(float* matrix, bool restoring) {

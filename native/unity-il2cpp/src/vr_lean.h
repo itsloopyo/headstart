@@ -14,6 +14,8 @@ namespace uht::unity {
 
 // How far the eyes are from the middle of the head, in metres.
 inline constexpr float kEyeAside = 0.036f;
+// How much further than a lean the raise stays off what is over it, for a lean that is swept from there not to start against it.
+inline constexpr float kRaiseSkinCm = 1;
 
 // How far the furthest corner of what a lens cuts off as too near is from the eye, per unit of near clip.
 inline float CornerOf(const Matrix4x4& lens) {

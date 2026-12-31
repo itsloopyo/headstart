@@ -146,6 +146,10 @@ void Panel() {
     v.head.at[0] = 0.5f, v.head.at[2] = -1;
     std::tie(x, y) = On(combine::eyes::ThroughPanel(Camera(0), v, 2), {10.5f - 0.5f * 7, 2, 31 + 7});
     Check(std::fabs(x) < 1e-3f && std::fabs(y) < 1e-3f, "a head that leans sees through its middle from where it is");
+    v = View();
+    v.head.at[1] = 0.2f, v.raise = 0.2f;
+    std::tie(x, y) = On(combine::eyes::ThroughPanel(Camera(0), v, 2), {10, 2.2f, 30 + 7});
+    Check(std::fabs(x) < 1e-3f && std::fabs(y) < 1e-3f, "one that is raised has the panel go with it");
 }
 
 void Away() {

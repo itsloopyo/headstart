@@ -5081,28 +5081,31 @@ void __fastcall ViewPointDetour(std::uintptr_t controller, void* edx, float* out
 headset::FlatFor g_flatFor;
 bool InPlay(const std::string& held) { return held.empty() && !view::StoppedForAntiCheat(); }
 
-cameraunlock::camera::LeanClamp g_standingLean;
-Vec3 g_standingFrom;
-double g_stoodAtMs = 0;
+struct StandingHold {
+    cameraunlock::camera::LeanClamp clamp;
+    Vec3 from;
+    double atMs = 0;
+};
+StandingHold g_standingLean, g_standingRest;
 
 // How far the head may be from the clean eye, out of the walls. An eye is off to the side of the head's middle, so
 // it is held that much further off them.
-cu::FVector StandingLean(const Roots& roots, const Vec3& from, const cu::FVector& lean) {
+cu::FVector StandingLean(const Roots& roots, const Vec3& from, const cu::FVector& lean, StandingHold& hold = g_standingLean, double skinCm = 0) {
     // As PoseApplier's: a camera cut or a gap brings no walls along.
     constexpr double kCutCm = 100, kCutMs = 250, kMostMs = 100;
-    const double now = NowMs(), gap = now - std::exchange(g_stoodAtMs, now);
-    const Vec3 had = std::exchange(g_standingFrom, from);
-    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) g_standingLean.Reset();
+    const double now = NowMs(), gap = now - std::exchange(hold.atMs, now);
+    const Vec3 had = std::exchange(hold.from, from);
+    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) hold.clamp.Reset();
     const auto source = roots.pawn ? roots.pawn : roots.controller;
     if (g_vrAimTrace) g_vrAimTrace->Set(source);
     if (!g_lean) return lean;
     g_lean->Set(source, static_cast<float>(headset::kEyeAsideCm * g.profile.vr.scale));
     if (!view::CollisionEnabled()) return lean;
-    g_standingLean.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
+    hold.clamp.SetSettings({static_cast<float>(skinCm), view::CollisionReleaseSmoothing()});
     const cameraunlock::math::Vec3 allowed =
-        g_standingLean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
-                             {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
-                             static_cast<float>(std::min(gap, kMostMs) / 1000), &ue3lean::Trace::Query, &*g_lean);
+        hold.clamp.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
+                         {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+                         static_cast<float>(std::min(gap, kMostMs) / 1000), &ue3lean::Trace::Query, &*g_lean);
     return {allowed.x, allowed.y, allowed.z};
 }
 
@@ -5173,8 +5176,15 @@ void StandInside(std::uintptr_t controller, float* outLocation, std::int32_t* ou
     if (g.profile.reticle) g_vrBody = now.base;
     now.at = {static_cast<float>(clean.x), static_cast<float>(clean.y), static_cast<float>(clean.z)};
     now.turned = {ToUnits(facing.pitch), ToUnits(facing.yaw), ToUnits(facing.roll)};
-    const headset::Place head =
-        headset::Head(view, now.base, {clean.x, clean.y, clean.z}, StandingLean(roots, clean, headset::Lean(view, now.base, cmPerMetre)));
+    const cu::FVector eye{clean.x, clean.y, clean.z};
+    const headset::Place head = headset::Head(
+        view, now.base, eye,
+        headset::FromClean(
+            eye, headset::Rise(view, now.base, cmPerMetre), headset::Lean(view, now.base, cmPerMetre),
+            [&](const cu::FVector& from, const cu::FVector& rest) {
+                return StandingLean(roots, {from.X, from.Y, from.Z}, rest, g_standingRest, headset::kRiseSkinCm * g.profile.vr.scale);
+            },
+            [&](const cu::FVector& from, const cu::FVector& lean) { return StandingLean(roots, {from.X, from.Y, from.Z}, lean); }));
     now.head = head.at;
     now.eyes = {headset::EyeOf(view, 0, head, cmPerMetre), headset::EyeOf(view, 1, head, cmPerMetre)};
     const cu::FRotator turned = cu::QuatToRotator(head.turn);

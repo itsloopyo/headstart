@@ -91,7 +91,13 @@ public:
 
 private:
     void LetGo();
-    cameraunlock::unreal::FVector Walled(const Vec3& from, const cameraunlock::unreal::FVector& lean, const view::LeanQuery& walls);
+    struct OffWalls {
+        cameraunlock::camera::LeanClamp clamp;
+        Vec3 from{};
+        double atMs = 0;
+    };
+    cameraunlock::unreal::FVector Walled(OffWalls& hold, double skinCm, const Vec3& from, const cameraunlock::unreal::FVector& lean,
+                                         const view::LeanQuery& walls);
 
     stereo::PresenterD3D11 presenter_;
     headset::Headset headset_;
@@ -112,9 +118,7 @@ private:
     vr::AimDepth aimDepth_;
     vr::Zoom zoom_;
     vr::GlassDepth glassDepth_;
-    cameraunlock::camera::LeanClamp walls_;
-    Vec3 stoodAt_{};
-    double stoodMs_ = 0;
+    OffWalls lean_, rise_;
 
     std::unique_ptr<stereo::BridgeVk> bridge_;
     bool taking_ = false;  // eyes, in the frame that is on its way over

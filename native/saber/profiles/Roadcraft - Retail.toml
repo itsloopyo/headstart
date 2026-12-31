@@ -8,6 +8,8 @@ name = "RoadCraft"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 2104890, read 2026-12-03)"
 exe = "Roadcraft - Retail.exe"
 engine = "saber"
+# Driven for the whole of the game, so the height a player sets for VR would only lift them out of the cab.
+seated = true
 steam = 2104890
 # What becomes of the crosshair (reticle audit 2026-11-05).
 crosshair = "none: a construction vehicle sim; nothing is aimed"

@@ -49,6 +49,7 @@
 #include "sights.h"
 #include "swoop.h"
 #include "two_eyes.h"
+#include "vr/standing.h"
 
 namespace uht::re::camera {
 namespace {
@@ -136,9 +137,11 @@ struct State {
     // their mark is.
     struct Standing {
         vr::Vec body{};
-        cameraunlock::camera::LeanClamp lean;
-        double leanedAtMs = 0;
-        Vec3 leanedFrom{};
+        struct OffWalls {
+            cameraunlock::camera::LeanClamp clamp;
+            double atMs = 0;
+            Vec3 from{};
+        } lean, rise;
         vr::AimDepth depth;
         std::array<Placed, 2> sees;
         Placed level;
@@ -433,19 +436,18 @@ Placed PlacedFrom(const Vec3& location, const Rot& rotation) {
 }
 
 // How far `head` may go from where the player stands, out of walls.
-Vec3 StandingAt(void* ctx, const Vec3& from, const Vec3& head) {
+Vec3 StandingAt(void* ctx, State::Standing::OffWalls& hold, double skinCm, const Vec3& from, const Vec3& head) {
     constexpr double kCutCm = 100, kCutMs = 250, kMostMs = 100;
-    const double now = NowMs(), gap = now - std::exchange(g.standing.leanedAtMs, now);
-    if (gap > kCutMs || Distance(from, std::exchange(g.standing.leanedFrom, from)) > kCutCm) g.standing.lean.Reset();
+    const double now = NowMs(), gap = now - std::exchange(hold.atMs, now);
+    if (gap > kCutMs || Distance(from, std::exchange(hold.from, from)) > kCutCm) hold.clamp.Reset();
     if (!g.lean || !view::CollisionEnabled()) return head;
     const view::LeanQuery query = g.lean->Query(ctx);
-    g.standing.lean.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
-    const auto allowed = g.standing.lean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
-                                               {static_cast<float>(head.x - from.x), static_cast<float>(head.y - from.y), static_cast<float>(head.z - from.z)},
-                                               static_cast<float>(std::min(gap, kMostMs) / 1000), query.query, query.context);
+    hold.clamp.SetSettings({static_cast<float>(skinCm), view::CollisionReleaseSmoothing()});
+    const auto allowed = hold.clamp.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
+                                          {static_cast<float>(head.x - from.x), static_cast<float>(head.y - from.y), static_cast<float>(head.z - from.z)},
+                                          static_cast<float>(std::min(gap, kMostMs) / 1000), query.query, query.context);
     return {from.x + allowed.x, from.y + allowed.y, from.z + allowed.z};
 }
-
 
 // The view of a player who stands inside the game at `location`, whose aim and body stay the game's: `location` and
 // `rotation` become their head's.
@@ -453,9 +455,15 @@ void StandInside(void* ctx, const vr::View& view, Vec3& location, Rot& rotation)
     const Placed aim = PlacedFrom(location, rotation);
     const eyes::Body body = eyes::BodyOf(aim.turn, vr::AimLimitsOf(view), g.standing.body);
     g.standing.body = body.back;
-    const CameraView head = ToNeutral(eyes::World(eyes::On({aim.at, body.level}, view.head, 1)));
+    const auto seenAt = [&](const vr::Pose& at) { return ToNeutral(eyes::World(eyes::On({aim.at, body.level}, at, 1))); };
+    vr::Pose low = view.head;
+    low.at[1] -= view.raise;
+    const CameraView head = seenAt(low);
     const Rot facing = rotation;
-    location = StandingAt(ctx, location, head.location);
+    const Vec3 clean = location;
+    if (view.raise > 0) location = StandingAt(ctx, g.standing.rise, headset::kRiseSkinCm, clean, seenAt({{0, view.raise, 0}, {0, 0, 0, 1}}).location);
+    location = StandingAt(ctx, g.standing.lean, 0, location,
+                          {location.x + head.location.x - clean.x, location.y + head.location.y - clean.y, location.z + head.location.z - clean.z});
     rotation = head.rotation;
     pose::HeadPose off{};
     off.yaw = static_cast<float>(std::remainder(rotation.yaw - facing.yaw, 360));
@@ -576,7 +584,7 @@ void PoseFrame() {
         g.getProjection(&lens, ctx, camera);
         const vr::View& view = *g.headset.Now();
         if (const std::optional<float> aspect = TwoEyes::HudAspect())
-            g.panel = eyes::PanelCamera(g.standing.level, {view.panel[0], view.panel[1], view.panel[2], view.panel[3]}, PlacedFrom(location, rotation).at, 1,
+            g.panel = eyes::PanelCamera(g.standing.level, {view.panel[0], view.panel[1], view.panel[2], view.panel[3]}, PlacedFrom(location, rotation).at, vr::FromPanel(view, view.panel),
                                         *aspect, lens.m[0][0], lens.m[1][1]);
         pinned::Clear();
     }

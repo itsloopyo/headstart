@@ -83,7 +83,7 @@ typedef struct HeadStartVrFrame {
     uint64_t frame;           // 0: what HeadStartVr_Show is told. Never 0 with HEADSTART_VR_WORLD, else 0
     // From here on everything is 0 but with HEADSTART_VR_WORLD.
     uint32_t width, height;   // 8, 12: the size to draw each eye at, in pixels. It can change from one frame to the next
-    float head_at[3];         // 16: the head's pose in the room
+    float head_at[3];         // 16: the head's pose in the room, head_raise higher than it is
     float head_turn[4];       // 28
     HeadStartVrEye eyes[2];   // 44: the left eye, then the right one
     // The panel the HUD is shown on. It stands in the room, panel_distance from the origin the way -z points once it has
@@ -97,7 +97,13 @@ typedef struct HeadStartVrFrame {
     // above), before the body turns with it. So the player aims with the mouse inside what they see, and the world turns
     // only when the aim has gone as far to a side as the player's setting has it, or comes near the edge of what they see.
     float aim_left, aim_right;  // 156, 160: radians
-    uint32_t reserved;        // 164
+    // How many metres of head_at's height are the player's own setting to look from higher up, and not where the head is. The
+    // world is drawn from head_at as it is. The panel does not go up with it, so the line from the head to a thing goes
+    // through a panel that is this much higher in the room than panel_distance and panel_turn say. 0 from a HeadStart from
+    // before the setting, and until a HeadStartVr_Show has HEADSTART_VR_READS_RAISE.
+    // A mod that keeps the head out of walls stops this part at the ceiling first, and then the rest of head_at from there.
+    // What is left of it is then how much higher the panel is.
+    float head_raise;         // 164
 } HeadStartVrFrame;
 
 // HeadStartVrPictures.flags
@@ -107,6 +113,9 @@ typedef struct HeadStartVrFrame {
 // glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA) leaves it. Either way the
 // colour is times its cover, which both of them do.
 #define HEADSTART_VR_HUD_ALPHA_SQUARED 2u
+// The mod reads head_raise. Set it in every HeadStartVr_Show, flat pictures too: the player is raised only while the last
+// one had it, as a mod that lays its HUD's marks out without head_raise would have them all too high.
+#define HEADSTART_VR_READS_RAISE 4u
 
 // What was drawn. 64 bytes, aligned to 8.
 //

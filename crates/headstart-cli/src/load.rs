@@ -444,6 +444,7 @@ mod tests {
             refused_anticheat: None,
             manual_anticheat: None,
             starts_without_anticheat: false,
+            seated: false,
             prerelease: None,
             online_warning: Some(headstart_core::catalog::OnlineWarning::MayBan { why: "SEGA may ban".into(), advice: None }),
         });

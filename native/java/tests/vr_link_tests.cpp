@@ -156,8 +156,19 @@ void TestFrame(Rig& rig) {
     const HeadStartVrFrame closer = rig.Until(HEADSTART_VR_WORLD, 1, head);
     CHECK(Near(closer.aim_left, -0.2f, 1e-6) && Near(closer.aim_right, 0.2f, 1e-6));
     rig.app.turnAt = 1.0f;
+    // A mod from before the setting is not raised, and one that reads it is from its first picture on.
+    rig.app.raiseMm = 200;
+    HeadStartVrPictures none{};
+    for (const std::uint32_t flags : {0u, HEADSTART_VR_READS_RAISE, 0u}) {
+        none.flags = flags;
+        rig.vr.show(&none);
+        const HeadStartVrFrame raised = rig.Until(HEADSTART_VR_WORLD, 1, head);
+        const float by = flags ? 0.2f : 0.0f;
+        CHECK(Near(raised.head_raise, by, 1e-6) && Near(raised.head_at[1], head.at[1] - 0.2f + by, 1e-6));
+    }
+    rig.app.raiseMm = 0;
     const HeadStartVrFrame f = rig.Until(HEADSTART_VR_WORLD, 1, head);
-    CHECK(f.frame != 0 && f.width == kWidth && f.height == kHeight);
+    CHECK(f.head_raise == 0 && f.frame != 0 && f.width == kWidth && f.height == kHeight);
     for (std::size_t i = 0; i < 3; ++i) CHECK(f.head_at[i] == head.at[i]);
     for (std::size_t i = 0; i < 4; ++i) CHECK(f.head_turn[i] == head.turn[i]);
     for (std::size_t eye = 0; eye < 2; ++eye) {

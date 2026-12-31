@@ -11,7 +11,7 @@ use headstart_webcam::session::MoveFilter;
 use serde::Deserialize;
 
 use super::checked::{Amount, AppKey, CountsPerDegree, CurveSide, Fov, GameKey, LanguageCode, Players, Port, SendPort, Sensitivity};
-use super::checked::{StereoDepth, StereoHudDepth, StereoPopOut, VrResolution, VrTurnAt};
+use super::checked::{StereoDepth, StereoHudDepth, StereoPopOut, VrHeight, VrResolution, VrTurnAt};
 use super::{StereoTable, VrTable};
 use super::{BoxArtTable, File, MouseLookTable, TrackerSmoothing, TrackerTable, WebcamAxisResponse, WebcamSmoothing, WebcamTable};
 use crate::boxart::RawArtId;
@@ -100,6 +100,7 @@ pub enum Setting {
     VrResolution(i64),
     VrAutomaticResolution(bool),
     VrTurnAt(i64),
+    VrHeight(i64),
     /// Keeps this game's old standalone head tracking mod beside Headstart, by the catalog's
     /// game key.
     KeepOldMod(String),
@@ -172,6 +173,7 @@ pub enum Key {
     VrResolution,
     VrAutomaticResolution,
     VrTurnAt,
+    VrHeight,
     /// Offers again to uninstall this game's old standalone mod.
     KeepOldMod { game: String },
     BoxArtAsk,
@@ -354,6 +356,7 @@ impl File {
             Setting::VrResolution(percent) => self.vr_mut().resolution = Some(VrResolution::new(*percent)?),
             Setting::VrAutomaticResolution(on) => self.vr_mut().automatic_resolution = Some(*on),
             Setting::VrTurnAt(degrees) => self.vr_mut().turn_at = Some(VrTurnAt::new(*degrees)?),
+            Setting::VrHeight(cm) => self.vr_mut().height = Some(VrHeight::new(*cm)?),
         }
         Ok(())
     }
@@ -432,6 +435,7 @@ impl File {
             Key::VrResolution => self.vr_mut().resolution = None,
             Key::VrAutomaticResolution => self.vr_mut().automatic_resolution = None,
             Key::VrTurnAt => self.vr_mut().turn_at = None,
+            Key::VrHeight => self.vr_mut().height = None,
         }
         Ok(())
     }

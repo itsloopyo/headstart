@@ -500,6 +500,10 @@ void MarksOnThePanel() {
     leaned.head.at[0] = 0.25f;
     CHECK(std::fabs(seen(leaned, {200 / kInch, 0, 0}).x - 0.5) < 1e-5);
     CHECK(std::fabs(seen(leaned, {1e7, 0, 0}).x - (0.5 + 0.25 / 2.8)) < 1e-4);
+    // Raised 20 cm, the panel stays: what is as much higher as the eyes are is where it was.
+    uht::vr::View raised = Headset();
+    raised.head.at[1] = 0.2f, raised.raise = 0.2f;
+    CHECK(std::fabs(seen(raised, {200 / kInch, 0, 20 / kInch}).y - 0.5) < 1e-4);
     const auto behind = seen(Headset(), {-100, -10, 0});
     CHECK(behind.behind && behind.x > 1000);
 }

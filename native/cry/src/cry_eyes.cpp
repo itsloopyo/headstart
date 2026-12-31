@@ -181,9 +181,11 @@ struct State {
     std::uint8_t* system = nullptr;
     std::optional<cu::FQuat4d> body;
     vr::AimDepth aimDepth;
-    cameraunlock::camera::LeanClamp clamp;
-    Vec3 stoodAt;
-    ULONGLONG stoodMs = 0;
+    struct OffWalls {
+        cameraunlock::camera::LeanClamp clamp;
+        cu::FVector from{};
+        ULONGLONG ms = 0;
+    } lean, rise;
     headset::FlatFor flatFor;
     Panel panel;
 
@@ -885,22 +887,21 @@ void Hook() {
 }
 
 // As PoseApplier's lean: a camera cut or a gap brings no walls along.
-cu::FVector OutOfWalls(const Vec3& from, const cu::FVector& lean, const view::LeanQuery& query) {
+cu::FVector OutOfWalls(State::OffWalls& hold, double skinCm, const cu::FVector& from, const cu::FVector& lean, const view::LeanQuery& query) {
     constexpr double kCutCm = 100;
     constexpr ULONGLONG kCutMs = 250, kMostMs = 100;
-    State& s = *g;
-    const ULONGLONG now = GetTickCount64(), gap = now - std::exchange(s.stoodMs, now);
-    const Vec3 had = std::exchange(s.stoodAt, from);
-    if (gap > kCutMs || std::hypot(from.x - had.x, from.y - had.y, from.z - had.z) > kCutCm) s.clamp.Reset();
+    const ULONGLONG now = GetTickCount64(), gap = now - std::exchange(hold.ms, now);
+    const cu::FVector had = std::exchange(hold.from, from);
+    if (gap > kCutMs || std::hypot(from.X - had.X, from.Y - had.Y, from.Z - had.Z) > kCutCm) hold.clamp.Reset();
     if (!query.query || !view::CollisionEnabled()) return lean;
     // An eye is off to the side of the head's middle, and is held that much further off the walls.
     crylean::Widen(headset::kEyeAsideCm);
     struct Back { ~Back() { crylean::Widen(0); } } back;
-    s.clamp.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
+    hold.clamp.SetSettings({static_cast<float>(skinCm), view::CollisionReleaseSmoothing()});
     const cameraunlock::math::Vec3 allowed =
-        s.clamp.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
-                      {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
-                      static_cast<float>(std::min(gap, kMostMs)) / 1000, query.query, query.context);
+        hold.clamp.Apply({static_cast<float>(from.X), static_cast<float>(from.Y), static_cast<float>(from.Z)},
+                         {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+                         static_cast<float>(std::min(gap, kMostMs)) / 1000, query.query, query.context);
     return {allowed.x, allowed.y, allowed.z};
 }
 
@@ -1037,7 +1038,11 @@ bool Stand(const float* camera, const cry::lens::Layout* lens, bool plays, view:
     const cu::FRotator faces{facing.pitch, facing.yaw, facing.roll};
     const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(*now), s.body);
     s.body = base;
-    const cu::FVector from{eye.x, eye.y, eye.z}, lean = OutOfWalls(eye, headset::Lean(*now, base, 100), query);
+    const cu::FVector from{eye.x, eye.y, eye.z};
+    const cu::FVector lean = headset::FromClean(
+        from, headset::Rise(*now, base, 100), headset::Lean(*now, base, 100),
+        [&](const cu::FVector& at, const cu::FVector& way) { return OutOfWalls(s.rise, headset::kRiseSkinCm, at, way, query); },
+        [&](const cu::FVector& at, const cu::FVector& way) { return OutOfWalls(s.lean, 0, at, way, query); });
     const headset::Place head = headset::Head(*now, base, from, lean);
     applier.Stand(headset::HeadOff(cu::QuatToRotator(head.turn), faces), headset::kInside);
     // The camera may be moved between two askings of one frame.

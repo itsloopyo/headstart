@@ -238,6 +238,8 @@ struct Shared {
     resolution: Mutex<(Resolution, Vec<u32>)>,
     /// In degrees.
     turn_at: Mutex<u32>,
+    /// In centimetres, and the games that it is not for.
+    raise: Mutex<(u8, Vec<u32>)>,
     state: Mutex<State>,
     /// When the thread last came back from the runtime, None while it has no session.
     back: Mutex<Option<Instant>>,
@@ -261,7 +263,7 @@ impl Vr {
     }
 
     fn with(patience: Patience, counters: card::Open, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        let shared = Arc::new(Shared { games: Mutex::new(games), front: Mutex::new(None), notices: Mutex::default(), resolution: Mutex::new((Resolution::Percent(size::FULL), Vec::new())), turn_at: Mutex::new(DEFAULT_TURN_AT), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
+        let shared = Arc::new(Shared { games: Mutex::new(games), front: Mutex::new(None), notices: Mutex::default(), resolution: Mutex::new((Resolution::Percent(size::FULL), Vec::new())), turn_at: Mutex::new(DEFAULT_TURN_AT), raise: Mutex::default(), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vr".into()).spawn(move || {
@@ -303,6 +305,12 @@ impl Vr {
     /// it. [`DEFAULT_TURN_AT`] until this is said. A game keeps it 15 degrees inside what the headset shows.
     pub fn turn_at(&self, degrees: u32) {
         *self.shared.turn_at.lock().unwrap() = degrees;
+    }
+
+    /// How many centimetres above their own height the player looks from, but in the games in `seated`, from now on and
+    /// for as long as each runs. None until this is said, and a game that is shown goes to it in a third of a second. What is drawn is seen from there, and the headset's own pictures stay where they are.
+    pub fn raise(&self, cm: u8, seated: Vec<u32>) {
+        *self.shared.raise.lock().unwrap() = (cm, seated);
     }
 
     /// What to tell the player, in their language, of each game that will have no picture, or none any
@@ -489,6 +497,10 @@ impl Keeper {
 
     fn turn_at(&self) -> f32 {
         (*self.shared.turn_at.lock().unwrap() as f32).to_radians()
+    }
+
+    fn raise(&self) -> (u8, Vec<u32>) {
+        self.shared.raise.lock().unwrap().clone()
     }
 
     /// The game in front alone, while it has a picture and goes on, or else all of them.

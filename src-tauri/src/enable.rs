@@ -186,6 +186,7 @@ mod tests {
             refused_anticheat: refused,
             manual_anticheat: None,
             starts_without_anticheat,
+            seated: false,
             prerelease: None,
             online_warning: None,
         }

@@ -93,6 +93,7 @@ namespace UniversalHeadTracking.Unity
             public long Id;
             public int Width, Height;
             public Vector3 Head;
+            public float Raise;
         }
 
         // Its Placed.
@@ -181,8 +182,11 @@ namespace UniversalHeadTracking.Unity
         /// <summary>VR is up and it is known where the player's head is.</summary>
         public bool KnowsHead => Up && _seen.Id != 0;
 
-        /// <summary>Where the head is, in metres from where the player stands: to the right, up and ahead.</summary>
+        /// <summary>Where the head is, in metres from where the player's eyes are with no lean: to the right, up and ahead.</summary>
         public Vector3 Head => _seen.Head;
+
+        /// <summary>How many metres above the place the player stands that is, for one who has their eyes set higher.</summary>
+        public float Raise => _seen.Raise;
 
         /// <summary>What an eye sees between two clip distances.</summary>
         public Func<float, float, Matrix4x4> Lens(int eye) => _lenses[eye];
@@ -761,6 +765,10 @@ namespace UniversalHeadTracking.Unity
         // frame if the last picture was drawn from this one.
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern int Look(bool next, bool centred, out Seen seen);
+
+        /// <summary>How much of Raise is left under what is over the player. Before the eyes are drawn.</summary>
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        public static extern void RaisedBy(float metres);
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void LevelOf(ref Quaternion camera, ref Vector3 up, int hasAim, out Quaternion level);

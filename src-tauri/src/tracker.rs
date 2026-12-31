@@ -452,7 +452,7 @@ mod tests {
     fn a_game_on_one_of_the_last_ports_is_sent_only_the_players_whose_ports_exist() {
         let app = auto_app();
         let smoothing = Some(app.backend_smoothing().unwrap());
-        app.relays.lock().insert(1, crate::relays::Relay { port: 65534, file: std::path::PathBuf::from("x.ini"), smoothing, vr_full_size: false });
+        app.relays.lock().insert(1, crate::relays::Relay { port: 65534, file: std::path::PathBuf::from("x.ini"), smoothing, vr_full_size: false, seated: false });
         app.reconcile();
         assert!(open(&app));
         let t = app.tracker.lock();
@@ -505,7 +505,7 @@ mod tests {
         let app = auto_app();
         let smoothing = Some(app.backend_smoothing().unwrap());
         let relay = one.local_addr().unwrap().port();
-        app.relays.lock().insert(1, crate::relays::Relay { port: relay, file: std::path::PathBuf::from("x.ini"), smoothing, vr_full_size: false });
+        app.relays.lock().insert(1, crate::relays::Relay { port: relay, file: std::path::PathBuf::from("x.ini"), smoothing, vr_full_size: false, seated: false });
         app.reconcile();
         assert!(open(&app));
         let tracker = app.tracker.lock().port;

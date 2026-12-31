@@ -57,6 +57,8 @@ private:
     std::array<Begun, headset::Headset::kSlots> begun_{};
     std::array<Panel, kPanelViews + 1> panels_{};
     bool featureOff_ = false;
+    // What the last Show had of HEADSTART_VR_READS_RAISE.
+    std::atomic<bool> readsRaise_{false};
 
     // The thread that begins frames.
     std::uint64_t frames_ = 0;

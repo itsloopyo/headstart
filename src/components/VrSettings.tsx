@@ -21,6 +21,7 @@ const MODES: VrMode[] = ["inside", "screen"];
 // The ranges src-tauri/src/vr.rs takes.
 const RESOLUTION = { min: 50, max: 100, step: 5 };
 const TURN_AT = { min: 0, max: 60, step: 5 };
+const HEIGHT = { min: 0, max: 30, step: 1 };
 
 /** How games come into a VR headset. The switch that turns it on is on the rail. */
 export function VrGroup({ games }: { games: GameRow[] }) {
@@ -113,6 +114,22 @@ export function VrGroup({ games }: { games: GameRow[] }) {
                 text={(value) => t("settings.vr.turn_at.value", { value })}
                 onRelease
                 onSet={(value) => change({ kind: "set", setting: { key: "vr_turn_at", value } })}
+              />
+            </SettingRow>
+            <SettingRow
+              id="vr-height"
+              label={t("settings.vr.height.label")}
+              help={t("settings.vr.height.help")}
+              onReset={vr.set.height ? () => void change({ kind: "reset", key: { key: "vr_height" } }) : undefined}
+            >
+              <Slider
+                id="vr-height"
+                label={t("settings.vr.height.label")}
+                {...HEIGHT}
+                value={vr.height}
+                text={(value) => t("settings.vr.height.value", { value })}
+                onRelease
+                onSet={(value) => change({ kind: "set", setting: { key: "vr_height", value } })}
               />
             </SettingRow>
           </>

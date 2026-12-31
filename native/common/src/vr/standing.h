@@ -50,9 +50,26 @@ inline cu::FQuat4d Base(const cu::FRotator& clean, vr::AimLimits limits = {}, co
     return cu::QuatNormalized({level[0], level[1], level[2], level[3]});
 }
 
-// How far the head has gone from the clean eye.
+// How far the head has gone from where the player's eyes are with no lean: the clean eye, or as far above it as Rise.
 inline cu::FVector Lean(const vr::View& view, const cu::FQuat4d& base, double cmPerMetre) {
-    return cu::QuatRotateVec(base, Offset(view.head.at, cmPerMetre));
+    return cu::QuatRotateVec(base, Offset({view.head.at[0], view.head.at[1] - view.raise, view.head.at[2]}, cmPerMetre));
+}
+
+// How much higher than the clean eye the player has their eyes set.
+inline cu::FVector Rise(const vr::View& view, const cu::FQuat4d& base, double cmPerMetre) {
+    return cu::QuatRotateVec(base, {0, 0, view.raise * cmPerMetre});
+}
+
+// How much further than a lean the rise stays off what is over it, for a lean that is swept from there not to start against it.
+inline constexpr double kRiseSkinCm = 1;
+
+// How far the head may be from the clean eye. `rest` is stopped first, `lean` then goes from where that ends, and each is
+// stopped by itself: a low ceiling takes nothing from a lean to the side, and a wall no height.
+template <class StopRest, class StopLean>
+cu::FVector FromClean(const cu::FVector& clean, const cu::FVector& rest, const cu::FVector& lean, StopRest&& stopRest, StopLean&& stopLean) {
+    if (rest.X == 0 && rest.Y == 0 && rest.Z == 0) return stopLean(clean, lean);
+    const cu::FVector up = stopRest(clean, rest);
+    return Plus(up, stopLean(Plus(clean, up), lean));
 }
 
 inline Place Head(const vr::View& view, const cu::FQuat4d& base, const cu::FVector& cleanEye, const cu::FVector& lean) {

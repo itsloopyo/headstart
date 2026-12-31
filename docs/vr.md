@@ -37,6 +37,12 @@ ahead is. HeadStart's recenter key only affects the webcam.
   15 degrees inside either side of the headset's field of view, so a high setting may make no difference.
   Aim up and down with the mouse or controller and look up and down with your head.
   Looking around leaves your aim where you put it. Movement still follows the game's controls.
+- If a game feels as if your eyes are at chest height, turn up **Raise my view** under **VR headset** in Settings. It
+  puts your eyes up to 30 cm above where the game has its camera, and you can change it while you play. Your aim stays
+  where it is, so what you hold looks lower the higher you set this. A low ceiling stops your view in games where
+  it stops you leaning into walls. Truck, rally and racing games leave it out. In a game where you walk and
+  also drive, such as Pacific Drive, it counts in the vehicle too, so turn it down there if you're too close to the roof.
+  Project Zomboid's head tracking mod has to be new enough to know the setting. With an older one your eyes stay where they are.
 - The aim mark matches the depth of the target when the game reports a hit. It moves closer
   immediately and eases back over 100 milliseconds. With no hit it settles at 100 metres.
   It fades below half a metre and disappears at 20 centimetres. In games that can only

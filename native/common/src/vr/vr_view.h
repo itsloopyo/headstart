@@ -44,11 +44,12 @@ struct Eye {
 struct ViewBlock {
     static constexpr std::uint32_t kMagic = 0x31565348;  // "HSV1"
     static constexpr std::uint32_t kVersion = 2;
-    static constexpr std::uint32_t kUp = 1, kTurnAt = 2;
+    static constexpr std::uint32_t kUp = 1, kTurnAt = 2, kRaiseShift = 8, kRaiseMask = 0xFFFF;
     std::uint32_t magic;
     std::uint32_t version;
     std::uint32_t sequence;  // odd while the rest but `holds` is being written
-    std::uint32_t flags;     // kUp: VR is up, and the game is to draw for it. kTurnAt: `turnAt` is given
+    std::uint32_t flags;     // kUp: VR is up, and the game is to draw for it. kTurnAt: `turnAt` is given.
+                             // From kRaiseShift on, View's `raise` in millimetres
     std::uint64_t id;        // 0 while no pose is known
     Pose head;
     Eye eyes[2];
@@ -66,11 +67,21 @@ inline constexpr float kUsualTurnAt = 15 * std::numbers::pi_v<float> / 180;
 struct View {
     std::uint64_t id = 0;
     Pose head{};
+    // How much higher than it is `head` is, in metres, for a player who looks from higher up. The HUD's panel is where it is
+    // without that: see FromPanel.
+    float raise = 0;
     Eye eyes[2]{};
     float panel[4]{0, 0, 0, 1};
     std::uint32_t width = 0, height = 0;
     float turnAt = kUsualTurnAt;
 };
+
+// How far the head is to the right of, above and ahead of where the player stands, as one who faces the HUD's panel from
+// there has it: what EdgesOfHud takes. `panel` is the turn of the View that has the panel.
+inline Vec FromPanel(const View& view, const float (&panel)[4]) {
+    const Vec at = Turned({-panel[0], -panel[1], -panel[2], panel[3]}, {view.head.at[0], view.head.at[1] - view.raise, view.head.at[2]});
+    return {at[0], at[1], -at[2]};
+}
 
 // How far the aim goes to either side before the view turns with it: as far as the player has it, and never
 // nearer than 15 degrees to an outside edge of the combined view. Eye rotations include display cant. The

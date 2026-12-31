@@ -38,8 +38,7 @@ struct HudSight {
 // `panel` is the View's that has it, `head` where the head is in the world, out of its walls, and `aspect` the shape of
 // the game's picture.
 inline HudSight SightOfHud(const vr::View& view, const float (&panel)[4], const cu::FQuat4d& base, const cu::FVector& head, double aspect) {
-    const vr::Vec off = vr::Turned(vr::Quat{-panel[0], -panel[1], -panel[2], panel[3]}, vr::Vec{view.head.at[0], view.head.at[1], view.head.at[2]});
-    const vr::Edges e = vr::EdgesOfHud({off[0], off[1], -off[2]}, static_cast<float>(aspect));
+    const vr::Edges e = vr::EdgesOfHud(vr::FromPanel(view, panel), static_cast<float>(aspect));
     const double left = e.left, right = e.right, up = e.up, down = e.down;
     return {{head, cu::QuatMul(base, Turn(panel))}, (right - left) / 2, {(right + left) / (right - left), (up + down) / (up - down)}};
 }

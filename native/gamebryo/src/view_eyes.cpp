@@ -266,7 +266,9 @@ bool Eyes::DrawInside(std::uint8_t* camera, const auto& draw) {
     const cu::FRotator faces{rot.pitch, rot.yaw, rot.roll};
     const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(*lenses), body_);
     body_ = base;
-    const headset::Place head = headset::Head(*lenses, base, from, StandingLean(eye, headset::Lean(*lenses, base, kCmPerMetre)));
+    const headset::Place head = headset::Head(
+        *lenses, base, from,
+        headset::FromClean(from, headset::Rise(*lenses, base, kCmPerMetre), headset::Lean(*lenses, base, kCmPerMetre), &StandingRise, &StandingLean));
     const std::array<headset::Place, 2> eyes{headset::EyeOf(*lenses, 0, head, kCmPerMetre), headset::EyeOf(*lenses, 1, head, kCmPerMetre)};
     const cu::FRotator looks = cu::QuatToRotator(head.turn);
     g->applier->Stand(headset::HeadOff(looks, faces), headset::kInside);

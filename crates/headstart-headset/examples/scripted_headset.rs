@@ -23,6 +23,7 @@
 //!   processor core busy, and another run in the same folder writes over the file.
 //! - `size:<percent>,<seconds>`: the game is asked for pictures of another size, by HeadStart itself for 0 percent, and `handed.json` has what the headset was
 //!   shown in each of its frames from then on: how large, whether it was flat, and whether it was new.
+//! - `raise:<centimetres>`: the player looks from that much higher a third of a second later, until VR is turned off.
 //! - `wait:<seconds>`, and `off` and `on` for VR.
 //!
 //! `handed.json` says of each what it was drawn for. With no steps, it is [`STEPS`].
@@ -411,6 +412,7 @@ mod on_windows {
             match name {
                 "off" => worn.take().expect("VR is on").take_off(),
                 "on" => worn = Some(put_on(pid, size, rate)),
+                "raise" => worn.as_ref().expect("VR is on").vr.raise(numbers[0] as u8, Vec::new()),
                 "wait" => std::thread::sleep(Duration::from_secs_f32(numbers[0])),
                 "run" => handed.push(json!({ "name": "run", "run": run(pid, &folder, numbers[0].into()) })),
                 "size" => {

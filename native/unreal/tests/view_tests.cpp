@@ -1472,6 +1472,21 @@ void TestHudSight() {
         }
 }
 
+// A head that is said to be higher than it is sees the world from up there, through a panel that has not moved.
+void TestHudSightRaised() {
+    vr::View v = StandingView();
+    v.head.at[0] = 0.3f, v.head.at[1] = -0.1f, v.head.at[2] = 0.2f;
+    vr::Pose panel{};
+    SetTurn(panel, 1, 20);
+    const cu::FQuat4d base = headset::Base({-20, 90, 0});
+    const auto sight = [&] { return headset::SightOfHud(v, panel.turn, base, headset::Plus({1000, 2000, 300}, headset::Plus(headset::Rise(v, base, 100), headset::Lean(v, base, 100))), 16.0 / 9); };
+    const headset::HudSight low = sight();
+    v.head.at[1] += 0.3f, v.raise = 0.3f;
+    const headset::HudSight high = sight();
+    CHECK(Near(high.from.at.Z - low.from.at.Z, 30, 1e-4) && Near(high.across, low.across, 1e-6));
+    CHECK(Near(high.aside[0], low.aside[0], 1e-6) && Near(high.aside[1], low.aside[1], 1e-6));
+}
+
 // Asked for before the draw, the panel's view is the one of the frame before, gone along with the clean eye.
 void TestHudSightCarried() {
     vr::View v = StandingView();
@@ -2890,6 +2905,7 @@ int main() {
     uht::test::Run("TestStandingPlaces", [] { TestStandingPlaces(); });
     uht::test::Run("TestWorldClock", [] { TestWorldClock(); });
     uht::test::Run("TestHudSight", [] { TestHudSight(); });
+    uht::test::Run("TestHudSightRaised", [] { TestHudSightRaised(); });
     uht::test::Run("TestHudSightCarried", [] { TestHudSightCarried(); });
     uht::test::Run("TestHudSights", [] { TestHudSights(); });
     uht::test::Run("TestHudsView", [] { TestHudsView(); });

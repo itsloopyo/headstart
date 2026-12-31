@@ -469,6 +469,10 @@ game with this unsettled has to say "held gun" in its `[game] prerelease`.
 on. If it's running, its page says it's parked, and why. Debug builds list it, marked Pre-release, and
 it works like any other.
 
+**`[game] seated = true`** is for a game the player drives or flies for the whole of. **Raise my view**, the player's
+own setting for VR, isn't for it, as its camera is already where the seat has the driver's eyes. Leave it out for a game
+where the player also walks.
+
 **`[game] seen_in = ["3d", "vr"]`** says what the game has been seen working in: played, with both eyes'
 pictures looked at. While 3D or VR is on, the Games page lists only the games that have it. Leave out what
 nobody has tried yet, and say above the key when it was seen.

@@ -433,6 +433,7 @@ private:
             vrFrameEnds_ = vr_->Up() && frameEnds_.Ready();
             if (!changed) return;
             vrLean_.Reset();
+            vrRise_.Reset();
             WaitForEyes(vr_->Up());
         });
     }
@@ -588,7 +589,10 @@ private:
         stand.nearest.most = stand.nearest.first;
         const Vector3& head = vr_->Head();
         stand.lean = {head.x * stand.scale, head.y * stand.scale, head.z * stand.scale};
-        if (profile_.collision.enabled && view::CollisionEnabled()) KeepOutOfWalls(stand, ownNear ? stand.nearest.first : least);
+        float raise = vr_->Raise() * stand.scale;
+        if (profile_.collision.enabled && view::CollisionEnabled()) KeepOutOfWalls(stand, raise, ownNear ? stand.nearest.first : least);
+        stand.lean.y += raise;
+        vr_frames::RaisedBy(raise / stand.scale);
         const bool aimed = Marks();
         const float field = GlassField();
         const Vector3 aim = aimed || field > 0 ? aim_->PointOn(cleanPosition_, cleanRotation_, uht::vr::kFarAimMetres * stand.scale) : Vector3{};
@@ -638,30 +642,39 @@ private:
         return VrLevel(level);
     }
 
-    // Stops the lean short of what is in its way, and brings the near clips in to where they show nothing of what is behind that.
-    void KeepOutOfWalls(Vr::Stand& stand, float leastNear) {
+    // Stops the raise, and then the lean from there, short of what is in its way, and brings the near clips in to where they show nothing of what is behind that.
+    void KeepOutOfWalls(Vr::Stand& stand, float& raise, float leastNear) {
         const float radius = static_cast<float>(profile_.collision.radiusCm / 100.0) * stand.scale;
         const Standoff held = StandoffOf(radius, leastNear, std::max(CornerOf(vr_->Lens(0, 1, 2)), CornerOf(vr_->Lens(1, 1, 2))), kEyeAside * stand.scale);
         stand.nearest.most = std::max(held.nearClip, leastNear);
         const double now = NowMs();
         const float cut = kCutMetres * stand.scale;
         const Vector3 moved = Difference(stand.from, vrLeanFrom_);
-        if (now - vrLeanAtMs_ > kCutGapMs || unity::Dot(moved, moved) > cut * cut) vrLean_.Reset();
+        if (now - vrLeanAtMs_ > kCutGapMs || unity::Dot(moved, moved) > cut * cut) {
+            vrLean_.Reset();
+            vrRise_.Reset();
+        }
         const float dt = static_cast<float>((now - vrLeanAtMs_) / 1000.0);
         vrLeanAtMs_ = now;
         vrLeanFrom_ = stand.from;
-        // The sphere that is swept has the standoff in it.
-        vrLean_.SetSettings({0.0f, view::CollisionReleaseSmoothing()});
-        const Vec3 from = ToShared(stand.from);
-        const Vec3 wanted = ToShared(Rotate(stand.level, stand.lean));
-        const cameraunlock::math::Vec3 wants{static_cast<float>(wanted.x), static_cast<float>(wanted.y), static_cast<float>(wanted.z)};
         const view::LeanQuery query = aim_->Query(held.radius);
-        const cameraunlock::math::Vec3 kept =
-            vrLean_.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)}, wants, dt, query.query, query.context);
-        // The clamp shortens the lean along its own way.
-        const float whole = wants.Magnitude();
-        const float share = whole > 0 ? kept.Magnitude() / whole : 1.0f;
-        stand.lean = {stand.lean.x * share, stand.lean.y * share, stand.lean.z * share};
+        const auto stopped = [&](cameraunlock::camera::LeanClamp& clamp, float skin, const Vector3& start, const Vector3& way) {
+            // The sphere that is swept has the standoff in it.
+            clamp.SetSettings({skin, view::CollisionReleaseSmoothing()});
+            const Vec3 from = ToShared(start);
+            const Vec3 wanted = ToShared(Rotate(stand.level, way));
+            const cameraunlock::math::Vec3 wants{static_cast<float>(wanted.x), static_cast<float>(wanted.y), static_cast<float>(wanted.z)};
+            const cameraunlock::math::Vec3 kept =
+                clamp.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)}, wants, dt, query.query, query.context);
+            // The clamp shortens it along its own way.
+            const float whole = wants.Magnitude();
+            const float share = whole > 0 ? kept.Magnitude() / whole : 1.0f;
+            return Vector3{way.x * share, way.y * share, way.z * share};
+        };
+        // In shared units, of which a metre has a hundred, as ToShared has them.
+        raise = stopped(vrRise_, kRaiseSkinCm * stand.scale, stand.from, {0, raise, 0}).y;
+        const Vector3 up = Rotate(stand.level, {0, raise, 0});
+        stand.lean = stopped(vrLean_, 0, {stand.from.x + up.x, stand.from.y + up.y, stand.from.z + up.z}, stand.lean);
     }
 
     void BeginStereo() {
@@ -1678,7 +1691,7 @@ private:
     bool vrFrameEnds_ = false;
     // This frame's scene is left to the player's eyes.
     InsideAnswer inside_;
-    cameraunlock::camera::LeanClamp vrLean_;
+    cameraunlock::camera::LeanClamp vrLean_, vrRise_;
     Vector3 vrLeanFrom_{};
     double vrLeanAtMs_ = 0;
 

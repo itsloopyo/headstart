@@ -34,6 +34,9 @@ pub enum Profiled {
         /// that way itself and finds no anti-cheat running (`guard`).
         #[serde(skip)]
         starts_without_anticheat: bool,
+        /// The player sits for the whole of the game (`[game] seated`).
+        #[serde(skip)]
+        seated: bool,
         /// What is still wrong with a pre-release profile (`[game] prerelease`).
         prerelease: Option<String>,
         /// What the player is told about playing online (`[game] online_warning`, `online_mode`):
@@ -140,6 +143,11 @@ pub fn parked_note(why: &str) -> Msg {
 }
 
 impl Profiled {
+    /// The player sits for the whole of the game (`[game] seated`).
+    pub fn seated(&self) -> bool {
+        matches!(self, Profiled::Named { seated: true, .. })
+    }
+
     fn named(p: &CatalogGame) -> Self {
         Profiled::Named {
             game: p.name.clone(),
@@ -147,6 +155,7 @@ impl Profiled {
             refused_anticheat: p.refused_anticheat,
             manual_anticheat: p.manual_anticheat,
             starts_without_anticheat: p.no_anticheat.is_some(),
+            seated: p.seated,
             prerelease: p.prerelease.clone(),
             online_warning: p.online_warning.clone(),
         }
@@ -350,6 +359,7 @@ pub(crate) mod tests {
             refused_anticheat: None,
             manual_anticheat: Some("PunkBuster"),
             starts_without_anticheat: false,
+            seated: false,
             prerelease: None,
             online_warning: None,
         };
@@ -418,6 +428,7 @@ pub(crate) mod tests {
             refused_anticheat: None,
             manual_anticheat: None,
             starts_without_anticheat: false,
+            seated: false,
             prerelease: Some("the gun swings".into()),
             online_warning: None,
         };
@@ -432,7 +443,7 @@ pub(crate) mod tests {
     }
 
     fn named(game: &str) -> Profiled {
-        Profiled::Named { game: game.into(), path: PathBuf::new(), refused_anticheat: None, manual_anticheat: None, starts_without_anticheat: false, prerelease: None, online_warning: None }
+        Profiled::Named { game: game.into(), path: PathBuf::new(), refused_anticheat: None, manual_anticheat: None, starts_without_anticheat: false, seated: false, prerelease: None, online_warning: None }
     }
 
     fn probe(exe: &str) -> Probe {
@@ -467,6 +478,7 @@ pub(crate) mod tests {
                 refused_anticheat: None,
                 manual_anticheat: None,
                 starts_without_anticheat: false,
+                seated: false,
                 prerelease: None,
                 online_warning: None,
             }

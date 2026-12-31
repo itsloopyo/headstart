@@ -58,8 +58,10 @@ struct State {
     // The lean split between the world camera and the first-person skeleton root.
     cameraunlock::ads::DeferredRigLean rig;
     WeaponView weapon;
-    cameraunlock::camera::LeanClamp standingLean;
-    double stoodAtMs = 0;
+    struct OffWalls {
+        cameraunlock::camera::LeanClamp clamp;
+        double atMs = 0;
+    } standingLean, standingRise;
     AimPoint aim;
     bool tileHidden = false;
     // The pose is the clean camera's own, held so that an eye can be put aside from it.

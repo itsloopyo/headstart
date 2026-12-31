@@ -94,8 +94,10 @@ struct Globals {
     headset::FlatFor flatFor;
     vr::Zoom zoom;
     double mostTimes = 1;  // that the scope which is up has magnified, or 1
-    cameraunlock::camera::LeanClamp standingLean;
-    double stoodAtMs = 0;
+    struct OffWalls {
+        cameraunlock::camera::LeanClamp clamp;
+        double atMs = 0;
+    } standingLean, standingRise;
 };
 
 Globals* g = nullptr;
@@ -254,16 +256,17 @@ void CheckOrder(const Transform& ours) {
 }
 
 // How far the head may be from the clean eye, out of the walls.
-cameraunlock::unreal::FVector StandingLean(const Vec3& from, const cameraunlock::unreal::FVector& lean, const uht::view::LeanQuery& query) {
+cameraunlock::unreal::FVector OutOfWalls(Globals::OffWalls& hold, double skinCm, const cameraunlock::unreal::FVector& from,
+                                         const cameraunlock::unreal::FVector& lean, const uht::view::LeanQuery& query) {
     constexpr double kGapMs = 250, kMostMs = 100;
-    const double now = static_cast<double>(uht::view::SteadyNowUs()) / 1000, gap = now - std::exchange(g->stoodAtMs, now);
-    if (gap > kGapMs) g->standingLean.Reset();
+    const double now = static_cast<double>(uht::view::SteadyNowUs()) / 1000, gap = now - std::exchange(hold.atMs, now);
+    if (gap > kGapMs) hold.clamp.Reset();
     if (!query.query || !uht::view::CollisionEnabled()) return lean;
-    g->standingLean.SetSettings({0.0f, uht::view::CollisionReleaseSmoothing()});
+    hold.clamp.SetSettings({static_cast<float>(skinCm), uht::view::CollisionReleaseSmoothing()});
     const cameraunlock::math::Vec3 allowed =
-        g->standingLean.Apply({static_cast<float>(from.x), static_cast<float>(from.y), static_cast<float>(from.z)},
-                              {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
-                              static_cast<float>(std::min(gap, kMostMs) / 1000), query.query, query.context);
+        hold.clamp.Apply({static_cast<float>(from.X), static_cast<float>(from.Y), static_cast<float>(from.Z)},
+                         {static_cast<float>(lean.X), static_cast<float>(lean.Y), static_cast<float>(lean.Z)},
+                         static_cast<float>(std::min(gap, kMostMs) / 1000), query.query, query.context);
     return {allowed.x, allowed.y, allowed.z};
 }
 
@@ -288,7 +291,11 @@ ThroughPanel StandIn(const vr::View& lenses, const Transform& clean, const uht::
     const cu::FRotator faces{rot.pitch, rot.yaw, rot.roll};
     const cu::FQuat4d base = headset::Base(faces, vr::AimLimitsOf(lenses), g->body);
     g->body = base;
-    const headset::Place head = headset::Head(lenses, base, from, StandingLean(eye, headset::Lean(lenses, base, kCm), query));
+    const cu::FVector off = headset::FromClean(
+        from, headset::Rise(lenses, base, kCm), headset::Lean(lenses, base, kCm),
+        [&](const cu::FVector& at, const cu::FVector& way) { return OutOfWalls(g->standingRise, headset::kRiseSkinCm, at, way, query); },
+        [&](const cu::FVector& at, const cu::FVector& way) { return OutOfWalls(g->standingLean, 0, at, way, query); });
+    const headset::Place head = headset::Head(lenses, base, from, off);
     const auto placed = [&](const headset::Place& place) {
         const cu::FRotator r = cu::QuatToRotator(place.turn);
         Transform t = clean;
@@ -310,13 +317,12 @@ ThroughPanel StandIn(const vr::View& lenses, const Transform& clean, const uht::
     eyes::Stand(s);
 
     const auto& panel = lenses.panel;
-    const vr::Vec off = vr::Turned(vr::Quat{-panel[0], -panel[1], -panel[2], panel[3]}, vr::Vec{lenses.head.at[0], lenses.head.at[1], lenses.head.at[2]});
     const cu::FRotator turned = cu::QuatToRotator(head.turn);
     g->applier->Stand(headset::HeadOff(turned, faces), headset::kInside);
     eye = {head.at.X, head.at.Y, head.at.Z};
     rot = {turned.Pitch, turned.Yaw, turned.Roll};
     return {placed({head.at, cu::QuatMul(base, headset::Turn(panel))}),
-            edges(vr::EdgesOfHud({off[0], off[1], -off[2]}, static_cast<float>(eyes::Shape())))};
+            edges(vr::EdgesOfHud(vr::FromPanel(lenses, panel), static_cast<float>(eyes::Shape())))};
 }
 
 // The game's own edges back on the camera the panel's were put on, unless the game has set others since.

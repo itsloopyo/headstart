@@ -42,6 +42,7 @@
 #include "unity_vr_frames.h"
 #include "vr/headset.h"
 #include "vr/headset_up.h"
+#include "vr/standing.h"
 #include "vr/vr_math.h"
 #include "vr/vr_publisher_d3d11.h"
 #include "vr/vr_publisher_d3d12.h"
@@ -364,6 +365,52 @@ void TestTurnedPanel() {
     }
 }
 
+// A ceiling and a wall ahead, `up` and `ahead` cm from the eye, for a sphere as wide as an engine sweeps. One that touches
+// either as it starts goes nowhere.
+struct Corner {
+    double up, ahead;
+    static constexpr double kRadius = 15;
+    static cameraunlock::camera::LeanObstruction Sweep(void* self, const cameraunlock::math::Vec3& from, const cameraunlock::math::Vec3& way, float most) {
+        const auto& c = *static_cast<const Corner*>(self);
+        double along = most;
+        for (const auto& [gap, goes] : {std::pair{c.up - from.z, way.z}, std::pair{c.ahead - from.x, way.x}}) {
+            if (gap <= kRadius) along = 0;
+            else if (goes > 1e-6f) along = std::min(along, (gap - kRadius) / goes);
+        }
+        return {true, along < most, static_cast<float>(along)};
+    }
+};
+
+void TestRiseAndLean() {
+    namespace headset = uht::headset;
+    namespace cu = cameraunlock::unreal;
+    const auto from = [](Corner room, float raise, const Vec& lean) {
+        View v;
+        v.raise = raise;
+        v.head.at[0] = lean[0], v.head.at[1] = lean[1] + raise, v.head.at[2] = lean[2];
+        cameraunlock::camera::LeanClamp rise, leans;
+        const auto stop = [&](cameraunlock::camera::LeanClamp& clamp, double skin) {
+            return [&, skin](const cu::FVector& at, const cu::FVector& way) {
+                clamp.SetSettings({static_cast<float>(skin), 0.9f});
+                const auto to = clamp.Apply({static_cast<float>(at.X), static_cast<float>(at.Y), static_cast<float>(at.Z)},
+                                            {static_cast<float>(way.X), static_cast<float>(way.Y), static_cast<float>(way.Z)}, 0.01f, &Corner::Sweep, &room);
+                return cu::FVector{to.x, to.y, to.z};
+            };
+        };
+        const cu::FQuat4d base{0, 0, 0, 1};
+        return headset::FromClean({}, headset::Rise(v, base, 100), headset::Lean(v, base, 100), stop(rise, headset::kRiseSkinCm), stop(leans, 0));
+    };
+    const auto is = [](const cu::FVector& at, double x, double y, double z) { return Near(at.X, x, 1e-3) && Near(at.Y, y, 1e-3) && Near(at.Z, z, 1e-3); };
+    CHECK(is(from({500, 500}, 0.3f, {0.2f, 0, -0.2f}), 20, 20, 30));
+    // Under a low ceiling the whole lean to the side is left, with as much height as there is room for or with none.
+    CHECK(is(from({20, 500}, 0.3f, {0.2f, 0, 0}), 0, 20, 4));
+    CHECK(is(from({15.5, 500}, 0.3f, {0.2f, 0, 0}), 0, 20, 0));
+    // A wall ahead takes from the lean to it and not from the height.
+    CHECK(is(from({500, 25}, 0.3f, {0, 0, -0.2f}), 10, 0, 30));
+    // The head itself goes up and down with the lean.
+    CHECK(is(from({500, 500}, 0.3f, {0, -0.1f, 0}), 0, 0, 20) && is(from({500, 500}, 0, {0.1f, 0.1f, 0}), 0, 10, 10));
+}
+
 void TestSights() {
     const unity::Quaternion ahead = kNoTurn, right = InUnity(About(1, 90));
     // The panel is 2.8 m wide, 2 m ahead. What is where it is stays in its place on it wherever the head is.
@@ -374,6 +421,10 @@ void TestSights() {
     }
     // What is far away goes along with the head.
     CHECK(Near(AcrossHud(ahead, {0.14f, 0, 0}, 1, {10, 2, 1e6f}), 0.1, 1e-3));
+    // Eyes that are raised see the world from there, through a panel that is where it was.
+    const unity::Sight low = unity::SightOfHud({10, 2, 5}, right, ahead, {0.1f, -0.05f, 0.2f}, 3, 16.0f / 9);
+    const unity::Sight high = unity::SightOfHud({10, 2, 5}, right, ahead, {0.1f, 0.15f, 0.2f}, 3, 16.0f / 9, 0.2f);
+    CHECK(Near(high.at.position.y - low.at.position.y, 0.6, 1e-5) && Near(high.edges.up, low.edges.up, 1e-6) && Near(high.edges.down, low.edges.down, 1e-6));
     // It has the shape of the game's picture.
     const Edges wide = unity::SightOfHud({}, ahead, ahead, {}, 1, 32.0f / 9).edges, tv = unity::SightOfHud({}, ahead, ahead, {}, 1, 16.0f / 9).edges;
     CHECK(Near(wide.right, tv.right, 1e-6) && Near(2 * wide.up, tv.up, 1e-6) && Near(tv.down, -tv.up, 1e-6));
@@ -470,6 +521,19 @@ void TestView() {
         app.Write(1, 0x2'0000'0003);
         const std::optional<View> told = reader.Read(600);
         CHECK(told && told->turnAt == turnAt);
+    }
+    // 20 cm of the head's height are the player's own setting, and the panel is where it is without them.
+    CHECK(v && v->raise == 0);
+    app.raiseMm = 200;
+    app.Write(1, 0x2'0000'0003);
+    const std::optional<View> raised = reader.Read(600);
+    app.raiseMm = 0;
+    CHECK(raised && Near(raised->raise, 0.2, 1e-6) && raised->head.at[1] == v->head.at[1] && raised->turnAt == 0.5f);
+    if (raised) {
+        View low = *raised;
+        low.head.at[1] -= low.raise, low.raise = 0;
+        CHECK(Near(FromPanel(*raised, raised->panel)[1], FromPanel(low, low.panel)[1], 1e-5) &&
+              Near(FromPanel(*raised, raised->panel)[2], FromPanel(low, low.panel)[2], 1e-5));
     }
     if (v) {
         std::vector<float> read;
@@ -1690,6 +1754,45 @@ void TestPresentUnsynced9() {
     CHECK(shown(nullptr) == kFrames);
 }
 
+// How much of the raise a ceiling leaves is for all that is laid out by it, and the Views to come still say all of it.
+void TestRaiseThatIsStopped() {
+    std::printf("-- a raise that a ceiling stops, in Unity's frames\n");
+    namespace frames = uht::unity::vr_frames;
+    App app(GetCurrentProcessId());
+    frames::Seen seen{};
+    std::uint64_t id = 0;
+    // The head level and 5 cm down, each eye with 45 degrees to every side, and the panel ahead.
+    std::array<float, 33> numbers{0, -0.05f, 0, 0, 0, 0, 1};
+    for (const std::size_t eye : {7u, 18u}) numbers[eye + 6] = 1, numbers[eye + 7] = numbers[eye + 10] = -0.785f, numbers[eye + 8] = numbers[eye + 9] = 0.785f;
+    numbers[32] = 1;
+    const auto look = [&](std::uint32_t mm) {
+        app.raiseMm = mm;
+        for (int i = 0; i < 100; ++i) {
+            app.Write(1, ++id, numbers, kW, kH);
+            if (frames::Look(false, false, &seen) == 1) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        return seen;
+    };
+    const auto canvas = [] { return frames::CanvasOnPanel({}, {}, kNoTurn, 1, 1, 1).at.position.y; };
+    const auto eyes = [] { return frames::SightOf(false, {}, kNoTurn, 1, 1).at.position.y; };
+    const float low = look(0).head.y, onPanel = canvas(), sees = eyes();
+    CHECK(seen.raise == 0);
+    look(300);
+    CHECK(Near(seen.raise, 0.3, 1e-6) && Near(seen.head.y - low, -0.3, 1e-5));
+    const float up = canvas() - onPanel;
+    CHECK(up > 0.1f && Near(eyes() - sees, 0, 1e-5));
+    frames::RaisedBy(0.1f);
+    CHECK(Near((canvas() - onPanel) / up, 1.0 / 3, 1e-4) && Near(eyes() - sees, -0.2, 1e-5));
+    look(300);
+    CHECK(Near(seen.raise, 0.3, 1e-6) && Near((canvas() - onPanel) / up, 1.0 / 3, 1e-4) && Near(eyes() - sees, -0.2, 1e-5));
+    frames::RaisedBy(0.3f);
+    CHECK(Near(canvas() - onPanel, up, 1e-5));
+    look(0);
+    CHECK(Near(canvas(), onPanel, 1e-5) && Near(eyes(), sees, 1e-5));
+    frames::RaisedBy(0);
+}
+
 // What the gates go by to keep a player in a headset off a cutscene's camera follows the headset, up and down.
 void TestHeadsetUpIsSaid() {
     std::printf("-- whether a headset is up, for the gates\n");
@@ -2371,6 +2474,7 @@ int main(int argc, char** argv) {
     Run("TestFreeAim", TestFreeAim);
     Run("TestGround", TestGround);
     Run("TestProjection", TestProjection);
+    Run("TestRiseAndLean", TestRiseAndLean);
     Run("TestSights", TestSights);
     Run("TestTurnedPanel", TestTurnedPanel);
     Run("TestUnity", TestUnity);
@@ -2392,6 +2496,7 @@ int main(int argc, char** argv) {
     Run("TestPresentUnsynced", TestPresentUnsynced);
     Run("TestMonitorPace", TestMonitorPace);
     Run("TestHeadsetUpIsSaid", TestHeadsetUpIsSaid);
+    Run("TestRaiseThatIsStopped", TestRaiseThatIsStopped);
     Run("TestKeepsTime", TestKeepsTime);
     return uht::test::Tally();
 }

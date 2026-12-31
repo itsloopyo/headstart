@@ -158,7 +158,7 @@ fn a_game_that_looks_while_the_head_is_written_still_learns_where_it_is() {
     let pid = process.id();
     let mut game = Game::new(pid, software_card(), EYE, PANEL);
     let eye = share::Eye { from_head: Posef::IDENTITY, fov: FOV[0] };
-    let view = share::View { up: true, id: 1, head: Posef::IDENTITY, eyes: [eye, eye], panel: Quaternionf::IDENTITY, size: EYE, turn_at: 0.5 };
+    let view = share::View { up: true, id: 1, head: Posef::IDENTITY, raise: 0, eyes: [eye, eye], panel: Quaternionf::IDENTITY, size: EYE, turn_at: 0.5 };
     let block = share::ViewBlock::make(pid).unwrap();
     block.show(&view);
     let done = std::sync::atomic::AtomicBool::new(false);
@@ -270,6 +270,55 @@ fn a_game_is_told_how_far_the_aim_goes_before_the_view_turns() {
         rig.headset.frame();
         assert_eq!(rig.look(Posef::IDENTITY).turn_at, (degrees as f32).to_radians());
     }
+    rig.end();
+}
+
+#[test]
+fn a_game_is_told_of_a_head_that_is_higher_and_its_picture_is_shown_where_the_head_is() {
+    let mut rig = Rig::with(|_| {});
+    let head = at(0.1, -0.05, 0.2, about(UP, 30.0));
+    assert_eq!(rig.look(head).raise, 0);
+    rig.vr.raise(20, vec![]);
+    rig.headset.frame();
+    rig.headset.pass(400_000_000);
+    let view = rig.look(head);
+    assert_eq!(view.raise, 200);
+    assert!(same(&view.head, &at(0.1, 0.15, 0.2, about(UP, 30.0))), "{view:?}");
+    for e in [0, 1] {
+        assert!(same(&view.eyes[e].from_head, &eyes()[e]), "{view:?}");
+    }
+    rig.draw(view.id);
+    assert_world(&rig.headset.frame(), &head);
+    let pid = rig.pid();
+    rig.vr.raise(20, vec![pid]);
+    rig.headset.frame();
+    rig.headset.pass(400_000_000);
+    let seated = rig.look(head);
+    assert_eq!(seated.raise, 0);
+    assert!(same(&seated.head, &head), "{seated:?}");
+    // One that loses its window is not said to be seated any more.
+    rig.vr.raise(20, vec![]);
+    rig.headset.frame();
+    rig.headset.pass(400_000_000);
+    assert_eq!(rig.look(head).raise, 0);
+    rig.end();
+}
+
+#[test]
+fn a_game_that_starts_with_the_setting_on_is_raised_at_once_and_a_change_of_it_takes_a_third_of_a_second() {
+    let mut rig = Rig::with(|s| s.period = 10_000_000);
+    rig.vr.raise(30, vec![]);
+    rig.headset.frame();
+    let mut was = rig.look(Posef::IDENTITY).raise;
+    rig.vr.raise(0, vec![]);
+    let (mut frames, mut most) = (0, 0);
+    while was > 0 {
+        let view = rig.look(Posef::IDENTITY);
+        assert!(view.raise <= was && (view.head.position.y - f32::from(view.raise) / 1000.0).abs() < 1e-6, "{view:?}");
+        (frames, most, was) = (frames + 1, most.max(was - view.raise), view.raise);
+        assert!(frames < 50, "it is still {was} mm up");
+    }
+    assert!((30..=38).contains(&frames) && most <= 20, "{frames} frames, {most} mm in one");
     rig.end();
 }
 

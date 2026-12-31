@@ -194,7 +194,7 @@ mod tests {
             profile,
             anticheat: None,
         };
-        assert!(rank(&claimed(Profiled::Named { game: "G".into(), path: std::path::PathBuf::new(), refused_anticheat: None, manual_anticheat: None, starts_without_anticheat: false, prerelease: None, online_warning: None }), 1) > rank(&claimed(Profiled::Untested), 1 << 30));
+        assert!(rank(&claimed(Profiled::Named { game: "G".into(), path: std::path::PathBuf::new(), refused_anticheat: None, manual_anticheat: None, starts_without_anticheat: false, seated: false, prerelease: None, online_warning: None }), 1) > rank(&claimed(Profiled::Untested), 1 << 30));
         assert!(rank(&claimed(Profiled::Untested), 1) > rank(&Verdict::Unclaimed { exe: None, engine: "REDengine".into() }, 1 << 30));
         let unknown = Verdict::Unclaimed { exe: None, engine: engine::label(engine::GameEngine::Unknown).into() };
         assert!(rank(&Verdict::Unclaimed { exe: None, engine: "REDengine".into() }, 1) > rank(&unknown, 1 << 30));

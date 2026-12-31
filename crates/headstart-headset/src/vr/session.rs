@@ -37,6 +37,8 @@ pub(super) const RETRY: Duration = Duration::from_secs(3);
 const ANEW: Duration = Duration::from_secs(30);
 /// How often the runtime is asked for news while it wants no frames.
 const LOOK_EVERY: Duration = Duration::from_millis(20);
+/// How many millimetres the player's eyes go up or down in a second once the setting is changed: all of it is a third of one.
+const RAISED_IN_A_SECOND: f32 = 900.0;
 /// How often the runtime is asked for the headset's rate, which the player may change in the headset.
 const RATE_EVERY: Duration = Duration::from_secs(1);
 /// How long the runtime is given to end the session in its own way once HeadStart stops.
@@ -206,6 +208,23 @@ pub(super) struct Asked {
     automatic: Option<Automatic>,
     /// Automatic leaves it at all of the size.
     full: bool,
+    /// The player sits in it, and is not raised.
+    seated: bool,
+    /// How many millimetres higher than it is it was last told the head is, and when.
+    raised: Option<(f32, Time)>,
+}
+
+impl Asked {
+    /// How many millimetres to raise the player by at `now`, on the way to `to`: a setting that is changed is not a jump
+    /// in what they see. A game that is new begins there.
+    fn raise(&mut self, to: f32, now: Time) -> u16 {
+        let raised = self.raised.map_or(to, |(was, at)| {
+            let most = RAISED_IN_A_SECOND * ((now - at).as_nanos().max(0) as f32 / 1e9);
+            was + (to - was).clamp(-most, most)
+        });
+        self.raised = Some((raised, now));
+        raised.round() as u16
+    }
 }
 
 /// A frame of the headset's.
@@ -708,6 +727,7 @@ impl<'a> Session<'a> {
         self.keeper.asked.retain(|pid, _| games.contains(pid) || picture::runs(*pid));
         let (resolution, full_size) = self.keeper.resolution();
         let turn_at = self.keeper.turn_at();
+        let (raise, seated) = self.keeper.raise();
         if resolution != Resolution::Automatic {
             self.keeper.asked.values_mut().for_each(|a| a.automatic = None);
         }
@@ -715,6 +735,8 @@ impl<'a> Session<'a> {
         for &pid in games {
             let asked = self.keeper.asked.entry(pid).or_default();
             asked.full |= full_size.contains(&pid);
+            asked.seated |= seated.contains(&pid);
+            let raise = asked.raise(if asked.seated { 0.0 } else { f32::from(raise) * 10.0 }, now);
             let percent = match resolution {
                 Resolution::Percent(percent) => percent,
                 Resolution::Automatic if asked.full => {
@@ -734,7 +756,8 @@ impl<'a> Session<'a> {
                     self.keeper.log(&format!("vr: process {pid} is asked for {}x{} for each eye, {percent}% of what the headset asks for", size.0, size.1));
                 }
             }
-            let view = View { up, size, turn_at, ..self.view };
+            // The session's own View keeps the real head, which the picture is put in the headset by.
+            let view = View { up, size, turn_at, ..self.view }.raised(raise);
             let block = self.views.entry(pid).or_insert_with(|| match ViewBlock::make(pid) {
                 Ok(block) => Some(block),
                 Err(e) => {

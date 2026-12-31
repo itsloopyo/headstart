@@ -63,7 +63,7 @@ struct Standing {
 inline Standing StandIn(const Clean& clean, const vr::View& view, const std::optional<::cameraunlock::unreal::FQuat4d>& body) {
     Standing s;
     s.base = headset::Base(clean.faces, vr::AimLimitsOf(view), body);
-    s.head = headset::Head(view, s.base, {clean.at.x, clean.at.y, clean.at.z}, headset::Lean(view, s.base, kCmPerMetre));
+    s.head = headset::Head(view, s.base, {clean.at.x, clean.at.y, clean.at.z}, headset::Plus(headset::Rise(view, s.base, kCmPerMetre), headset::Lean(view, s.base, kCmPerMetre)));
     for (std::size_t i = 0; i < 2; ++i) s.eyes[i] = headset::EyeOf(view, i, s.head, kCmPerMetre);
     return s;
 }
@@ -76,8 +76,7 @@ struct Panel {
 inline Panel PanelOf(const Standing& s, const vr::View& view, double shape) {
     Panel p;
     p.from = {s.head.at, ::cameraunlock::unreal::QuatMul(s.base, headset::Turn(view.panel))};
-    const vr::Vec off = vr::Turned({-view.panel[0], -view.panel[1], -view.panel[2], view.panel[3]}, {view.head.at[0], view.head.at[1], view.head.at[2]});
-    p.edges = vr::EdgesOfHud({off[0], off[1], -off[2]}, static_cast<float>(shape));
+    p.edges = vr::EdgesOfHud(vr::FromPanel(view, view.panel), static_cast<float>(shape));
     return p;
 }
 

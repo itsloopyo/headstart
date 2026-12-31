@@ -319,6 +319,7 @@ pub(crate) fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [Game
     let mut unread = Vec::new();
     for (at, r) in rows.iter().enumerate().filter(|(_, r)| r.backend_loaded) {
         let vr_full_size = r.info.as_ref().is_some_and(|i| i.vr_full_size);
+        let seated = r.info.as_ref().and_then(|i| i.profile.as_ref()).is_some_and(Profiled::seated);
         if let Some(relay) = relays.get_mut(&r.process.pid) {
             // The packages may not have been read when it was made.
             relay.vr_full_size |= vr_full_size;
@@ -330,7 +331,7 @@ pub(crate) fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [Game
         let Some(exe) = &r.process.exe_path else { continue };
         match relay_of(r.process.pid, Path::new(exe)) {
             Ok(Some(relay)) => {
-                relays.insert(r.process.pid, Relay { vr_full_size, ..relay });
+                relays.insert(r.process.pid, Relay { vr_full_size, seated, ..relay });
             }
             Ok(None) => stopped.push(r.process.pid),
             Err(e) => unread.push((at, e)),
@@ -362,7 +363,7 @@ pub(crate) fn relay_of(pid: u32, exe: &Path) -> Result<Option<Relay>, String> {
     }
     let file = game::path(&dll, exe).map_err(|e| e.to_string())?;
     let port = game::read_udp_port(&file).map_err(|e| e.to_string())?;
-    Ok(port.map(|port| Relay { port, file, smoothing: None, vr_full_size: false }))
+    Ok(port.map(|port| Relay { port, file, smoothing: None, vr_full_size: false, seated: false }))
 }
 
 #[tauri::command]
@@ -674,7 +675,7 @@ pub(crate) mod tests {
     fn a_relay_goes_with_a_game_that_closed_or_lost_the_backend() {
         let app = auto_app();
         for pid in [1, 2, 3] {
-            app.relays.lock().insert(pid, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false });
+            app.relays.lock().insert(pid, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false, seated: false });
         }
         follow_relays(&app, &KeptAtListing::of(&app), &mut [row(1, true), row(2, false)]);
         assert_eq!(app.relays.lock().keys().copied().collect::<Vec<u32>>(), [1]);
@@ -685,7 +686,7 @@ pub(crate) mod tests {
         let app = auto_app();
         let mut packaged = row(1, true);
         packaged.info = Some(EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported: true, backend: String::new(), profile: None, plugin: None, stereo: false, packaged: true, vr_full_size: true });
-        app.relays.lock().insert(1, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false });
+        app.relays.lock().insert(1, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false, seated: false });
         for rows in [&mut [packaged], &mut [row(1, true)]] {
             follow_relays(&app, &KeptAtListing::of(&app), rows);
             assert!(app.relays.lock()[&1].vr_full_size);
@@ -709,7 +710,7 @@ pub(crate) mod tests {
     fn what_came_while_the_games_were_being_listed_is_kept_whatever_the_list_says() {
         let app = auto_app();
         let known = KeptAtListing::of(&app);
-        app.relays.lock().insert(2, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false });
+        app.relays.lock().insert(2, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false, seated: false });
         app.auto_done.lock().insert(9, Some("Turned on by Auto head tracking".into()));
         app.auto_ignored.lock().insert(9, std::time::Instant::now());
         let mut rows = vec![row(2, false)];
