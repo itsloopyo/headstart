@@ -26,18 +26,17 @@ using head_bones::Xf;
 // How much of the turn is made, 0 to 1. It comes and goes with the thing that is held, and not from one frame to the next.
 class Ease {
 public:
-    double Next(bool holds, double seconds);
+    // `step` is the seconds since the last frame.
+    double Next(bool holds, double step);
 
 private:
-    double at_ = 0, before_ = -1;
+    double at_ = 0;
 };
 
-inline double Ease::Next(bool holds, double seconds) {
-    constexpr double kEaseSeconds = 0.25, kGapSeconds = 0.5, kLeast = 0.002;
-    const double gap = seconds - before_;
-    if (before_ < 0 || gap > kGapSeconds) at_ = 0;
-    else at_ += ((holds ? 1 : 0) - at_) * (1 - std::exp(-std::max(gap, 0.0) / kEaseSeconds));
-    before_ = seconds;
+inline double Ease::Next(bool holds, double step) {
+    // A frame that took longer moves it no further than this, or a hitch would be a jump.
+    constexpr double kEaseSeconds = 0.25, kLongestStep = 0.1, kLeast = 0.002;
+    at_ += ((holds ? 1 : 0) - at_) * (1 - std::exp(-std::clamp(step, 0.0, kLongestStep) / kEaseSeconds));
     if (!holds && at_ < kLeast) at_ = 0;
     return at_;
 }
@@ -76,30 +75,62 @@ public:
     Turner(skeleton::Animator& animator, const ue::Discovery& discovery, const cu::Reflection& refl, const profile::Held& held);
 
     // Game thread, in the frame's draw, after all that reads where the game has the hands. `object` is what the profile's
-    // path reads, or 0, and `acting` whether its `while` reads anything. `clean` is the game's own view, and `ahead` the yaw
+    // path reads, or 0, and `action` what its `while` reads: with no `object`, the last one is held for as long as that is
+    // attached to it. `clean` is the game's own view, and `ahead` the yaw
     // the player has before them, which free aim leaves up to its limits from the game's. `rise` is how far over the clean
     // eye the player's is.
-    void Turn(std::uintptr_t object, bool acting, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double ahead, const cu::FVector& rise, double seconds);
-    // Game thread, once the frame is drawn. The arms are the game's again with its next pose.
-    void PutBack();
+    void Turn(std::uintptr_t object, std::uintptr_t action, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double ahead,
+              const cu::FVector& rise, double seconds);
+    // Game thread, once a frame is drawn. The arms are the game's again with its next pose. A frame that was not drawn
+    // `forEyes` ends it all: what is held then comes up anew when the eyes are drawn again.
+    void PutBack(bool forEyes);
 
     bool Wants(std::uintptr_t mesh) override;
     void Pose(const skeleton::Skeleton& s, std::uintptr_t anim, const Xf& meshToWorld, std::vector<Xf>& pose, std::vector<bool>& moved) override;
 
 private:
+    // One the player holds, or has let go of and is on its way back to where the game has it.
+    struct Thing {
+        std::uintptr_t component = 0;
+        std::int32_t index = -1;  // the object's, so a new component at the address is told apart
+        Ease ease;
+        follow::Relative own;
+        bool turned = false;
+    };
+
     bool Named(std::uintptr_t object);
+    bool HangsFrom(std::uintptr_t component, std::uintptr_t thing) const;
+    std::vector<std::uintptr_t> ChildrenOf(std::uintptr_t component) const;
+    bool Simulates(std::uintptr_t component) const;
+    void Move(Thing& thing, const Xf& turn);
+    // Puts a component with all that hangs from it at `at`, unseen by the game. The engine's own ways to move one look
+    // for what it now touches: the box that starts Sam's story hangs from his envelope, and would say it was left.
+    void Place(std::uintptr_t component, const follow::Relative& at) const;
 
     skeleton::Animator& animator_;
     const profile::Held& held_;
-    std::int32_t meshAsset_ = 0;
-    Ease ease_;
+    const cu::Reflection& refl_;
+    std::uintptr_t primitive_ = 0;
+    std::int32_t meshAsset_ = 0, attachParent_ = 0, attachChildren_ = 0, simulates_ = 0;
+    std::uint8_t simulatesBit_ = 0;
+    cu::ScriptFunction setAbsolute_;
+    struct Absolute {
+        const char* param;
+        std::int32_t byte;
+        std::uint8_t bit;
+    };
+    std::vector<Absolute> absolute_;
+    Ease arms_;
     Xf turn_;
-    std::uintptr_t object_ = 0, body_ = 0, named_ = 0, armless_ = 0;
-    std::int32_t index_ = -1, namedIndex_ = -1;
-    bool isNamed_ = false, holds_ = false, turned_ = false;
-    std::uint64_t askedMs_ = 0;
-    follow::Seat seat_;
-    follow::Relative own_;
+    std::vector<Thing> things_;
+    std::uintptr_t body_ = 0, armless_ = 0;  // `body_` is 0 while the arms are the game's
+    // What was looked at last: a component, by its object's index, and the mesh it then showed.
+    std::uintptr_t looked_ = 0, lookedAsset_ = 0;
+    std::int32_t lookedIndex_ = -1;
+    bool isNamed_ = false;
+    std::uintptr_t holding_ = 0;
+    std::int32_t holdingIndex_ = -1;
+    double before_ = -1;  // the last frame's seconds
 };
 
 }  // namespace uht::held

@@ -181,6 +181,12 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
     add_executable(uht_unreal_reticle_tests tests/reticle_tests.cpp)
     target_include_directories(uht_unreal_reticle_tests PRIVATE ${CORE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
     add_test(NAME reticle COMMAND uht_unreal_reticle_tests)
+
+    # The bone pass and what is held, against an engine made in the test's own memory.
+    add_executable(uht_unreal_held_tests tests/held_tests.cpp src/held.cpp src/skeleton.cpp src/follow.cpp)
+    target_include_directories(uht_unreal_held_tests PRIVATE ${CORE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/../common/tests)
+    target_link_libraries(uht_unreal_held_tests PRIVATE uht_unreal_discovery cameraunlock)
+    add_test(NAME held COMMAND uht_unreal_held_tests)
 endif()
 add_executable(uht_unreal_ue3_tests tests/ue3_tests.cpp src/ue3_carry.cpp src/ue3_first_person.cpp)
 target_include_directories(uht_unreal_ue3_tests PRIVATE ${CORE_DIR}/include)

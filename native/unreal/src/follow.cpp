@@ -85,6 +85,15 @@ Relative Places::ReadRelative(std::uintptr_t component) const {
     return {{v[0], v[1], v[2]}, {v[3], v[4], v[5]}, {v[6], v[7], v[8]}};
 }
 
+void Places::WriteRelative(std::uintptr_t component, const Relative& at) const {
+    const double v[6] = {at.location.X, at.location.Y, at.location.Z, at.rotation.Pitch, at.rotation.Yaw, at.rotation.Roll};
+    for (int i = 0; i < 6; ++i) {
+        const std::uintptr_t to = component + static_cast<std::uintptr_t>(i < 3 ? relativeLocation_ : relativeRotation_) + static_cast<std::size_t>(i % 3) * real_;
+        const auto single = static_cast<float>(v[i]);
+        std::memcpy(reinterpret_cast<void*>(to), real_ == 8 ? static_cast<const void*>(&v[i]) : &single, real_);
+    }
+}
+
 void Places::SetScale(std::uintptr_t component, const cu::FVector& scale) const {
     cu::ScriptFunction::Frame f(setScale_);
     cu::SetVector(f, "NewScale3D", real_, scale);

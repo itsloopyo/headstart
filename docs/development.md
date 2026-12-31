@@ -625,7 +625,7 @@ In an Unreal 4 or 5 game `[held]` is for what the character holds to read, where
 hands. In a headset the view stays level, so that would be a long look down. While `object` reads a skinned mesh component
 whose mesh asset is in `meshes`, it is turned round the eye, up by `share` of what the game's camera is tilted down and to the middle of the player's view, and as high as the player has set their eyes, and the
 bones in `arms` of the mesh at `body` go with it. A game that reads nothing at
-`object` partway through can name a path in `while`: what was held stays up for as long as that reads an object. It eases in and out, and is for the headset's picture alone: the game's
+`object` partway through can name a path in `while`: what was held stays up for as long as that reads a component attached to it. What physics moves, or what is attached to something else, is left where the game has it, and the log says so. It eases in and out, and is for the headset's picture alone: the game's
 camera, and what the player picks and drags by it, stay as they are. List only what has been seen to look right in the
 game: a door that is opened by hand can be used through the same path. The log names each mesh that is used.
 

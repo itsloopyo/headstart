@@ -30,13 +30,7 @@ Grower::Grower(const ue::Discovery& discovery, const cu::Reflection& refl) : Pla
 }
 
 std::vector<std::uintptr_t> Grower::ChildrenOf(std::uintptr_t component) const {
-    const auto& mem = *d_.objects.mem;
-    const std::uintptr_t array = component + static_cast<std::uintptr_t>(attachChildren_);
-    const std::uintptr_t data = mem.Ptr(array);
-    const auto count = mem.Or0<std::int32_t>(array + sizeof(std::uintptr_t));
-    std::vector<std::uintptr_t> children;
-    for (std::int32_t i = 0; data && i < count; ++i) children.push_back(mem.Ptr(data + static_cast<std::uintptr_t>(i) * sizeof(std::uintptr_t)));
-    return children;
+    return follow::Attached(*d_.objects.mem, component + static_cast<std::uintptr_t>(attachChildren_));
 }
 
 bool Grower::Collides(std::uintptr_t component) const {

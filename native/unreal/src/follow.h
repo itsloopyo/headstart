@@ -78,6 +78,15 @@ private:
     Relative own_, written_;
 };
 
+// What the TArray of attached components at `array` holds.
+inline std::vector<std::uintptr_t> Attached(const cameraunlock::memory::Memory& mem, std::uintptr_t array) {
+    const std::uintptr_t data = mem.Ptr(array);
+    const auto count = mem.Or0<std::int32_t>(array + sizeof(std::uintptr_t));
+    std::vector<std::uintptr_t> children;
+    for (std::int32_t i = 0; data && i < count; ++i) children.push_back(mem.Ptr(data + static_cast<std::uintptr_t>(i) * sizeof(std::uintptr_t)));
+    return children;
+}
+
 // Reads and writes components' places through the engine's own functions.
 class Places {
 protected:
@@ -85,6 +94,8 @@ protected:
     Places(const ue::Discovery& discovery, const cu::Reflection& refl);
 
     Relative ReadRelative(std::uintptr_t component) const;
+    // The fields for its location and rotation alone: it is not moved until the engine works its place out again.
+    void WriteRelative(std::uintptr_t component, const Relative& at) const;
     void SetScale(std::uintptr_t component, const cameraunlock::unreal::FVector& scale) const;
     void PlaceOwn(std::uintptr_t component, const Relative& own) const;
 

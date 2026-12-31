@@ -921,7 +921,7 @@ void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
     }
     g_inDraw = false;
     if (g_hands) g_hands->PutBack();
-    if (g_held) g_held->PutBack();
+    if (g_held) g_held->PutBack(g_standing.has_value());
     PutFollowsBack();
     // Not on Wanted(): it may turn as the frame is drawn, and it takes a Draw to give the engine its own back.
     if (!g_follow && !g_stereo->Holds() && !g_stereo->Wanted()) LetGoOfDraw();
@@ -1571,7 +1571,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         GrowHands(roots, clean);
         if (g_held)
             g_held->Turn(g_scene->ObjectOf(g.profile.held->object, roots, kSkinnedMeshComponent),
-                         g.profile.held->action && g_scene->ObjectOf(*g.profile.held->action, roots, {"Object"}), g_scene->ObjectOf(g.profile.held->body, roots, kSkinnedMeshComponent),
+                         g.profile.held->action ? g_scene->ObjectOf(*g.profile.held->action, roots, {"SceneComponent"}) : 0, g_scene->ObjectOf(g.profile.held->body, roots, kSkinnedMeshComponent),
                          clean, facing, cu::QuatToRotator(base).Yaw, rise, NowMs() / 1000);
     }
     const headset::Place& at = (*g_standing)[eye == eyes::Eye::Right];

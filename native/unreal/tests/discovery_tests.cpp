@@ -2935,22 +2935,22 @@ void TestHeld() {
     CHECK(!Throws([&] { profile::RefuseUe3Only(p); }));
     CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"FinchGame.exe").held);
 
-    // It comes and goes over about a second, never at once, and starts from the game's own after a gap.
+    // It comes and goes over about a second, never at once, and a hitch takes it no further than a tenth of a second does.
     held::Ease ease;
-    double at = ease.Next(true, 1), last = 0;
+    double at = ease.Next(true, 0), last = 0;
     CHECK(at == 0);
     for (int i = 1; i <= 90; ++i, last = at) {
-        at = ease.Next(true, 1 + i / 90.0);
+        at = ease.Next(true, 1 / 90.0);
         CHECK(at > last && at - last < 0.05);
     }
     CHECK(at > 0.98 && at < 1);
     for (int i = 1; i <= 180; ++i, last = at) {
-        at = ease.Next(false, 2 + i / 90.0);
+        at = ease.Next(false, 1 / 90.0);
         CHECK(at <= last && last - at < 0.05);
     }
     CHECK(at == 0);
-    ease.Next(true, 4.1);
-    CHECK(ease.Next(true, 4.2) > 0 && ease.Next(true, 60) == 0);
+    held::Ease hitch;
+    CHECK(hitch.Next(true, 60) == ease.Next(true, 0.1) && hitch.Next(true, -1) == ease.Next(true, 0));
 
     // What is 52 degrees down comes to 17, as far off as before, before a player whom free aim has left
     // 25 degrees round from the game's camera, and whose eye is 20 cm over it.
