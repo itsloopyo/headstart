@@ -17,6 +17,7 @@
 
 #include "check.h"
 #include "gl.h"
+#include "wine.h"
 #include "gpu.h"
 #include "stereo/gl_bridge.h"
 #include "vr/vr_publisher_gl.h"
@@ -72,6 +73,11 @@ std::vector<GLint> State() {
         glGetIntegerv(one, &v);
         state.push_back(v);
     }
+    for (const GLenum param : {GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH, GL_PACK_SKIP_PIXELS, GL_PACK_SKIP_ROWS}) {
+        GLint value = 0;
+        glGetIntegerv(param, &value);
+        state.push_back(value);
+    }
     for (const GLenum four : {GL_VIEWPORT, GL_SCISSOR_BOX, GL_COLOR_WRITEMASK}) {
         GLint v[4]{};
         glGetIntegerv(four, v);
@@ -84,6 +90,7 @@ std::vector<GLint> State() {
 
 void TestPictures(GlContext::Kind kind) {
     std::printf("-- a game's pictures, %s\n", kind == GlContext::Kind::Core ? "core profile" : "compatibility profile");
+    const bool readback = UnderWine() && !NoSharedGl().empty();
     const GlContext game(kind);
     BridgeGl bridge;
     CHECK(bridge.Here());
@@ -98,6 +105,10 @@ void TestPictures(GlContext::Kind kind) {
     game.genFramebuffers(2, own);
     game.bindFramebuffer(gl::kReadFramebuffer, own[0]);
     game.bindFramebuffer(gl::kDrawFramebuffer, own[1]);
+    glPixelStorei(GL_PACK_ALIGNMENT, 8);
+    glPixelStorei(GL_PACK_ROW_LENGTH, 400);
+    glPixelStorei(GL_PACK_SKIP_PIXELS, 6);
+    glPixelStorei(GL_PACK_SKIP_ROWS, 3);
     glViewport(3, 4, 50, 60);
     glScissor(1, 2, 5, 6);
     glEnable(GL_SCISSOR_TEST);
@@ -120,7 +131,10 @@ void TestPictures(GlContext::Kind kind) {
         const std::vector<GLint> before = State();
         const GlPicture eyes[2]{Of(l, left), Of(r, right)};
         const GlPicture glass = Of(g, scoped);
-        for (int frame = 0; frame < 3; ++frame) bridge.Carry(eyes, Of(h, hud), &glass);
+        for (int frame = 0; frame < 3; ++frame) {
+            if (frame == 1 && readback) glEnable(0xffffffffu);
+            bridge.Carry(eyes, Of(h, hud), &glass);
+        }
         CHECK(State() == before);
         CHECK(glGetError() == GL_NO_ERROR);
         // The game may delete them at once.
@@ -320,8 +334,8 @@ void TestOldOpenGl() {
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     LoadLibraryW(L"opengl32.dll");
-    Run("TestOldOpenGl", TestOldOpenGl);
-    if (const std::string why = NoSharedGl(); !why.empty()) {
+    if (!UnderWine()) Run("TestOldOpenGl", TestOldOpenGl);
+    if (const std::string why = UnderWine() ? std::string() : NoSharedGl(); !why.empty()) {
         std::printf("skipped the pictures: this PC's OpenGL (%s) shares nothing with Direct3D 11\n", why.c_str());
         const int failed = Tally();
         return failed ? failed : kSkipped;
@@ -329,6 +343,6 @@ int main() {
     Run("TestPictures", [] { TestPictures(GlContext::Kind::Card); });
     Run("TestPictures (core)", [] { TestPictures(GlContext::Kind::Core); });
     Run("TestRefused", TestRefused);
-    Run("TestPublisher", TestPublisher);
+    if (!GetModuleHandleW(L"wined3d.dll") || !SkippedUnderWine("WineD3D has no Direct3D 11 fences")) Run("TestPublisher", TestPublisher);
     return Tally();
 }

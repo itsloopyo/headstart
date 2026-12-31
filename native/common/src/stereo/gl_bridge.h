@@ -21,10 +21,10 @@ struct NoGlPicture : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// Takes the pictures of an OpenGL game to a Direct3D 11 device of our own, on the graphics card, through
-// WGL_NV_DX_interop2. On the thread that has the game's context current, and that context alone. Every piece of the
-// game's OpenGL state is left as it was, but that glGetError is emptied when a texture is seen for the first time or is
-// refused. No error of ours is left in it.
+// Takes the pictures of an OpenGL game to a Direct3D 11 device of our own, through WGL_NV_DX_interop2, or through a
+// mapped texture under Wine on Linux without that extension. Only the thread with the game's current context may
+// use it. OpenGL state is restored except for glGetError, drained before each readback frame and when a texture
+// is first seen or refused.
 //
 // GL_EXT_memory_object_win32 does the same and is not used: it has no way to hand over the order of the two APIs' work
 // that goes with Direct3D 11 without a keyed mutex, which is one extension more for a driver to lack. The interop is what
