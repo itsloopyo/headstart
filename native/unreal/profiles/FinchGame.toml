@@ -64,13 +64,14 @@ engine_limits = ["RenderTargetPool.Threshold 8000"]
 aim_mark = true
 
 # The game tilts its camera down at what Edith reads: 49 degrees at the psychologist's letter, whose middle is then 52
-# below straight ahead and 29 cm off. In a headset the view stays level. So the paper and her arms are turned up by most of
-# that. Barbara's comic is 77 down, and Sam's photos are 64 to 81. What is taken hold of is a GSGrabActionComponent of the pawn's action manager, which names its mesh; doors and
-# hatches are too, so what is read is listed. While the unfolded letter is read the action is a GSStationaryActionComponent,
-# which names no mesh. Read in the game, 2026-12-31.
+# below straight ahead and 29 cm off, 58 to 65 at Sam's letter on the divorce papers, 59 to 79 at Molly's diary, 64 to 81
+# at Sam's photos and 77 at Barbara's comic. In a headset the view stays level. So the paper and her arms are turned up by
+# most of that. What is taken hold of is a GSGrabActionComponent of the pawn's action manager, which names its mesh; doors
+# and hatches are too, so what is read is listed. While the unfolded letter is read the action is a
+# GSStationaryActionComponent, which names no mesh. Read in the game, 2026-12-31.
 [held]
 object = "pawn.ActionManagerRef.CurrentInteractionAction.SkeletalMeshComponentRef"
-meshes = ["PhotoEnvelope", "PsychologistLetter", "SurpriseComicBook"]
+meshes = ["DivorceContract", "MollyDiary_v2", "PhotoEnvelope", "PsychologistLetter", "SurpriseComicBook"]
 while = "pawn.ActionManagerRef.CurrentInteractionAction"
 body = "pawn.Mesh"
 arms = ["BipedFemale_LF_Arm_Clavicle_Jnt", "BipedFemale_RT_Arm_Clavicle_Jnt"]
