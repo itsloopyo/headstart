@@ -44,19 +44,18 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Contains("lean += rest;", eyes);
         }
 
-        // How much higher the player has their eyes is stopped by itself, before the lean, and what is left of it is what the
-        // HUD's panel goes by. A low ceiling took a lean to the side with it when one clamp had both.
+        // What is left of the raise is what the HUD's panel goes by. The numbers are HeadStopsTests'.
         [Fact]
-        public void TheRaiseIsStoppedBeforeTheLeanAndSaidBeforeTheEyesAreDrawn()
+        public void WhatIsLeftOfTheRaiseIsSaidBeforeTheEyesAreDrawn()
         {
             string host = Source();
             int stopped = host.IndexOf("one.Lean.Collide(lean, ref _vrRest, ref raise,", StringComparison.Ordinal);
             int said = host.IndexOf("Vr.RaisedBy(raise / scale);", StringComparison.Ordinal);
             int drawn = host.IndexOf("_vr.DrawEyes(", StringComparison.Ordinal);
             Assert.True(stopped > 0 && said > stopped && drawn > said);
-            string lean = Read("..", "UniversalHeadTracking.Unity", "Runtime", "LeanCollision.cs");
-            int raise = lean.IndexOf("Stopped(_raise, eye + rise,", StringComparison.Ordinal), then = lean.IndexOf("Stopped(_clamp, stands,", StringComparison.Ordinal);
-            Assert.True(raise > 0 && then > raise);
+            Assert.Single(Regex.Matches(host, @"_vr\.Raise\b"));
+            Assert.Contains("Y = head.y + raise,", host);
+            Assert.DoesNotContain("lean.Y +=", host);
         }
 
         // Unity 4's frame tick is inside its camera loop, where a camera that has just been turned on does not draw. The one

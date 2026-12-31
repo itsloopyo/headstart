@@ -321,8 +321,9 @@ pub(crate) fn follow_relays(state: &App, known: &KeptAtListing, rows: &mut [Game
         let vr_full_size = r.info.as_ref().is_some_and(|i| i.vr_full_size);
         let seated = r.info.as_ref().and_then(|i| i.profile.as_ref()).is_some_and(Profiled::seated);
         if let Some(relay) = relays.get_mut(&r.process.pid) {
-            // The packages may not have been read when it was made.
+            // The packages, or the profile, may not have been read when it was made.
             relay.vr_full_size |= vr_full_size;
+            relay.seated |= seated;
             continue;
         }
         if held(r) {
@@ -690,6 +691,19 @@ pub(crate) mod tests {
         for rows in [&mut [packaged], &mut [row(1, true)]] {
             follow_relays(&app, &KeptAtListing::of(&app), rows);
             assert!(app.relays.lock()[&1].vr_full_size);
+        }
+    }
+
+    #[test]
+    fn a_game_known_to_be_played_from_a_seat_only_after_its_relay_was_made_is_seated() {
+        let app = auto_app();
+        let mut driven = row(1, true);
+        let profile = Profiled::Named { game: "A".into(), path: PathBuf::new(), refused_anticheat: None, manual_anticheat: None, starts_without_anticheat: false, seated: true, prerelease: None, online_warning: None };
+        driven.info = Some(EngineInfo { engine: headstart_core::engine::GameEngine::Unknown, label: String::new(), supported: true, backend: String::new(), profile: Some(profile), plugin: None, stereo: false, packaged: false, vr_full_size: false });
+        app.relays.lock().insert(1, Relay { port: 5000, file: PathBuf::from("x.ini"), smoothing: None, vr_full_size: false, seated: false });
+        for rows in [&mut [driven], &mut [row(1, true)]] {
+            follow_relays(&app, &KeptAtListing::of(&app), rows);
+            assert!(app.relays.lock()[&1].seated);
         }
     }
 

@@ -55,9 +55,9 @@ public:
     bool Up() const { return up_; }
     // It is known as well where the player's head is.
     bool KnowsHead() const { return up_ && seen_.id != 0; }
-    // In metres from where the player stands: to the right, up and ahead.
-    // From where their eyes are with no lean, and how many metres above the place they stand that is.
+    // In metres from where the player's eyes are with no lean: to the right, up and ahead.
     const Vector3& Head() const { return seen_.head; }
+    // How many metres above the game's camera that is, for one who has their eyes set higher.
     float Raise() const { return seen_.raise; }
     Matrix4x4 Lens(int eye, float nearPlane, float farPlane) const;
 

@@ -32,12 +32,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         private Aim _aim;
         // Every named layer [collision] solid_to passes through; ~0 with no solid_to.
         private int _solidMask = ~0;
-        private readonly LeanClamp _clamp = new LeanClamp();
-        // [vr] eye_offset_m, up and ahead apart: a wall ahead must not take the eyes back down.
-        private readonly LeanClamp _rise = new LeanClamp(), _ahead = new LeanClamp();
-        // How much higher the player has their eyes set. It stops a little further off than a lean does, for the lean that is
-        // swept from there not to start against the ceiling.
-        private readonly LeanClamp _raise = new LeanClamp();
+        private readonly HeadStops _stops = new HeadStops();
         private const float RaiseSkinMetres = 0.01f;
         private readonly RaycastHit[] _hits = new RaycastHit[16];
         private readonly Collider[] _near = new Collider[64];
@@ -54,7 +49,7 @@ namespace UniversalHeadTracking.Unity.Runtime
         {
             _profile = profile;
             _rig = rig;
-            _clamp.Settings = _rise.Settings = _ahead.Settings = _raise.Settings = new LeanClampSettings { Skin = (float)(profile.Collision.RadiusCm / 100.0), ReleaseSmoothing = releaseSmoothing };
+            _stops.ReleaseSmoothing = releaseSmoothing;
             _trace = (start, dir, max) => Trace(new Vector3(start.X, start.Y, start.Z), new Vector3(dir.X, dir.Y, dir.Z), max, _radius);
         }
 
@@ -71,24 +66,10 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         public float ReleaseSmoothing
         {
-            set
-            {
-                foreach (LeanClamp clamp in new[] { _clamp, _rise, _ahead, _raise })
-                {
-                    LeanClampSettings settings = clamp.Settings;
-                    settings.ReleaseSmoothing = value;
-                    clamp.Settings = settings;
-                }
-            }
+            set { _stops.ReleaseSmoothing = value; }
         }
 
-        public void Reset()
-        {
-            _clamp.Reset();
-            _rise.Reset();
-            _ahead.Reset();
-            _raise.Reset();
-        }
+        public void Reset() => _stops.Reset();
 
         /// <summary>The pose with its lean stopped short of what is in the way.</summary>
         public HeadPose Collide(HeadPose head, Camera cam, float dt)
@@ -100,7 +81,8 @@ namespace UniversalHeadTracking.Unity.Runtime
 
         /// <summary>
         /// The same for a head that leans from `rest`, which is as far from the clean eye as the player's eyes are with no
-        /// lean and is stopped first, with `raise` straight up on top of it. The lean comes back without them.
+        /// lean and is stopped first. `raise` of the head's height is how much higher the player has their eyes set. All three
+        /// come back as what is left of them: see HeadStops.
         /// </summary>
         public HeadPose Collide(HeadPose head, ref Vector3 rest, ref float raise, Camera cam, float dt)
         {
@@ -120,28 +102,19 @@ namespace UniversalHeadTracking.Unity.Runtime
             float radius = Standoff(cornerPerNear);
             _radius = radius;
             Quaternion basis = _rig.LeanBasis();
-            Vector3 rise = Stopped(_rise, eye, basis * new Vector3(rest.x, rest.y, 0f), dt);
-            Vector3 raised = Stopped(_raise, eye + rise, basis * new Vector3(0f, raise, 0f), dt, RaiseSkinMetres * (_rig.Inside ? _rig.InsideScale : 1f));
-            Vector3 stands = eye + rise + raised + Stopped(_ahead, eye + rise + raised, basis * new Vector3(0f, 0f, rest.z), dt);
-            Vector3 lean = Stopped(_clamp, stands, basis * new Vector3(head.X, head.Y, head.Z), dt);
-            FitNearClip(cam, stands + lean, radius, cornerPerNear);
-            rest = Quaternion.Inverse(basis) * (stands - raised - eye);
-            raise = (Quaternion.Inverse(basis) * raised).y;
-            Vector3 local = Quaternion.Inverse(basis) * lean;
-            head.X = local.x;
-            head.Y = local.y;
-            head.Z = local.z;
+            var left = new Vec3(rest.x, rest.y, rest.z);
+            var lean = new Vec3(head.X, head.Y, head.Z);
+            float raiseSkin = RaiseSkinMetres * (_rig.Inside ? _rig.InsideScale : 1f);
+            Vec3 at = _stops.Stop(Shared(eye), Shared(basis * Vector3.right), Shared(basis * Vector3.up), Shared(basis * Vector3.forward), ref left, ref raise, ref lean, radius, raiseSkin, dt, _trace);
+            FitNearClip(cam, new Vector3(at.X, at.Y, at.Z), radius, cornerPerNear);
+            rest = new Vector3(left.X, left.Y, left.Z);
+            head.X = lean.X;
+            head.Y = lean.Y;
+            head.Z = lean.Z;
             return head;
         }
 
-        private Vector3 Stopped(LeanClamp clamp, Vector3 from, Vector3 way, float dt, float skin = 0f)
-        {
-            LeanClampSettings settings = clamp.Settings;
-            settings.Skin = _radius + skin;
-            clamp.Settings = settings;
-            Vec3 to = clamp.Apply(new Vec3(from.x, from.y, from.z), new Vec3(way.x, way.y, way.z), dt, _trace);
-            return new Vector3(to.X, to.Y, to.Z);
-        }
+        private static Vec3 Shared(Vector3 v) => new Vec3(v.x, v.y, v.z);
 
         /// <summary>
         /// The lean stops on what stops `solid` and on nothing else: every named layer Unity's layer

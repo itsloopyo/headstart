@@ -27,6 +27,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Pose\PoseLog.cs" Link="UnderTest\PoseLog.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Pose\FovOverride.cs" Link="UnderTest\FovOverride.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Pose\LeanStandoff.cs" Link="UnderTest\LeanStandoff.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Pose\HeadStops.cs" Link="UnderTest\HeadStops.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Settings.cs" Link="UnderTest\Settings.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Log.cs" Link="UnderTest\Log.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Hotkeys.cs" Link="UnderTest\Hotkeys.cs" />
