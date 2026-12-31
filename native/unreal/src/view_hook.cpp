@@ -871,11 +871,11 @@ eyes::DrawLooks g_drawLooks;
 bool g_noDraw = false;  // it cannot be had in this build
 std::uintptr_t g_drawSaid = 0;
 bool g_followsLateSaid = false, g_drawMissesSaid = false, g_drawStuckSaid = false;
-// How many frames above the outermost LocalPlayer function on the stack Draw may
+// How many of the game's frames above the outermost LocalPlayer function on the stack Draw may
 // be: UE5's CalcSceneView reaches GetProjectionData through
 // CalcSceneViewInitOptions, which is not virtual, and a game's own client calls
 // the engine's Draw from its override.
-constexpr USHORT kDrawAbove = 3;
+constexpr std::size_t kDrawAbove = 3;
 constexpr USHORT kStackDepth = 32;
 // Draw is the fifth virtual of FViewportClient. Ghostrunner asks for a view outside it, from a function whose address
 // lies in memory 0x410 from where that vtable begins, past its end.
@@ -971,13 +971,10 @@ void DetourDrawOnStack() {
     }
     void* frames[kStackDepth];
     const USHORT n = RtlCaptureStackBackTrace(0, kStackDepth, frames, nullptr);
-    std::optional<USHORT> outer;
-    for (USHORT i = 0; i < n; ++i)
-        if (g.d->renderFunctions.count(g.code->RootOf(reinterpret_cast<std::uintptr_t>(frames[i])))) outer = i;
-    if (!outer) return;
-    for (USHORT i = *outer + 1; i < n && i <= *outer + kDrawAbove; ++i) {
-        const std::uintptr_t root = g.code->RootOf(reinterpret_cast<std::uintptr_t>(frames[i]));
-        if (!root || g_notDraw.count(root)) continue;
+    std::vector<std::uintptr_t> roots;
+    for (USHORT i = 0; i < n; ++i) roots.push_back(g.code->RootOf(reinterpret_cast<std::uintptr_t>(frames[i])));
+    for (const std::uintptr_t root : eyes::FunctionsAbove(roots, g.d->renderFunctions, kDrawAbove)) {
+        if (g_notDraw.count(root)) continue;
         const cameraunlock::memory::Memory& mem = *g.d->objects.mem;
         std::optional<ue::BaseVirtual> draw = ue::FindBaseVirtual(mem, *g.code, g.code->Map(), g_viewportClients, root, kDrawSpan);
         // Ethan Carter's own Draw ends in a jump to the engine's, so the stack has the engine's alone.

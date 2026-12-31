@@ -20,6 +20,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <unordered_set>
 #include <vector>
 
 #include "aim_point.h"
@@ -2338,6 +2339,19 @@ void TestSlotsComing() {
     }
 }
 
+// The stack of a view call, innermost first, as Tiny Tina's Wonderlands has it: the view's functions, the engine's Draw and the game's own.
+void TestDrawIsFoundPastOurOwnFrames() {
+    constexpr std::uintptr_t kView = 1, kCalc = 2, kEngineDraw = 3, kGameDraw = 4, kViewport = 5, kTick = 6;
+    const std::unordered_set<std::uintptr_t> views{kView, kCalc};
+    const std::vector<std::uintptr_t> above{kEngineDraw, kGameDraw, kViewport};
+    CHECK(eyes::FunctionsAbove({0, 0, kView, kCalc, kEngineDraw, kGameDraw, kViewport, kTick}, views, 3) == above);
+    // 3D has drawn, and its detour of CalcSceneView is between the engine's and Draw.
+    CHECK(eyes::FunctionsAbove({0, 0, kView, kCalc, 0, 0, 0, kEngineDraw, kGameDraw, kViewport, kTick}, views, 3) == above);
+    CHECK(eyes::FunctionsAbove({0, 0, kView, 0, 0, kCalc, 0, 0, 0, 0, 0, kEngineDraw}, views, 3) == std::vector<std::uintptr_t>{kEngineDraw});
+    CHECK(eyes::FunctionsAbove({0, kEngineDraw, kGameDraw}, views, 3).empty());
+    CHECK(eyes::FunctionsAbove({0, kEngineDraw, kCalc}, views, 3).empty());
+}
+
 // The engine's Draw is looked for as long as 3D is on, and for what follows the head at first only.
 void TestDrawLooks() {
     const auto looks = [](eyes::DrawLooks& d, int calls, bool wanted, bool holds) {
@@ -2845,6 +2859,7 @@ int main() {
     uht::test::Run("TestStandingGlass", [] { TestStandingGlass(); });
     uht::test::Run("TestFindSettings", [] { TestFindSettings(); });
     uht::test::Run("TestFlatFor", [] { TestFlatFor(); });
+    uht::test::Run("TestDrawIsFoundPastOurOwnFrames", [] { TestDrawIsFoundPastOurOwnFrames(); });
     uht::test::Run("TestDrawLooks", [] { TestDrawLooks(); });
     uht::test::Run("TestLooks", [] { TestLooks(); });
     uht::test::Run("TestSamePlace", [] { TestSamePlace(); });

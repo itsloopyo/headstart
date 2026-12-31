@@ -379,6 +379,19 @@ private:
     int same_ = 0, looks_ = 0;
 };
 
+// The game's functions that called the outermost of `views` on a stack, nearest first and `most` of them. `stack` has the
+// function of each frame from the innermost out, and 0 for one that is not the game's. Those do not count: once 3D has drawn, its
+// own detour of CalcSceneView stands between that and Draw, and a Draw that was let go must be found again past it.
+template <class Views>
+std::vector<std::uintptr_t> FunctionsAbove(const std::vector<std::uintptr_t>& stack, const Views& views, std::size_t most) {
+    std::vector<std::uintptr_t> above;
+    const auto outermost = std::find_if(stack.rbegin(), stack.rend(), [&](std::uintptr_t function) { return views.count(function) != 0; });
+    if (outermost == stack.rend()) return above;
+    for (auto frame = outermost.base(); frame != stack.end() && above.size() < most; ++frame)
+        if (*frame) above.push_back(*frame);
+    return above;
+}
+
 // When to look for the engine's Draw. 3D does so for as long as it is on, or has something to give back that it takes
 // a Draw to do. What follows the head goes without after the first looks.
 class DrawLooks {
