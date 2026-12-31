@@ -32,6 +32,39 @@ namespace uht::skeleton {
 namespace cu = ::cameraunlock::unreal;
 using ::cameraunlock::camera::head_bones::Xf;
 
+// Whether an engine swaps a mesh's two bone arrays before it says that the animation is done, or after. Most do after: the
+// new pose is in the editable array. What Remains of Edith Finch's does before: the new pose is in the array that is read,
+// and the editable one is as the last pass left it, turned, so what is turned from there turns further every frame. It is
+// told by which of the two the engine has written since.
+class SwapOrder {
+public:
+    // The arrays as this pass found them, before it writes.
+    void See(int editable, const std::vector<std::uint8_t> (&now)[2]);
+    // The arrays as this pass leaves them.
+    void Leave(const std::vector<std::uint8_t> (&now)[2]) {
+        if (!settled_)
+            for (int k = 0; k < 2; ++k) left_[k] = now[k];
+    }
+    bool SwapsFirst() const { return settled_ && first_; }
+
+private:
+    std::vector<std::uint8_t> left_[2];
+    int seen_ = 0;
+    bool settled_ = false, first_ = false;
+};
+
+inline void SwapOrder::See(int editable, const std::vector<std::uint8_t> (&now)[2]) {
+    constexpr int kSure = 3;
+    if (settled_ || left_[0].size() != now[0].size() || left_[1].size() != now[1].size()) return;
+    const bool wroteEditable = now[editable] != left_[editable], wroteRead = now[1 - editable] != left_[1 - editable];
+    if (wroteEditable == wroteRead) {
+        seen_ = 0;
+        return;
+    }
+    if (seen_ == 0 || first_ != wroteRead) seen_ = 0, first_ = wroteRead;
+    settled_ = ++seen_ == kSure;
+}
+
 // One mesh's skeleton as read through the engine's functions.
 struct Skeleton {
     std::uintptr_t mesh = 0;
@@ -46,6 +79,7 @@ struct Skeleton {
     std::vector<std::uint8_t> indexSeen;           // per candidate, bit k once its read index has been k
     int indexPasses = 0;
     bool indexChecked = false;
+    SwapOrder order;
     int probe = -1;                                // the bone the arrays and their indices are checked on
     // PoseFromView: the first bone it last wrote and that bone's bytes, so a
     // pose the game has not evaluated again is not turned twice.
@@ -126,8 +160,6 @@ public:
     // The bone a socket on `mesh` is on, by FName.
     std::vector<std::uint8_t> SocketBone(std::uintptr_t mesh, const std::vector<std::uint8_t>& socket) const;
     std::size_t NameSize() const { return nameSize_; }
-    // ERelativeTransformSpace's RTS_ParentBoneSpace, read off the enum.
-    std::uint8_t ParentBoneSpace() const { return parentBoneSpace_; }
 
 private:
     static void OnPostEvaluate(std::uintptr_t animInstance, void* params);
@@ -138,6 +170,7 @@ private:
     Skeleton* Known(std::uintptr_t mesh, std::int32_t meshIndex);
     bool Resolve(std::uintptr_t mesh, Skeleton& s);
     // The bones of `s.mesh`, their names and parents.
+    int CountBones(std::uintptr_t mesh) const;
     bool ReadBones(Skeleton& s);
     // The mesh is posed by the game alone until another takes its address.
     void Refuse(std::uintptr_t mesh, std::int32_t meshIndex);
@@ -151,6 +184,7 @@ private:
     void WritePose(Skeleton& s, std::uintptr_t array0, std::uintptr_t array1, const Targets& targets);
     // The targets of a mesh with both arrays in use, `array0` and `array1`
     // holding what they hold now; nothing when it is not posed on this pass.
+    bool AsWritten(const Skeleton& s, const std::vector<std::uint8_t>& bones) const;
     std::optional<Targets> DoubledTargets(Skeleton& s, std::int32_t meshIndex, const std::uint8_t* array0,
                                           const std::uint8_t* array1);
     bool FindArrays(Skeleton& s, int probe);
@@ -163,11 +197,12 @@ private:
 
     const ue::Discovery& d_;
     std::vector<std::string> probes_;
-    cu::ScriptFunction numBones_, boneName_, parentBone_, socketTransform_, componentToWorld_, socketBone_;
+    std::optional<cu::ScriptFunction> numBones_;
+    cu::ScriptFunction boneName_, parentBone_, socketTransform_, componentToWorld_, socketBone_;
     std::size_t real_ = 4;  // float or double, from FTransform's size
     std::size_t nameSize_ = 8;
-    // ERelativeTransformSpace's RTS_Component and RTS_ParentBoneSpace.
-    std::uint8_t componentSpace_ = 0, parentBoneSpace_ = 0;
+    // ERelativeTransformSpace's RTS_Component.
+    std::uint8_t componentSpace_ = 0;
     SRWLOCK setup_ = SRWLOCK_INIT;
     std::vector<Job*> jobs_;
     std::uint64_t passes_ = 0;

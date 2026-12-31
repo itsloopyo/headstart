@@ -65,7 +65,9 @@ bool ZeroAndOne(std::int32_t a, std::int32_t b) { return (a == 0 && b == 1) || (
 Animator::Animator(const ue::Discovery& discovery, const cu::Reflection& refl, const std::string& probeBone)
     : d_(discovery), probes_{probeBone} {
     const std::uintptr_t pe = discovery.processEvent;
-    numBones_ = cu::ScriptFunction(refl, pe, "/Script/Engine.SkinnedMeshComponent:GetNumBones");
+    // What Remains of Edith Finch's engine does not reflect it.
+    if (discovery.objects.FindPath("/Script/Engine.SkinnedMeshComponent:GetNumBones"))
+        numBones_.emplace(refl, pe, "/Script/Engine.SkinnedMeshComponent:GetNumBones");
     boneName_ = cu::ScriptFunction(refl, pe, "/Script/Engine.SkinnedMeshComponent:GetBoneName");
     parentBone_ = cu::ScriptFunction(refl, pe, "/Script/Engine.SkinnedMeshComponent:GetParentBone");
     socketBone_ = cu::ScriptFunction(refl, pe, "/Script/Engine.SkinnedMeshComponent:GetSocketBoneName");
@@ -76,7 +78,7 @@ Animator::Animator(const ue::Discovery& discovery, const cu::Reflection& refl, c
         throw std::runtime_error("FTransform is " + std::to_string(transform) + " bytes, not 48 or 96");
     real_ = static_cast<std::size_t>(transform) / kTransformReals;
     nameSize_ = static_cast<std::size_t>(boneName_.Param("ReturnValue").size);
-    numBones_.Param("ReturnValue", sizeof(std::int32_t));
+    if (numBones_) numBones_->Param("ReturnValue", sizeof(std::int32_t));
     boneName_.Param("BoneIndex", sizeof(std::int32_t));
     parentBone_.Param("BoneName", nameSize_);
     parentBone_.Param("ReturnValue", nameSize_);
@@ -85,7 +87,6 @@ Animator::Animator(const ue::Discovery& discovery, const cu::Reflection& refl, c
     socketTransform_.Param("InSocketName", nameSize_);
     socketTransform_.Param("TransformSpace", sizeof(std::uint8_t));
     componentSpace_ = cu::EnumByte(discovery.objects, "/Script/Engine.ERelativeTransformSpace", "RTS_Component");
-    parentBoneSpace_ = cu::EnumByte(discovery.objects, "/Script/Engine.ERelativeTransformSpace", "RTS_ParentBoneSpace");
     componentToWorld_.Param("ReturnValue", static_cast<std::size_t>(transform));
     const std::uintptr_t meshClass = discovery.objects.FindPath("/Script/Engine.SkeletalMeshComponent");
     if (!meshClass) throw std::runtime_error("SkeletalMeshComponent is not loaded");
@@ -286,11 +287,28 @@ Animator::Indices Animator::SettleIndices(Skeleton& s) {
     return Indices::Unknown;
 }
 
+int Animator::CountBones(std::uintptr_t mesh) const {
+    if (numBones_) {
+        cu::ScriptFunction::Frame count(*numBones_);
+        count.Call(mesh);
+        return count.Get<std::int32_t>("ReturnValue");
+    }
+    // The engine answers None, whose name index is 0, for an index past the last bone.
+    int bones = 0;
+    for (; bones <= kMostBones; ++bones) {
+        cu::ScriptFunction::Frame f(boneName_);
+        f.Set("BoneIndex", static_cast<std::int32_t>(bones));
+        f.Call(mesh);
+        std::int32_t name = 0;
+        std::memcpy(&name, f.Bytes("ReturnValue"), sizeof name);
+        if (name == 0) break;
+    }
+    return bones;
+}
+
 bool Animator::ReadBones(Skeleton& s) {
     const std::uintptr_t mesh = s.mesh;
-    cu::ScriptFunction::Frame count(numBones_);
-    count.Call(mesh);
-    s.bones = count.Get<std::int32_t>("ReturnValue");
+    s.bones = CountBones(mesh);
     if (s.bones == 0) return false;
     if (s.bones < 0 || s.bones > kMostBones) {
         log::Line("bones: %s has %d bones", d_.objects.Name(mesh).c_str(), s.bones);
@@ -453,6 +471,12 @@ std::optional<Animator::Targets> Animator::DoubledTargets(Skeleton& s, std::int3
     return targets;
 }
 
+// Whether the game has not posed these bones again since they were last written here.
+bool Animator::AsWritten(const Skeleton& s, const std::vector<std::uint8_t>& bones) const {
+    const std::size_t stride = kTransformReals * real_;
+    return s.viewMarkBone >= 0 && std::memcmp(bones.data() + static_cast<std::size_t>(s.viewMarkBone) * stride, s.viewMark.data(), stride) == 0;
+}
+
 void Animator::Pass(std::uintptr_t mesh, std::uintptr_t anim, const std::vector<Job*>& jobs) {
     const std::int32_t meshIndex = IndexOf(mesh);
     Skeleton* const known = Known(mesh, meshIndex);
@@ -478,6 +502,17 @@ void Animator::Pass(std::uintptr_t mesh, std::uintptr_t anim, const std::vector<
         const auto both = DoubledTargets(s, meshIndex, data_[0].data(), data_[1].data());
         if (!both) return;
         targets = *both;
+        const bool before = s.order.SwapsFirst();
+        s.order.See(targets.from, data_);
+        if (s.order.SwapsFirst()) {
+            if (!before)
+                log::Line("bones: the engine swaps %s's bone arrays before it says the animation is done, so the pose is taken from the one it reads",
+                          d_.objects.Name(mesh).c_str());
+            targets.from = 1 - targets.from;
+            targets.to[targets.from] = true;
+            targets.to[1 - targets.from] = false;
+            if (AsWritten(s, data_[targets.from])) return;
+        }
     }
     cu::ScriptFunction::Frame world(componentToWorld_);
     world.Call(mesh);
@@ -489,6 +524,8 @@ void Animator::Pass(std::uintptr_t mesh, std::uintptr_t anim, const std::vector<
     moved_.assign(pose_.size(), false);
     for (Job* job : jobs) job->Pose(s, anim, meshToWorld, pose_, moved_);
     WritePose(s, arrays[0].data, arrays[1].data, targets);
+    if (!doubled || !mem.Read(arrays[0].data, data_[0].data(), bytes) || !mem.Read(arrays[1].data, data_[1].data(), bytes)) return;
+    s.order.Leave(data_);
 }
 
 void Animator::WritePose(Skeleton& s, std::uintptr_t array0, std::uintptr_t array1, const Targets& targets) {
@@ -573,10 +610,7 @@ void Animator::ViewPass(std::uintptr_t mesh, std::uintptr_t anim, const std::vec
         }
         return;
     }
-    const auto mark = static_cast<std::size_t>(s.viewMarkBone);
-    if (s.viewMarkBone >= 0 &&
-        std::memcmp(data_[targets.from].data() + mark * stride, s.viewMark.data(), stride) == 0)
-        return;
+    if (AsWritten(s, data_[targets.from])) return;
     cu::ScriptFunction::Frame world(componentToWorld_);
     world.Call(mesh);
     const Xf meshToWorld = ReadTransform(world.Bytes("ReturnValue"));

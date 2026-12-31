@@ -75,6 +75,7 @@ constexpr int kPlayers = 4;
 const ue::Discovery* g_d = nullptr;
 const cu::Reflection* g_refl = nullptr;
 skeleton::Animator* g_animator = nullptr;
+std::uint8_t g_parentBoneSpace = 0;  // ERelativeTransformSpace's RTS_ParentBoneSpace
 
 struct Fields {
     std::int32_t mesh = 0;                                          // Character
@@ -285,7 +286,7 @@ public:
         if (!ReadGun(want.gun, g_animator->NameSize(), gun) || gun.attachParent != s.mesh) return;
         if (gun.socket != h.socket) FindGunBone(h, s, gun.socket);
         if (h.gunBone < 0) return;
-        const Xf socketInBone = g_animator->Socket(s.mesh, gun.socket, g_animator->ParentBoneSpace());
+        const Xf socketInBone = g_animator->Socket(s.mesh, gun.socket, g_parentBoneSpace);
         const Xf rootWorld = gun::HeldGun(want.eye, want.aim, want.aimPoint, gun.fireInRoot, want.sightsUp);
         const Xf boneWanted = head_bones::Compose(head_bones::Inverse(meshToWorld),
                                             head_bones::Compose(rootWorld, head_bones::Inverse(head_bones::Compose(socketInBone, gun.rootInSocket))));
@@ -525,6 +526,7 @@ void Install(const ue::Discovery& discovery, const cu::Reflection& refl, skeleto
     g_d = &discovery;
     g_refl = &refl;
     g_animator = &animator;
+    g_parentBoneSpace = cu::EnumByte(discovery.objects, "/Script/Engine.ERelativeTransformSpace", "RTS_ParentBoneSpace");
     const std::uintptr_t pe = discovery.processEvent;
     const char* paths[] = {
         "/Script/Engine.Character",                             // 0

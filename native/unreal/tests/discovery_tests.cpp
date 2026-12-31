@@ -2885,6 +2885,39 @@ void TestTurnBodyExcept() {
     CHECK(moved == std::vector<bool>(5, false) && Near(pose[2].t.X, 5));
 }
 
+// Which of a mesh's two bone arrays has the new pose when the engine says the animation is done. `swapsFirst` is Edith
+// Finch's order, as its arrays read frame by frame: 65 the game's own, and each pass turns by 10 what it takes as new.
+void TestSwapOrder() {
+    for (const bool swapsFirst : {false, true})
+        for (const bool moves : {false, true}) {
+            skeleton::SwapOrder order;
+            std::vector<std::uint8_t> arrays[2] = {{65, 1}, {65, 1}};
+            int editable = 0;
+            for (int frame = 0; frame < 12; ++frame) {
+                const auto pose = static_cast<std::uint8_t>(65 + (moves ? frame : 0));
+                arrays[editable] = {pose, 1};
+                if (swapsFirst) editable = 1 - editable;
+                order.See(editable, arrays);
+                const int from = order.SwapsFirst() ? 1 - editable : editable;
+                if (frame > 4) CHECK(arrays[from][0] == pose);
+                arrays[from][0] = static_cast<std::uint8_t>(arrays[from][0] + 10);
+                if (!order.SwapsFirst() && !moves) arrays[1 - from] = arrays[from];
+                order.Leave(arrays);
+                if (!swapsFirst) editable = 1 - editable;
+            }
+            CHECK(order.SwapsFirst() == swapsFirst);
+        }
+    // A game that has not posed the mesh again, or has written both, says nothing either way.
+    skeleton::SwapOrder still;
+    std::vector<std::uint8_t> same[2] = {{1}, {2}};
+    for (int i = 0; i < 9; ++i) {
+        if (i > 4) ++same[0][0], ++same[1][0];
+        still.See(i % 2, same);
+        still.Leave(same);
+    }
+    CHECK(!still.SwapsFirst());
+}
+
 // [head] lean_from: the body leans with a first-person lean, the head moved as
 // far as the eye.
 void TestHeadLean() {
@@ -5389,6 +5422,7 @@ int main() {
     Run("TestFollow", [] { TestFollow(); });
     Run("TestHead", [] { TestHead(); });
     Run("TestTurnBodyExcept", [] { TestTurnBodyExcept(); });
+    Run("TestSwapOrder", [] { TestSwapOrder(); });
     Run("TestHeadLean", [] { TestHeadLean(); });
     Run("TestForeground", [] { TestForeground(); });
     Run("TestFirstPerson", [] { TestFirstPerson(); });
