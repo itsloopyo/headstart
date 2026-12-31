@@ -195,7 +195,7 @@ std::optional<double> Met(const float from[3], const float to[3]) {
     static bool known = false;
     if (!known && !own) {
         const float over[3] = {from[0], from[1], from[2] + 0.5f}, under[3] = {from[0], from[1], from[2] - 2};
-        const std::optional<bool> knows = KnowsBullets([&](const Stop& stop) {
+        const std::optional<bool> knows = KnowsBullets([&](const MarkStop& stop) {
             float hit[3];
             return Meets(system, stop.preset ? byPreset : byGroup, rtti::Name(stop.name), over, under, hit);
         });
@@ -208,7 +208,7 @@ std::optional<double> Met(const float from[3], const float to[3]) {
         if (!Meets(system, byGroup, rtti::Name(group), at(a).data(), at(b).data(), hit)) return std::nullopt;
         return std::hypot(hit[0] - from[0], hit[1] - from[1], hit[2] - from[2]);
     });
-    return MarkAlong(own.has_value(), past, [&](const Stop& stop) -> std::optional<double> {
+    return MarkAlong(own.has_value(), past, [&](const MarkStop& stop) -> std::optional<double> {
         float hit[3];
         if (!Meets(system, stop.preset ? byPreset : byGroup, rtti::Name(stop.name), at(stop.fromM).data(), to, hit)) return std::nullopt;
         return std::hypot(hit[0] - from[0], hit[1] - from[1], hit[2] - from[2]);

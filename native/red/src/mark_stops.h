@@ -12,7 +12,7 @@ namespace uht::red::game {
 
 // One of the game's names for what a line cast meets: a collision group, or a query preset, which is several of them.
 // The cast begins `fromM` metres along the line.
-struct Stop {
+struct MarkStop {
     std::string_view name;
     bool preset = false;
     double fromM = 0;
@@ -81,7 +81,7 @@ double PastOwn(const std::optional<Along>& vehicle, Cast&& cast) {
 template <class Cast>
 std::optional<double> MarkAlong(bool mounted, double pastM, Cast&& cast) {
     std::optional<double> best;
-    const auto ask = [&](const Stop& stop) {
+    const auto ask = [&](const MarkStop& stop) {
         const std::optional<double> at = cast(stop);
         if (at && (!best || *at < *best)) best = at;
     };

@@ -75,7 +75,7 @@ std::optional<double> MarkAt(const std::optional<game::Along>& vehicle, const st
         }
         return at;
     };
-    return game::MarkAlong(vehicle.has_value(), game::PastOwn(vehicle, cast), [&](const game::Stop& stop) { return cast(stop.name, stop.fromM, 1000); });
+    return game::MarkAlong(vehicle.has_value(), game::PastOwn(vehicle, cast), [&](const game::MarkStop& stop) { return cast(stop.name, stop.fromM, 1000); });
 }
 
 void TheMarkLiesOnWhatAShotStopsOn() {
@@ -235,7 +235,7 @@ void TheMarkOutlastsAHull() {
     CHECK(fresh.Next(0.0, 100, 1) > 0);
 
     const auto line = [](bool body, bool bullets) {
-        return game::KnowsBullets([=](const game::Stop& stop) { return stop.preset ? bullets : body; });
+        return game::KnowsBullets([=](const game::MarkStop& stop) { return stop.preset ? bullets : body; });
     };
     CHECK(line(true, true) == true && line(true, false) == false && !line(false, false) && !line(false, true));
 }
