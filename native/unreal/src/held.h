@@ -42,12 +42,13 @@ inline double Ease::Next(bool holds, double seconds) {
     return at_;
 }
 
-// What the game's camera has before it at the yaw `from` is turned round `eye` to the yaw `to`, and up by `degrees`.
-inline Xf Turned(const cu::FVector& eye, double from, double to, double degrees) {
+// What the game's camera has before it at the yaw `from` is turned round `eye` to the yaw `to`, and up by `degrees`, and
+// goes up with an eye that is `rise` over it.
+inline Xf Turned(const cu::FVector& eye, double from, double to, double degrees, const cu::FVector& rise) {
     const cu::FQuat4d q = cu::QuatMul(cu::QuatFromEulerDeg(0, to, 0),
                                       cu::QuatMul(cu::QuatFromEulerDeg(degrees, 0, 0), cu::QuatInv(cu::QuatFromEulerDeg(0, from, 0))));
     const cu::FVector r = cu::QuatRotateVec(q, eye);
-    return {q, {eye.X - r.X, eye.Y - r.Y, eye.Z - r.Z}};
+    return {q, {eye.X - r.X + rise.X, eye.Y - r.Y + rise.Y, eye.Z - r.Z + rise.Z}};
 }
 
 // Moves `arms`, and all below them, by `turn` of the world. False, with nothing moved, when the skeleton lacks one of them.
@@ -76,8 +77,9 @@ public:
 
     // Game thread, in the frame's draw, after all that reads where the game has the hands. `object` is what the profile's
     // path reads, or 0, and `acting` whether its `while` reads anything. `clean` is the game's own view, and `ahead` the yaw
-    // the player has before them, which free aim leaves up to its limits from the game's.
-    void Turn(std::uintptr_t object, bool acting, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double ahead, double seconds);
+    // the player has before them, which free aim leaves up to its limits from the game's. `rise` is how far over the clean
+    // eye the player's is.
+    void Turn(std::uintptr_t object, bool acting, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double ahead, const cu::FVector& rise, double seconds);
     // Game thread, once the frame is drawn. The arms are the game's again with its next pose.
     void PutBack();
 

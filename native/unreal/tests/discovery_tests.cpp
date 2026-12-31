@@ -2953,7 +2953,7 @@ void TestHeld() {
     CHECK(ease.Next(true, 4.2) > 0 && ease.Next(true, 60) == 0);
 
     // What is 52 degrees down comes to 17, as far off as before, before a player whom free aim has left
-    // 25 degrees round from the game's camera.
+    // 25 degrees round from the game's camera, and whose eye is 20 cm over it.
     const cu::FVector eye{1500, 300, 1900};
     for (const double yaw : {0.0, 90.0, -130.0}) {
         const auto place = [&](double facing, double forward, double right, double up) {
@@ -2961,9 +2961,9 @@ void TestHeld() {
             return cu::FVector{eye.X + r.X, eye.Y + r.Y, eye.Z + r.Z};
         };
         const auto down = [](double deg) { return deg * 3.14159265358979 / 180; };
-        const held::Xf turn = held::Turned(eye, yaw, yaw - 25, 35);
+        const held::Xf turn = held::Turned(eye, yaw, yaw - 25, 35, {0, 0, 20});
         const cu::FVector got = head_bones::Compose(turn, {{0, 0, 0, 1}, place(yaw, 29 * std::cos(down(52)), 4, -29 * std::sin(down(52)))}).t;
-        const cu::FVector want = place(yaw - 25, 29 * std::cos(down(17)), 4, -29 * std::sin(down(17)));
+        const cu::FVector want = place(yaw - 25, 29 * std::cos(down(17)), 4, 20 - 29 * std::sin(down(17)));
         CHECK(Near(got.X, want.X) && Near(got.Y, want.Y) && Near(got.Z, want.Z));
 
         // The hand goes as the paper does, on a mesh that is turned, off the origin and of another size. The rest stays.

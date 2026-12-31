@@ -1524,10 +1524,11 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         g_aimLimits = vr::AimLimitsOf(view);
         const cu::FQuat4d base = headset::Base(facing, g_aimLimits, g_vrBody);
         if (MarksAimInside()) g_vrBody = base;
+        cu::FVector rise{};
         const cu::FVector off = headset::FromClean(
             clean, headset::Rise(view, base, cmPerMetre), headset::Lean(view, base, cmPerMetre),
             [&](const cu::FVector& from, const cu::FVector& rest) {
-                return StandingLean(roots, from, rest, g_standingRest, headset::kRiseSkinCm * g.profile.vr.scale);
+                return rise = StandingLean(roots, from, rest, g_standingRest, headset::kRiseSkinCm * g.profile.vr.scale);
             },
             [&](const cu::FVector& from, const cu::FVector& lean) { return StandingLean(roots, from, lean); });
         const headset::Place head = headset::Head(view, base, clean, off);
@@ -1571,7 +1572,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         if (g_held)
             g_held->Turn(g_scene->ObjectOf(g.profile.held->object, roots, kSkinnedMeshComponent),
                          g.profile.held->action && g_scene->ObjectOf(*g.profile.held->action, roots, {"Object"}), g_scene->ObjectOf(g.profile.held->body, roots, kSkinnedMeshComponent),
-                         clean, facing, cu::QuatToRotator(base).Yaw, NowMs() / 1000);
+                         clean, facing, cu::QuatToRotator(base).Yaw, rise, NowMs() / 1000);
     }
     const headset::Place& at = (*g_standing)[eye == eyes::Eye::Right];
     location = at.at;
