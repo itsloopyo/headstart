@@ -1,7 +1,10 @@
 # VR
 
 HeadStart can put you inside a game with a VR headset, or show the game on a big screen in front of you.
-Turn on **VR headset** at the top left of the window, next to Auto head tracking. It works on Windows only.
+Turn on **VR headset** at the top left of the window, next to Auto head tracking.
+On Linux, connect your headset and run the Windows version of the game through Proton.
+HeadStart starts its OpenXR helper in the game's Proton session. You don't need to change
+the game's launch options or install a separate helper.
 
 It's for the games that work in 3D: some of those made with Unity, with Unreal Engine 3, 4 and 5 or with Valve's Source engine, and
 Euro Truck Simulator 2, American Truck Simulator, SnowRunner, Skyrim Special Edition, Fallout 4, Fallout 3, Fallout: New Vegas, Resident Evil 2, Resident Evil 7, Kingdom Come: Deliverance II, Titanfall 2 and Cyberpunk 2077. While VR is on, the Games page lists only the games known to work in it, with a button to show the others. If you have
@@ -65,7 +68,7 @@ In some Unreal Engine 4 and 5 games, a part of the HUD is still wrong from the i
   place in a way of its own.
 - The game's own crosshair may stay on the screen in front of you. The mark in the world is where you aim.
 
-## On a screen (SteamVR)
+## On a screen (SteamVR, Windows only)
 
 Pick this as the **Headset view** in Settings to have every game on a screen. It needs SteamVR. Start
 SteamVR and put the headset on, then start a game. Settings tells you what HeadStart is waiting for. The

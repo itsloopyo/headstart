@@ -490,9 +490,49 @@ fn dll_is_x86(dll: &Path) -> Result<bool, Error> {
     }
 }
 
+// Steam's container has its own Xauthority file and Vulkan driver manifests.
+// The helper enters that container, where the desktop's paths may not exist.
+fn headset_variable(key: &str) -> bool {
+    matches!(
+        key,
+        "DISPLAY" | "WAYLAND_DISPLAY" | "XAUTHORITY" | "XDG_CONFIG_HOME" | "XDG_RUNTIME_DIR"
+            | "VK_DRIVER_FILES" | "VK_ICD_FILENAMES" | "VK_LOADER_DRIVERS_SELECT" | "VK_IMPLICIT_LAYER_PATH" | "VK_LAYER_PATH"
+            | "__NV_PRIME_RENDER_OFFLOAD" | "__VK_LAYER_NV_optimus" | "__GLX_VENDOR_LIBRARY_NAME"
+            | "PROTON_VR_RUNTIME" | "VR_PATHREG_OVERRIDE" | "XR_RUNTIME_JSON"
+    )
+}
+
+fn headset_environment(command: &mut Command, environment: Vec<(String, String)>) {
+    // A host VK_DRIVER_FILES would take precedence over a container's VK_ICD_FILENAMES.
+    if environment.iter().any(|(key, _)| matches!(key.as_str(), "VK_DRIVER_FILES" | "VK_ICD_FILENAMES")) {
+        command.env_remove("VK_DRIVER_FILES").env_remove("VK_ICD_FILENAMES");
+    }
+    command.envs(environment.into_iter().filter(|(key, _)| headset_variable(key)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_headset_uses_the_games_display_and_vulkan_drivers_but_keeps_its_own_library_settings() {
+        for key in ["DISPLAY", "XAUTHORITY", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_LOADER_DRIVERS_SELECT", "__NV_PRIME_RENDER_OFFLOAD", "XR_RUNTIME_JSON"] {
+            assert!(headset_variable(key), "{key}");
+        }
+        for key in ["LD_PRELOAD", "LD_LIBRARY_PATH", "VK_INSTANCE_LAYERS", "WINEDLLOVERRIDES"] {
+            assert!(!headset_variable(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_container_with_only_the_older_vulkan_variable_wins_over_the_host() {
+        let mut command = Command::new("wine");
+        command.env("VK_DRIVER_FILES", "/host/driver.json");
+        headset_environment(&mut command, vec![("VK_ICD_FILENAMES".into(), "/container/driver.json".into())]);
+        let env: std::collections::BTreeMap<_, _> = command.get_envs().collect();
+        assert_eq!(env[std::ffi::OsStr::new("VK_DRIVER_FILES")], None);
+        assert_eq!(env[std::ffi::OsStr::new("VK_ICD_FILENAMES")], Some(std::ffi::OsStr::new("/container/driver.json")));
+    }
 
     #[test]
     fn a_prefix_s_server_socket_is_named_by_its_folder() {
@@ -662,11 +702,7 @@ pub fn headset_command(pid: u32) -> Result<Command, Error> {
         }
     }
     command.envs(session.env).env("WINEDLLOVERRIDES", "mscoree,mshtml=;d3d11,dxgi=n").env("WINEDEBUG", "-all").current_dir(std::env::temp_dir());
-    for (key, value) in process::environment(pid)? {
-        if matches!(key.as_str(), "PROTON_VR_RUNTIME" | "VR_PATHREG_OVERRIDE" | "XDG_CONFIG_HOME" | "XDG_RUNTIME_DIR" | "XR_RUNTIME_JSON") {
-            command.env(key, value);
-        }
-    }
+    headset_environment(&mut command, process::environment(pid)?);
     if let Some(container) = session.container {
         container.enter(&mut command);
     }
