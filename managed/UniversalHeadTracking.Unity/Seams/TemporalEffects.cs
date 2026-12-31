@@ -33,9 +33,6 @@ namespace UniversalHeadTracking.Unity
             // Its upscaler can be the temporal one, which puts TAA back whatever `antialiasing` says.
             { "UnityEngine.Rendering.HighDefinition.HDAdditionalCameraData", "allowDynamicResolution" },
             { "CTAA_PC", "CTAA_Enabled" },
-            // Hx Volumetric Lighting mixes its light with the last picture's, which was the other eye's: a faint box
-            // stood in each eye where the two overlap.
-            { "HxVolumetricCamera", "TemporalSampling" },
         };
 
         // Volume components, left out of the blend while their `active` is false. Their IsActive is
@@ -152,6 +149,8 @@ namespace UniversalHeadTracking.Unity
             Patch(harmony, types.Find("CameraExtension")?.GetMethod("GetProjectionExtents", new[] { typeof(Camera), typeof(float), typeof(float) }), nameof(ExtentsOfEye));
             MethodInfo haze = VolumetricLights.In(types.Find);
             if (vr) Patch(harmony, haze, nameof(HazeOfEye), before: true);
+            _light = LightHistory.Of(types.Find);
+            Patch(harmony, _light?.Before, nameof(LightAnew), before: true);
             EyeLenses.Patch(types);
             foreach (MethodInfo pass in MotionBlurs.In(types.Find)) Patch(harmony, pass, nameof(NoBlur), before: true);
             foreach (MethodInfo pass in vr ? LensPasses.In(types.Find) : new List<MethodInfo>()) Patch(harmony, pass, nameof(NoLensPass), before: true);
@@ -200,6 +199,14 @@ namespace UniversalHeadTracking.Unity
             var ours = new HarmonyMethod(typeof(TemporalEffects).GetMethod(with, BindingFlags.NonPublic | BindingFlags.Static));
             harmony.Patch(m, prefix: before ? ours : null, postfix: before || always ? null : ours, finalizer: always ? ours : null);
         }
+
+        // Without it a faint box stood in each eye where the two overlap.
+        private static void LightAnew(object __instance)
+        {
+            if (EyeDrawing.Any) _light.Restart(__instance);
+        }
+
+        private static LightHistory _light;
 
         private static bool NoBlur(RenderTexture __0, RenderTexture __1) => !EyeDrawing.Any || GoesOnAsItCame(__0, __1);
 

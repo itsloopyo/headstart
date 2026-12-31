@@ -157,11 +157,20 @@ namespace UniversalHeadTracking.Unity.Tests
             }
         }
 
-        // Zeepkist's sky had a faint box in each eye (2026-12-28). In 3D on a screen as well.
+        // Zeepkist's sky had a faint box in each eye (2026-12-28). In 3D on a screen as well. With the effect's own switch
+        // off instead, it drew its light onto the screen: over the HUD, and the results' buttons lost their text (2026-12-31).
         [Fact]
         public void Volumetric_light_is_not_mixed_with_the_other_eyes()
         {
-            Assert.Contains("{ \"HxVolumetricCamera\", \"TemporalSampling\" },", Source("Seams/TemporalEffects.cs"));
+            string effects = Source("Seams/TemporalEffects.cs");
+            Assert.DoesNotContain("TemporalSampling", effects);
+            Assert.Contains("Patch(harmony, _light?.Before, nameof(LightAnew), before: true);", Method("Seams/TemporalEffects.cs", "public TemporalEffects("));
+            Assert.Contains("if (EyeDrawing.Any) _light.Restart(__instance);", effects);
+        }
+
+        [Fact]
+        public void A_cameras_own_anti_aliasing_is_taken_off()
+        {
             Assert.Contains("for (int i = 0; i < OnCamera.GetLength(0); i++) Add(_cameras, types.Find(OnCamera[i, 0]), OnCamera[i, 1], \"anti-aliasing\");",
                 Method("Seams/TemporalEffects.cs", "public TemporalEffects("));
         }

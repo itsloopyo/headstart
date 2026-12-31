@@ -54,6 +54,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\LensDirt.cs" Link="UnderTest\LensDirt.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\BeautifyEdges.cs" Link="UnderTest\BeautifyEdges.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\VolumetricLights.cs" Link="UnderTest\VolumetricLights.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\LightHistory.cs" Link="UnderTest\LightHistory.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\CentredLenses.cs" Link="UnderTest\CentredLenses.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WaitingCalls.cs" Link="UnderTest\WaitingCalls.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\LateCalls.cs" Link="UnderTest\LateCalls.cs" />
