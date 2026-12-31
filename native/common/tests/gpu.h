@@ -31,20 +31,23 @@ inline bool Same(Px a, Px b, int slack = 1) {
 struct Image {
     int w, h;
     std::vector<std::array<std::uint8_t, 4>> px;
-    Image(int width, int height, Px fill = {}) : w(width), h(height), px(static_cast<std::size_t>(width * height), Bytes(fill)) {}
+    static constexpr std::size_t RowOffset(int y, int width) { return static_cast<std::size_t>(y) * width; }
+    Image(int width, int height, Px fill = {}) : w(width), h(height), px(RowOffset(height, width), Bytes(fill)) {}
     static std::array<std::uint8_t, 4> Bytes(Px p) {
         return {static_cast<std::uint8_t>(p.r), static_cast<std::uint8_t>(p.g), static_cast<std::uint8_t>(p.b), static_cast<std::uint8_t>(p.a)};
     }
-    void Set(int x, int y, Px p) { px[static_cast<std::size_t>(y * w + x)] = Bytes(p); }
+    void Set(int x, int y, Px p) { px[RowOffset(y, w) + x] = Bytes(p); }
     void Fill(int x0, int y0, int x1, int y1, Px p) {
         for (int y = y0; y < y1; ++y)
             for (int x = x0; x < x1; ++x) Set(x, y, p);
     }
     Px At(int x, int y) const {
-        const auto& p = px[static_cast<std::size_t>(y * w + x)];
+        const auto& p = px[RowOffset(y, w) + x];
         return {p[0], p[1], p[2], p[3]};
     }
 };
+
+static_assert(Image::RowOffset(32768, 65536) == 2147483648ULL);
 
 struct Gpu {
     ComPtr<ID3D11Device> device;
@@ -102,7 +105,7 @@ struct Gpu {
         if (FAILED(context->Map(copy.Get(), 0, D3D11_MAP_READ, 0, &m))) throw std::runtime_error("Map");
         Image i(static_cast<int>(desc.Width), static_cast<int>(desc.Height));
         for (int y = 0; y < i.h; ++y)
-            std::memcpy(&i.px[static_cast<std::size_t>(y * i.w)], static_cast<const char*>(m.pData) + y * m.RowPitch, static_cast<std::size_t>(i.w) * 4);
+            std::memcpy(&i.px[Image::RowOffset(y, i.w)], static_cast<const char*>(m.pData) + y * m.RowPitch, static_cast<std::size_t>(i.w) * 4);
         context->Unmap(copy.Get(), 0);
         return i;
     }

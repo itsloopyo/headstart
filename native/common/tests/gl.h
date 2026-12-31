@@ -83,7 +83,10 @@ public:
     // The first row of `i` is the top one, as everywhere else in the tests, and the last that OpenGL has.
     static GLuint Texture(const Image& i, GLint format = GL_RGBA8, GLuint name = 0) {
         std::vector<std::array<std::uint8_t, 4>> rows;
-        for (int y = i.h - 1; y >= 0; --y) rows.insert(rows.end(), i.px.begin() + y * i.w, i.px.begin() + (y + 1) * i.w);
+        for (int y = i.h - 1; y >= 0; --y) {
+            const auto* row = i.px.data() + Image::RowOffset(y, i.w);
+            rows.insert(rows.end(), row, row + i.w);
+        }
         if (!name) glGenTextures(1, &name);
         glBindTexture(GL_TEXTURE_2D, name);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);

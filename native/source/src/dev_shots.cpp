@@ -40,6 +40,13 @@ std::size_t g_next = 0;
 
 double Apart(const Vec3& a, const Vec3& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
 
+constexpr Vec3 ShotEnd(const Vec3& from, const float (&delta)[3], double fraction) {
+    return {from.x + delta[0] * fraction, from.y + delta[1] * fraction, from.z + delta[2] * fraction};
+}
+
+constexpr auto shot = ShotEnd({-1, -1, -1}, {3, 3, 3}, 1.0f / 3);
+static_assert(shot.x > 0 && shot.y > 0 && shot.z > 0);
+
 void Look(std::uintptr_t caller, const std::uint8_t* ray, unsigned mask, const std::uint8_t* trace) {
     const std::optional<FrameViews>& f = LastFrame();
     if (!f || !ray[g_isRay]) return;
@@ -50,7 +57,7 @@ void Look(std::uintptr_t caller, const std::uint8_t* ray, unsigned mask, const s
     const Vec3 aim = Forward(f->cleanAngles);
     // Within about ten degrees of the aim.
     if (length < 1000 || Apart(from, f->cleanOrigin) > 8 || (delta[0] * aim.x + delta[1] * aim.y + delta[2] * aim.z) / length < 0.985) return;
-    const Vec3 to{from.x + delta[0] * fraction, from.y + delta[1] * fraction, from.z + delta[2] * fraction};
+    const Vec3 to = ShotEnd(from, delta, fraction);
     std::lock_guard lock(g_guard);
     for (const Line& l : g_said)
         if (l.caller == caller && l.mask == mask && Apart(l.to, to) < 0.01) return;
