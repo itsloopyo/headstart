@@ -45,6 +45,7 @@ public:
         if (!settled_)
             for (int k = 0; k < 2; ++k) left_[k] = now[k];
     }
+    bool Settled() const { return settled_; }
     bool SwapsFirst() const { return settled_ && first_; }
 
 private:

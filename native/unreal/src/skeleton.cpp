@@ -524,7 +524,7 @@ void Animator::Pass(std::uintptr_t mesh, std::uintptr_t anim, const std::vector<
     moved_.assign(pose_.size(), false);
     for (Job* job : jobs) job->Pose(s, anim, meshToWorld, pose_, moved_);
     WritePose(s, arrays[0].data, arrays[1].data, targets);
-    if (!doubled || !mem.Read(arrays[0].data, data_[0].data(), bytes) || !mem.Read(arrays[1].data, data_[1].data(), bytes)) return;
+    if (!doubled || s.order.Settled() || !mem.Read(arrays[0].data, data_[0].data(), bytes) || !mem.Read(arrays[1].data, data_[1].data(), bytes)) return;
     s.order.Leave(data_);
 }
 
