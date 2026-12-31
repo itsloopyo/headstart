@@ -1206,14 +1206,14 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
-    fn of_the_source_games_only_portal_with_rtx_has_not_been_seen_in_3d_and_vr() {
+    fn of_the_source_games_only_garrys_mod_and_portal_with_rtx_are_not_listed_in_3d_and_vr() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/source");
         let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
         for p in &set {
-            let seen = p.name != "Portal with RTX";
+            let seen = !["Garry's Mod", "Portal with RTX"].contains(&p.name.as_str());
             assert_eq!(p.seen_in, if seen { vec![SeenIn::Stereo, SeenIn::Vr] } else { vec![] }, "{}", p.name);
         }
-        assert!(set.iter().any(|p| p.name == "The Stanley Parable"));
+        assert!(["The Stanley Parable", "Garry's Mod"].iter().all(|name| set.iter().any(|p| p.name == *name)));
     }
 
     #[test]
@@ -1256,19 +1256,19 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
-    fn of_the_re_engine_games_only_resident_evil_7_3_and_2_have_3d_and_vr() {
-        const SEEN: [&str; 3] = ["Resident Evil 7 biohazard", "Resident Evil 3", "Resident Evil 2"];
+    fn of_the_re_engine_games_only_resident_evil_7_3_and_2_draw_3d_and_only_7_and_2_are_listed() {
+        const DRAWS: [&str; 3] = ["Resident Evil 7 biohazard", "Resident Evil 3", "Resident Evil 2"];
+        const LISTED: [&str; 2] = ["Resident Evil 7 biohazard", "Resident Evil 2"];
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/re");
         let backend = parse("re-engine", &folder.join(MANIFEST_NAME), &std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap()).unwrap();
         let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
         for p in &set {
             // The first table that fits claims a game, and one with no exe fits every game of the engine.
             let game = backend.games.iter().find(|g| g.exe.is_empty() || g.exe.iter().any(|e| p.exes.contains(e))).unwrap();
-            let seen = SEEN.contains(&p.name.as_str());
-            assert_eq!(game.stereo.unwrap_or(backend.stereo), seen, "{}", p.name);
-            assert_eq!(p.seen_in, if seen { vec![SeenIn::Stereo, SeenIn::Vr] } else { vec![] }, "{}", p.name);
+            assert_eq!(game.stereo.unwrap_or(backend.stereo), DRAWS.contains(&p.name.as_str()), "{}", p.name);
+            assert_eq!(p.seen_in, if LISTED.contains(&p.name.as_str()) { vec![SeenIn::Stereo, SeenIn::Vr] } else { vec![] }, "{}", p.name);
         }
-        assert!(SEEN.iter().all(|name| set.iter().any(|p| p.name == *name)));
+        assert!(DRAWS.iter().all(|name| set.iter().any(|p| p.name == *name)));
     }
 
     #[test]

@@ -3,9 +3,6 @@ schema = 1
 [game]
 name = "Garry's Mod"
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 4000, read 2026-12-03)"
-# Both eyes' pictures captured in play, in 3D and in VR: the 64-bit game on 2026-12-28. The 32-bit game was seen on
-# 2026-12-27, before the hooks that draw them were changed, and has not been run since.
-seen_in = ["3d", "vr"]
 engine = "source"
 # gmod.exe runs the garrysmod folder, whose bin holds client.dll. Steam's
 # default Play starts it. "Play Garry's Mod (64-bit)" starts gmod_win64.exe,
