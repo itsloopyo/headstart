@@ -9,12 +9,15 @@ namespace UniversalHeadTracking.Unity.Runtime
 {
     /// <summary>
     /// A second set of some fields of an object of the game's, for code that keeps in them what it goes on from the next
-    /// time it runs. The set starts out with nothing in it, as the fields of a new object that has run no code.
+    /// time it runs. The set starts out with nothing in it, as the fields of a new object that has run no code, or goes on
+    /// from the numbers and matrices that are in the fields now, with none of the objects.
     /// </summary>
     internal sealed class OwnFields
     {
         private readonly List<FieldInfo> _fields;
         private readonly object[] _values;
+        private readonly List<FieldInfo> _restart;
+        private readonly object[] _madeWith;
 
         /// <summary>What has the fields.</summary>
         public object On { get; }
@@ -22,14 +25,30 @@ namespace UniversalHeadTracking.Unity.Runtime
         /// <summary>The fields have the second set, and this holds the object's own.</summary>
         public bool Put { get; private set; }
 
-        public OwnFields(object on, List<FieldInfo> fields)
+        /// <param name="restart">Fields that the game puts another object in when it starts again from nothing.</param>
+        public OwnFields(object on, List<FieldInfo> fields, bool fromNow = false, List<FieldInfo> restart = null)
         {
             On = on;
             _fields = fields;
             _values = new object[fields.Count];
             for (int i = 0; i < _values.Length; i++)
             {
-                if (fields[i].FieldType.IsValueType) _values[i] = Activator.CreateInstance(fields[i].FieldType);
+                if (fields[i].FieldType.IsValueType) _values[i] = fromNow ? fields[i].GetValue(on) : Activator.CreateInstance(fields[i].FieldType);
+            }
+            _restart = restart ?? new List<FieldInfo>();
+            _madeWith = _restart.ConvertAll(f => f.GetValue(on)).ToArray();
+        }
+
+        /// <summary>The game has started again since this set was made.</summary>
+        public bool Outdated
+        {
+            get
+            {
+                for (int i = 0; i < _madeWith.Length; i++)
+                {
+                    if (!ReferenceEquals(_restart[i].GetValue(On), _madeWith[i])) return true;
+                }
+                return false;
             }
         }
 

@@ -62,6 +62,7 @@
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\EyeDetail.cs" Link="UnderTest\EyeDetail.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\EyeHold.cs" Link="UnderTest\EyeHold.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\OwnFields.cs" Link="UnderTest\OwnFields.cs" />
+    <Compile Include="..\UniversalHeadTracking.Unity\Runtime\OwnGlobals.cs" Link="UnderTest\OwnGlobals.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\GlassCameras.cs" Link="UnderTest\GlassCameras.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\SaidOnce.cs" Link="UnderTest\SaidOnce.cs" />
     <Compile Include="..\UniversalHeadTracking.Unity\Runtime\WorldCanvas.cs" Link="UnderTest\WorldCanvas.cs" />

@@ -113,6 +113,11 @@ without = ["Player.main.scubaMaskModel.GetComponentsInChildren(typeof(Renderer),
 scene_effects = ["GammaCorrection"]
 # The clouds are drawn a sixteenth at a time over the last picture of them (VolumeCloudRenderer.RenderFrame).
 per_eye = ["VolumeCloudOnCamera.fullBuffer", "VolumeCloudOnCamera.fullBufferIndex", "VolumeCloudOnCamera.prevV", "VolumeCloudOnCamera.frameIndex", "VolumeCloudOnCamera.haltonSequence"]
+# That last picture is read from this texture of all shaders, not from fullBuffer: with one for both eyes each took the
+# other's, which had turned with the head already, and the clouds tore into stripes.
+per_eye_textures = ["_CloudTex"]
+# Back from under water (OnEnable) or at another quality the clouds drop that picture, and EnsureMaterial makes this again.
+per_eye_restart = ["VolumeCloudOnCamera.blitMat"]
 screen_at = "Player.main.GetPDA().screenAnchor"
 
 # The held flashlight's beam turns with the head (ToggleLights.lightsParent holds the lights;

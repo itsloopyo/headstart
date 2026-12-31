@@ -72,6 +72,16 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Equal(new[] { 0.115, 0.235 }, p.Vr.UnderGlass.ConvertAll(u => u.Top));
         }
 
+        // Each eye's clouds went on from the other eye's, and tore into stripes as the head turned (2026-12-30).
+        [Fact]
+        public void Below_Zeros_eyes_each_read_their_own_last_clouds()
+        {
+            StereoSection stereo = FirstPersonHoldTests.Shipped("SubnauticaZero.toml").Stereo;
+            Assert.Equal(new[] { "_CloudTex" }, stereo.PerEyeTextures);
+            Assert.Equal(new[] { "VolumeCloudOnCamera.blitMat" }, stereo.PerEyeRestart);
+            Assert.Contains("VolumeCloudOnCamera.prevV", stereo.PerEye);
+        }
+
         // The rest of m_Logic has the player's brightness setting.
         [Fact]
         public void Painscreek_photo_camera_has_an_eye_adaptation_of_its_own() =>

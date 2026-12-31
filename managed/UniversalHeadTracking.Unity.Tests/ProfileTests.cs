@@ -180,8 +180,11 @@ else_main = true
             Assert.Empty(s.SceneEffects);
             Assert.Empty(s.PerEye);
             Assert.Equal("Sky.Clouds.last", Assert.Single(Profile.Parse("schema = 1\n[stereo]\nper_eye = [\"Sky.Clouds.last\"]\n", "s.toml").Stereo.PerEye));
+            Assert.Empty(s.PerEyeTextures);
+            Assert.Equal("_Last", Assert.Single(Profile.Parse("schema = 1\n[stereo]\nper_eye = [\"Sky.last\"]\nper_eye_textures = [\"_Last\"]\n", "s.toml").Stereo.PerEyeTextures));
+            Assert.Equal("Sky.made", Assert.Single(Profile.Parse("schema = 1\n[stereo]\nper_eye = [\"Sky.last\"]\nper_eye_restart = [\"Sky.made\"]\n", "s.toml").Stereo.PerEyeRestart));
             Assert.Equal("Gamma", Assert.Single(Profile.Parse("schema = 1\n[stereo]\nscene_effects = [\"Gamma\"]\n", "s.toml").Stereo.SceneEffects));
-            foreach (string bad in new[] { "screen_m = 0", "screen_m = -1", "screen_m = \"far\"", "off = \" \"", "depth = 2", "without = 3", "hud_cameras = 3", "scene_effects = 3", "screen_at = 3", "per_eye = 3", "per_eye = [\"Clouds\"]", "per_eye = [\"Clouds.\"]", "per_eye = [\".last\"]" })
+            foreach (string bad in new[] { "screen_m = 0", "screen_m = -1", "screen_m = \"far\"", "off = \" \"", "depth = 2", "without = 3", "hud_cameras = 3", "scene_effects = 3", "screen_at = 3", "per_eye = 3", "per_eye = [\"Clouds\"]", "per_eye = [\"Clouds.\"]", "per_eye = [\".last\"]", "per_eye_textures = 3", "per_eye_textures = [\"_Last\"]", "per_eye = [\"Sky.last\"]\nper_eye_textures = [\"Sky.last\"]", "per_eye = [\"Sky.last\"]\nper_eye_restart = [\"Sky\"]", "per_eye = [\"Sky.last\"]\nper_eye_restart = [\"Fog.made\"]" })
                 Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[stereo]\n" + bad + "\n", "s.toml"));
             const string players = "schema = 1\n[players]\ncameras = \"G.cameras\"\nindex = \"G.index\"\ncount = 2\n[stereo]\n";
             Assert.Equal(2.0, Profile.Parse(players + "screen_m = 2\n", "s.toml").Stereo.ScreenM);

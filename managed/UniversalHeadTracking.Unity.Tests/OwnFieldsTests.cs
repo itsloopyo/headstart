@@ -69,6 +69,41 @@ namespace UniversalHeadTracking.Unity.Tests
             Assert.Equal(new object[] { new List<int> { 1 }, 1 }, right.Values);
         }
 
+        private sealed class Sky
+        {
+            public float[] Seen;
+            public int View;
+            public object Made = new object();
+        }
+
+        // With no view of its own the first place that Below Zero's right eye looked up was 0 / 0.
+        [Fact]
+        public void An_eye_can_go_on_from_the_others_view_without_sharing_its_picture()
+        {
+            var sky = new Sky { Seen = new float[1], View = 7 };
+            var fields = new List<FieldInfo> { typeof(Sky).GetField("Seen"), typeof(Sky).GetField("View") };
+            Assert.Equal(new object[] { null, 7 }, new OwnFields(sky, fields, true).Values);
+            Assert.Equal(new object[] { null, 0 }, new OwnFields(sky, fields).Values);
+        }
+
+        // Below Zero drops its clouds after a dive and at another quality, and only the first eye drawn was told.
+        [Fact]
+        public void A_set_is_outdated_once_the_game_has_started_again()
+        {
+            var sky = new Sky();
+            var fields = new List<FieldInfo> { typeof(Sky).GetField("View") };
+            var restart = new List<FieldInfo> { typeof(Sky).GetField("Made") };
+            var right = new OwnFields(sky, fields, true, restart);
+            sky.View++;
+            right.Swap();
+            right.Swap();
+            Assert.False(right.Outdated);
+            sky.Made = new object();
+            Assert.True(right.Outdated);
+            Assert.False(new OwnFields(sky, fields, true, restart).Outdated);
+            Assert.False(new OwnFields(sky, fields).Outdated);
+        }
+
         // An effect that makes its meshes for the size of the picture, and makes them again whenever that is another.
         private sealed class Meter
         {

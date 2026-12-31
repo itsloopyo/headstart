@@ -505,6 +505,10 @@ namespace UniversalHeadTracking.Unity.Profiles
         public List<string> SceneEffects = new List<string>();
         /// <summary>per_eye: fields, as Type.field, that a component on a camera of the scene goes on from in its next picture.</summary>
         public List<string> PerEye = new List<string>();
+        /// <summary>per_eye_textures: textures of all shaders that such a component reads its last picture from.</summary>
+        public List<string> PerEyeTextures = new List<string>();
+        /// <summary>per_eye_restart: fields of such a component, as Type.field, that hold another object once it has dropped its last picture.</summary>
+        public List<string> PerEyeRestart = new List<string>();
         /// <summary>hold: fields that have another value while the eyes of a headset are drawn.</summary>
         public List<StereoHold> Holds = new List<StereoHold>();
     }

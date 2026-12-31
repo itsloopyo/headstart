@@ -221,10 +221,16 @@ namespace UniversalHeadTracking.Unity.Tests
         [Fact]
         public void The_glass_gets_the_fields_of_its_own_and_gives_them_back()
         {
-            Assert.Contains("new PerEye(_profile.Stereo.PerEye, _profile.Vr.GlassFields, _types)", Source("Host.cs"));
+            Assert.Contains("new PerEye(_profile.Stereo.PerEye, _profile.Stereo.PerEyeTextures, _profile.Stereo.PerEyeRestart, _profile.Vr.GlassFields, _types)", Source("Host.cs"));
             string take = Method("Runtime/PerEye.cs", "void TakeGlass(");
-            Assert.Contains("Take(_kinds, cameras, _glasses,", take);
-            Assert.Contains("Take(_glassKinds, cameras, _glasses,", take);
+            Assert.Contains("if (Take(_kinds, cameras, _glasses, true,", take);
+            Assert.Contains("Take(_glassKinds, cameras, _glasses, false,", take);
+            Assert.Contains("_glassTextures?.Take();", take);
+            Assert.Matches(@"if \(Take\(_kinds, cameras, _rights, true,.*\)\) _rightTextures\?\.Clear\(\);\s*_rightTextures\?\.Take\(\);", Method("Runtime/PerEye.cs", "void TakeRight("));
+            Assert.Contains("&& !sets[i].Fields.Outdated) continue;", Method("Runtime/PerEye.cs", "bool Take("));
+            Assert.Contains("new OwnFields(on, kind.Fields, fromLeft, kind.Restart)", Method("Runtime/PerEye.cs", "bool Take("));
+            Assert.Contains("_rightTextures?.GiveBack(", Method("Runtime/PerEye.cs", "void GiveBack("));
+            Assert.Contains("_glassTextures?.GiveBack(", Method("Runtime/PerEye.cs", "void GiveBack("));
             Assert.Contains("s.Of == kind && ReferenceEquals(s.Fields.On, on)", Source("Runtime/PerEye.cs"));
             Assert.Contains("value is RenderTexture || value is Mesh", Source("Runtime/PerEye.cs"));
             string glass = Method("Seams/Vr.cs", "void DrawGlass(");

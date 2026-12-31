@@ -530,7 +530,7 @@ namespace UniversalHeadTracking.Unity.Profiles
         {
             TomlTable t = r.Table(doc, "stereo");
             if (t == null) return;
-            r.OnlyKeys(t, "[stereo]", "screen_m", "screen_at", "off", "without", "hud_cameras", "scene_effects", "per_eye", "hold");
+            r.OnlyKeys(t, "[stereo]", "screen_m", "screen_at", "off", "without", "hud_cameras", "scene_effects", "per_eye", "per_eye_textures", "per_eye_restart", "hold");
             p.Stereo.ScreenM = r.Number(t, "screen_m", p.Stereo.ScreenM);
             if (!(p.Stereo.ScreenM > 0)) r.Fail("[stereo] screen_m must be above 0");
             p.Stereo.ScreenAtPath = r.Path(t, "screen_at");
@@ -541,6 +541,16 @@ namespace UniversalHeadTracking.Unity.Profiles
             p.Stereo.SceneEffects = r.Strings(t, "scene_effects");
             p.Stereo.PerEye = r.Strings(t, "per_eye");
             TypeFields(r, p.Stereo.PerEye, "[stereo] per_eye");
+            p.Stereo.PerEyeTextures = r.Strings(t, "per_eye_textures");
+            if (p.Stereo.PerEyeTextures.Exists(n => !IsMemberName(n))) r.Fail("[stereo] per_eye_textures must be names of shader textures, as \"_LastClouds\"");
+            p.Stereo.PerEyeRestart = r.Strings(t, "per_eye_restart");
+            TypeFields(r, p.Stereo.PerEyeRestart, "[stereo] per_eye_restart");
+            foreach (string field in p.Stereo.PerEyeRestart)
+            {
+                string type = field.Substring(0, field.LastIndexOf('.') + 1);
+                if (!p.Stereo.PerEye.Exists(f => f.LastIndexOf('.') == type.Length - 1 && f.StartsWith(type, StringComparison.Ordinal))) r.Fail("[stereo] per_eye_restart \"" + field + "\" is of a type with no field in per_eye");
+            }
+            if (p.Stereo.PerEyeTextures.Count > 0 && p.Stereo.PerEye.Count == 0) r.Fail("[stereo] per_eye_textures is for the components in per_eye, and there are none");
             if (t.Contains("hold") && !(t["hold"] is List<object> holds && holds.TrueForAll(h => h is TomlTable)))
                 r.Fail("[stereo] hold must be a list of tables, hold = [ { field = \"Type.field\", value = 0, during = \"Update\" } ]");
             foreach (TomlTable h in r.TableArray(t, "hold"))
