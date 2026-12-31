@@ -179,7 +179,17 @@ namespace UniversalHeadTracking.Unity
             {
                 _drawsEyes = false;
             }
-            if (drew) _vr.ShowWorld(_aim.Marks, aim);
+            if (drew)
+            {
+                if (_aim.Marks && _profile.Vr.MinReticleM > 0)
+                {
+                    Vector3 forward = rotation * Vector3.forward;
+                    float leanForward = Vector3.Dot(_vr.HeadInWorld - from, forward);
+                    float depth = _profile.Vr.ReticleDepth((aim - from).magnitude, scale, leanForward);
+                    aim = from + forward * depth;
+                }
+                _vr.ShowWorld(_aim.Marks, aim);
+            }
             // Only now is the HUD's panel where the next frame has it, which the game's scripts lay their marks out for before
             // the host runs again.
             _rig.Hold();

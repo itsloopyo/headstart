@@ -55,6 +55,10 @@ each_eye = true
 # view the first one was at its next level, which stays on, from under 5 m: two bushes in one place, one swaying twice as far.
 [vr]
 flat_detail = true
+min_reticle_m = 0.75
+
+[aim]
+skip = "Player.Get()"
 
 [reticle]
 elements = ["HUDCrosshair.Get().m_CrosshairLeft.transform.parent"]

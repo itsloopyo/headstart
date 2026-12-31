@@ -562,6 +562,8 @@ A Respawn game has `[vr] eye_up_m`, how many metres above the game's camera the 
 Its near plane comes in as the player leans in a headset, by the headset's own edges, so that a lean stopped at a wall doesn't show what is behind it.
 `near_clip_m`, also for a Mono game, is how near the eyes see, where the game's camera cuts away more than that. The flat
 screen keeps the game's near clip.
+For a Mono game, `min_reticle_m` sets the closest distance in metres at which the headset draws the aim mark.
+Green Hell uses 0.75 so a nearby hit stays beyond the fade. The shot still follows the game's aim.
 `up` is which way is up for the player however the game tips its camera: `"world"`, which is the default,
 `"camera"` for a game in free fall or a cockpit, where only the camera's own up means anything, or a path to
 a vector, as on a planet to walk around. A game with `yaw_mode = "camera"` has to give one, or nobody can be

@@ -13,6 +13,19 @@ namespace UniversalHeadTracking.Unity.Tests
     public class ProfileTests
     {
         [Fact]
+        public void GreenHellKeepsTheVrMarkBeyondTheNearFade()
+        {
+            Profile game = FirstPersonHoldTests.Shipped("GH.toml");
+            Assert.Equal("Player.Get()", game.Aim.Skip.ToString());
+            Assert.Equal(0.75f, game.Vr.ReticleDepth(0.1f, 1, 0));
+            Assert.Equal(1.5f, game.Vr.ReticleDepth(0, 2, -1));
+            Assert.Equal(1f, game.Vr.ReticleDepth(0.1f, 1, 0.25f));
+            Assert.Equal(7f, game.Vr.ReticleDepth(7, 1, 0.25f));
+            Assert.Equal(0.1f, new VrSection().ReticleDepth(0.1f, 1, 0));
+            Assert.Throws<ProfileException>(() => Profile.Parse("schema = 1\n[vr]\nmin_reticle_m = -1", "bad.toml"));
+        }
+
+        [Fact]
         public void A_full_profile_reads_every_section()
         {
             Profile p = Profile.Parse(@"

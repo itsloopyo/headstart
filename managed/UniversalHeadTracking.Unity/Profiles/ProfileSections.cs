@@ -551,6 +551,11 @@ namespace UniversalHeadTracking.Unity.Profiles
         public double[] EyeOffsetM = { 0, 0, 0 };
         /// <summary>near_clip_m: the eyes see what is this near, in metres, where the game's camera cuts away more; 0 leaves the game's.</summary>
         public double NearClipM;
+        public double MinReticleM;
+
+        public float ReticleDepth(float hit, float scale, float leanForward) =>
+            Math.Max(hit, (float)MinReticleM * scale + Math.Max(0, leanForward));
+
         /// <summary>up: which way is up for the player, however the game's camera is tipped: "world" (y, and without the key), "camera" (its own up,
         /// where nothing else is) or a path to a Vector3.</summary>
         public VrUp Up = VrUp.World;

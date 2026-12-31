@@ -523,7 +523,7 @@ namespace UniversalHeadTracking.Unity
                 // `from` is where the aim starts as well, so it stays the game's camera.
                 lean += rest;
                 for (int eye = 0; eye < 2; eye++) Place(eye, ref from, ref level, ref lean, scale, out _placed[eye]);
-                Vector3 head = (_placed[0].Position + _placed[1].Position) * 0.5f;
+                Vector3 head = HeadInWorld;
                 Quaternion turn = Quaternion.Slerp(_placed[0].Rotation, _placed[1].Rotation, 0.5f);
                 for (int eye = 0; eye < 2; eye++)
                 {
@@ -669,6 +669,8 @@ namespace UniversalHeadTracking.Unity
             }
             return true;
         }
+
+        public Vector3 HeadInWorld => (_placed[0].Position + _placed[1].Position) * 0.5f;
 
         /// <summary>Hands over what DrawEyes drew and the HUD that is on the screen, with a mark where the game is aimed.</summary>
         public void ShowWorld(bool aimed, Vector3 aim)
