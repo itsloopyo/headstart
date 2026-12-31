@@ -98,6 +98,14 @@ limp_smoothing_s = 0.2
 limp_hides_body = true
 hold = [{ method = "GameplayCamera.IsUsingCharacterCutoff", value = false }]
 
+# The island is built at about 1.5 units to a metre: measured in play, its doors are 3.2 units tall, the saloon and the
+# taxi 6.3 long, the bus stop 3.8, the fridges 2.9 to 3.1, the ovens 1.3 and the fire hydrants 1.1 tall. Tables and
+# chairs are drawn larger still, and the people are 2.27 tall. At 1 a unit was drawn as a metre, so in a headset every
+# door was over 3 m high. At 1.5 a door is 2.1 m, the taxi 4.2 m long and a person 1.51 m, with their eyes at 1.25 m
+# in first person (measured on 2026-12-31).
+[vr]
+scale = 1.5
+
 # GameplayCamera eases the field of view between 30 and 90 degrees on the FovZoom action (the mouse
 # wheel). No weapon, gun or scope type in Game.dll; the observatory telescope is a 2D screen
 # (UIPlayerBasedEffectsTelescope), and a fishing rod's "aiming" places a cast marker on the water.

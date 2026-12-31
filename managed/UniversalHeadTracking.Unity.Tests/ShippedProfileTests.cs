@@ -24,6 +24,11 @@ namespace UniversalHeadTracking.Unity.Tests
         public void The_Forest_is_two_and_a_half_units_to_a_metre() =>
             Assert.Equal(2.5, FirstPersonHoldTests.Shipped("TheForest.toml").Vr.Scale);
 
+        // At 1 every door was over 3 m high in VR and the player felt small (2026-12-31).
+        [Fact]
+        public void Wobbly_Life_is_one_and_a_half_units_to_a_metre() =>
+            Assert.Equal(1.5, FirstPersonHoldTests.Shipped("Wobbly Life.toml").Vr.Scale);
+
         // Looking down in a headset cut Henry's chest and arms open (2026-12-31).
         [Fact]
         public void Firewatch_draws_Henrys_chest_and_arms_whole_in_a_headset() =>
