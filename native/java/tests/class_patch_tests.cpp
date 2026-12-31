@@ -28,6 +28,12 @@ struct Vm {
 template <class T>
 T Some(std::intptr_t n) { return reinterpret_cast<T>(n); }
 
+// A function, since clang-cl cannot make a variadic function of a lambda.
+jvmtiError JNICALL SetEventNotificationMode(jvmtiEnv*, jvmtiEventMode mode, jvmtiEvent, jthread, ...) {
+    g.listening = mode == JVMTI_ENABLE;
+    return JVMTI_ERROR_NONE;
+}
+
 void Fill() {
     g.env.functions = &g.jni;
     g.jvmti.functions = &g.tools;
@@ -37,10 +43,7 @@ void Fill() {
     g.tools.AddCapabilities = [](jvmtiEnv*, const jvmtiCapabilities*) { return JVMTI_ERROR_NONE; };
     g.tools.GetCapabilities = [](jvmtiEnv*, jvmtiCapabilities*) { return JVMTI_ERROR_NONE; };
     g.tools.SetEventCallbacks = [](jvmtiEnv*, const jvmtiEventCallbacks* c, jint) { g.callbacks = *c; return JVMTI_ERROR_NONE; };
-    g.tools.SetEventNotificationMode = [](jvmtiEnv*, jvmtiEventMode mode, jvmtiEvent, jthread, ...) {
-        g.listening = mode == JVMTI_ENABLE;
-        return JVMTI_ERROR_NONE;
-    };
+    g.tools.SetEventNotificationMode = &SetEventNotificationMode;
     g.tools.Allocate = [](jvmtiEnv*, jlong, unsigned char** to) {
         *to = g.given;
         return g.full ? JVMTI_ERROR_OUT_OF_MEMORY : JVMTI_ERROR_NONE;

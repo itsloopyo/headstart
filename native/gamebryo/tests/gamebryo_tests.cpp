@@ -243,7 +243,9 @@ void TestFrameStep() {
         calls(kWayA, {kWorld, kOther, kEffects}, 0);
         calls(kEffects, {kEnd, kShown}, 0);
         // mov esi, [kRenderer]; cmp [esi+200h], of; jne; mov [esi+200h], to; pop esi; ret. The first is for a texture's frame.
-        for (const auto& [at, of, to] : {std::array<uint32_t, 3>{kEnd, 2, 0}, std::array<uint32_t, 3>{kShown, 1, 3}}) {
+        // Named, since MSVC 14.52 refuses the list in the loop itself.
+        const std::array<std::array<uint32_t, 3>, 2> ends{{{kEnd, 2, 0}, {kShown, 1, 3}}};
+        for (const auto& [at, of, to] : ends) {
             f.Code(at, {0x56, 0x8B, 0x35});
             f.Pointer(at + 3, kRenderer);
             f.Code(at + 7, {0x83, 0xBE, 0, 2, 0, 0, static_cast<uint8_t>(of), 0x75, 0x0A, 0xC7, 0x86, 0, 2, 0, 0, static_cast<uint8_t>(to), 0, 0, 0, 0x5E, 0xC3});
