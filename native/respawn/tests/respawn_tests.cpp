@@ -533,13 +533,13 @@ void EyesPastLowThings() {
 void EyesUnderCeilings() {
     const FVector still{0, 0, 0};
     const eyes::Player foot;
-    const double half = 3 * kInch, plane = 4 * kInch;
+    const double half = 3 * kInch, ease = 10;
     const eyes::Trace low = Room(60 / kInch, -1e9), in = [](const Vec3&, const Vec3&, float, eyes::Stops) { return 0.0; };
     const auto open = [](const Vec3&, const Vec3&, float, eyes::Stops) { return 1.0; };
     {
-        // Under a ceiling 50 cm over the camera, short of it by the box, the near plane and a centimetre.
+        // Under a ceiling 50 cm over the camera, short of it by the box, the room to ease in and a centimetre.
         eyes::EyePlace place;
-        CHECK(std::fabs(place.Up(still, foot, 12, 30, Room(50 / kInch, -1e9), 1000) - (50 - half - plane - 1)) < 0.05);
+        CHECK(std::fabs(place.Up(still, foot, 12, 30, Room(50 / kInch, -1e9), 1000) - (50 - half - ease - 1)) < 0.05);
         // The profile's part asks nothing of the world, and neither does the player's at 0.
         eyes::EyePlace alone;
         CHECK(Is(alone.Up(still, foot, 12, 0, [](const Vec3&, const Vec3&, float, eyes::Stops) { CHECK(!"asked"); return 0.0; }, 1000), 12));
@@ -550,17 +550,28 @@ void EyesUnderCeilings() {
         CHECK(Is(place.Up(still, foot, 12, 30, open, 1000), 42) && Is(place.Up(still, foot, 12, 30, in, 1010), 42));
         eyes::EyePlace starts;
         CHECK(Is(starts.Up(still, foot, 12, 30, in, 1000), 12) && Is(starts.Up(still, foot, 12, 30, open, 1010), 12.9));
-        // Nearer than the near plane and not in it: down at 180 cm/s. In it: at once.
+        // Nearer than the room to ease in and not in it: down at 180 cm/s. In it: at once.
         eyes::EyePlace over;
         over.Up(still, foot, 12, 30, open, 1000);
         CHECK(Is(over.Up(still, foot, 12, 30, Room((42 + half + 5) / kInch, -1e9), 1010), 40.2));
         CHECK(std::fabs(over.Up(still, foot, 12, 30, Room((30 + half + 1) / kInch, -1e9), 1020) - 30) < 0.05);
     }
     {
+        // The game's word for a start in something. Told so in the first frame the player has what they set, and later what they had,
+        // and a lean is not held by it.
+        const eyes::Trace starts = [](const Vec3&, const Vec3&, float, eyes::Stops) { return eyes::kStartsIn; };
+        eyes::EyePlace first;
+        CHECK(Is(first.Up(still, foot, 12, 30, starts, 1000), 42));
+        eyes::EyePlace later;
+        const double had = later.Up(still, foot, 12, 30, Room(50 / kInch, -1e9), 1000);
+        CHECK(had < 40 && Is(later.Up(still, foot, 12, 30, starts, 1010), had));
+        for (const double lean : {5.0, 20.0, 60.0}) CHECK(Is(later.Lean({0, 0, 12}, {lean, 0, 0}, starts, true, 0.9f, 1020).X, lean));
+    }
+    {
         // In a scene and in a Titan alike.
         for (const eyes::Player& p : {eyes::Player{true}, eyes::Player{false, false, 0, true}}) {
             eyes::EyePlace place;
-            CHECK(std::fabs(place.Up(still, p, 12, 30, Room(40 / kInch, -1e9), 1000) - (40 - half - plane - 1)) < 0.05);
+            CHECK(std::fabs(place.Up(still, p, 12, 30, Room(40 / kInch, -1e9), 1000) - (40 - half - ease - 1)) < 0.05);
         }
     }
     {
@@ -645,11 +656,13 @@ struct Asked {
     int solid = 0, shot = 0;
     std::uint32_t mask = 0;
     const void* leftOut = nullptr;
+    bool startsIn = false;
 } g_asked;
 void __fastcall SolidTrace(const float*, const float*, const float*, const float*, std::uint32_t mask, void* trace) {
     ++g_asked.solid, g_asked.mask = mask;
-    const float fraction = 0.25f;
+    const float fraction = g_asked.startsIn ? 1.0f : 0.25f;
     std::memcpy(static_cast<std::uint8_t*>(trace) + 0x2C, &fraction, sizeof(fraction));
+    static_cast<std::uint8_t*>(trace)[0x37] = g_asked.startsIn;
 }
 void __fastcall BulletTrace(const float*, const float*, const float*, const float*, bool, std::uint32_t mask, const void* leaveOut, int, void* trace) {
     ++g_asked.shot, g_asked.mask = mask, g_asked.leftOut = leaveOut;
@@ -671,6 +684,8 @@ void TracesOfTheGame() {
     CHECK(eyes::TraceBy(solid, shot, &me, a, b, 3, eyes::Stops::Eyes) == 0.25);
     CHECK(g_asked.shot == 1 && g_asked.solid == 1 && g_asked.mask == 0x40400B);
     CHECK(eyes::TraceBy(solid, std::nullopt, &me, a, b, 0, eyes::Stops::Bullets) == 0.25 && g_asked.solid == 2);
+    g_asked.startsIn = true;
+    CHECK(eyes::TraceBy(solid, shot, &me, a, b, 3, eyes::Stops::Eyes) == eyes::kStartsIn);
 }
 
 // The player the crosshair was drawn for is not asked anything once the game has another, or none, or another level.
@@ -683,6 +698,71 @@ void PlayersGone() {
     CHECK(!drawn.Now(7, &two) && !drawn.Now(7, nullptr) && !drawn.Now(8, &one));
     drawn.Clear();
     CHECK(!drawn.Now(7, std::nullopt));
+}
+
+uht::vr::View Looking(uht::vr::View v, double pitch) {
+    const float half = static_cast<float>(pitch * 3.14159265358979 / 360);
+    v.head.turn[0] = std::sin(half), v.head.turn[3] = std::cos(half);
+    return v;
+}
+
+// Leans against walls, cover, a crate and a post with the head turned every way. The lean is stopped by a box that does not turn, so
+// turning alone never moves the eyes, and the near planes' corners are in that box and so not in what it is kept out of.
+void LeansAndTheNearPlane() {
+    struct Block { Vec3 mins, maxs; };
+    constexpr double kFar = 1e4;
+    struct Place { std::vector<Block> blocks; double eyeZ; };
+    const Block floor{{-kFar, -kFar, -kFar}, {kFar, kFar, 0}};
+    const Block left{{-kFar, 16.05, 0}, {kFar, kFar, kFar}}, ahead{{16.05, -kFar, 0}, {kFar, kFar, kFar}};
+    const std::vector<Place> places{{{floor, left}, 64.7}, {{floor, left, ahead}, 64.7},
+                                    {{floor, {{16.05, -kFar, 0}, {60, kFar, 55}}}, 64.7},   // cover
+                                    {{floor, {{16.05, -20, 0}, {60, 20, 28}}}, 38},          // a crate, crouched
+                                    {{floor, {{16.05, 14, 0}, {22, 20, kFar}}}, 64.7}};      // a post past the shoulder
+    const auto in = [](const Block& b, const Vec3& p, double half) {
+        return p.x + half > b.mins.x && p.x - half < b.maxs.x && p.y + half > b.mins.y && p.y - half < b.maxs.y && p.z + half > b.mins.z && p.z - half < b.maxs.z;
+    };
+    const uht::vr::View v = Headset();
+    const std::array lenses{eyes::LensOf(uht::vr::Centred(v.eyes[0].fov)), eyes::LensOf(uht::vr::Centred(v.eyes[1].fov))};
+    int stopped = 0;
+    for (const Place& where : places) {
+        const eyes::Trace world = [&](const Vec3& a, const Vec3& b, float half, eyes::Stops) {
+            constexpr int kSteps = 800;
+            for (int k = 0; k <= kSteps; ++k) {
+                const double t = static_cast<double>(k) / kSteps;
+                const Vec3 p{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+                for (const Block& one : where.blocks) if (in(one, p, half)) return k ? (k - 1.0) / kSteps : eyes::kStartsIn;
+            }
+            return 1.0;
+        };
+        const Vec3 eye = uht::source::ToNeutral(Vec3{0, 0, where.eyeZ});
+        for (const FVector& lean : {FVector{60, 0, 0}, FVector{-60, 0, 0}, FVector{0, -60, 0}, FVector{0, 60, 0}, FVector{45, -45, 0}, FVector{40, 0, -40}}) {
+            eyes::EyePlace place;
+            double now = 1000;
+            std::optional<FVector> was;
+            for (double pitch = -80; pitch <= 80; pitch += 20) for (double yaw = -180; yaw < 180; yaw += 15) {
+                const FVector went = place.Lean({eye.x, eye.y, eye.z}, lean, world, true, 0.9f, now += 11);
+                if (was) CHECK(std::hypot(went.X - was->X, went.Y - was->Y, went.Z - was->Z) < 2);
+                was = went;
+                stopped += std::hypot(went.X - lean.X, went.Y - lean.Y, went.Z - lean.Z) > 1;
+                const auto s = eyes::StandIn(eyes::CleanOf({0, 0, where.eyeZ}, Rot{0, yaw, 0}), Looking(v, pitch), std::nullopt, 0, [&](const FVector&, const FVector&) { return went; });
+                const auto passes = eyes::PassesIn(s, lenses);
+                const double off = passes[0].nearInches.value_or(7);
+                CHECK(off > 0.7 && off < 2 && passes[1].nearInches == passes[0].nearInches);
+                for (std::size_t i = 0; i < 2; ++i) for (const double x : {-1.0, 1.0}) for (const double y : {-1.0, 1.0}) {
+                    const FVector c = ::cameraunlock::unreal::QuatRotateVec(s.eyes[i].turn, {off, x * off * lenses[i].across, y * off * lenses[i].up});
+                    const FVector& e = s.eyes[i].at;
+                    const Vec3 corner = uht::source::ToSource(Vec3{e.X + c.X * kInch, e.Y + c.Y * kInch, e.Z + c.Z * kInch});
+                    for (const Block& one : where.blocks) CHECK(!in(one, corner, -1e-3));
+                }
+            }
+        }
+    }
+    CHECK(stopped > 1000);
+    // The eye that sees widest says how near, whichever of the two it is.
+    const auto s = eyes::StandIn(eyes::CleanOf({0, 0, 64}, Rot{0, 0, 0}), v, std::nullopt, 0, kGoes);
+    const eyes::Lens narrow{1, 1}, wide{2, 1};
+    const double wideLeft = eyes::NearWithin(s, {wide, narrow}, 3), wideRight = eyes::NearWithin(s, {narrow, wide}, 3);
+    CHECK(Is(wideLeft, wideRight) && wideLeft < eyes::NearWithin(s, {narrow, narrow}, 3) - 0.1);
 }
 
 // Source has x ahead, y to the left and z up, in inches, and a pitch that looks down.
@@ -842,7 +922,7 @@ void InstalledGame(const std::string& dir) {
             CHECK(r.mainView == 0x12ECC0);
             CHECK(r.origin == 0xE4);
             CHECK(r.angles == 0xF0);
-            CHECK(r.tanFov == 0xD4);
+            CHECK(r.tanFov == 0xD4 && r.nearPlane == 0xFC);
         }
         const CockpitFound k = FindCockpit(client, r);
         // SetUpView hands C_Titan_Cockpit's transform CViewRender +0x17C and
@@ -994,6 +1074,7 @@ int main() {
     uht::test::Run("EyesRise", [] { EyesRise(); });
     uht::test::Run("EyesUnderCeilings", [] { EyesUnderCeilings(); });
     uht::test::Run("EyesPastLowThings", [] { EyesPastLowThings(); });
+    uht::test::Run("LeansAndTheNearPlane", [] { LeansAndTheNearPlane(); });
     uht::test::Run("PlayerOfTheGame", [] { PlayerOfTheGame(); });
     uht::test::Run("MarkOnPeople", [] { MarkOnPeople(); });
     uht::test::Run("MarkAfterFlick", [] { MarkAfterFlick(); });

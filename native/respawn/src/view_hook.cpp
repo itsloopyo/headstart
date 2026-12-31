@@ -239,6 +239,11 @@ void PutPass(std::uint8_t* setup, const eyes::Pass& pass) {
     const RenderFound& r = g.setup.render;
     Write(setup + r.origin, pass.origin.x, pass.origin.y, pass.origin.z);
     Write(setup + r.angles, pass.angles.pitch, pass.angles.yaw, pass.angles.roll);
+    if (pass.nearInches) {
+        float games = 0;
+        std::memcpy(&games, setup + r.nearPlane, sizeof(games));
+        PutFloat(setup, r.nearPlane, std::min(static_cast<double>(games), *pass.nearInches));
+    }
     if (!pass.lens) return;
     // The gun and the cockpit have lenses of their own, which on a screen may show them as if from nearer.
     PutFloat(setup, r.tanFov, pass.lens->across);
@@ -251,7 +256,7 @@ class Borrowed {
 public:
     explicit Borrowed(std::uint8_t* setup) : setup_(setup) {
         const RenderFound& r = g.setup.render;
-        Keep(r.origin, 12), Keep(r.angles, 12), Keep(r.tanFov, 4);
+        Keep(r.origin, 12), Keep(r.angles, 12), Keep(r.tanFov, 4), Keep(r.nearPlane, 4);
         if (!g.setup.eyes) return;
         for (const std::uint32_t at : g.setup.eyes->ownLenses) Keep(at, 4);
         Keep(g.setup.eyes->shape, 4);
@@ -274,7 +279,7 @@ private:
         std::memcpy(w.bytes, setup_ + at, size);
     }
     std::uint8_t* const setup_;
-    std::array<Was, 6> was_;
+    std::array<Was, 7> was_;
     std::size_t count_ = 0;
 };
 

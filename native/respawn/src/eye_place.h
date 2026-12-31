@@ -53,7 +53,7 @@ public:
 
     // How far over the clean camera the eyes are: the game's profile has them `gamesCm` up and the player `playersCm` on top.
     // The profile's part is for a player who stands. The game keeps their box, 72 inches high, out of the world, and that has the
-    // eyes in it with the 7 inches of the near plane over them, so nothing is asked of the world for it. The 47 of one who crouches
+    // eyes in it with the near plane over them, so nothing is asked of the world for it. The 47 of one who crouches
     // has not. A Titan's cockpit is built round the game's camera, and in a scripted scene or from a camera that watches the game
     // has set the view itself. That the weapon is taken away tells nothing: a wall run does it for a tenth of a second. A gun's sights line up with that camera, and with them up both parts go.
     double Up(const FVector& from, const std::optional<Player>& player, double gamesCm, double playersCm, const Trace& trace, double nowMs) {
@@ -84,8 +84,7 @@ private:
     static constexpr double kGapMs = 250, kCutCm = 100;
     static constexpr double kGamesMs = 300, kSightsCmPerMs = 0.09;
     static constexpr double kPlayersUpCmPerMs = 0.09, kPlayersDownCmPerMs = 0.18;
-    static constexpr float kHalfInches = 3;  // an eye's distance to the side
-    static constexpr double kNearCm = (7 - kHalfInches) * source::kInchToCm;  // the near plane, over that
+    static constexpr double kEaseCm = 10;  // over the box, for the eyes to go down in before they would be in something
     // Further than a lean goes, so that one from there does not start against what is over it.
     static constexpr double kSkinCm = 1;
 
@@ -98,17 +97,20 @@ private:
     static double Smooth(double t) { return t * t * (3 - 2 * t); }
     static Vec3 InGame(const FVector& a) { return source::ToSource(Vec3{a.X, a.Y, a.Z}); }
 
+    // As Trace. The near plane is in the box that is traced (NearWithin).
     static double Goes(const FVector& from, const FVector& way, const Trace& trace) {
-        const double share = trace(InGame(from), InGame(Plus(from, way)), kHalfInches, Stops::Eyes);
+        const double share = trace(InGame(from), InGame(Plus(from, way)), static_cast<float>(kEyesBoxInches), Stops::Eyes);
+        if (share == kStartsIn) return share;
         return std::isfinite(share) ? std::clamp(share, 0.0, 1.0) : 0;
     }
     // How far over `from` the player's own height goes, by what is straight overhead and nothing else.
     double Players(const FVector& from, double playersCm, const Trace& trace, bool cut, double gap) {
         if (!(playersCm > 0)) return players_ = 0;
-        const double reach = playersCm + kNearCm + kSkinCm, share = Goes(from, {0, 0, reach}, trace);
-        // One that starts in something tells nothing of what is over it.
+        const double reach = playersCm + kEaseCm + kSkinCm, share = Goes(from, {0, 0, reach}, trace);
+        // One that starts in something tells nothing of what is over it. From there what the player set is not taken away.
+        if (share == kStartsIn && cut) return players_ = playersCm;
         if (!(share > 0)) return players_ = std::min(players_, playersCm);
-        const double room = share * reach - kSkinCm, to = std::clamp(room - kNearCm, 0.0, playersCm);
+        const double room = share * reach - kSkinCm, to = std::clamp(room - kEaseCm, 0.0, playersCm);
         if (cut) players_ = to;
         else if (to > players_) players_ = std::min(to, players_ + gap * kPlayersUpCmPerMs);
         else players_ = std::max(to, players_ - gap * kPlayersDownCmPerMs);
@@ -116,7 +118,8 @@ private:
     }
 
     static cameraunlock::camera::LeanObstruction Query(void* trace, const cameraunlock::math::Vec3& start, const cameraunlock::math::Vec3& direction, float reach) {
-        const double share = Goes({start.x, start.y, start.z}, {direction.x * reach, direction.y * reach, direction.z * reach}, *static_cast<const Trace*>(trace));
+        double share = Goes({start.x, start.y, start.z}, {direction.x * reach, direction.y * reach, direction.z * reach}, *static_cast<const Trace*>(trace));
+        if (share == kStartsIn) share = 1;  // or the lean would be held for as long as it does
         cameraunlock::camera::LeanObstruction found;
         found.queried = true;
         found.blocked = share < 1;

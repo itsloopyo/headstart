@@ -70,7 +70,7 @@ forward_stop_m = 0.08
 # shoulders are 12 to 17 cm below it, where a man's are some 21 below his eyes. 12 up is 1.63 m. In a Titan and with the sights
 # up this goes, as the cockpit and the sights are built round the game's camera, and in a scripted scene or where the game
 # watches with a camera of its own it has set the view itself. It goes in a crouch too: the player's
-# box is 1.83 m high standing and 1.19 crouched, and the near plane is 18 cm off.
+# box is 1.83 m high standing and 1.19 crouched, so a low ceiling may be right over it.
 [vr]
 eye_up_m = 0.12
 

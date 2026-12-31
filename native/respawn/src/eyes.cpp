@@ -337,8 +337,8 @@ std::optional<Pass> Eyes::BeginDeep(const FramePose& f, const Aim& aim) {
     const double scaleX = 1 / std::tan(f.fovDeg * std::numbers::pi / 360);
     Frame frame;
     frame.slot = plan->slot;
-    frame.passes[kLeft] = Pass{f.posedOrigin, f.posedAngles, std::nullopt};
-    frame.passes[kRight] = Pass{Aside(f.posedOrigin, f.posedAngles, stereo::Separation(depth, scaleX)), f.posedAngles, std::nullopt};
+    frame.passes[kLeft] = Pass{f.posedOrigin, f.posedAngles, std::nullopt, std::nullopt};
+    frame.passes[kRight] = Pass{Aside(f.posedOrigin, f.posedAngles, stereo::Separation(depth, scaleX)), f.posedAngles, std::nullopt, std::nullopt};
     frame_ = frame;
     return frame.passes[kRight];
 }
@@ -371,7 +371,7 @@ std::optional<Inside> Eyes::BeginInside(const Vec3& origin, const Rot& angles, c
         if (glass[0].shown) {
             for (vr::Glass& one : glass) one.cross = aim.cross;
             const double half = vr::GlassLens(aim.times);
-            frame.passes[kGlass] = Pass{origin, angles, Lens{half, half}};
+            frame.passes[kGlass] = Pass{origin, angles, Lens{half, half}, std::nullopt};
             frame.slot = headset_.Draw({lenses[0], lenses[1]});
             headset_.GlassAt(frame.slot, glass);
         }
@@ -379,7 +379,8 @@ std::optional<Inside> Eyes::BeginInside(const Vec3& origin, const Rot& angles, c
     if (!frame.passes[kGlass]) frame.slot = headset_.Draw({lenses[0], lenses[1]});
     headset_.MarkAt(frame.slot, aim.mark ? marks : std::array<vr::Mark, 2>{});
     headset_.HudAt(frame.slot, view->id);
-    for (const std::size_t i : {0u, 1u}) frame.passes[i] = PassAt(s.eyes[i], LensOf(lenses[i]));
+    const auto both = PassesIn(s, {LensOf(lenses[0]), LensOf(lenses[1])});
+    for (const std::size_t i : {0u, 1u}) frame.passes[i] = both[i];
     frame_ = frame;
     return Inside{frame.passes[kGlass] ? *frame.passes[kGlass] : *frame.passes[kRight], AnglesOf(s.head)};
 }

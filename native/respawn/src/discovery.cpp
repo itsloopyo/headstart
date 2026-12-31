@@ -152,7 +152,8 @@ void ReadSetup(const Image& client, RenderFound& r) {
     std::optional<std::uint32_t> pendingOrigin, pendingAngles;
     std::map<int, std::uint32_t> xmmFromSetup;
     std::map<std::uint32_t, std::uint32_t> outFromSetup;
-    std::set<std::uint32_t> tans;
+    std::map<int, std::uint32_t> regFromSetup;
+    std::set<std::uint32_t> tans, nears;
     for (std::size_t k = 0; k < code.size(); ++k) {
         const Insn& i = code[k];
         if (LeaOff(i, kRdx) && setup.count(i.base)) pendingOrigin = static_cast<std::uint32_t>(i.disp);
@@ -164,10 +165,17 @@ void ReadSetup(const Image& client, RenderFound& r) {
         // against the copy of it kept across calls.
         if (XmmStore(i) && PlainBase(i) && xmmFromSetup.count(i.reg) && i.disp >= 0)
             outFromSetup[static_cast<std::uint32_t>(i.disp)] = xmmFromSetup[i.reg];
-        // The projection is built from tan(fovX/2) as its first float argument.
+        if (Store32(i) && PlainBase(i) && regFromSetup.count(i.reg) && i.disp >= 0)
+            outFromSetup[static_cast<std::uint32_t>(i.disp)] = regFromSetup[i.reg];
+        if (Load32(i) && setup.count(i.base) && i.disp >= 0) regFromSetup[i.reg] = static_cast<std::uint32_t>(i.disp);
+        else if (const int w = Written(i); w >= 0) regFromSetup.erase(w);
+        // The projection is built from tan(fovX/2) as its first float argument and the near plane as its third.
         if (XmmLoad(i) && i.reg == 1 && out.count(i.base) && outFromSetup.count(static_cast<std::uint32_t>(i.disp)) &&
             FirstCallIsDirect(code, k + 1, code.size()))
             tans.insert(outFromSetup[static_cast<std::uint32_t>(i.disp)]);
+        if (XmmLoad(i) && i.reg == 3 && out.count(i.base) && outFromSetup.count(static_cast<std::uint32_t>(i.disp)) &&
+            FirstCallIsDirect(code, k + 1, code.size()))
+            nears.insert(outFromSetup[static_cast<std::uint32_t>(i.disp)]);
         if (Call(i)) {
             if (DirectCall(i) && pendingOrigin && pendingAngles) {
                 if ((origin && *origin != *pendingOrigin) || (angles && *angles != *pendingAngles))
@@ -180,6 +188,7 @@ void ReadSetup(const Image& client, RenderFound& r) {
             pendingAngles.reset();
             for (int v : kCallClobbered) setup.erase(v), out.erase(v);
             xmmFromSetup.clear();
+            regFromSetup.clear();
             continue;
         }
         FollowRegisters(i, setup, out);
@@ -190,9 +199,13 @@ void ReadSetup(const Image& client, RenderFound& r) {
     if (tans.size() != 1)
         throw std::runtime_error("BuildRenderView at " + Rva(client, r.buildRenderView) + " builds its projection from " +
                                  std::to_string(tans.size()) + " setup fields, not one tangent");
+    if (nears.size() != 1)
+        throw std::runtime_error("BuildRenderView at " + Rva(client, r.buildRenderView) + " builds its projection from " +
+                                 std::to_string(nears.size()) + " setup fields, not one near plane");
     r.origin = *origin;
     r.angles = *angles;
     r.tanFov = *tans.begin();
+    r.nearPlane = *nears.begin();
 }
 
 // A callee of RenderView that makes a RUI instance and hands it to a filler,

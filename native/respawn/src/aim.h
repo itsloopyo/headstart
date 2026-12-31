@@ -19,7 +19,9 @@
 namespace uht::respawn::eyes {
 
 enum class Stops { Eyes, Bullets };  // what a trace stops on: the solid world, or that and people, Titans and all a shot hits
-// How much of the way from `start` to `end`, in inches, a box of that half size goes before it is stopped, 0 to 1.
+// How much of the way from `start` to `end`, in inches, a box of that half size goes before it is stopped, 0 to 1,
+// or kStartsIn for one of the eyes that starts in something.
+inline constexpr double kStartsIn = -1;
 using Trace = std::function<double(const Vec3& start, const Vec3& end, float half, Stops on)>;
 
 // CONTENTS_PLAYERCLIP is what stops players, which over a ledge is nothing that is seen, and CONTENTS_BULLETCLIP what stops
@@ -38,6 +40,10 @@ inline double TraceBy(const AimTraceFound& solid, const std::optional<ShotTraceF
     alignas(16) std::uint8_t trace[0x200] = {};
     if (on == Stops::Bullets && shot) reinterpret_cast<ShotFn>(shot->function)(start, end, mins, maxs, false, shot->mask, shooter, 0, trace);
     else reinterpret_cast<SolidFn>(solid.wrapper)(start, end, mins, maxs, (solid.mask & ~kPlayerClip) | kBulletClip, trace);
+    // A box that starts in a wall goes all the way, and the trace says so in startsolid. In Source's trace_t the contents, the
+    // displacement's flags and allsolid are between that and the fraction (read in Titanfall 2 with a box in a wall, 2026-12-31).
+    constexpr std::size_t kStartSolid = 11;
+    if (on == Stops::Eyes && trace[solid.fraction + kStartSolid]) return kStartsIn;
     float fraction = 0;
     std::memcpy(&fraction, trace + solid.fraction, sizeof(fraction));
     return fraction;

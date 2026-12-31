@@ -96,6 +96,10 @@ inline int Written(const Insn& i) {
 inline bool XmmLoad(const Insn& i) { return i.opcode == 0x0F && i.opcode2 == 0x10 && i.Memory(); }
 inline bool XmmStore(const Insn& i) { return i.opcode == 0x0F && (i.opcode2 == 0x11 || i.opcode2 == 0x29) && i.Memory(); }
 
+// A mov of 32 bits between memory and a register that is not an xmm.
+inline bool Load32(const Insn& i) { return i.opcode == 0x8B && !i.rexW && !i.prefix66 && i.Memory(); }
+inline bool Store32(const Insn& i) { return i.opcode == 0x89 && !i.rexW && !i.prefix66 && i.Memory(); }
+
 // The first call in code[from, to), when that call is a direct one.
 inline std::optional<std::size_t> FirstCallIsDirect(const std::vector<Insn>& code, std::size_t from, std::size_t to) {
     for (std::size_t n = from; n < code.size() && n < to; ++n) {

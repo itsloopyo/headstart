@@ -41,6 +41,7 @@ struct RenderFound {
     std::uint32_t origin = 0;  // Vector, inches
     std::uint32_t angles = 0;  // QAngle, degrees
     std::uint32_t tanFov = 0;  // tan of half the horizontal FOV
+    std::uint32_t nearPlane = 0;  // inches
 };
 
 // Throws with what was not found.

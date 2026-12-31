@@ -81,9 +81,9 @@ Config LoadConfig(const std::wstring& dir, const profile::Profile& prof) {
 RenderFound DiscoverCamera(const Image& client) {
     const RenderFound r = FindRender(client);
     log::Line("discovery: CViewRender::Render %s, RenderView %s, main view +0x%X; BuildRenderView %s from the updater %s; "
-              "the setup's origin +0x%X, angles +0x%X, tan(fov/2) +0x%X",
+              "the setup's origin +0x%X, angles +0x%X, tan(fov/2) +0x%X, near plane +0x%X",
               Rva(client, r.render).c_str(), Rva(client, r.renderView).c_str(), r.mainView, Rva(client, r.buildRenderView).c_str(),
-              Rva(client, r.updater).c_str(), r.origin, r.angles, r.tanFov);
+              Rva(client, r.updater).c_str(), r.origin, r.angles, r.tanFov, r.nearPlane);
     return r;
 }
 

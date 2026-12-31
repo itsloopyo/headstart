@@ -27,11 +27,12 @@ struct Lens {
     double across = 0, up = 0;
 };
 
-// One time the world is drawn. Without a lens it has the game's own.
+// One time the world is drawn. Without a lens or a near plane, in inches, it has the game's own.
 struct Pass {
     Vec3 origin;
     Rot angles;
     std::optional<Lens> lens;
+    std::optional<double> nearInches;
 };
 
 inline ::cameraunlock::unreal::FRotator ToUnreal(const Rot& neutral) { return {neutral.pitch, neutral.yaw, neutral.roll}; }
@@ -49,7 +50,7 @@ inline Rot AnglesOf(const headset::Place& place) {
 }
 
 inline Pass PassAt(const headset::Place& eye, const Lens& lens) {
-    return {source::ToSource(Vec3{eye.at.X, eye.at.Y, eye.at.Z}), AnglesOf(eye), lens};
+    return {source::ToSource(Vec3{eye.at.X, eye.at.Y, eye.at.Z}), AnglesOf(eye), lens, std::nullopt};
 }
 
 inline Lens LensOf(const vr::Fov& centred) { return {std::tan(centred.right), std::tan(centred.up)}; }
@@ -71,6 +72,32 @@ Standing StandIn(const Clean& clean, const vr::View& view, const std::optional<:
     s.head = headset::Head(view, s.base, eye, headset::FromClean(eye, {0, 0, upCm}, headset::Lean(view, s.base, kCmPerMetre), goes, stopLean));
     for (std::size_t i = 0; i < 2; ++i) s.eyes[i] = headset::EyeOf(view, i, s.head, kCmPerMetre);
     return s;
+}
+
+// What a trace keeps clear round the eyes: so far from the middle of them to each side, in inches.
+inline constexpr double kEyesBoxInches = 3;
+
+// How far off a near plane may be for its corners, in either eye, to be no further than `within` from the middle of the head,
+// whichever way it faces. All in inches.
+inline double NearWithin(const Standing& s, const std::array<Lens, 2>& lenses, double within) {
+    namespace cu = ::cameraunlock::unreal;
+    double nearest = within;
+    for (std::size_t i = 0; i < 2; ++i) for (const double x : {-1.0, 1.0}) for (const double y : {-1.0, 1.0}) {
+        const cu::FVector way = cu::QuatRotateVec(s.eyes[i].turn, {1, x * lenses[i].across, y * lenses[i].up});
+        const Vec3 eye{(s.eyes[i].at.X - s.head.at.X) / source::kInchToCm, (s.eyes[i].at.Y - s.head.at.Y) / source::kInchToCm, (s.eyes[i].at.Z - s.head.at.Z) / source::kInchToCm};
+        // Where |eye + far * way| is `within`.
+        const double a = way.X * way.X + way.Y * way.Y + way.Z * way.Z, b = eye.x * way.X + eye.y * way.Y + eye.z * way.Z;
+        const double c = eye.x * eye.x + eye.y * eye.y + eye.z * eye.z - within * within;
+        nearest = std::min(nearest, (std::sqrt(b * b - a * c) - b) / a);
+    }
+    return nearest;
+}
+
+// The two eyes' passes in a headset.
+inline std::array<Pass, 2> PassesIn(const Standing& s, const std::array<Lens, 2>& lenses) {
+    std::array passes{PassAt(s.eyes[0], lenses[0]), PassAt(s.eyes[1], lenses[1])};
+    for (Pass& one : passes) one.nearInches = NearWithin(s, lenses, kEyesBoxInches);
+    return passes;
 }
 
 // The camera that puts a point of the world on the HUD's panel where the player sees it through that.
