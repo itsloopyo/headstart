@@ -2,11 +2,14 @@
 // Copyright (c) 2026 itsloopyo
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 #include <string>
+#include <string_view>
 
 #include "check.h"
+#include "mark_stops.h"
 #include "profile.h"
 
 namespace uht::red::profile_tests {
@@ -55,6 +58,89 @@ void UnknownKeysAndBadPathsAreRefused() {
     CHECK(ThrowsWith(kGame + "[collision]\nseated_when = \"pawn.X\"\nseated_groups = [\"Static\"]\n", "not bb, player_bb"));
 }
 
+// What is met where along the line in the made-up street, by the game's names. A cast that begins inside a thing meets it there.
+struct Thing {
+    double from, to;
+    std::vector<std::string_view> in;
+};
+std::optional<double> MarkAt(const std::optional<game::Along>& vehicle, const std::vector<Thing>& street) {
+    const auto cast = [&](std::string_view name, double from, double to) {
+        std::optional<double> at;
+        for (const Thing& t : street) {
+            if (!std::ranges::count(t.in, name) || std::max(from, to) < t.from || std::min(from, to) > t.to) continue;
+            const double meets = std::clamp(from, t.from, t.to);
+            if (!at || std::fabs(meets - from) < std::fabs(*at - from)) at = meets;
+        }
+        return at;
+    };
+    return game::MarkAlong(vehicle.has_value(), game::PastOwn(vehicle, cast), [&](const game::Stop& stop) { return cast(stop.name, stop.fromM, 1000); });
+}
+
+void TheMarkLiesOnWhatAShotStopsOn() {
+    const std::optional<game::Along> onFoot;
+    const game::Along inside{0.5, 4}, beside{0.4, 1.3}, behind{6, 10}, over{1.5, std::nullopt};
+    const Thing self{0, 0.6, {"Player", "Bullet logic"}}, person{5, 5.4, {"NPCCollision", "Bullet logic"}}, wall{20, 21, {"Static", "Bullet logic"}};
+    CHECK(MarkAt(onFoot, {self, wall}) == 20.0);
+    CHECK(MarkAt(onFoot, {self, person, wall}) == 5.0);
+    // Someone in the player's face is met, and the player is not.
+    CHECK(MarkAt(onFoot, {self, {0.8, 1.2, {"NPCCollision", "Bullet logic"}}, wall}) == 0.8);
+    CHECK(MarkAt(onFoot, {self, {0.3, 0.4, {"Static", "Bullet logic"}}, wall}) == 0.3);
+    CHECK(MarkAt(onFoot, {self, {2, 100, {"Terrain"}}}) == 2.0);
+    // From a seat it is on what is past the player's own vehicle, ahead or close beside its window.
+    const Thing own{0, 2.8, {"Vehicle", "Bullet logic"}}, door{0, 0.7, {"Vehicle", "Bullet logic"}}, car{15, 19, {"Vehicle", "Bullet logic"}};
+    CHECK(MarkAt(inside, {self, own, car, wall}) == 15.0);
+    CHECK(MarkAt(inside, {self, own, person, wall}) == 5.0);
+    CHECK(MarkAt(beside, {self, door, {2, 2.4, {"NPCCollision", "Bullet logic"}}, wall}) == 2.0);
+    CHECK(!MarkAt(inside, {self, own}));
+    CHECK(MarkAt(onFoot, {self, car, wall}) == 15.0);
+    // Another car a metre in front of the player's own, one that the aim meets where it passes over the player's, and one that
+    // stands so close that it is in the room of the player's.
+    CHECK(MarkAt(inside, {self, {0, 2.6, {"Vehicle", "Bullet logic"}}, {4.2, 8, {"Vehicle", "Bullet logic"}}, wall}) == 4.2);
+    CHECK(MarkAt(over, {self, {2.5, 6, {"Vehicle", "Bullet logic"}}, wall}) == 2.5);
+    CHECK(std::fabs(*MarkAt(inside, {self, own, {3.2, 8, {"Vehicle", "Bullet logic"}}, wall}) - 4) < 0.1);
+    // The chase camera is behind the player and the vehicle, and the aim goes through them. A pickup's bed and its cab have a
+    // gap between them, and neither is met.
+    CHECK(MarkAt(behind, {{4.5, 6.4, {"Player", "Bullet logic"}}, {4, 8, {"Vehicle", "Bullet logic"}}, {11, 11.4, {"NPCCollision", "Bullet logic"}}, wall}) == 11.0);
+    CHECK(MarkAt(behind, {{3, 3.2, {"Vehicle", "Bullet logic"}}, {5.5, 7, {"Vehicle", "Bullet logic"}}, {5.8, 6.2, {"Player", "Bullet logic"}}, wall}) == 20.0);
+    CHECK(MarkAt(game::Along{2.5, std::nullopt}, {{0.6, 2.7, {"Player", "Bullet logic"}}, {13, 14, {"Terrain", "Bullet logic"}}}) == 13.0);
+}
+
+void TheRoomOfTheirOwnVehicle() {
+    // It faces along X, and its middle is under the eye.
+    game::Vehicle car{{10, 20, 5}, {0, -1, 0}, {1, 0, 0}, {0, 0, 1}, false}, bike = car;
+    bike.bike = true;
+    const float eye[3] = {10, 20, 6.2f}, ahead[3] = {110, 20, 6.2f}, aside[3] = {10, 120, 6.2f}, behind[3] = {2, 20, 7}, over[3] = {110, 20, 12}, down[3] = {10, 20, -90};
+    const auto leaves = [](const float* from, const float* to, const game::Vehicle& own) { return game::AlongOwn(from, to, own).leaves.value_or(-1); };
+    CHECK(std::fabs(leaves(eye, ahead, car) - 4) < 1e-4 && std::fabs(leaves(eye, ahead, bike) - 1.5) < 1e-4);
+    // A car whose side is 1.2 m from someone on a bike, or 1.4 m from someone in a car, is not theirs.
+    CHECK(std::fabs(leaves(eye, aside, bike) - 0.6) < 1e-4 && std::fabs(leaves(eye, aside, car) - 1.3) < 1e-4);
+    CHECK(std::fabs(leaves(eye, down, car) - 1.7) < 1e-4);
+    // From behind, through it and over it.
+    CHECK(std::fabs(leaves(behind, ahead, car) - 12) < 0.1 && std::fabs(game::AlongOwn(behind, ahead, car).middle - 8) < 0.1);
+    CHECK(leaves(behind, over, bike) == -1 && std::fabs(game::AlongOwn(behind, over, bike).middle - 8) < 0.2);
+    // Turned a quarter, the side is where the end was.
+    game::Vehicle turned{{10, 20, 5}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, false};
+    CHECK(std::fabs(leaves(eye, ahead, turned) - 1.3) < 1e-4);
+    // Away from it there is nothing of it on the way.
+    const float beside[3] = {10, 30, 6}, on[3] = {110, 30, 6};
+    CHECK(leaves(beside, on, car) == -1);
+}
+
+void TheMarkOutlastsAHull() {
+    game::MarkDistance mark;
+    CHECK(mark.Next(12.0, 100) == 12);
+    // Getting in or out.
+    CHECK(mark.Next(0.0, 100) == 12 && mark.Next(0.02, 100) == 12);
+    CHECK(mark.Next(0.4, 100) == 0.4 && mark.Next(std::nullopt, 100) == 100 && mark.Next(0.0, 100) == 100);
+    game::MarkDistance fresh;
+    CHECK(fresh.Next(0.0, 100) > 0);
+
+    const auto line = [](bool body, bool bullets) {
+        return game::KnowsBullets([=](const game::Stop& stop) { return stop.preset ? bullets : body; });
+    };
+    CHECK(line(true, true) == true && line(true, false) == false && !line(false, false) && !line(false, true));
+}
+
 void TheShippedProfileLoadsForTheGame() {
     const profile::Profile p = profile::Load(Wide(UHT_RED_PROFILES), L"CYBERPUNK2077.EXE");
     CHECK(p.name == "Cyberpunk 2077" && p.anticheat && p.anticheat->empty());
@@ -78,6 +164,9 @@ void TheShippedProfileLoadsForTheGame() {
 
 void Run() {
     UnknownKeysAndBadPathsAreRefused();
+    TheMarkLiesOnWhatAShotStopsOn();
+    TheRoomOfTheirOwnVehicle();
+    TheMarkOutlastsAHull();
     TheShippedProfileLoadsForTheGame();
 }
 

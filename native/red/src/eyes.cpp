@@ -29,6 +29,7 @@
 #include "eye_stubs.h"
 #include "game.h"
 #include "lean.h"
+#include "mark_stops.h"
 #include "paths.h"
 #include "pointer_fit.h"
 #include "red_frame.h"
@@ -98,6 +99,7 @@ struct State {
     headset::FlatFor flatFor;
     std::optional<cu::FQuat4d> body;
     vr::AimDepth aimDepth;
+    game::MarkDistance mark;
     struct OffWalls {
         cameraunlock::camera::LeanClamp clamp;
         Vec3 from;
@@ -701,6 +703,7 @@ std::optional<Standing> Stand(const Vec3& eye, const Rot& facing, bool plays, uh
         lean::SetAside(0);
         s.body.reset();
         s.aimDepth = {};
+        s.mark = {};
         const std::lock_guard hold(s.lock);
         s.placed.clear();
         return std::nullopt;
@@ -782,9 +785,7 @@ void Aim() {
     frame::ToRed(end, b);
     const float from[3] = {static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2])};
     const float to[3] = {static_cast<float>(b[0]), static_cast<float>(b[1]), static_cast<float>(b[2])};
-    float hit[3];
-    double along = 100 * vr::kFarAimMetres;
-    if (game::Raycast(from, to, game::Against::Shot, hit) == game::Cast::Hit) along = 100 * std::hypot(hit[0] - from[0], hit[1] - from[1], hit[2] - from[2]);
+    const double along = 100 * s.mark.Next(game::MarkCast(from, to), vr::kFarAimMetres);
     s.headset.MarkAt(s.aim.slot, headset::AimMarks(s.aim.eyes, {s.aim.from.x, s.aim.from.y, s.aim.from.z}, ahead, 100, along, s.aimDepth,
                                                    static_cast<double>(uht::view::SteadyNowUs()) / 1000));
 }

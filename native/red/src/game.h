@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -73,5 +74,9 @@ enum class Against {
     Shot,
 };
 Cast Raycast(const float from[3], const float to[3], Against against, float hit[3]);
+// How many metres off the first thing is that a shot along the line stops on, for the mark in a headset, or nothing: the mark
+// is seen from eyes that are not on the shot's line, so it is off whatever is aimed at unless it is as far away. Main thread
+// only; throws when the query cannot be made.
+std::optional<double> MarkCast(const float from[3], const float to[3]);
 
 }  // namespace uht::red::game

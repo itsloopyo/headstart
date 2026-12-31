@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-Headstart
 // Copyright (c) 2026 itsloopyo
 
+#include <array>
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -10,6 +12,7 @@
 
 #include "game.h"
 #include "game_internal.h"
+#include "mark_stops.h"
 #include "rtti.h"
 
 namespace uht::red::game {
@@ -27,7 +30,7 @@ struct alignas(16) TraceResult {
     std::uint8_t bytes[256]{};
 };
 
-// SyncRaycastByCollisionGroup and where each of its arguments goes: the native
+// SyncRaycastByCollisionGroup, or its twin for a query preset, and where each of its arguments goes: the native
 // order is not the script one (an out argument is returned in script), so
 // each is placed by its type.
 struct LineCast {
@@ -37,10 +40,10 @@ struct LineCast {
     int slot[kSlots]{};
 };
 
-LineCast FindLineCast(void* system) {
-    void* f = rtti::Function(rtti::ClassOf(system), "SyncRaycastByCollisionGroup");
+LineCast FindLineCast(void* system, const char* name) {
+    void* f = rtti::Function(rtti::ClassOf(system), name);
     if (!f || rtti::ParamCount(f) != static_cast<std::uint32_t>(LineCast::kSlots))
-        throw std::runtime_error("the spatial queries have no SyncRaycastByCollisionGroup of 6 arguments");
+        throw std::runtime_error(std::string("the spatial queries have no ") + name + " of 6 arguments");
     LineCast c;
     const std::uint64_t vector4 = rtti::Name("Vector4"), cname = rtti::Name("CName"), boolean = rtti::Name("Bool");
     int vectors = 0, bools = 0, groups = 0, results = 0;
@@ -128,27 +131,118 @@ void detail::InitCasts(const profile::LeanGroups& lean) {
     for (const std::string& n : profile::LeanGroupsFor(g_leanGroups, true)) g_seatedNames.push_back(rtti::Name(n));
 }
 
+namespace {
+
+// Where the line from `from` to `to` meets `what`, a group or a preset, or false.
+bool Meets(void* system, const LineCast& cast, std::uint64_t what, const float from[3], const float to[3], float hit[3]) {
+    alignas(16) float a[4] = {from[0], from[1], from[2], 1.0f};
+    alignas(16) float b[4] = {to[0], to[1], to[2], 1.0f};
+    bool staticOnly = false, dynamicOnly = false, any = false;
+    TraceResult result;
+    void* args[LineCast::kSlots];
+    void* const values[LineCast::kSlots] = {a, b, &what, &staticOnly, &dynamicOnly, result.bytes};
+    for (int i = 0; i < LineCast::kSlots; ++i) args[cast.slot[i]] = values[i];
+    rtti::Call(system, cast.function, &any, {args[0], args[1], args[2], args[3], args[4], args[5]});
+    if (any) std::memcpy(hit, result.bytes + cast.position.offset, 3 * sizeof *hit);
+    return any;
+}
+
+// The vehicle the player is in and where that is, or nothing on foot.
+std::optional<Vehicle> OwnVehicle() {
+    if (!Mounted()) return std::nullopt;
+    struct Asks {
+        void* of = rtti::GlobalFunction("GetMountedVehicle");
+        void* entity = rtti::Class("entEntity");
+        void* at = rtti::Function(entity, "GetWorldPosition");
+        void* right = rtti::Function(entity, "GetWorldRight");
+        void* forward = rtti::Function(entity, "GetWorldForward");
+        void* up = rtti::Function(entity, "GetWorldUp");
+        void* bike = rtti::Class("vehicleBikeBaseObject");
+    };
+    static const Asks asks;
+    if (!asks.of || rtti::ParamCount(asks.of) != 1 || !asks.at || !asks.right || !asks.forward || !asks.up || !asks.bike)
+        throw std::runtime_error("the game does not say which vehicle the player is in, or where it is");
+    rtti::Handle player = LocalPlayer();
+    if (!player) return std::nullopt;
+    const rtti::Handle vehicle = rtti::CallForHandle(nullptr, asks.of, {player.Storage()});
+    if (!vehicle) return std::nullopt;
+    Vehicle own;
+    const auto ask = [&](void* function, float* out) {
+        alignas(16) float v[4]{};
+        rtti::Call(vehicle.get(), function, v, {});
+        std::memcpy(out, v, sizeof v);
+    };
+    ask(asks.at, own.at);
+    ask(asks.right, own.right);
+    ask(asks.forward, own.forward);
+    ask(asks.up, own.up);
+    own.bike = rtti::IsA(rtti::ClassOf(vehicle.get()), asks.bike);
+    return own;
+}
+
+std::optional<double> Met(const float from[3], const float to[3]) {
+    void* system = rtti::System("gameSpatialQueriesSystem");
+    if (!system) return std::nullopt;
+    static const LineCast byGroup = FindLineCast(system, "SyncRaycastByCollisionGroup");
+    static const LineCast byPreset = FindLineCast(system, "SyncRaycastByQueryPreset");
+    const double length = std::hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+    const auto at = [&](double metres) {
+        std::array<float, 3> p;
+        for (std::size_t i = 0; i < 3; ++i) p[i] = static_cast<float>(from[i] + (to[i] - from[i]) * metres / length);
+        return p;
+    };
+    const std::optional<Vehicle> own = OwnVehicle();
+    static bool known = false;
+    if (!known && !own) {
+        const float over[3] = {from[0], from[1], from[2] + 0.5f}, under[3] = {from[0], from[1], from[2] - 2};
+        const std::optional<bool> knows = KnowsBullets([&](const Stop& stop) {
+            float hit[3];
+            return Meets(system, stop.preset ? byPreset : byGroup, rtti::Name(stop.name), over, under, hit);
+        });
+        if (knows && !*knows) throw std::runtime_error("the game has no query preset Bullet logic");
+        if (knows) log::Line("vr: the game knows the query preset the aim mark is cast against");
+        known = knows.has_value();
+    }
+    const double past = PastOwn(own ? std::optional(AlongOwn(from, to, *own)) : std::nullopt, [&](std::string_view group, double a, double b) -> std::optional<double> {
+        float hit[3];
+        if (!Meets(system, byGroup, rtti::Name(group), at(a).data(), at(b).data(), hit)) return std::nullopt;
+        return std::hypot(hit[0] - from[0], hit[1] - from[1], hit[2] - from[2]);
+    });
+    return MarkAlong(own.has_value(), past, [&](const Stop& stop) -> std::optional<double> {
+        float hit[3];
+        if (!Meets(system, stop.preset ? byPreset : byGroup, rtti::Name(stop.name), at(stop.fromM).data(), to, hit)) return std::nullopt;
+        return std::hypot(hit[0] - from[0], hit[1] - from[1], hit[2] - from[2]);
+    });
+}
+
+}  // namespace
+
+std::optional<double> MarkCast(const float from[3], const float to[3]) {
+    static bool wallsAlone = false;
+    if (!wallsAlone) {
+        try {
+            return Met(from, to);
+        } catch (const std::exception& e) {
+            wallsAlone = true;
+            log::Line("vr: the aim mark lies on walls alone for this run: %s", e.what());
+        }
+    }
+    float hit[3];
+    if (Raycast(from, to, Against::Shot, hit) != Cast::Hit) return std::nullopt;
+    return std::hypot(hit[0] - from[0], hit[1] - from[1], hit[2] - from[2]);
+}
+
 Cast Raycast(const float from[3], const float to[3], Against against, float hit[3]) {
     void* system = rtti::System("gameSpatialQueriesSystem");
     if (!system) return Cast::Unavailable;
-    static const LineCast cast = FindLineCast(system);
+    static const LineCast cast = FindLineCast(system, "SyncRaycastByCollisionGroup");
     if (against == Against::Lean) CheckLeanGroupsOnce();
     static const std::vector<std::uint64_t> kShot = {rtti::Name("Static")};
     const std::vector<std::uint64_t>& groups = against == Against::Shot ? kShot : Seated() ? g_seatedNames : g_leanNames;
-    alignas(16) float a[4] = {from[0], from[1], from[2], 1.0f};
-    alignas(16) float b[4] = {to[0], to[1], to[2], 1.0f};
     double best = -1;
     for (std::uint64_t group : groups) {
-        bool staticOnly = false, dynamicOnly = false;
-        TraceResult result;
-        bool any = false;
-        void* args[LineCast::kSlots];
-        void* const values[LineCast::kSlots] = {a, b, &group, &staticOnly, &dynamicOnly, result.bytes};
-        for (int i = 0; i < LineCast::kSlots; ++i) args[cast.slot[i]] = values[i];
-        rtti::Call(system, cast.function, &any, {args[0], args[1], args[2], args[3], args[4], args[5]});
-        if (!any) continue;
         float p[3];
-        std::memcpy(p, result.bytes + cast.position.offset, sizeof p);
+        if (!Meets(system, cast, group, from, to, p)) continue;
         const double d = (p[0] - from[0]) * (p[0] - from[0]) + (p[1] - from[1]) * (p[1] - from[1]) + (p[2] - from[2]) * (p[2] - from[2]);
         if (best < 0 || d < best) {
             best = d;
