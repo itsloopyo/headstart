@@ -3,6 +3,7 @@
 
 #include "eyes_discovery.h"
 
+#include <cstring>
 #include <algorithm>
 #include <map>
 #include <optional>
@@ -391,6 +392,31 @@ void ReadTextures(const Image& materials, MaterialsFound& f) {
     f.textureSize = 3 * 32;
 }
 
+// The one function that is `return r_nearz.GetFloat()`: mov rax, [the setting's parent]; movss xmm0, [rax + its value]; ret. The
+// setting is what the client registers under that name.
+Va FindNearPlane(const Image& client) {
+    const Va name = client.String("r_nearz");
+    std::set<Va> settings;
+    for (const Va f : client.FunctionsReferring(name)) {
+        const std::vector<Insn> code = Linear(client, f, kMethodBytes);
+        for (std::size_t k = 0; k + 1 < code.size(); ++k) {
+            if (!LeaRip(code[k], name) || code[k].reg != kRdx) continue;
+            for (std::size_t n = k + 1; n < code.size() && !Call(code[n]); ++n)
+                if (code[n].opcode == 0x8D && code[n].RipRelative() && code[n].reg == kRcx) settings.insert(code[n].RipTarget());
+        }
+    }
+    if (settings.size() != 1) throw std::runtime_error("client.dll registers " + std::to_string(settings.size()) + " settings named r_nearz, not one");
+    constexpr std::uint32_t kParent = 0x38;
+    constexpr std::uint8_t kLoad[] = {0x48, 0x8B, 0x05}, kValue[] = {0xF3, 0x0F, 0x10, 0x40};
+    std::set<Va> getters;
+    for (const Va at : client.FindAll(kLoad, sizeof(kLoad))) {
+        if (!client.InCode(at) || !client.InCode(at + 12) || at + 7 + client.Read<std::int32_t>(at + 3) != *settings.begin() + kParent) continue;
+        if (std::memcmp(client.Ptr(at + 7), kValue, sizeof(kValue)) == 0 && client.Read<std::uint8_t>(at + 12) == 0xC3) getters.insert(at);
+    }
+    if (getters.size() != 1) throw std::runtime_error("client.dll has " + std::to_string(getters.size()) + " functions that answer r_nearz, not one");
+    return *getters.begin();
+}
+
 }  // namespace
 
 EyesFound FindEyes(const Image& client, const RenderFound& render, const CrosshairFound& crosshair) {
@@ -410,6 +436,7 @@ EyesFound FindEyes(const Image& client, const RenderFound& render, const Crossha
     ReadHudRect(client, render, f);
     ReadEndElements(client, renderView, f);
     ReadContextStart(client, render, renderView, f);
+    f.nearPlane = FindNearPlane(client);
     return f;
 }
 

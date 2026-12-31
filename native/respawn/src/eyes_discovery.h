@@ -37,6 +37,7 @@ struct EyesFound {
     Va scripts = 0;
     std::uint32_t effectsSlot = 0;          // byte offset in the effects list's vtable: Draw(this, view, double seconds)
     Va effects = 0;                         // and what is there, which moves each effect on by that much and then draws it
+    Va nearPlane = 0;                       // float(this): the setting r_nearz, which the picture's last effects ask for
     // The render views that are no part of CViewRender: the held gun's, its effects' two and the cockpit's.
     std::vector<Va> ownViews;
     // In the CViewSetup, beside tanFov: the lenses of the gun and the cockpit, and the picture's height by its width.

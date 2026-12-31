@@ -53,6 +53,7 @@ struct Stand {
     using FVector = ::cameraunlock::unreal::FVector;
     std::function<double(const FVector& from, double playersCm)> up;
     std::function<FVector(const FVector& from, const FVector& lean)> stopLean;
+    std::function<double(const FVector& from)> over;
 };
 // The same after Inside, from the clean camera, and the way the player's head faces in the game.
 struct Inside {

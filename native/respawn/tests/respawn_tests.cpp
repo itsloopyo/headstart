@@ -717,13 +717,16 @@ void LeansAndTheNearPlane() {
     const std::vector<Place> places{{{floor, left}, 64.7}, {{floor, left, ahead}, 64.7},
                                     {{floor, {{16.05, -kFar, 0}, {60, kFar, 55}}}, 64.7},   // cover
                                     {{floor, {{16.05, -20, 0}, {60, 20, 28}}}, 38},          // a crate, crouched
-                                    {{floor, {{16.05, 14, 0}, {22, 20, kFar}}}, 64.7}};      // a post past the shoulder
+                                    {{floor, {{16.05, 14, 0}, {22, 20, kFar}}}, 64.7},      // a post past the shoulder
+                                    {{floor, left, {{-kFar, -kFar, 72.05}, {kFar, kFar, kFar}}}, 64.7},  // a ceiling just over the player's box
+                                    {{floor, {{-kFar, 8, 72.05}, {kFar, 12, kFar}}}, 64.7},                // a beam to the side of the head
+                                    {{floor, {{-kFar, -kFar, 47.05}, {kFar, kFar, kFar}}}, 38}};           // and crouched
     const auto in = [](const Block& b, const Vec3& p, double half) {
         return p.x + half > b.mins.x && p.x - half < b.maxs.x && p.y + half > b.mins.y && p.y - half < b.maxs.y && p.z + half > b.mins.z && p.z - half < b.maxs.z;
     };
     const uht::vr::View v = Headset();
     const std::array lenses{eyes::LensOf(uht::vr::Centred(v.eyes[0].fov)), eyes::LensOf(uht::vr::Centred(v.eyes[1].fov))};
-    int stopped = 0;
+    int stopped = 0, games = 0;
     for (const Place& where : places) {
         const eyes::Trace world = [&](const Vec3& a, const Vec3& b, float half, eyes::Stops) {
             constexpr int kSteps = 800;
@@ -735,7 +738,9 @@ void LeansAndTheNearPlane() {
             return 1.0;
         };
         const Vec3 eye = uht::source::ToNeutral(Vec3{0, 0, where.eyeZ});
-        for (const FVector& lean : {FVector{60, 0, 0}, FVector{-60, 0, 0}, FVector{0, -60, 0}, FVector{0, 60, 0}, FVector{45, -45, 0}, FVector{40, 0, -40}}) {
+        const eyes::Clear clear{{eye.x, eye.y, eye.z}, eyes::EyePlace::Over({eye.x, eye.y, eye.z}, world)};
+        for (const FVector& way : {FVector{60, 0, 0}, FVector{-60, 0, 0}, FVector{0, -60, 0}, FVector{0, 60, 0}, FVector{45, -45, 0}, FVector{40, 0, -40}, FVector{0, 0, -170}}) for (const double part : {0.0, 0.1, 0.25, 0.5, 1.0}) {
+            const FVector lean{way.X * part, way.Y * part, way.Z * part};
             eyes::EyePlace place;
             double now = 1000;
             std::optional<FVector> was;
@@ -745,9 +750,10 @@ void LeansAndTheNearPlane() {
                 was = went;
                 stopped += std::hypot(went.X - lean.X, went.Y - lean.Y, went.Z - lean.Z) > 1;
                 const auto s = eyes::StandIn(eyes::CleanOf({0, 0, where.eyeZ}, Rot{0, yaw, 0}), Looking(v, pitch), std::nullopt, 0, [&](const FVector&, const FVector&) { return went; });
-                const auto passes = eyes::PassesIn(s, lenses);
-                const double off = passes[0].nearInches.value_or(7);
-                CHECK(off > 0.7 && off < 2 && passes[1].nearInches == passes[0].nearInches);
+                const auto passes = eyes::PassesIn(s, lenses, clear);
+                const double off = std::min(passes[0].nearInches.value_or(100), 7.0);
+                CHECK(off >= eyes::kNearestPlane && passes[1].nearInches == passes[0].nearInches);
+                games += part == 0 && off == 7;
                 for (std::size_t i = 0; i < 2; ++i) for (const double x : {-1.0, 1.0}) for (const double y : {-1.0, 1.0}) {
                     const FVector c = ::cameraunlock::unreal::QuatRotateVec(s.eyes[i].turn, {off, x * off * lenses[i].across, y * off * lenses[i].up});
                     const FVector& e = s.eyes[i].at;
@@ -758,6 +764,24 @@ void LeansAndTheNearPlane() {
         }
     }
     CHECK(stopped > 1000);
+    // With no lean and nothing low overhead the game's own 7 inches are kept, whichever way the head turns.
+    CHECK(games >= 5 * 9 * 24);
+    {
+        const auto at = [&](double lean, double over) {
+            const auto s = eyes::StandIn(eyes::CleanOf({0, 0, 64}, Rot{0, 0, 0}), v, std::nullopt, 0, [&](const FVector&, const FVector&) { return FVector{lean * kInch, 0, 0}; });
+            const Vec3 still = uht::source::ToNeutral(Vec3{0, 0, 64});
+            return *eyes::PassesIn(s, lenses, {{still.x, still.y, still.z}, over})[0].nearInches;
+        };
+        // It comes in evenly as the lean grows, and stays in out of the player's box. A low ceiling brings it in with no lean.
+        for (double lean = 0; lean < 30; lean += 0.25) CHECK(at(lean + 0.25, 16) <= at(lean, 16) && at(lean, 16) - at(lean + 0.25, 16) < 0.3);
+        CHECK(at(0, 16) > 7 && at(8, 16) < 7 && at(8, 16) > 3 && at(30, 16) < 1.5);
+        CHECK(at(0, 7) < 7 && at(0, 7) > 4);
+        // A headset that sees very wide is not given less than leaves depth for what is far.
+        const auto s = eyes::StandIn(eyes::CleanOf({0, 0, 64}, Rot{0, 0, 0}), v, std::nullopt, 0, [](const FVector&, const FVector&) { return FVector{100, 0, 0}; });
+        CHECK(eyes::PassesIn(s, {eyes::Lens{4, 4}, eyes::Lens{4, 4}}, {{0, 0, 0}, 16})[0].nearInches == eyes::kNearestPlane);
+        const eyes::Trace starts = [](const Vec3&, const Vec3&, float, eyes::Stops) { return eyes::kStartsIn; };
+        CHECK(Is(eyes::EyePlace::Over({0, 0, 0}, starts), 3));
+    }
     // The eye that sees widest says how near, whichever of the two it is.
     const auto s = eyes::StandIn(eyes::CleanOf({0, 0, 64}, Rot{0, 0, 0}), v, std::nullopt, 0, kGoes);
     const eyes::Lens narrow{1, 1}, wide{2, 1};
@@ -949,6 +973,7 @@ void InstalledGame(const std::string& dir) {
             CHECK(rva(client, y.hudElements) == 0x309EF0);
             CHECK(rva(client, y.endElements) == 0x309FC0);
             CHECK(rva(client, y.hint) == 0x54DB30);
+            CHECK(rva(client, y.nearPlane) == 0x359EC0);
             CHECK(rva(client, y.antiAliasing) == 0x36A3C0);
             CHECK(rva(client, y.exposure) == 0x367480);
             CHECK(rva(client, y.particles) == 0x28CBC0);

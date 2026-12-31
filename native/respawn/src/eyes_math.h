@@ -93,10 +93,41 @@ inline double NearWithin(const Standing& s, const std::array<Lens, 2>& lenses, d
     return nearest;
 }
 
-// The two eyes' passes in a headset.
-inline std::array<Pass, 2> PassesIn(const Standing& s, const std::array<Lens, 2>& lenses) {
+// What the game keeps clear round the eyes of a player who does not lean, as `at` is: its box for them is 16 inches from the
+// middle to each side, and `over` is how far up nothing is, in inches.
+struct Clear {
+    ::cameraunlock::unreal::FVector at;
+    double over = 0;
+};
+inline constexpr double kClearAside = 15.5, kClearUnder = 20;
+
+// As NearWithin, for the corners to be in what is clear. 0 with an eye out of it.
+inline double NearInClear(const Standing& s, const std::array<Lens, 2>& lenses, const Clear& clear) {
+    namespace cu = ::cameraunlock::unreal;
+    double nearest = kClearAside;
+    for (std::size_t i = 0; i < 2; ++i) for (const double x : {-1.0, 1.0}) for (const double y : {-1.0, 1.0}) {
+        const cu::FVector way = cu::QuatRotateVec(s.eyes[i].turn, {1, x * lenses[i].across, y * lenses[i].up});
+        const Vec3 eye{(s.eyes[i].at.X - clear.at.X) / source::kInchToCm, (s.eyes[i].at.Y - clear.at.Y) / source::kInchToCm, (s.eyes[i].at.Z - clear.at.Z) / source::kInchToCm};
+        const double c = eye.x * eye.x + eye.y * eye.y - kClearAside * kClearAside;
+        if (c >= 0 || eye.z >= clear.over || eye.z <= -kClearUnder) return 0;
+        const double a = way.X * way.X + way.Y * way.Y, b = eye.x * way.X + eye.y * way.Y;
+        if (a > 1e-9) nearest = std::min(nearest, (std::sqrt(b * b - a * c) - b) / a);
+        if (way.Z > 1e-9) nearest = std::min(nearest, (clear.over - eye.z) / way.Z);
+        if (way.Z < -1e-9) nearest = std::min(nearest, (kClearUnder + eye.z) / -way.Z);
+    }
+    return nearest;
+}
+
+// Near planes nearer than this leave too little of the 24 bits of depth for what is far off: a step is the distance squared
+// over 2^24 of these.
+inline constexpr double kNearestPlane = 0.89;
+
+// The two eyes' passes in a headset. The near plane is as far off as its corners have room: in what is clear while the head is
+// about where the game has it, and at a full lean in the box the lean is stopped by.
+inline std::array<Pass, 2> PassesIn(const Standing& s, const std::array<Lens, 2>& lenses, const Clear& clear) {
+    const double nearest = std::max({NearInClear(s, lenses, clear), NearWithin(s, lenses, kEyesBoxInches), kNearestPlane});
     std::array passes{PassAt(s.eyes[0], lenses[0]), PassAt(s.eyes[1], lenses[1])};
-    for (Pass& one : passes) one.nearInches = NearWithin(s, lenses, kEyesBoxInches);
+    for (Pass& one : passes) one.nearInches = nearest;
     return passes;
 }
 

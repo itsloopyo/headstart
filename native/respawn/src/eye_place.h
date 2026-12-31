@@ -80,6 +80,16 @@ public:
         return {to.x, to.y, to.z};
     }
 
+    // How far over the eyes nothing is, in inches, all over what is under the player's own box. A trace that starts in something
+    // leaves the box a lean is stopped by.
+    static double Over(const FVector& from, const Trace& trace) {
+        constexpr double kHalf = 11, kUp = 13;  // a square in a circle of 16
+        const Vec3 at = InGame(from);
+        const Vec3 start{at.x, at.y, at.z + kEyesBoxInches - kHalf}, end{start.x, start.y, start.z + kUp};
+        const double share = trace(start, end, static_cast<float>(kHalf), Stops::Eyes);
+        return kEyesBoxInches + kUp * (share > 0 ? std::min(share, 1.0) : 0);
+    }
+
 private:
     static constexpr double kGapMs = 250, kCutCm = 100;
     static constexpr double kGamesMs = 300, kSightsCmPerMs = 0.09;
@@ -97,7 +107,7 @@ private:
     static double Smooth(double t) { return t * t * (3 - 2 * t); }
     static Vec3 InGame(const FVector& a) { return source::ToSource(Vec3{a.X, a.Y, a.Z}); }
 
-    // As Trace. The near plane is in the box that is traced (NearWithin).
+    // As Trace. At a full lean the near plane is in the box that is traced (PassesIn).
     static double Goes(const FVector& from, const FVector& way, const Trace& trace) {
         const double share = trace(InGame(from), InGame(Plus(from, way)), static_cast<float>(kEyesBoxInches), Stops::Eyes);
         if (share == kStartsIn) return share;

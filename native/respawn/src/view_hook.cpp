@@ -342,7 +342,8 @@ eyes::Stand StandNow() {
             },
             [](const FVector& from, const FVector& lean) {
                 return g.place.Lean(from, lean, &GameTrace, uht::view::CollisionEnabled(), uht::view::CollisionReleaseSmoothing(), NowMs());
-            }};
+            },
+            [](const FVector& from) { return eyes::EyePlace::Over(from, &GameTrace); }};
 }
 
 void SayCockpit(const char* with) {

@@ -53,6 +53,7 @@ using ExposureFn = std::uintptr_t(__fastcall*)(std::uintptr_t, std::uintptr_t, s
 using ParticlesFn = std::uintptr_t(__fastcall*)(void* self, float seconds, std::uintptr_t late);
 using ScriptsFn = std::uintptr_t(__fastcall*)(void* self, float now, float seconds, int tick);
 using EffectsFn = std::uintptr_t(__fastcall*)(void* self, void* view, double seconds);
+using NearPlaneFn = float(__fastcall*)(void*);
 using ViewFn = void(__fastcall*)(void*, void*);
 
 void Check(HRESULT hr, const char* what) {
@@ -86,6 +87,12 @@ public:
     bool WithoutCrosshair() const { return eye_ && !ShowsCrosshair(*eye_ == kLeft, drawing_->inside); }
     bool Eases() const { return !eye_ || *eye_ == kRight; }
     bool Again() const { return eye_ && again_; }
+    // What the picture's last effects take the near plane for, which is a setting of the game's and not the view's own.
+    float NearPlane(void* self) const {
+        const float games = nearPlane(self);
+        const std::optional<double> ours = eye_ ? drawing_->passes[*eye_]->nearInches : std::nullopt;
+        return ours ? std::min(games, static_cast<float>(*ours)) : games;
+    }
     std::optional<OnScreen> OnPanel(const Vec3& point);
     bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark);
     void Refuse(const std::string& why);
@@ -98,6 +105,7 @@ public:
     ParticlesFn particles = nullptr;
     ScriptsFn scripts = nullptr;
     EffectsFn effects = nullptr;
+    NearPlaneFn nearPlane = nullptr;
 
 private:
     struct Frame {
@@ -224,6 +232,7 @@ std::uintptr_t __fastcall ScriptsDetour(void* self, float now, float seconds, in
     return g->WithoutHud() ? 0 : g->scripts(self, now, seconds, tick);
 }
 std::uintptr_t __fastcall EffectsDetour(void* self, void* view, double seconds) { return g->effects(self, view, g->Again() ? 0 : seconds); }
+float __fastcall NearPlaneDetour(void* self) { return g->NearPlane(self); }
 bool PresentFrame(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
     return g->Present(device, context, screen, mark);
 }
@@ -250,7 +259,8 @@ std::vector<Eyes::Hooked> Eyes::Hooks() {
             {client_.exposure, reinterpret_cast<void*>(&ExposureDetour), reinterpret_cast<void**>(&exposure), "the exposure"},
             {client_.particles, reinterpret_cast<void*>(&ParticlesDetour), reinterpret_cast<void**>(&particles), "the particles"},
             {client_.scripts, reinterpret_cast<void*>(&ScriptsDetour), reinterpret_cast<void**>(&scripts), "the scripts"},
-            {client_.effects, reinterpret_cast<void*>(&EffectsDetour), reinterpret_cast<void**>(&effects), "the effects"}};
+            {client_.effects, reinterpret_cast<void*>(&EffectsDetour), reinterpret_cast<void**>(&effects), "the effects"},
+            {client_.nearPlane, reinterpret_cast<void*>(&NearPlaneDetour), reinterpret_cast<void**>(&nearPlane), "the near plane"}};
 }
 
 void Eyes::Look() {
@@ -348,7 +358,8 @@ std::optional<Inside> Eyes::BeginInside(const Vec3& origin, const Rot& angles, c
     const vr::View* const view = in_ ? headset_.Now() : nullptr;
     if (!view) return std::nullopt;
     const Clean clean = CleanOf(origin, angles);
-    const Standing s = StandIn(clean, *view, body_, stand.up({clean.at.x, clean.at.y, clean.at.z}, view->raise * kCmPerMetre), stand.stopLean);
+    const double up = stand.up({clean.at.x, clean.at.y, clean.at.z}, view->raise * kCmPerMetre);
+    const Standing s = StandIn(clean, *view, body_, up, stand.stopLean);
     body_ = s.base;
     {
         const std::lock_guard<std::mutex> lock(panelLock_);
@@ -379,7 +390,8 @@ std::optional<Inside> Eyes::BeginInside(const Vec3& origin, const Rot& angles, c
     if (!frame.passes[kGlass]) frame.slot = headset_.Draw({lenses[0], lenses[1]});
     headset_.MarkAt(frame.slot, aim.mark ? marks : std::array<vr::Mark, 2>{});
     headset_.HudAt(frame.slot, view->id);
-    const auto both = PassesIn(s, {LensOf(lenses[0]), LensOf(lenses[1])});
+    const cameraunlock::unreal::FVector still{clean.at.x, clean.at.y, clean.at.z + up};
+    const auto both = PassesIn(s, {LensOf(lenses[0]), LensOf(lenses[1])}, {still, stand.over(still)});
     for (const std::size_t i : {0u, 1u}) frame.passes[i] = both[i];
     frame_ = frame;
     return Inside{frame.passes[kGlass] ? *frame.passes[kGlass] : *frame.passes[kRight], AnglesOf(s.head)};
