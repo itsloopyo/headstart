@@ -937,7 +937,6 @@
   "settings.vr.headset.unseen": "Rien de HeadStart n'est visible dans le casque. Vérifiez qu'il est toujours connecté à ce PC. Si c'est le cas, désactivez la VR puis réactivez-la.",
   "settings.vr.headset.untracked": "Le casque n'est pas encore suivi. Mettez-le.",
   "settings.vr.headset.waiting": "En attente d'un jeu qui s'affiche en 3D.",
-  "settings.vr.headset.windows_only": "HeadStart n'affiche les jeux dans un casque que sous Windows.",
   "settings.vr.headset_tracking.help": "La vue du jeu tourne et se déplace comme votre tête dans le casque. Tant que le casque affiche un jeu, la webcam s'arrête si elle était en marche, puis redémarre ensuite.",
   "settings.vr.headset_tracking.label": "Suivre le casque",
   "settings.vr.height.help": "De combien vous regardez plus haut que la caméra du jeu. Augmentez la valeur si, dans un jeu, vous avez l'impression d'avoir les yeux à hauteur de poitrine. Votre visée reste où elle est, et ce que vous tenez paraît d'autant plus bas que la valeur est élevée. S'applique quand vous êtes dans un jeu, mais pas dans les jeux où vous ne faites que conduire.",

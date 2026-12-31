@@ -12,6 +12,7 @@
       "../target/release/headstart-cli.exe": null,
       "../target/release/headstart_camera_source.dll": null,
       "../target/release/headstart-cli": "bin/headstart-cli",
+      "../target/x86_64-pc-windows-msvc/release/headstart-vr.exe": "wine/headstart-vr.exe",
       "../target/x86_64-pc-windows-msvc/release/headstart-cli.exe": "wine/headstart-cli.exe",
       "../target/x86_64-pc-windows-msvc/release/headstart-cli-x86.exe": "wine/headstart-cli-x86.exe",
       "../native/build/linux/prism3d/UniversalHeadTracking.Prism3D.so": "backend/prism3d/UniversalHeadTracking.Prism3D.so",

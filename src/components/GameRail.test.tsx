@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameRow } from "@/lib/ipc";
 import { gamesTip, GameRail, udpTip } from "./GameRail";
-import { GAMES_TIP_READ, resetTips, STEREO_TIP_READ, TIPS_READ, TRACKER_TIPS_READ, useTip } from "@/lib/tips";
+import { GAMES_TIP_READ, VR_TIP_READ, resetTips, STEREO_TIP_READ, TIPS_READ, TRACKER_TIPS_READ, useTip } from "@/lib/tips";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -21,7 +21,7 @@ beforeEach(() => {
   // The test environment's localStorage keeps nothing; the window's WebView2 one does. The
   // switches' bubbles count as read, and the recenter key's is passed in the tests that want the
   // Tracker button's.
-  const kept = new Map<string, string>([[TIPS_READ, "1"], [STEREO_TIP_READ, "1"]]);
+  const kept = new Map<string, string>([[TIPS_READ, "1"], [STEREO_TIP_READ, "1"], [VR_TIP_READ, "1"]]);
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
   resetTips();
 });

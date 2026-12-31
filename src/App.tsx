@@ -3,7 +3,6 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { wantedIn } from "@/lib/catalog";
-import { onWindows } from "@/lib/system";
 import { GameRail } from "@/components/GameRail";
 import { GamePanel } from "@/components/GamePanel";
 import { RailWebcamStart } from "@/components/RailControls";
@@ -129,7 +128,7 @@ function Main({
   // Whether the Games page lists every game with 3D or VR on, until what is on changes. Kept here, as that
   // page goes when another shows.
   const [everyGame, setEveryGame] = useState(false);
-  const wanted = wantedIn(settings.stereo, settings.vr, onWindows()).join();
+  const wanted = wantedIn(settings.stereo, settings.vr).join();
   const [wantedWas, setWantedWas] = useState(wanted);
   if (wanted !== wantedWas) {
     setWantedWas(wanted);

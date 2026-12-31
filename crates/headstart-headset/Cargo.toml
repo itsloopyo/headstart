@@ -12,6 +12,7 @@ publish.workspace = true
 rust-version.workspace = true
 
 [features]
+proton = []
 # A made-up SteamVR and a made-up OpenXR runtime for the tests of what uses this crate.
 test-support = []
 
@@ -23,6 +24,7 @@ required-features = ["test-support"]
 headshot = { path = "../../headshot-runtime/crates/headshot" }
 headstart-core = { path = "../headstart-core" }
 headstart-webcam = { path = "../headstart-webcam" }
+serde.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
@@ -34,3 +36,7 @@ windows-sys.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D_Fxc"] }
+
+[[example]]
+name = "headstart-vr"
+required-features = ["proton"]

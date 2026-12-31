@@ -510,7 +510,7 @@ export interface VrSettings {
 /** What the VR headset shows (src-tauri/src/headset.rs). */
 export type HeadsetView =
   /** `other_version`: the game has another version of HeadStart loaded, whose picture this one cannot read. `not_answering`: SteamVR does not answer. */
-  | { kind: "windows_only" | "off" | "not_installed" | "not_running" | "waiting" | "untracked" | "other_version" | "not_answering" }
+  | { kind: "off" | "not_installed" | "not_running" | "waiting" | "untracked" | "other_version" | "not_answering" }
   /** OpenXR alone. `unseen`: the runtime wants no pictures and says nothing of it. `closed`: the player closed HeadStart in the headset's own menu. */
   | { kind: "looking" | "no_runtime" | "no_headset" | "resting" | "unseen" | "closed" | "runtime_not_answering" }
   /** The player is inside the game, or its flat picture is on a screen in front of them. `no_picture`: it has none, and the headset says so. */

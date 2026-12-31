@@ -638,3 +638,37 @@ mod tests {
         assert!(err.contains("not a PE image") || err.contains("not a Windows program"), "{err}");
     }
 }
+
+/// DXGI handles and the game's picture mappings belong to its Wine session.
+pub fn headset_command(pid: u32) -> Result<Command, Error> {
+    let session = Session::of(pid)?;
+    let mut path = helper(false)?.with_file_name("headstart-vr.exe");
+    if session.sandbox(pid)?.is_some() {
+        path = sandbox::helper(pid, &path)?;
+    }
+    if session.container.is_some() {
+        path = seen_at(pid, &path)?;
+    }
+    // Proton ships the native OpenXR loader here. Its D3D11 bridge needs DXVK.
+    let libs = session.wine.parent().unwrap().parent().unwrap().join("lib/x86_64-linux-gnu");
+    let mut command = Command::new(session.wine);
+    let paths = std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default();
+    let search = std::iter::once(libs).chain(std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()));
+    command.env("LD_LIBRARY_PATH", std::env::join_paths(search).map_err(|e| Error::Invalid(e.to_string()))?);
+    command.arg(path).arg(process::exe_path(pid)?).arg(process::started(pid)?.to_string());
+    for (key, _) in std::env::vars_os() {
+        if key.to_string_lossy().starts_with("WINE") || key == "LD_PRELOAD" {
+            command.env_remove(key);
+        }
+    }
+    command.envs(session.env).env("WINEDLLOVERRIDES", "mscoree,mshtml=;d3d11,dxgi=n").env("WINEDEBUG", "-all").current_dir(std::env::temp_dir());
+    for (key, value) in process::environment(pid)? {
+        if matches!(key.as_str(), "PROTON_VR_RUNTIME" | "VR_PATHREG_OVERRIDE" | "XDG_CONFIG_HOME" | "XDG_RUNTIME_DIR" | "XR_RUNTIME_JSON") {
+            command.env(key, value);
+        }
+    }
+    if let Some(container) = session.container {
+        container.enter(&mut command);
+    }
+    Ok(command)
+}

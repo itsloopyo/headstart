@@ -38,40 +38,34 @@ export function VrGroup({ games }: { games: GameRow[] }) {
     }
   };
   const title = <h2 className="text-xs font-medium uppercase tracking-wide text-muted">{t("settings.vr.title")}</h2>;
-  if (!onWindows()) {
-    return (
-      <div className="space-y-2">
-        {title}
-        <p className="max-w-3xl text-xs text-muted">{t("settings.vr.headset.windows_only")}</p>
-      </div>
-    );
-  }
   return (
     <div className="space-y-2">
       {title}
       <p className="max-w-3xl text-xs text-muted">{t("settings.vr.help")}</p>
       <div className="divide-y divide-line/60 rounded-xl border border-line/80 bg-panel/60">
         {vr.enabled && <Headset games={games} />}
-        <SettingRow
-          id="vr-mode"
-          label={t("settings.vr.mode.label")}
-          help={t(`settings.vr.mode.${vr.mode}.help`)}
-          onReset={vr.set.mode ? () => void change({ kind: "reset", key: { key: "vr_mode" } }) : undefined}
-        >
-          <Select
+        {onWindows() && (
+          <SettingRow
             id="vr-mode"
-            aria-describedby="vr-mode-help"
-            value={vr.mode}
-            onChange={(e) => void change({ kind: "set", setting: { key: "vr_mode", value: e.target.value as VrMode } })}
+            label={t("settings.vr.mode.label")}
+            help={t(`settings.vr.mode.${vr.mode}.help`)}
+            onReset={vr.set.mode ? () => void change({ kind: "reset", key: { key: "vr_mode" } }) : undefined}
           >
-            {MODES.map((m) => (
-              <option key={m} value={m}>
-                {t(`settings.vr.mode.${m}.label`)}
-              </option>
-            ))}
-          </Select>
-        </SettingRow>
-        {vr.mode === "inside" && (
+            <Select
+              id="vr-mode"
+              aria-describedby="vr-mode-help"
+              value={vr.mode}
+              onChange={(e) => void change({ kind: "set", setting: { key: "vr_mode", value: e.target.value as VrMode } })}
+            >
+              {MODES.map((m) => (
+                <option key={m} value={m}>
+                  {t(`settings.vr.mode.${m}.label`)}
+                </option>
+              ))}
+            </Select>
+          </SettingRow>
+        )}
+        {(!onWindows() || vr.mode === "inside") && (
           <>
             <SettingRow
               id="vr-resolution"
@@ -134,7 +128,7 @@ export function VrGroup({ games }: { games: GameRow[] }) {
             </SettingRow>
           </>
         )}
-        {vr.mode === "screen" && (
+        {onWindows() && vr.mode === "screen" && (
           <SettingRow id="vr-headset_tracking" label={t("settings.vr.headset_tracking.label")} help={t("settings.vr.headset_tracking.help")} labelsById>
             <Switch
               on={vr.headset_tracking}

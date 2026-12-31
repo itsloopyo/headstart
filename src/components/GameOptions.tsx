@@ -39,7 +39,6 @@ import {
 } from "@/lib/options";
 import { clashText, findClash, parseKeyText } from "@/lib/recenter";
 import { useSettings } from "@/lib/settings";
-import { onWindows } from "@/lib/system";
 import { Failed } from "./Failed";
 import { NoticeLine, Problem, Segmented, outcomeNotice, type Notice } from "./OptionControls";
 import { OptionValue } from "./OptionValue";
@@ -270,7 +269,7 @@ function ownClashes(options: Options, { recenter_key, vr }: SettingsView): strin
       return value?.kind === "hotkeys" ? [{ id: r.id, bindings: value.value }] : [];
     });
   const recenters = findClash(parseKeyText(recenter_key), own);
-  const jumps = onWindows() ? findClash(parseKeyText(vr.key), own) : null;
+  const jumps = findClash(parseKeyText(vr.key), own);
   return [
     ...(recenters ? [clashText(recenters, "game")] : []),
     ...(jumps ? [t("settings.vr.key.clash.in_game", { key: bindingText(jumps.binding) })] : []),

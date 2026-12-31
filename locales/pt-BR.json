@@ -937,7 +937,6 @@
   "settings.vr.headset.unseen": "Nada do HeadStart aparece no headset. Veja se ele ainda está conectado a este PC. Se estiver, desative a VR e ative de novo.",
   "settings.vr.headset.untracked": "O headset ainda não está sendo rastreado. Coloque-o.",
   "settings.vr.headset.waiting": "Esperando um jogo que apareça em 3D.",
-  "settings.vr.headset.windows_only": "O HeadStart só mostra jogos em um headset no Windows.",
   "settings.vr.headset_tracking.help": "A visão do jogo gira e se move como a sua cabeça com o headset. Enquanto o headset mostra um jogo, a webcam para, se estava funcionando, e depois volta.",
   "settings.vr.headset_tracking.label": "Seguir o headset",
   "settings.vr.height.help": "Quanto mais alto que a câmera do jogo você olha. Aumente se, em um jogo, parecer que seus olhos estão na altura do peito. Sua mira fica onde está, e o que você segura parece mais baixo quanto maior for o valor. Vale enquanto você está dentro de um jogo, mas não em jogos em que você só dirige.",

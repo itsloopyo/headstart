@@ -13,16 +13,22 @@
 //! Through OpenXR the player is inside the game, which draws from where HeadStart says the head is
 //! and from no tracker, so nothing goes to the tracker port. The webcam stops all the same.
 
+#[cfg(target_os = "linux")]
+mod proton;
+
 #[cfg(windows)]
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, SocketAddr};
+#[cfg(windows)]
+use std::net::Ipv4Addr;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use headshot::give_way::{self, GiveWay};
-use headstart_headset::screen::State as Screen;
-#[cfg(windows)]
 use headstart_core::process;
+#[cfg(target_os = "linux")]
+use headstart_headset::proton::State as Inside;
+use headstart_headset::screen::State as Screen;
 #[cfg(windows)]
 use headstart_headset::vr::{Resolution, State as Inside, Told, Vr};
 use headstart_headset::{vrpath, Headset};
@@ -44,15 +50,30 @@ enum Way {
 
 /// What holds the headset.
 enum Holder {
-    #[cfg_attr(not(windows), allow(dead_code, reason = "a headset is started on Windows alone"))]
+    #[cfg(target_os = "linux")]
+    Proton(proton::Session),
+    #[cfg_attr(not(windows), allow(dead_code, reason = "only Windows starts an OpenVR overlay"))]
     Screen(Headset),
     #[cfg(windows)]
     Inside(Vr),
 }
 
 impl Holder {
+    fn needs_restart(&self, wanted: &Wanted) -> bool {
+        if self.way() != wanted.way {
+            return true;
+        }
+        match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(session) => session.pid != wanted.games[0],
+            _ => false,
+        }
+    }
+
     fn way(&self) -> Way {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(_) => Way::Inside,
             Holder::Screen(h) => Way::Screen(h.target()),
             #[cfg(windows)]
             Holder::Inside(_) => Way::Inside,
@@ -61,6 +82,8 @@ impl Holder {
 
     fn games(&self, games: Vec<u32>) {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(_) => {},
             Holder::Screen(h) => h.games(games),
             #[cfg(windows)]
             Holder::Inside(vr) => vr.games(games),
@@ -115,6 +138,8 @@ impl Holder {
 
     fn shown(&self) -> Option<u32> {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(h) => match h.view() { HeadsetView::Inside { pid } | HeadsetView::OnScreen { pid } => Some(pid), _ => None },
             Holder::Screen(h) => match h.state() {
                 Screen::Showing(pid) => Some(pid),
                 _ => None,
@@ -130,6 +155,8 @@ impl Holder {
     /// The player is inside the game it shows, or in a menu of that: no head tracker turns the view.
     fn inside(&self) -> bool {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(h) => h.inside(),
             Holder::Screen(_) => false,
             #[cfg(windows)]
             Holder::Inside(vr) => matches!(vr.state(), Inside::Inside(_) | Inside::Flat(_)),
@@ -139,6 +166,8 @@ impl Holder {
     /// Whether the headset's poses go to the tracker port.
     fn follow(&self, follow: bool) {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(_) => {},
             Holder::Screen(h) => h.follow(follow),
             #[cfg(windows)]
             Holder::Inside(_) => {}
@@ -148,6 +177,8 @@ impl Holder {
     /// Where its poses leave from.
     fn source(&self) -> Option<SocketAddr> {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(_) => None,
             Holder::Screen(h) => Some(h.source()),
             #[cfg(windows)]
             Holder::Inside(_) => None,
@@ -156,6 +187,8 @@ impl Holder {
 
     fn stop(&self) {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(h) => h.stop(),
             Holder::Screen(h) => h.stop(),
             #[cfg(windows)]
             Holder::Inside(vr) => vr.stop(),
@@ -164,6 +197,8 @@ impl Holder {
 
     fn ended(&mut self) -> bool {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(h) => h.ended(),
             Holder::Screen(h) => h.ended(),
             #[cfg(windows)]
             Holder::Inside(vr) => vr.ended(),
@@ -172,6 +207,8 @@ impl Holder {
 
     fn wait(&mut self, most: Duration) -> bool {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(h) => h.wait(most),
             Holder::Screen(h) => h.wait(most),
             #[cfg(windows)]
             Holder::Inside(vr) => vr.wait(most),
@@ -181,6 +218,8 @@ impl Holder {
     /// Whose software it is that does not answer.
     fn software(&self) -> &'static str {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(_) => "the OpenXR runtime",
             Holder::Screen(_) => "SteamVR",
             #[cfg(windows)]
             Holder::Inside(_) => "the OpenXR runtime",
@@ -189,6 +228,8 @@ impl Holder {
 
     fn not_answering(&self) -> HeadsetView {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(_) => HeadsetView::RuntimeNotAnswering,
             Holder::Screen(_) => HeadsetView::NotAnswering,
             #[cfg(windows)]
             Holder::Inside(_) => HeadsetView::RuntimeNotAnswering,
@@ -197,6 +238,8 @@ impl Holder {
 
     fn view(&self, other_tracker: bool) -> HeadsetView {
         match self {
+            #[cfg(target_os = "linux")]
+            Holder::Proton(h) => h.view(),
             Holder::Screen(h) => HeadsetView::of(h.state(), other_tracker),
             #[cfg(windows)]
             Holder::Inside(vr) => HeadsetView::of_inside(vr.state()),
@@ -216,7 +259,6 @@ pub struct Slot {
     /// window for a while. Never one HeadStart is done with.
     windowless: Option<u32>,
     /// The game whose window the player was last in, also while nothing is started yet.
-    #[cfg(windows)]
     front: Option<u32>,
     /// When the headset last claimed player one ([`claimed_at`]).
     claimed_at: Option<Instant>,
@@ -330,48 +372,51 @@ struct Wanted {
     games: Vec<u32>,
     #[cfg(windows)]
     resolution: Resolution,
+    #[cfg(target_os = "linux")]
+    percent: Option<u32>,
     /// Those of the games that Automatic is not for.
-    #[cfg(windows)]
     full_size: Vec<u32>,
-    #[cfg(windows)]
     turn_at: u32,
     /// In centimetres.
-    #[cfg(windows)]
     height: u8,
     /// Those of the games that the height is not for.
-    #[cfg(windows)]
     seated: Vec<u32>,
 }
 
 /// None while nothing is to be shown in a headset.
 fn wanted(state: &App) -> Option<Wanted> {
     let vr = state.settings_with(|f| f.vr()).ok()?;
-    if !cfg!(windows) || !vr.enabled {
+    if !vr.enabled {
         return None;
     }
+    #[cfg(target_os = "linux")]
+    let way = Way::Inside;
+    #[cfg(windows)]
     let way = match vr.mode {
         Mode::Screen => Way::Screen((Ipv4Addr::LOCALHOST, state.tracker.lock().port).into()),
         Mode::Inside => Way::Inside,
     };
     let mut games: Vec<u32> = state.relays.lock().keys().copied().collect();
     games.extend(state.headset.lock().windowless().filter(|pid| !games.contains(pid)));
+    #[cfg(target_os = "linux")]
+    {
+        games.retain(|pid| process::build(*pid) == headstart_core::scs::Build::Windows);
+        let front = state.headset.lock().front;
+        games.sort_by_key(|pid| (Some(*pid) != front, *pid));
+    }
     // Within the literal, the first of two locks would still be held at the second.
-    #[cfg(windows)]
     let those = |is: fn(&crate::relays::Relay) -> bool| -> Vec<u32> { state.relays.lock().iter().filter(|(_, r)| is(r)).map(|(pid, _)| *pid).collect() };
-    #[cfg(windows)]
     let (full_size, seated) = (those(|r| r.vr_full_size), those(|r| r.seated));
     (!games.is_empty()).then_some(Wanted {
         way,
         games,
         #[cfg(windows)]
         resolution: if vr.automatic_resolution { Resolution::Automatic } else { Resolution::Percent(vr.resolution) },
-        #[cfg(windows)]
+        #[cfg(target_os = "linux")]
+        percent: (!vr.automatic_resolution).then_some(vr.resolution),
         full_size,
-        #[cfg(windows)]
         turn_at: vr.turn_at,
-        #[cfg(windows)]
         height: vr.height,
-        #[cfg(windows)]
         seated,
     })
 }
@@ -408,7 +453,6 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
         let listed: Vec<u32> = state.relays.lock().keys().copied().collect();
         let mut slot = state.headset.lock();
         slot.windowless = slot.windowless().filter(|pid| !listed.contains(pid));
-        #[cfg(windows)]
         if let Some(pid) = process::foreground_pid().filter(|pid| listed.contains(pid)) {
             slot.front = Some(pid);
         }
@@ -421,7 +465,7 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
         if off {
             slot.told.look_again();
         }
-        if off || slot.running.as_ref().is_some_and(|h| wanted.as_ref().is_none_or(|w| w.way != h.way())) {
+        if off || slot.running.as_ref().is_some_and(|h| wanted.as_ref().is_none_or(|w| h.needs_restart(w))) {
             slot.stop(state);
         }
         if slot.ending.as_mut().is_some_and(|(h, _)| h.ended()) {
@@ -444,6 +488,10 @@ fn step_with(state: &App, start: impl FnOnce(&Wanted) -> Result<Holder, String>)
                     h.draw_at(wanted.resolution, wanted.full_size);
                     h.turn_at(wanted.turn_at);
                     h.raise(wanted.height, wanted.seated);
+                }
+                #[cfg(target_os = "linux")]
+                if let Holder::Proton(session) = h {
+                    session.update(&wanted);
                 }
                 h.games(wanted.games);
                 #[cfg(windows)]
@@ -611,19 +659,14 @@ fn start(wanted: &Wanted) -> Result<Holder, String> {
     .map_err(|e| e.to_string())
 }
 
-#[cfg(not(windows))]
-fn start(_: &Wanted) -> Result<Holder, String> {
-    unreachable!("a headset is wanted on Windows alone")
-}
+#[cfg(target_os = "linux")]
+use proton::start;
 
 /// What the VR settings say of the headset. `reason` is English: SteamVR's own, the OpenXR
 /// runtime's, Windows' or HeadStart's.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-#[cfg_attr(not(windows), allow(dead_code, reason = "some views come only from OpenXR, which is Windows only"))]
 pub enum HeadsetView {
-    /// Games are not shown in a headset on this system.
-    WindowsOnly,
     /// The VR switch is off.
     Off,
     NotInstalled,
@@ -676,7 +719,6 @@ impl HeadsetView {
         }
     }
 
-    #[cfg(windows)]
     fn of_inside(state: Inside) -> HeadsetView {
         match state {
             Inside::Starting => HeadsetView::Looking,
@@ -700,9 +742,6 @@ impl HeadsetView {
 
 fn view(state: &App, registry: impl FnOnce() -> Result<PathBuf, String>) -> Result<HeadsetView, String> {
     let vr = state.settings_with(|f| f.vr())?;
-    if !cfg!(windows) {
-        return Ok(HeadsetView::WindowsOnly);
-    }
     if !vr.enabled {
         return Ok(HeadsetView::Off);
     }
@@ -714,7 +753,7 @@ fn view(state: &App, registry: impl FnOnce() -> Result<PathBuf, String>) -> Resu
         return Ok(failed);
     }
     drop(slot);
-    if vr.mode == Mode::Inside {
+    if !cfg!(windows) || vr.mode == Mode::Inside {
         return Ok(HeadsetView::Waiting);
     }
     before_a_game(&registry()?)

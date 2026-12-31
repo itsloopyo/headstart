@@ -2,9 +2,8 @@
 // Copyright (c) 2026 itsloopyo
 
 import { useSyncExternalStore } from "react";
-import { onWindows } from "./system";
 
-/** The bubbles the first time Headstart opens, in the order they show. VR is on Windows alone. */
+/** The bubbles the first time Headstart opens, in the order they show. */
 const TOUR = ["inject", "webcam", "stereo", "vr", "recenter", "udp", "games"] as const;
 export type Tip = (typeof TOUR)[number];
 
@@ -38,7 +37,7 @@ const subscribe = (f: () => void) => {
   return () => listeners.delete(f);
 };
 const read = () => {
-  tour ??= { shown: TOUR.filter((t) => !localStorage.getItem(READ_BY[t]) && (t !== "vr" || onWindows())), at: 0, sendOff: !localStorage.getItem(SEND_OFF_READ) };
+  tour ??= { shown: TOUR.filter((t) => !localStorage.getItem(READ_BY[t])), at: 0, sendOff: !localStorage.getItem(SEND_OFF_READ) };
   return tour;
 };
 const go = (next: Tour) => {

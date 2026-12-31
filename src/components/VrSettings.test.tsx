@@ -149,11 +149,12 @@ describe("the VR settings", () => {
     expect(container.querySelector("#vr-height")).toBeNull();
   });
 
-  it("say on Linux only that VR is not there", async () => {
+  it("offer OpenXR controls on Linux without the Windows overlay", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
     await show({ enabled: true });
-    expect(container.textContent).toBe("VR headsetHeadStart shows games in a headset on Windows only.");
-    expect(ipcMock.headsetState).not.toHaveBeenCalled();
+    expect(container.querySelector("#vr-resolution")).not.toBeNull();
+    expect(container.querySelector("#vr-mode")).toBeNull();
+    expect(ipcMock.headsetState).toHaveBeenCalled();
   });
 
   it("say why a change was not saved", async () => {
@@ -214,7 +215,6 @@ describe("what the headset shows", () => {
 
   it("say what the headset shows, or what stands in the way", async () => {
     expect(await says({ kind: "off" })).toBeUndefined();
-    expect(await says({ kind: "windows_only" })).toBe("HeadStart shows games in a headset on Windows only.");
     expect(await says({ kind: "not_installed" })).toBe("SteamVR is not installed. Install it from Steam.");
     expect(await says({ kind: "waiting" })).toBe("Waiting for a game that draws in 3D.");
     expect(await says({ kind: "untracked" })).toBe("The headset is not tracked yet. Put it on.");

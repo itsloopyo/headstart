@@ -87,11 +87,11 @@ export function filterRows(rows: CatalogRow[], query: string): CatalogRow[] {
 }
 
 /** What a game has to have been seen working in to be listed, as 3D and VR are set. VR on a screen in
- * front of the player shows them the game's 3D picture. `hasVr`: Linux has none, whatever its settings say. */
-export function wantedIn(stereo: Pick<StereoSettings, "enabled">, vr: Pick<VrSettings, "enabled" | "mode">, hasVr: boolean): SeenIn[] {
+ * front of the player shows them the game's 3D picture. */
+export function wantedIn(stereo: Pick<StereoSettings, "enabled">, vr: Pick<VrSettings, "enabled" | "mode">): SeenIn[] {
   const wanted = new Set<SeenIn>();
   if (stereo.enabled) wanted.add("3d");
-  if (hasVr && vr.enabled) wanted.add(vr.mode === "inside" ? "vr" : "3d");
+  if (vr.enabled) wanted.add(vr.mode === "inside" ? "vr" : "3d");
   return [...wanted];
 }
 

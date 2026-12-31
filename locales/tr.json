@@ -937,7 +937,6 @@
   "settings.vr.headset.unseen": "Başlıkta HeadStart'tan hiçbir şey görünmüyor. Hâlâ bu bilgisayara bağlı olduğunu kontrol et. Bağlıysa VR'yi kapatıp yeniden aç.",
   "settings.vr.headset.untracked": "Başlık henüz takip edilmiyor. Başlığı tak.",
   "settings.vr.headset.waiting": "3D çizilen bir oyun bekleniyor.",
-  "settings.vr.headset.windows_only": "HeadStart oyunları başlıkta yalnızca Windows'ta gösterir.",
   "settings.vr.headset_tracking.help": "Oyundaki görüş, başlık takılıyken başın nasıl hareket ederse öyle döner ve kayar. Başlık bir oyunu gösterirken çalışan webcam durur, sonra yeniden başlar.",
   "settings.vr.headset_tracking.label": "Başlığı takip et",
   "settings.vr.height.help": "Oyunun kamerasından ne kadar yukarıdan baktığın. Bir oyunda gözlerin göğüs hizasındaymış gibi geliyorsa artır. Nişanın olduğu yerde kalır, değer yükseldikçe elinde tuttukların daha aşağıda görünür. Bir oyunun içindeyken geçerlidir, ama yalnızca araç kullandığın oyunlarda geçerli değildir.",

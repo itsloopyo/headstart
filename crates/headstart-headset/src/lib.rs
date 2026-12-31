@@ -9,6 +9,7 @@
 
 pub mod head;
 pub mod picture;
+pub mod proton;
 pub mod screen;
 #[cfg(windows)]
 pub mod steamvr;

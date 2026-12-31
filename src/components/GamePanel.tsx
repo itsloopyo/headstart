@@ -13,7 +13,6 @@ import { isUntested, profileRequest } from "@/lib/untested";
 import { problemReport } from "@/lib/report";
 import { unlessSame } from "@/lib/same";
 import { useSettings } from "@/lib/settings";
-import { onWindows } from "@/lib/system";
 import { manualAnticheat, warnName } from "@/lib/manual";
 import type { WarnFor } from "./AnticheatWarning";
 import { DiscordLink } from "./Discord";
@@ -165,7 +164,7 @@ export const GamePanel = memo(function GamePanel({
   const worksVr = seenVr ? seenVr.off === null : game.info?.packaged ? status?.status?.phase.state !== "running" : works3d;
   const view = settings?.state === "ready" && game.info?.supported && !game.parked ? settings.view : null;
   const no3d = !works3d && !!view?.stereo.enabled;
-  const noVr = !worksVr && onWindows() && !!view?.vr.enabled;
+  const noVr = !worksVr && !!view?.vr.enabled;
   const refused = no3d || noVr ? seen3d?.renderer : null;
   const elsewhere = (no3d || noVr) && seen3d?.why === "others_server" ? "status.why.others_server" : null;
   const hdr = (no3d || noVr) && seen3d?.why === "hdr";

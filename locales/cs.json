@@ -966,7 +966,6 @@
   "settings.vr.headset.unseen": "V headsetu není z HeadStartu nic vidět. Zkontroluj, jestli je pořád připojený k tomuto počítači. Pokud ano, vypni VR a znovu ho zapni.",
   "settings.vr.headset.untracked": "Headset zatím není sledovaný. Nasaď si ho.",
   "settings.vr.headset.waiting": "Čeká se na hru, která se vykresluje ve 3D.",
-  "settings.vr.headset.windows_only": "HeadStart ukazuje hry v headsetu jen ve Windows.",
   "settings.vr.headset_tracking.help": "Pohled ve hře se otáčí a posouvá podle toho, jak v headsetu hýbeš hlavou. Když headset ukazuje hru, běžící webkamera se zastaví a potom se zase spustí.",
   "settings.vr.headset_tracking.label": "Sledovat headset",
   "settings.vr.height.help": "O kolik výš než kamera hry se díváš. Přidej, pokud ti ve hře připadá, že máš oči ve výšce hrudníku. Míření zůstává, kde je, a čím vyšší hodnotu nastavíš, tím níž vypadá to, co držíš. Platí, když jsi uvnitř hry, ale ne ve hrách, ve kterých jen řídíš.",

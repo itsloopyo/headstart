@@ -47,10 +47,8 @@ pub struct Vr {
     pub height: u8,
 }
 
-#[cfg(windows)]
 pub use key::watch;
 
-#[cfg(windows)]
 mod key {
     use std::time::{Duration, Instant};
 
@@ -169,7 +167,7 @@ mod key {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use std::time::Instant;
 

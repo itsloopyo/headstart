@@ -1207,7 +1207,7 @@ fn how_a_headset_shows_games_is_kept_until_reset_and_no_game_is_told_of_it() {
         assert_eq!(written(&store), format!("{HEADER}version = {VERSION}\n\n[vr]\n{line}\n"));
         assert_eq!(Store::load(store.path.clone()).unwrap().file(), store.file());
         let view = serde_json::to_value(store.view().vr).unwrap();
-        assert_eq!(format!("{key} = {}", view[key]), line);
+        assert_eq!(format!("{key} = {}", view[key]), if cfg!(target_os = "linux") && key == "mode" { "mode = \"inside\"" } else { line });
         assert_eq!(view["set"].get(key), (!["headset_tracking", "automatic_resolution"].contains(&key)).then_some(&serde_json::Value::Bool(true)));
         let reset: Edit = serde_json::from_str(&format!(r#"{{"kind":"reset","key":{{"key":"vr_{key}"}}}}"#)).unwrap();
         store.change(&reset).unwrap();
@@ -1233,15 +1233,6 @@ fn how_a_headset_shows_games_is_kept_until_reset_and_no_game_is_told_of_it() {
     assert_eq!(told_games(&store), None, "a backend refuses a file with a key it does not know");
 }
 
-#[cfg(not(windows))]
-#[test]
-fn no_game_is_told_of_a_headset_where_there_is_no_vr() {
-    let mut store = Store::load(path_in(&temp_dir())).unwrap();
-    store.change(&set(Setting::VrEnabled(true))).unwrap();
-    assert_eq!(told_games(&store), None);
-}
-
-#[cfg(windows)]
 #[test]
 fn vr_and_3d_are_on_and_off_apart_and_vr_that_is_off_is_kept_as_turned_off() {
     let mut store = Store::load(path_in(&temp_dir())).unwrap();
@@ -1318,7 +1309,7 @@ fn a_start_writes_the_3d_settings_the_games_lack_or_have_wrong() {
     std::fs::write(&file, right.replace("Enabled=true", "Enabled=false")).unwrap();
     store.write_stereo().unwrap();
     assert_eq!(told_games(&store).as_deref(), Some(right));
-    if cfg!(windows) {
+    {
         std::fs::write(path_in(&dir), format!("version = {VERSION}\n\n[vr]\nenabled = true\n")).unwrap();
         for before in [Some(right), None] {
             if before.is_none() {

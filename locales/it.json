@@ -937,7 +937,6 @@
   "settings.vr.headset.unseen": "Nel visore non si vede nulla di HeadStart. Controlla che sia ancora collegato a questo PC. Se lo è, disattiva la VR e riattivala.",
   "settings.vr.headset.untracked": "Il visore non è ancora tracciato. Indossalo.",
   "settings.vr.headset.waiting": "In attesa di un gioco mostrato in 3D.",
-  "settings.vr.headset.windows_only": "HeadStart mostra i giochi in un visore solo su Windows.",
   "settings.vr.headset_tracking.help": "La visuale del gioco gira e si sposta come la tua testa nel visore. Mentre il visore mostra un gioco, la webcam si ferma se era in funzione, e dopo riparte.",
   "settings.vr.headset_tracking.label": "Segui il visore",
   "settings.vr.height.help": "Quanto più in alto della telecamera del gioco guardi. Aumentalo se in un gioco ti sembra di avere gli occhi all'altezza del petto. La mira resta dov'è, e ciò che tieni in mano appare tanto più in basso quanto più alto è il valore. Vale mentre sei dentro un gioco, ma non nei giochi in cui guidi soltanto.",

@@ -196,7 +196,7 @@ describe("the recenter key in the rail", () => {
     await withKey("Home");
     await render(<Rail />);
     const both = "Home is both the VR key and the recenter key, so pressing it in a game does both.";
-    expect(text()).not.toContain(both);
+    expect(text()).toContain(both);
     const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
     await withKey("Home, F9");
     expect(text()).toContain(both);
@@ -292,7 +292,7 @@ describe("the recenter key on a game's page", () => {
     const home = options([row("ToggleKey", { state: "set", text: "Home" }, { kind: "hotkeys", value: [{ modifiers: [], key: "Home" }] })]);
     await withKey("Delete");
     await render(<GameOptions game={{ pid: 1 }} options={home} onOptions={() => undefined} />);
-    expect(text()).not.toContain(both);
+    expect(text()).toContain(both);
     const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
     await render(<GameOptions game={{ pid: 1 }} options={home} onOptions={() => undefined} />);
     expect(text()).toContain(both);

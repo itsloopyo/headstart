@@ -37,9 +37,17 @@ build() {
     export "AR_${env}=llvm-lib"
     export "CFLAGS_${env}=--target=$target /imsvc $xwin/crt/include /imsvc $xwin/sdk/include/ucrt /imsvc $xwin/sdk/include/um /imsvc $xwin/sdk/include/shared"
 
+    local profile_name=dev
+    [[ "$profile" == release ]] && profile_name=release
     local flags=(--target "$target" -p headstart-cli)
     [[ "$profile" == release ]] && flags+=(--release)
     cargo build "${flags[@]}"
+    if [[ "$lib" == x86_64 ]]; then
+        CMAKE_GENERATOR=Ninja CMAKE_TOOLCHAIN_FILE="$PWD/native/cmake/clang-cl-xwin.cmake" \
+        INCLUDE="$xwin/crt/include;$xwin/sdk/include/ucrt;$xwin/sdk/include/um;$xwin/sdk/include/shared;$xwin/sdk/include/winrt" \
+            cargo build --target "$target" --profile "$profile_name" -p headstart-headset --features proton --example headstart-vr
+        cp "target/$target/$profile/examples/headstart-vr.exe" "target/$target/$profile/headstart-vr.exe"
+    fi
 }
 
 build x86_64 x86_64

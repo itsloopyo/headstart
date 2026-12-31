@@ -235,17 +235,17 @@ describe("the Auto head tracking and Auto webcam switches", () => {
     expect(changeSetting).toHaveBeenLastCalledWith({ kind: "set", setting: { key: "vr_enabled", value: false } });
   });
 
-  it("have no VR switch on Linux, nor its bubble", async () => {
+  it("show the VR switch and its bubble on Linux", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
     resetTips();
     await show(settings());
     expect(sw("rail-stereo")).not.toBeNull();
-    expect(sw("rail-vr")).toBeNull();
-    expect(bubble()!.textContent).toContain("1 of 6");
+    expect(sw("rail-vr")).not.toBeNull();
+    expect(bubble()!.textContent).toContain("1 of 7");
     await click(button("Next"));
     await click(button("Next"));
     await click(button("Next"));
-    expect(bubble()!.textContent).toContain(recenterTip("Delete"));
+    expect(bubble()!.textContent).toContain(vrTip("Home, Ctrl+Shift+V"));
   });
 
   it("name the VR key in its bubble, or say only what the switch does", () => {

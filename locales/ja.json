@@ -908,7 +908,6 @@
   "settings.vr.headset.unseen": "ヘッドセットにHeadStartの映像が出ていません。まだこのPCに接続されているか確認してください。接続されている場合は、VRをいったんオフにしてから、もう一度オンにしてください。",
   "settings.vr.headset.untracked": "まだヘッドセットを追跡していません。ヘッドセットをかぶってください。",
   "settings.vr.headset.waiting": "3Dで描画されるゲームを待っています。",
-  "settings.vr.headset.windows_only": "HeadStartがヘッドセットにゲームを表示できるのはWindowsだけです。",
   "settings.vr.headset_tracking.help": "ヘッドセットをかぶった頭の動きに合わせて、ゲームの視点が回転、移動します。ヘッドセットにゲームを表示している間は、動作中のWebカメラを停止し、終わると再開します。",
   "settings.vr.headset_tracking.label": "ヘッドセットの動きに合わせる",
   "settings.vr.height.help": "ゲームのカメラよりどれだけ高い位置から見るかを決めます。目が胸の高さにあるように感じるゲームでは、値を上げてください。エイムの位置は変わりません。値を上げるほど、手に持っている物は低く見えます。ゲームの中に入っている間に使われますが、運転だけをするゲームでは使われません。",

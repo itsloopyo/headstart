@@ -31,7 +31,6 @@ import { changeSetting } from "@/lib/settings";
 import { useInstalled } from "@/lib/useInstalled";
 import { usePlays } from "@/lib/usePlays";
 import { useNewGames } from "@/lib/useNewGames";
-import { onWindows } from "@/lib/system";
 import {
   catalogRows,
   filterRows,
@@ -299,7 +298,7 @@ export const Games = memo(function Games({
   // A store lists it, or it is running or starting, which only an installed game does.
   const isInstalled = (r: CatalogRow) => onDisk.has(r.key) || actions.get(r.key)!.kind !== "none";
   const { view: newView, error: newError, dismiss: dismissNew } = useNewGames();
-  const wanted = wantedIn(stereo, vr, onWindows());
+  const wanted = wantedIn(stereo, vr);
   const works = rows.filter((r) => worksIn(r, wanted));
   const listed = everyGame ? rows : works;
   const found = filterRows(listed, query);

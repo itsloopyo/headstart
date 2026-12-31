@@ -966,7 +966,6 @@
   "settings.vr.headset.unseen": "W goglach nie widać nic z HeadStarta. Sprawdź, czy nadal są połączone z tym komputerem. Jeśli tak, wyłącz VR i włącz ponownie.",
   "settings.vr.headset.untracked": "Gogle nie są jeszcze śledzone. Załóż je.",
   "settings.vr.headset.waiting": "Czekam na grę wyświetlaną w 3D.",
-  "settings.vr.headset.windows_only": "HeadStart pokazuje gry w goglach tylko w systemie Windows.",
   "settings.vr.headset_tracking.help": "Widok w grze obraca się i przesuwa tak jak twoja głowa w goglach. Gdy gogle pokazują grę, działająca kamerka zatrzymuje się, a potem uruchamia się znowu.",
   "settings.vr.headset_tracking.label": "Podążaj za goglami",
   "settings.vr.height.help": "O ile wyżej niż kamera gry patrzysz. Zwiększ, jeśli w grze masz wrażenie, że oczy są na wysokości klatki piersiowej. Celowanie zostaje tam, gdzie jest, a im wyższa wartość, tym niżej wydaje się to, co trzymasz. Działa, gdy jesteś wewnątrz gry, ale nie w grach, w których tylko prowadzisz pojazd.",

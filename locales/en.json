@@ -937,7 +937,6 @@
   "settings.vr.headset.unseen": "Nothing from HeadStart is seen in the headset. Check that it is still connected to this PC. If it is, turn VR off and on again.",
   "settings.vr.headset.untracked": "The headset is not tracked yet. Put it on.",
   "settings.vr.headset.waiting": "Waiting for a game that draws in 3D.",
-  "settings.vr.headset.windows_only": "HeadStart shows games in a headset on Windows only.",
   "settings.vr.headset_tracking.help": "The view in the game turns and moves as your head does in the headset. While the headset shows a game, a running webcam stops, and it starts again afterwards.",
   "settings.vr.headset_tracking.label": "Follow the headset",
   "settings.vr.height.help": "How much higher than the game's camera you look from. Turn it up if a game feels as if your eyes are at chest height. Your aim stays where it is, and what you hold looks lower the higher you set this. It counts while you are inside a game, but not in games where you only drive.",

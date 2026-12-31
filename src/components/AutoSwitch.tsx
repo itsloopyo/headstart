@@ -121,22 +121,20 @@ export function AutoSwitches({
               )
             }
           />
-          {onWindows() && (
-            <AutoSwitch
-              id="rail-vr"
-              label={t("auto.switch.vr.label")}
-              description={t("auto.switch.vr.help")}
-              on={settings.vr.enabled}
-              onChange={(on) => void change({ kind: "set", setting: { key: "vr_enabled", value: on } })}
-              bubble={
-                tour.tip === "vr" && (
-                  <Bubble id="rail-vr-tip" tour={tour}>
-                    {vrTip(settings.vr.key)}
-                  </Bubble>
-                )
-              }
-            />
-          )}
+          <AutoSwitch
+            id="rail-vr"
+            label={t("auto.switch.vr.label")}
+            description={t("auto.switch.vr.help")}
+            on={settings.vr.enabled}
+            onChange={(on) => void change({ kind: "set", setting: { key: "vr_enabled", value: on } })}
+            bubble={
+              tour.tip === "vr" && (
+                <Bubble id="rail-vr-tip" tour={tour}>
+                  {vrTip(settings.vr.key)}
+                </Bubble>
+              )
+            }
+          />
           {settings.stereo.unwritten && (
             <p role="alert" className="selectable px-3 pb-1 text-xs text-fault">
               <Failed lead="auto.switch.stereo.unwritten" why={settings.stereo.unwritten} />
@@ -264,7 +262,7 @@ function RecenterKey({ settings, tour }: { settings: SettingsView; tour: TipStat
     void run({ kind: "set", setting: { key: "recenter_key", value: keyText(value.value) } });
   };
   const clash = readable && defaultsClash(readable.rows, settings.recenter_key);
-  const vrClash = onWindows() ? findClash(bindings, [{ id: "vr_key", bindings: parseKeyText(settings.vr.key) }]) : null;
+  const vrClash = findClash(bindings, [{ id: "vr_key", bindings: parseKeyText(settings.vr.key) }]);
   const bubble = tour.tip === "recenter";
   return (
     <div

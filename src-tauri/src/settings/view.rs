@@ -215,7 +215,7 @@ impl Store {
             },
             stereo: StereoValues { values: f.stereo(), set: f.stereo_set(), unwritten: self.stereo_unwritten.clone() },
             vr: VrValues {
-                values: f.vr(),
+                values: Vr { mode: if cfg!(windows) { f.vr().mode } else { crate::vr::Mode::Inside }, ..f.vr() },
                 key: f.vr_key().to_string(),
                 set: VrSet {
                     mode: f.vr.as_ref().is_some_and(|v| v.mode.is_some()),

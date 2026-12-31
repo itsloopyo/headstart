@@ -54,7 +54,6 @@ pub(crate) fn identity_of(app: &AppHandle, pid: u32) -> Result<Identity, String>
 }
 
 /// Whether a VR headset can show a game.
-#[cfg(windows)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InVr {
     /// It can where 3D works, and that stays so while the game runs.
@@ -64,19 +63,16 @@ pub enum InVr {
     AskPackage,
 }
 
-#[cfg(windows)]
 pub fn in_vr(app: &AppHandle, pid: u32) -> Result<InVr, String> {
     let info = identity_of(app, pid)?.info;
     Ok(if info.packaged { InVr::AskPackage } else { InVr::Settled(info.stereo) })
 }
 
 /// Whether the package in the game `pid` says now that it draws for a headset.
-#[cfg(windows)]
 pub fn package_draws_in_vr(state: &App, pid: u32) -> Result<bool, String> {
     Ok(last_status(state, pid)?.and_then(|r| r.status).is_some_and(|s| draws_for_vr(&s)))
 }
 
-#[cfg(windows)]
 fn draws_for_vr(status: &backend::Status) -> bool {
     status.features.iter().any(|f| f.name == "vr" && f.off.is_none())
 }
@@ -513,7 +509,6 @@ fn read_on(state: &App, pid: u32, dll: PathBuf, kept: Option<StatusKept>) -> Res
 }
 
 /// What the backend in the game `pid` last said of itself, None while there is none in it.
-#[cfg(windows)]
 pub fn last_status(state: &App, pid: u32) -> Result<Option<Read>, String> {
     let Some(dll) = process::loaded_backend(pid).map_err(|e| e.to_string())? else { return Ok(None) };
     let kept = state.status_tails.lock().remove(&pid);

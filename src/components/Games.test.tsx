@@ -1766,11 +1766,11 @@ describe("the games known to work in 3D and VR", () => {
     expect(container.textContent).toContain("3D is on, so only the games known to work in 3D are listed.");
   });
 
-  it("has nothing to do with VR on Linux, whatever the settings say", async () => {
+  it("lists games known to work in VR on Linux", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
     await render({ vr: inVr });
-    expect(listed()).toEqual(["ABZU", "Mixtape", "Thief"]);
-    expect(container.textContent).not.toContain("known to work");
+    expect(listed()).toEqual(["Thief"]);
+    expect(container.textContent).toContain("known to work");
   });
 
   it("lists the others too on request, with a way back", async () => {

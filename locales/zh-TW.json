@@ -908,7 +908,6 @@
   "settings.vr.headset.unseen": "頭戴裝置中看不到 HeadStart 的畫面。請檢查它是否仍與這台電腦連線。如果仍連線，請關閉 VR 後再開啟。",
   "settings.vr.headset.untracked": "還沒有追蹤到頭戴裝置。請戴上頭戴裝置。",
   "settings.vr.headset.waiting": "正在等待以 3D 繪製的遊戲。",
-  "settings.vr.headset.windows_only": "HeadStart 只能在 Windows 上把遊戲顯示到頭戴裝置中。",
   "settings.vr.headset_tracking.help": "遊戲裡的視角會跟著你戴著頭戴裝置的頭部一起轉動和移動。頭戴裝置顯示遊戲時，執行中的視訊鏡頭會停止，之後再重新啟動。",
   "settings.vr.headset_tracking.label": "跟隨頭戴裝置",
   "settings.vr.height.help": "你的視角比遊戲攝影機高多少。如果某個遊戲讓你覺得眼睛只在胸口的高度，就調高它。瞄準的位置不變，數值越高，手裡拿的東西看起來越低。你置身遊戲之中時生效，但在只有駕駛的遊戲中不生效。",

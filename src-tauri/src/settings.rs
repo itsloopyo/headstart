@@ -574,7 +574,6 @@ impl File {
     }
 
     /// Whether the player has ever turned VR on.
-    #[cfg_attr(not(windows), allow(dead_code, reason = "only the VR key asks, which is Windows only"))]
     pub fn vr_tried(&self) -> bool {
         self.vr.as_ref().is_some_and(|v| v.enabled.is_some())
     }
@@ -821,9 +820,8 @@ impl Store {
         stereo::file_in(self.path.parent().expect("settings.toml is in a folder"))
     }
 
-    /// VR is on Windows only, and a settings.toml brought to Linux may still have it on.
     fn tell_games(&self, file: &File) -> Result<(), String> {
-        stereo::put(&self.stereo_path(), &file.stereo(), cfg!(windows) && file.vr().enabled)
+        stereo::put(&self.stereo_path(), &file.stereo(), file.vr().enabled)
     }
 
     /// Has the games' file of the 3D settings hold these. Why it could not shows in the view.
