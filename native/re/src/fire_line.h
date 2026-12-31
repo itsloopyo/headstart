@@ -14,6 +14,7 @@
 #include "profile.h"
 #include "re_frame.h"
 #include "rt/rt.h"
+#include "shot_hold.h"
 #include "view_types.h"
 
 // [reticle.fire]: the line the equipped gun will fire along this frame, read
@@ -23,6 +24,9 @@
 // game's camera put at the eye, fires from beside the eye (re2.toml), and
 // Resident Evil 4's shots land right of a reticle cast from the eye (re4.toml).
 namespace uht::re {
+
+// The hold on the player's shot that HookCameraShots puts on.
+ShotHold& HeldShot();
 
 class FireLine {
 public:
@@ -45,6 +49,16 @@ public:
     // looks: no shot aimed through the camera does, so the line is not the
     // aim (a lowered gun, or the profile's forward wrong). Game thread.
     std::optional<Line> Read(void* ctx, const Mat4& camera);
+
+    // [reticle.fire] camera_shot: hooks the gun's fire matrix method so that,
+    // while HoldToView says so, the player's shot along the camera starts on the
+    // view's line. The game starts it 0.35 m beside its own camera once that camera is
+    // at the eye, so from the eye the mark lay on an enemy and the shot went
+    // past. Throws naming what the game does not have, with nothing hooked.
+    void HookCameraShots(const profile::Fire& fire);
+    // Told each frame, after Read: whether the view is drawn from the game's
+    // camera at the eye, and that camera, before the head pose. Game thread.
+    void HoldToView(bool held, const Mat4& camera);
 
 #ifdef UHT_DEV_INPUT
     // Dev build: once a second while a gun is equipped, and on every frame its
@@ -78,6 +92,7 @@ private:
     bool saidFault_ = false;
     bool saidOff_ = false;
     bool saidUnwritten_ = false;
+    bool saidHeld_ = false;
 #ifdef UHT_DEV_INPUT
     void* lastGun_ = nullptr;
     Mat4 lastMatrix_{};

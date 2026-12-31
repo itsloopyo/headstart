@@ -370,7 +370,7 @@ Fire ReadFire(const toml::node& node, const std::string& source, bool hasPlayer)
     const std::string where = "[reticle.fire]";
     const toml::table* f = node.as_table();
     if (!f) Fail(source, where + " must be a table");
-    OnlyKeys(*f, {"from", "singleton", "method", "then", "gun", "matrix", "transform", "transform_arg", "forward"}, source, where);
+    OnlyKeys(*f, {"from", "singleton", "method", "then", "gun", "matrix", "camera_shot", "transform", "transform_arg", "forward"}, source, where);
     Fire fire;
     if (f->contains("from") == f->contains("singleton"))
         Fail(source, where + " names the equipped weapon by one of from (getters from the [player] component) or a getter chain from singleton and method");
@@ -394,7 +394,9 @@ Fire ReadFire(const toml::node& node, const std::string& source, bool hasPlayer)
         Fail(source, where + " transform and transform_arg go together: the method and the constant of the enum it takes first");
     if (f->contains("matrix")) {
         fire.matrix = AsciiText(*f, "matrix", source, where);
+        if (f->contains("camera_shot")) fire.cameraShot = AsciiText(*f, "camera_shot", source, where);
     } else {
+        if (f->contains("camera_shot")) Fail(source, where + " camera_shot goes with matrix");
         fire.transform = AsciiText(*f, "transform", source, where);
         fire.transformArg = AsciiText(*f, "transform_arg", source, where);
     }

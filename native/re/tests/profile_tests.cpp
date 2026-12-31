@@ -187,6 +187,9 @@ void TestReticleFire() {
               p.reticle->fire->matrix == "getFireMatrix" && p.reticle->fire->forward == -1.f,
           "[reticle.fire] reads the getters to the weapon, the gun type, its matrix getter and the way along row 2");
     Check(Parse(kGame + reticle + keys + "forward = \"+z\"\n", "test.toml").reticle->fire->forward == 1.f, "[reticle.fire] forward +z");
+    Check(p.reticle->fire->cameraShot.empty() &&
+              Parse(kGame + reticle + keys + "forward = \"+z\"\ncamera_shot = \"Camera\"\n", "test.toml").reticle->fire->cameraShot == "Camera",
+          "[reticle.fire] camera_shot names the shots first person moves onto the view's line");
     Check(!Parse(kGame + "[reticle]\ngui = \"G\"\nblock_layers = [\"T\"]\n", "test.toml").reticle->fire, "[reticle] with no fire casts from the camera");
     Refuses(kGame + reticle + keys + "forward = \"z\"\n", "forward must be \"+z\" or \"-z\"");
     Refuses(kGame + reticle + keys, "[reticle.fire] needs forward");
@@ -683,13 +686,14 @@ void TestResidentEvil2() {
     Check(p.reticle && p.reticle->gui == "GUI_Reticle" && p.reticle->node == "main", "re2: [reticle]");
     Check(p.reticle && p.reticle->beside == std::vector<std::string>{"GUI_RemainingBullet"}, "re2: the ammo count moves beside the reticle");
     Check(p.reticle && p.reticle->castFilters.size() == 2 && p.reticle->castFilters[0].layer == "Bullet" &&
-              p.reticle->castFilters[0].mask == 0xA && p.reticle->castFilters[1].layer == "AimChecker" && p.reticle->castFilters[1].mask == 1 &&
-              p.reticle->blockLayers == std::vector<std::string>{"Terrain", "Press", "Effect", "AimTarget"},
-          "re2: the aim is cast as Bullet and AimChecker, since the query's own filter meets nothing");
+              p.reticle->castFilters[0].mask == 0xA && p.reticle->castFilters[1].layer == "Attack" && p.reticle->castFilters[1].mask == 2 &&
+              p.reticle->blockLayers == std::vector<std::string>{"Terrain", "Press", "Effect", "Damage"},
+          "re2: the aim is cast as the game's bullet, at walls and at enemies' Damage colliders, and not at the AimTarget volumes no bullet stops on");
     Check(p.reticle && p.reticle->fire && p.reticle->fire->from == std::vector<std::string>{"get_Equipment", "get_EquipWeapon"} &&
               p.reticle->fire->gun == "app.ropeway.implement.Gun" && p.reticle->fire->matrix == "getFireMatrix",
           "re2: [reticle.fire] reads the equipped gun's fire matrix");
     Check(p.reticle && p.reticle->fire && p.reticle->fire->forward == 1.f, "re2: the shot goes along the fire matrix's row 2");
+    Check(p.reticle && p.reticle->fire && p.reticle->fire->cameraShot == "Camera", "re2: in first person the shot starts on the view's line");
     Check(p.markers && p.markers->gui.empty() &&
               p.markers->through == std::vector<std::string>{"app.ropeway.gui.FloatIconBehavior.transformWorldToScreen"},
           "re2: [markers] hands the float icons' projection the point the drawn view sees");
@@ -764,12 +768,13 @@ void TestResidentEvil3() {
               "re3: the icons are projected from the main camera's status, not from the eye");
     }
     Check(p.reticle && p.reticle->castFilters.size() == 2 && p.reticle->castFilters[0].layer == "Bullet" &&
-              p.reticle->castFilters[0].mask == 0xA && p.reticle->castFilters[1].layer == "AimChecker" && p.reticle->castFilters[1].mask == 1 &&
-              p.reticle->blockLayers == std::vector<std::string>{"Terrain", "Press", "Effect", "AimTarget"},
-          "re3: the aim is cast as the game casts its bullets, which go past the walls that only stop the player");
+              p.reticle->castFilters[0].mask == 0xA && p.reticle->castFilters[1].layer == "Attack" && p.reticle->castFilters[1].mask == 2 &&
+              p.reticle->blockLayers == std::vector<std::string>{"Terrain", "Press", "Effect", "Damage"},
+          "re3: the aim is cast as the game casts its bullets, which go past the walls that only stop the player and the AimTarget volumes round enemies");
     Check(p.reticle && p.reticle->fire && p.reticle->fire->gun == "offline.implement.Gun" && p.reticle->fire->matrix == "getFireMatrix" &&
               p.reticle->fire->forward == 1.f,
           "re3: [reticle.fire] reads the equipped gun's fire matrix as Resident Evil 2 does");
+    Check(p.reticle && p.reticle->fire && p.reticle->fire->cameraShot == "Camera", "re3: in first person the shot starts on the view's line");
     Check(p.light && p.light->component == "PlayerCondition" && p.light->field == "<FlashLight>k__BackingField" &&
               p.light->then == std::vector<std::string>{"@offline.FlashLight", "<IESLight>k__BackingField"} &&
               p.light->also == std::vector<std::vector<std::string>>{{"<FlashLight>k__BackingField", "@offline.FlashLight",

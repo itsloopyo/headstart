@@ -73,6 +73,20 @@ Mat4 ToEngine(const Vec3& location, const Rot& rotation, const CameraView& clean
     return w;
 }
 
+Aside AsideOf(const Mat4& shot, const Mat4& eye) {
+    Aside a;
+    for (int i = 0; i < 3; ++i) {
+        const float d = shot.m[3][i] - eye.m[3][i];
+        a.across += d * shot.m[0][i];
+        a.up += d * shot.m[1][i];
+    }
+    return a;
+}
+
+void MoveBack(Mat4& shot, const Aside& aside) {
+    for (int i = 0; i < 3; ++i) shot.m[3][i] -= aside.across * shot.m[0][i] + aside.up * shot.m[1][i];
+}
+
 Mat4 TransformMatrix(const float position[3], const EngineQuat& rotation) {
     const Quat q = FromEngine(rotation);
     const ue::FVector axes[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};

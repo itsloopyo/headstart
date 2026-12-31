@@ -5,6 +5,8 @@
 
 #include <Windows.h>
 
+#include <MinHook.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -34,7 +36,20 @@ bool CallChain(void* ctx, void* component, void* (*const* chain)(void*, void*), 
     return true;
 }
 
+using ShotMatrix = void* (*)(void* out, void* ctx, void* self, std::int32_t type);
+ShotMatrix g_shotMatrix = nullptr;
+std::int32_t g_cameraShot = 0;
+ShotHold g_hold;
+
+void* OnShotMatrix(void* out, void* ctx, void* self, std::int32_t type) {
+    void* const answer = g_shotMatrix(out, ctx, self, type);
+    if (type == g_cameraShot) g_hold.OnShot(self, *static_cast<Mat4*>(out));
+    return answer;
+}
+
 }  // namespace
+
+ShotHold& HeldShot() { return g_hold; }
 
 FireLine::FireLine(const profile::Fire& fire, Player* player, rt::Scene& scene) : player_(player), sign_(fire.forward) {
     const rt::Tdb& tdb = rt::Tdb::Get();
@@ -88,6 +103,33 @@ FireLine::FireLine(const profile::Fire& fire, Player* player, rt::Scene& scene) 
               fire.gun.c_str(), how.c_str(), sign_, path.c_str());
 }
 
+void FireLine::HookCameraShots(const profile::Fire& fire) {
+    const rt::Tdb& tdb = rt::Tdb::Get();
+    const rt::Method m = tdb.FindMethod(*gun_, fire.matrix, 1);
+    if (!m.fn || m.isStatic || !m.returnType || tdb.FullName(*m.returnType) != "via.mat4")
+        throw std::runtime_error("fire: " + fire.gun + " has no instance method " + fire.matrix + " taking one parameter and answering a via.mat4");
+    const std::vector<const rt::Type*> params = tdb.ParamTypes(m);
+    const rt::Type* kind = params.empty() ? nullptr : params[0];
+    if (!kind || !tdb.Parent(*kind) || tdb.FullName(*tdb.Parent(*kind)) != "System.Enum")
+        throw std::runtime_error("fire: " + fire.gun + "." + fire.matrix + " does not take an enum");
+    g_cameraShot = static_cast<std::int32_t>(tdb.EnumConstant(*kind, fire.cameraShot));
+    if (MH_CreateHook(m.fn, reinterpret_cast<void*>(&OnShotMatrix), reinterpret_cast<void**>(&g_shotMatrix)) != MH_OK)
+        throw std::runtime_error("fire: " + fire.gun + "." + fire.matrix + " could not be hooked");
+    if (MH_EnableHook(m.fn) != MH_OK) {
+        MH_RemoveHook(m.fn);
+        throw std::runtime_error("fire: " + fire.gun + "." + fire.matrix + " could not be hooked");
+    }
+}
+
+void FireLine::HoldToView(bool held, const Mat4& camera) {
+    if (!held) return g_hold.Release();
+    if (g_hold.Hold(camera) && !saidHeld_) {
+        saidHeld_ = true;
+        log::Line("fire: in first person the shot starts on the view's line, %.2f m across and %.2f m up from where the game starts it (said once)",
+                  -g_hold.Moved().across, -g_hold.Moved().up);
+    }
+}
+
 bool FireLine::Weapon(void* ctx, void*& weapon) const {
     if (weapon_) {
         weapon = weapon_->Object(ctx);
@@ -123,7 +165,9 @@ std::optional<FireLine::Line> FireLine::Read(void* ctx, const Mat4& camera) {
     void* weapon = nullptr;
     alignas(16) Mat4 m{};
     const bool called = Weapon(ctx, weapon);
-    if (called && !rt::Scene::IsA(weapon, gun_)) return std::nullopt;
+    const bool gun = called && rt::Scene::IsA(weapon, gun_);
+    g_hold.SetGun(gun ? weapon : nullptr);
+    if (called && !gun) return std::nullopt;
     if (!called) {
         if (!saidFault_)
             log::Line("fire: an object on the way to the equipped gun did not read as the type asked of it, so the reticle follows the game's camera on "

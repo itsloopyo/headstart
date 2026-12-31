@@ -108,7 +108,9 @@ struct Collision {
 // (Resident Evil 4's chainsaw.Gun.getShellGenerateTransform, which the shell
 // generator asks for where to put the shell), asked with the enum constant
 // `transformArg`, the way the shot goes being the turned +Z. Either way
-// times `forward` (+1 or -1).
+// times `forward` (+1 or -1). `cameraShot`, with `matrix`, is the constant of
+// the enum the gun's other `matrix` method takes for a shot along the game's
+// camera, which is moved onto the view's own line in first person.
 struct Fire {
     std::vector<std::string> from;
     std::optional<GateCheck> weapon;
@@ -116,6 +118,7 @@ struct Fire {
     std::string matrix;
     std::string transform;
     std::string transformArg;
+    std::string cameraShot;
     float forward = 1.f;
 };
 

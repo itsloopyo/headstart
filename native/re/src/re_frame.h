@@ -55,6 +55,16 @@ inline EngineQuat ToEngine(const Quat& q) {
 // and the position in row 3.
 Mat4 TransformMatrix(const float position[3], const EngineQuat& rotation);
 
+// How far a shot's start (`shot`'s row 3) is from the line through `eye` along
+// the way it goes (row 2), along its rows 0 and 1, in the engine's metres.
+struct Aside {
+    float across = 0.f, up = 0.f;
+};
+Aside AsideOf(const Mat4& shot, const Mat4& eye);
+// `shot` with its start moved back by `aside`: on the line through the eye it
+// was measured from, as far along it as before and going the same way.
+void MoveBack(Mat4& shot, const Aside& aside);
+
 // A turn in the shared frame, as the same turn in the engine's. The frames are
 // mirror images, so the axis comes across negated: (-y, -z, x).
 Quat EngineTurn(const Quat& shared);

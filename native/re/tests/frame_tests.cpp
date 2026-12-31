@@ -3,6 +3,8 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -11,6 +13,7 @@
 
 #include "check.h"
 #include "re_frame.h"
+#include "shot_hold.h"
 
 namespace {
 
@@ -416,7 +419,94 @@ void TestTransformMatrix() {
           "a quarter turn about +Y takes +Z to +X and +X to -Z");
 }
 
+// A shot along the camera that starts beside it, as Resident Evil 2 and 3 start
+// one: moved onto the line through the eye it goes the same way and starts as
+// far along it, so what the eye sees under the mark is what the shot meets.
+void TestShotOntoTheView() {
+    const float at[3] = {4.f, 1.5f, -9.f};
+    const Mat4 eye = uht::re::TransformMatrix(at, {0.1f, 0.35f, 0.f, static_cast<float>(std::sqrt(1 - 0.01 - 0.1225))});
+    Mat4 shot = eye;
+    for (int i = 0; i < 3; ++i) shot.m[3][i] += 0.36f * eye.m[0][i] - 0.12f * eye.m[1][i] + 0.05f * eye.m[2][i];
+    const uht::re::Aside aside = uht::re::AsideOf(shot, eye);
+    Check(Near(aside.across, 0.36) && Near(aside.up, -0.12), "how far across and up from the eye's line the shot starts");
+    uht::re::MoveBack(shot, aside);
+    for (int i = 0; i < 3; ++i) {
+        Check(Near(shot.m[3][i], eye.m[3][i] + 0.05 * eye.m[2][i]), "the shot starts on the eye's line, as far along it as the game starts it");
+        Check(shot.m[2][i] == eye.m[2][i], "the shot goes the way the game sends it");
+    }
+}
+
+Mat4 ShotBeside(const Mat4& eye, float across) {
+    Mat4 shot = eye;
+    for (int i = 0; i < 3; ++i) shot.m[3][i] += across * eye.m[0][i];
+    return shot;
+}
+
+bool Same(const Mat4& a, const Mat4& b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+void TestOnlyThePlayersShotIsHeld() {
+    const float at[3] = {4.f, 1.5f, -9.f};
+    const Mat4 eye = uht::re::TransformMatrix(at, {0.f, 0.f, 0.f, 1.f});
+    const int mine = 0, partners = 0;
+    uht::re::ShotHold hold;
+    hold.SetGun(&mine);
+
+    Mat4 other = ShotBeside(eye, 2.f);
+    hold.OnShot(&partners, other);
+    Check(!hold.Hold(eye), "another gun's shot does not start the hold");
+
+    Mat4 shot = ShotBeside(eye, 0.36f);
+    hold.OnShot(&mine, shot);
+    Check(Same(shot, ShotBeside(eye, 0.36f)), "the player's shot is as the game makes it until it is held");
+    Mat4 between = ShotBeside(eye, 2.f);
+    hold.OnShot(&partners, between);
+    Check(hold.Hold(eye) && Near(hold.Moved().across, 0.36), "the hold is measured off the player's gun, not off one that answered after it");
+
+    hold.OnShot(&partners, other);
+    Check(Same(other, ShotBeside(eye, 2.f)), "another gun's shot is not moved while the player's is held");
+    hold.OnShot(&mine, shot);
+    Check(Near(shot.m[3][0], eye.m[3][0]), "the player's shot starts on the view's line while it is held");
+
+    hold.SetGun(&partners);
+    hold.OnShot(&partners, other);
+    Check(Same(other, ShotBeside(eye, 2.f)), "a gun just taken out is not moved by the last gun's offset");
+    hold.SetGun(nullptr);
+    hold.OnShot(nullptr, other);
+    Check(!hold.Hold(eye), "with no gun out nothing is held");
+}
+
+void TestShotIsReleasedWhenTheFrameThrows() {
+    const float at[3] = {0.f, 1.5f, 0.f};
+    const Mat4 eye = uht::re::TransformMatrix(at, {0.f, 0.f, 0.f, 1.f});
+    const int gun = 0;
+    uht::re::ShotHold hold;
+    hold.SetGun(&gun);
+    const auto frame = [&](bool fails) {
+        Mat4 shot = ShotBeside(eye, 0.36f);
+        hold.OnShot(&gun, shot);
+        hold.Hold(eye);
+        if (fails) throw std::runtime_error("the frame died");
+    };
+    uht::re::ReleasedOnThrow(hold, [&] { frame(false); });
+    Mat4 shot = ShotBeside(eye, 0.36f);
+    hold.OnShot(&gun, shot);
+    Check(Near(shot.m[3][0], 0), "a frame that ran leaves the shot held");
+    bool thrown = false;
+    try {
+        uht::re::ReleasedOnThrow(hold, [&] { frame(true); });
+    } catch (const std::runtime_error&) {
+        thrown = true;
+    }
+    Check(thrown, "the frame's own throw goes on");
+    shot = ShotBeside(eye, 0.36f);
+    hold.OnShot(&gun, shot);
+    Check(Same(shot, ShotBeside(eye, 0.36f)), "a frame that threw leaves no offset on the shot");
+}
+
 void RunFrameTests() {
+    TestShotOntoTheView();
+    TestOnlyThePlayersShotIsHeld();
+    TestShotIsReleasedWhenTheFrameThrows();
     TestIdentity();
     TestTurns();
     TestRoundTrip();

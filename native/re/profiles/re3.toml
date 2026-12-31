@@ -96,8 +96,11 @@ filter_component = "via.physics.CharacterController"
 # stops on walls that only the player is held back by: at the
 # wall where the pistol is found it met one 1.0 m away and the bullet's hole
 # was on the bricks 0.6 m behind, about 90 pixels off the reticle at 1280 x 720; and
-# 0.7 m away where the bricks were 3.3 m away. AimChecker finds the enemies: a
-# zombie was met 5.2 and 3.9 m away with the houses behind it at 10 m.
+# 0.7 m away where the bricks were 3.3 m away. Attack with MaskBits 2 finds the
+# enemies as Resident Evil 2's bullets do (re2.toml); this game's
+# Gun.updateHitCandidateObject casts the same two layers. AimChecker, used
+# before, met the AimTarget volume round a zombie 4.1, 3.1 and 1.9 m away on
+# lines where the shots went past it.
 #
 # The ammo count, GUI_RemainingBullet, is drawn beside the reticle: the
 # per-game mod moved its whole view by the same aim offset as GUI_Reticle
@@ -111,8 +114,8 @@ filter_component = "via.physics.CharacterController"
 gui = "GUI_Reticle"
 node = "main"
 beside = ["GUI_RemainingBullet"]
-block_layers = ["Terrain", "Press", "Effect", "AimTarget"]
-cast_filters = [{ layer = "Bullet", mask = 0xA }, { layer = "AimChecker", mask = 1 }]
+block_layers = ["Terrain", "Press", "Effect", "Damage"]
+cast_filters = [{ layer = "Bullet", mask = 0xA }, { layer = "Attack", mask = 2 }]
 
 # The equipped gun's fire matrix, as Resident Evil 2's (re2.toml [reticle.fire]):
 # offline.camera.PlayerCameraPositionSetting.get_Equipment() answers an
@@ -122,11 +125,14 @@ cast_filters = [{ layer = "Bullet", mask = 0xA }, { layer = "AimChecker", mask =
 # measurement, and holds here: with the pistol steady the hole came under the
 # reticle, straight and with the head turned 18 degrees, and with the head
 # turned in 3D and in VR. A line that points away from the camera is refused and said in
-# the log.
+# the log. camera_shot as in re2.toml: the pistol's shot starts 0.34 m beside the
+# camera without it. Only the pistol was tried, and which type the grenade launcher
+# answers here is not read.
 [reticle.fire]
 from = ["get_Equipment", "get_EquipWeapon"]
 gun = "offline.implement.Gun"
 matrix = "getFireMatrix"
+camera_shot = "Camera"
 forward = "+z"
 
 # GUI_FloatIcon is one GUI per marker whose "main" holds that marker's own

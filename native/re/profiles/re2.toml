@@ -89,8 +89,16 @@ filter_component = "via.physics.CharacterController"
 # by: over a table in the side story Runaway it stopped 3.9 m away, and with the
 # head turned 18 degrees and leant 25 cm the hole in the wall 7.6 m away was 49
 # pixels beside the reticle at 1280 x 720. With this cast it was 6 pixels off its middle.
-# AimChecker (16) with MaskBits 1 meets the zombie's AimTarget (15) colliders
-# and no wall (dev build sweep in the gas station).
+# The second cast finds the enemies as the game's bullet does: its collider is
+# on Attack (4) with MaskBits 2 and hits an enemy's Damage (5) colliders, also
+# MaskBits 2 (read off a hit in app.Collision.HitController). The gun looks for
+# what it points at the same way (Gun.updateHitCandidateObject), with every
+# mask bit set, which also meets Leon's own Damage colliders (MaskBits 4) 0.4 m
+# away while a zombie holds him, so the bullet's mask is used here.
+# An AimChecker (16) cast, used before, meets AimTarget (15) volumes. They are
+# far bigger than the body and no bullet stops on them: in the gas station's
+# storeroom the one round the sheriff lying on the floor stopped the reticle
+# 3.5 m away, 0.9 m above the floor, with the wall the shot flies on to at 7.3 m.
 #
 # The ammo count, GUI_RemainingBullet, is drawn beside the reticle: the
 # per-game mod moved its whole view by the same aim offset as GUI_Reticle
@@ -100,8 +108,8 @@ filter_component = "via.physics.CharacterController"
 gui = "GUI_Reticle"
 node = "main"
 beside = ["GUI_RemainingBullet"]
-block_layers = ["Terrain", "Press", "Effect", "AimTarget"]
-cast_filters = [{ layer = "Bullet", mask = 0xA }, { layer = "AimChecker", mask = 1 }]
+block_layers = ["Terrain", "Press", "Effect", "Damage"]
+cast_filters = [{ layer = "Bullet", mask = 0xA }, { layer = "Attack", mask = 2 }]
 
 # The shot does not leave from the game's camera. With the sights up in first
 # person, the camera at the eye, the handgun's fire matrix (getFireMatrix, fire
@@ -117,10 +125,23 @@ cast_filters = [{ layer = "Bullet", mask = 0xA }, { layer = "AimChecker", mask =
 # (rig run 2026-11-09 12:35, run4, w4, w8, w22). The equipped weapon is
 # PlayerCameraPositionSetting.get_Equipment().get_EquipWeapon(), a Gun while a
 # gun is out (type database).
+#
+# camera_shot: in first person the start of a FireBulletType.Camera shot is moved
+# onto the camera's line. Left beside it, a mark on the end of that line lay on a
+# zombie as the eye saw it while the shot went past the zombie's arm: three of three
+# in Resident Evil 3 at 2.5 to 3.5 m, and with the start moved five of five hit,
+# each within 1.1 cm of the mark, all with a pistol (dev build, 2026-12-31). With
+# the shotgun here the zombie's arm under the reticle was torn at 2.2 m, with
+# nothing drawn at the eye (same day). Every gun is a Gun, with one
+# getFireMatrix(type) for all. The pistols, the shotgun and WP2000, WP3000 and
+# WP4700 answer Camera. The grenade launcher (WP4100) and WP4300, WP4400 and WP4600
+# answer Muzzle and WP4200 AlongMuzzle, so what those send out is never moved to
+# the eye (get_FireBulletType with each in Leon's hands).
 [reticle.fire]
 from = ["get_Equipment", "get_EquipWeapon"]
 gun = "app.ropeway.implement.Gun"
 matrix = "getFireMatrix"
+camera_shot = "Camera"
 forward = "+z"
 
 # The world prompts (GUI_FloatIcon: item and door icons) are placed by

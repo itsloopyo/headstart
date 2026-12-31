@@ -271,6 +271,7 @@ void StopAimMarks(void* ctx, const char* why) {
     }
     g.hud.reset();
     g.aim.reset();
+    if (g.fire) g.fire->HoldToView(false, g.clean);
     g.fire.reset();
     g.fireLine.reset();
     g.gameReticle.Set(false);
@@ -371,6 +372,7 @@ void ReleaseFrame(void* ctx) {
         g.firstPerson->SetBodyTurn(0, 0);
     }
     if (g.controls) g.controls->SetDrawn(false);
+    if (g.fire) g.fire->HoldToView(false, g.clean);
     if (g.arm) g.arm->Rest();
 }
 
@@ -386,6 +388,7 @@ void ReadFireLine(void* ctx) {
         g.fireLine = g.fire->Read(ctx, g.clean);
     } catch (const std::exception& e) {
         log::Line("FATAL: reading the gun's fire line threw, so the reticle follows the game's camera: %s", e.what());
+        g.fire->HoldToView(false, g.clean);
         g.fire.reset();
     }
 }
@@ -548,6 +551,9 @@ void PoseFrame() {
     std::function<bool()> aiming;
     if (g.sights) aiming = [ctx] { return g.sights->Up(ctx); };
     const Vec3 eye = location;
+    // Where the game's camera is not at the eye its shots are not aimed from there.
+    constexpr double kAtEyeCm = 10.0;
+    if (g.fire) g.fire->HoldToView(g.fromEye && Distance(clean.location, eye) < kAtEyeCm, g.clean);
     const bool up = g.headset.Up();
     const bool inside = up && g.headset.Now() && g.eyes->CanStandInside() && heldBy().empty();
     g.lastDrawn = State::Drawn{key, location, rotation, drawnFov, g.clean};
@@ -663,9 +669,11 @@ void BeforeUpdate() {
 // hooks are told first that no pose is on.
 void BeforeRendering() {
     try {
-        g.headset.Begin(g.eyes->VrOn());
-        if (g.headset.Up()) g.eyes->Compose();
-        PoseFrame();
+        ReleasedOnThrow(HeldShot(), [] {
+            g.headset.Begin(g.eyes->VrOn());
+            if (g.headset.Up()) g.eyes->Compose();
+            PoseFrame();
+        });
     } catch (...) {
         g.applier->NoPose();
         // EarlyPose would go on posing the head, the sights and the markers for a view never posed.
@@ -807,6 +815,7 @@ void Install(view::Trackers& trackers, const Config& config, const profile::Prof
             const auto makeFire = [&] { g.fire.emplace(fire, g.player ? &*g.player : nullptr, *g.scene); };
             const std::string fireOff = fire.weapon ? Build(makeFire) : onPlayer(makeFire);
             if (!fireOff.empty()) log::Line("fire: %s, so the reticle follows the game's camera", fireOff.c_str());
+            if (!fire.cameraShot.empty() && game.firstPerson) uht::hold::InstallOrMissing("aim", fireOff, [&] { g.fire->HookCameraShots(fire); });
         }
     }
     const bool markersGui = game.markers && !game.markers->gui.empty();
