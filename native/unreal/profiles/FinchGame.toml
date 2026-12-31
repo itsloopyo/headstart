@@ -63,6 +63,19 @@ engine_limits = ["RenderTargetPool.Threshold 8000"]
 [vr]
 aim_mark = true
 
+# The game tilts its camera down at what Edith reads: 49 degrees at the psychologist's letter, whose middle is then 52
+# below straight ahead and 29 cm off. In a headset the view stays level. So the paper and her arms are turned up by most of
+# that. What is taken hold of is a GSGrabActionComponent of the pawn's action manager, which names its mesh; doors and
+# hatches are too, so what is read is listed. While the unfolded letter is read the action is a GSStationaryActionComponent,
+# which names no mesh. Read in the game, 2026-12-31.
+[held]
+object = "pawn.ActionManagerRef.CurrentInteractionAction.SkeletalMeshComponentRef"
+meshes = ["PsychologistLetter"]
+while = "pawn.ActionManagerRef.CurrentInteractionAction"
+body = "pawn.Mesh"
+arms = ["BipedFemale_LF_Arm_Clavicle_Jnt", "BipedFemale_RT_Arm_Clavicle_Jnt"]
+share = 0.7
+
 # What becomes of the crosshair (reticle audit 2026-11-05).
 [absent]
 crosshair = "a walking story with no crosshair (what-remains-of-edith-finch-headtracking src/builds/build_profile.h:13)"

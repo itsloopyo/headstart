@@ -88,6 +88,7 @@ if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         src/lean_trace.cpp
         src/follow.cpp
         src/hands.cpp
+        src/held.cpp
         src/weapon_pose.cpp
         src/eye_follow.cpp
         src/foreground_hook.cpp

@@ -42,6 +42,7 @@
 #include "gun_hold.h"
 #include "follow.h"
 #include "hands.h"
+#include "held.h"
 #include "foreground.h"
 #include "body_turn.h"
 #include "head_bones.h"
@@ -2918,6 +2919,75 @@ void TestSwapOrder() {
     CHECK(!still.SwapsFirst());
 }
 
+// [held]: Edith holds what she reads 52 degrees below straight ahead, for a camera that is tilted down with it.
+void TestHeld() {
+    const std::string held = "schema = 1\n[held]\nobject = \"pawn.Action.Mesh\"\nbody = \"pawn.Mesh\"\nshare = 0.7\n";
+    const std::string lists = "meshes = [\"Letter\"]\narms = [\"arm_l\", \"arm_r\"]\n";
+    const profile::Profile p = profile::Parse((held + lists).c_str(), "held");
+    CHECK(p.held && p.held->object.text == "pawn.Action.Mesh" && p.held->share == 0.7 && p.held->arms.size() == 2 && p.held->meshes[0] == "Letter");
+    CHECK(!p.held->action && profile::Parse((held + lists + "while = \"pawn.Action\"\n").c_str(), "while").held->action->text == "pawn.Action");
+    CHECK(Throws([&] { profile::Parse((held + lists + "while = \"\"\n").c_str(), "while"); }));
+    CHECK(!profile::Parse("schema = 1\n", "none").held);
+    for (const std::string& bad : {held, held + "meshes = []\narms = [\"a\"]\n", held + "meshes = [\"a\"]\narms = [\"\"]\n", "schema = 1\n[held]\nshare = 0.7\n" + lists})
+        CHECK(Throws([&] { profile::Parse(bad.c_str(), "bad"); }));
+    for (const char* share : {"0", "1.1", "-1"})
+        CHECK(Throws([&] { profile::Parse(("schema = 1\n[held]\nobject = \"pawn.A\"\nbody = \"pawn.B\"\n" + lists + "share = " + share + "\n").c_str(), share); }));
+    CHECK(!Throws([&] { profile::RefuseUe3Only(p); }));
+    CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"FinchGame.exe").held);
+
+    // It comes and goes over about a second, never at once, and starts from the game's own after a gap.
+    held::Tilt tilt;
+    double at = tilt.Next(35, 1), last = 0;
+    CHECK(at == 0);
+    for (int i = 1; i <= 90; ++i, last = at) {
+        at = tilt.Next(35, 1 + i / 90.0);
+        CHECK(at > last && at - last < 2);
+    }
+    CHECK(at > 34);
+    for (int i = 1; i <= 270; ++i, last = at) {
+        at = tilt.Next(0, 2 + i / 90.0);
+        CHECK(at <= last && last - at < 2);
+    }
+    CHECK(at == 0);
+    tilt.Next(35, 5.1);
+    CHECK(tilt.Next(35, 5.2) > 0 && tilt.Next(35, 60) == 0);
+
+    // What is 52 degrees down comes to 17, as far off as before and as far to the side, whichever way the view faces.
+    const cu::FVector eye{1500, 300, 1900};
+    for (const double yaw : {0.0, 90.0, -130.0}) {
+        const auto place = [&](double forward, double right, double up) {
+            const cu::FVector r = cu::QuatRotateVec(cu::QuatFromEulerDeg(0, yaw, 0), {forward, right, up});
+            return cu::FVector{eye.X + r.X, eye.Y + r.Y, eye.Z + r.Z};
+        };
+        const auto down = [](double deg) { return deg * 3.14159265358979 / 180; };
+        const held::Xf turn = held::TurnedUp(eye, yaw, 35);
+        const cu::FVector got = head_bones::Compose(turn, {{0, 0, 0, 1}, place(29 * std::cos(down(52)), 4, -29 * std::sin(down(52)))}).t;
+        const cu::FVector want = place(29 * std::cos(down(17)), 4, -29 * std::sin(down(17)));
+        CHECK(Near(got.X, want.X) && Near(got.Y, want.Y) && Near(got.Z, want.Z));
+
+        // The hand goes as the paper does, on a mesh that is turned, off the origin and of another size. The rest stays.
+        skeleton::Skeleton s;
+        s.names = {"root", "spine", "arm_l", "hand_l", "arm_r", "leg"};
+        s.parent = {-1, 0, 1, 2, 1, 0};
+        s.bones = 6;
+        s.scale = {2, 2, 2};
+        const held::Xf mesh{cu::QuatFromEulerDeg(0, yaw - 90, 0), {1480, 310, 1760}};
+        const auto inWorld = [&](const held::Xf& bone) {
+            const cu::FVector r = cu::QuatRotateVec(mesh.q, bone.t);
+            return cu::FVector{mesh.t.X + 2 * r.X, mesh.t.Y + 2 * r.Y, mesh.t.Z + 2 * r.Z};
+        };
+        const std::vector<held::Xf> rest(6, {{0, 0, 0, 1}, {3, 12, 58}});
+        std::vector<held::Xf> pose = rest;
+        std::vector<bool> moved(6, false);
+        CHECK(held::TurnArms(s, turn, mesh, {"arm_l", "arm_r"}, pose, moved));
+        CHECK((moved == std::vector<bool>{false, false, true, true, true, false}));
+        const cu::FVector hand = inWorld(pose[3]), goes = head_bones::Compose(turn, {{0, 0, 0, 1}, inWorld(rest[3])}).t;
+        CHECK(Near(hand.X, goes.X) && Near(hand.Y, goes.Y) && Near(hand.Z, goes.Z) && Near(pose[5].t.Z, 58));
+        moved.assign(6, false);
+        CHECK(!held::TurnArms(s, turn, mesh, {"arm_l", "gone"}, pose, moved) && moved == std::vector<bool>(6, false));
+    }
+}
+
 // [head] lean_from: the body leans with a first-person lean, the head moved as
 // far as the eye.
 void TestHeadLean() {
@@ -5423,6 +5493,7 @@ int main() {
     Run("TestHead", [] { TestHead(); });
     Run("TestTurnBodyExcept", [] { TestTurnBodyExcept(); });
     Run("TestSwapOrder", [] { TestSwapOrder(); });
+    Run("TestHeld", [] { TestHeld(); });
     Run("TestHeadLean", [] { TestHeadLean(); });
     Run("TestForeground", [] { TestForeground(); });
     Run("TestFirstPerson", [] { TestFirstPerson(); });

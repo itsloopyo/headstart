@@ -2687,6 +2687,12 @@ void TestHandsRootedAtWorld() {
     CHECK(p.vr.hands[0].root == "world" && p.vr.hands[0].segments.size() == 2 && p.vr.hands[1].root == "pawn");
 }
 
+void TestHeldRootedAtWorld() {
+    profile::Profile p = profile::Parse("schema = 1\n[held]\nobject = \"game_instance.Item\"\nmeshes = [\"A\"]\nbody = \"game_instance.Body\"\narms = [\"arm\"]\nshare = 1\nwhile = \"game_instance.Act\"\n", "held");
+    view::RootPathsAtWorld(p);
+    CHECK(p.held->object.root == "world" && p.held->body.root == "world" && p.held->action->root == "world");
+}
+
 void TestHeadPiecesRootedAtWorld() {
     profile::Profile p = profile::Parse("schema = 1\n[head]\npieces = [\"game_instance.Hair\", \"pawn.Hair\"]\n", "pieces");
     view::RootPathsAtWorld(p);
@@ -2937,6 +2943,7 @@ int main() {
     uht::test::Run("TestSettingsHeld", [] { TestSettingsHeld(); });
     uht::test::Run("TestSettingsChangedMeanwhile", [] { TestSettingsChangedMeanwhile(); });
     uht::test::Run("TestHandsRootedAtWorld", [] { TestHandsRootedAtWorld(); });
+    uht::test::Run("TestHeldRootedAtWorld", [] { TestHeldRootedAtWorld(); });
     uht::test::Run("TestHeadPiecesRootedAtWorld", [] { TestHeadPiecesRootedAtWorld(); });
     uht::test::Run("TestSettingsAlwaysHeld", [] { TestSettingsAlwaysHeld(); });
     uht::test::Run("TestMenuFollowed", [] { TestMenuFollowed(); });

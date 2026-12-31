@@ -88,6 +88,8 @@ void RootPathsAtWorld(profile::Profile& profile) {
     for (ue::Path& path : profile.stereo.flatWhile) RootAtWorld(path);
     for (ue::Path& path : profile.stereo.without) RootAtWorld(path);
     for (ue::Path& path : profile.vr.hands) RootAtWorld(path);
+    if (profile.held) RootAtWorld(profile.held->object), RootAtWorld(profile.held->body);
+    if (profile.held && profile.held->action) RootAtWorld(*profile.held->action);
     for (ue::Path& path : profile.vr.glass) RootAtWorld(path);
     for (ue::Path& path : profile.vr.flatWhile) RootAtWorld(path);
     if (profile.playerActor) RootAtWorld(*profile.playerActor);

@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: LicenseRef-Headstart
+// Copyright (c) 2026 itsloopyo
+
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "follow.h"
+#include "profile.h"
+#include "skeleton.h"
+
+// [held]: what the player's character holds to read. A game shows it by tilting its camera down at the hands. In a headset
+// the view stays level and the player's own neck has to do that. So while such a thing is held it is turned up round the
+// eye, with the arms that hold it, by most of what the camera is tilted. It is turned for the picture alone: the game's
+// camera, and what the player picks and drags with it, stay as they are.
+namespace uht::held {
+
+namespace cu = ::cameraunlock::unreal;
+namespace head_bones = ::cameraunlock::camera::head_bones;
+using head_bones::Xf;
+
+// How far up, in degrees. It comes and goes with the thing that is held, and not from one frame to the next.
+class Tilt {
+public:
+    double Next(double wanted, double seconds);
+
+private:
+    double at_ = 0, before_ = -1;
+};
+
+inline double Tilt::Next(double wanted, double seconds) {
+    constexpr double kEaseSeconds = 0.25, kGapSeconds = 0.5, kLeastDeg = 0.05;
+    const double gap = seconds - before_;
+    if (before_ < 0 || gap > kGapSeconds) at_ = 0;
+    else at_ += (wanted - at_) * (1 - std::exp(-std::max(gap, 0.0) / kEaseSeconds));
+    before_ = seconds;
+    if (wanted == 0 && at_ < kLeastDeg) at_ = 0;
+    return at_;
+}
+
+// What is held is turned up by `degrees` round `eye`, for a view that faces `yaw`.
+inline Xf TurnedUp(const cu::FVector& eye, double yaw, double degrees) {
+    const cu::FQuat4d facing = cu::QuatFromEulerDeg(0, yaw, 0);
+    const cu::FQuat4d q = cu::QuatMul(facing, cu::QuatMul(cu::QuatFromEulerDeg(degrees, 0, 0), cu::QuatInv(facing)));
+    const cu::FVector r = cu::QuatRotateVec(q, eye);
+    return {q, {eye.X - r.X, eye.Y - r.Y, eye.Z - r.Z}};
+}
+
+// Moves `arms`, and all below them, by `turn` of the world. False, with nothing moved, when the skeleton lacks one of them.
+inline bool TurnArms(const skeleton::Skeleton& s, const Xf& turn, const Xf& meshToWorld, const std::vector<std::string>& arms, std::vector<Xf>& pose,
+              std::vector<bool>& moved) {
+    std::vector<int> roots;
+    for (const std::string& name : arms) {
+        const int bone = s.Find(name);
+        if (bone < 0) return false;
+        roots.push_back(bone);
+    }
+    Xf by = head_bones::Compose(head_bones::Inverse(meshToWorld), head_bones::Compose(turn, meshToWorld));
+    by.t = {by.t.X / s.scale.X, by.t.Y / s.scale.Y, by.t.Z / s.scale.Z};
+    for (std::size_t i = 0; i < pose.size(); ++i) {
+        if (std::ranges::none_of(roots, [&](int bone) { return s.Under(static_cast<int>(i), bone); })) continue;
+        pose[i] = head_bones::Compose(by, pose[i]);
+        moved[i] = true;
+    }
+    return true;
+}
+
+class Turner : follow::Places, public skeleton::Job {
+public:
+    // Throws when the build lacks a function or field this needs.
+    Turner(skeleton::Animator& animator, const ue::Discovery& discovery, const cu::Reflection& refl, const profile::Held& held);
+
+    // Game thread, in the frame's draw, after all that reads where the game has the hands. `object` is what the profile's
+    // path reads, or 0, and `acting` whether its `while` reads anything. `clean` is the game's own view.
+    void Turn(std::uintptr_t object, bool acting, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double seconds);
+    // Game thread, once the frame is drawn. The arms are the game's again with its next pose.
+    void PutBack();
+
+    bool Wants(std::uintptr_t mesh) override;
+    void Pose(const skeleton::Skeleton& s, std::uintptr_t anim, const Xf& meshToWorld, std::vector<Xf>& pose, std::vector<bool>& moved) override;
+
+private:
+    bool Named(std::uintptr_t object);
+
+    skeleton::Animator& animator_;
+    const profile::Held& held_;
+    std::int32_t meshAsset_ = 0;
+    Tilt tilt_;
+    Xf turn_;
+    std::uintptr_t object_ = 0, body_ = 0, named_ = 0, armless_ = 0;
+    std::int32_t index_ = -1, namedIndex_ = -1;
+    bool isNamed_ = false, holds_ = false, turned_ = false;
+    std::uint64_t askedMs_ = 0;
+    follow::Seat seat_;
+    follow::Relative own_;
+};
+
+}  // namespace uht::held

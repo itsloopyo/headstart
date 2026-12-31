@@ -776,6 +776,18 @@ Profile Parse(const std::string& text, const std::string& source) {
                     r.Fail("[vr] crosshair must be of what [reticle] widget and name list: '" + name + "'");
         }
     }
+    if (const toml::table* t = r.Section("held")) {
+        const auto path = [&](const char* key) {
+            const auto text = r.String(*t, key);
+            if (!text || text->empty()) r.Fail(std::string("[held] ") + key + " must be the path to an object");
+            return detail::ParseWith(r, kRules.path, *text);
+        };
+        Held h{path("object"), r.Strings(*t, "meshes", false), t->contains("while") ? std::optional(path("while")) : std::nullopt, path("body"), r.Strings(*t, "arms", false), r.Number(*t, "share").value_or(0)};
+        for (const auto* names : {&h.meshes, &h.arms})
+            if (names->empty() || std::ranges::count(*names, std::string{})) r.Fail("[held] meshes and arms must each list a name");
+        if (!(h.share > 0 && h.share <= 1)) r.Fail("[held] share must be above 0 and at most 1");
+        p.held = std::move(h);
+    }
     if (const toml::table* t = r.Section("absent")) {
         for (const auto& [key, node] : *t) {
             const std::string name(key.str());
@@ -861,6 +873,8 @@ void RefuseUe3Only(const Profile& p) {
         for (const ue::Path& path : p.ads->aiming) check(path);
     if (p.zoom.base) check(*p.zoom.base);
     for (const ue::Path& path : p.vr.hands) check(path);
+    if (p.held) check(p.held->object), check(p.held->body);
+    if (p.held && p.held->action) check(*p.held->action);
     if (p.head) check(p.head->mesh);
     if (p.head)
         for (const ue::Path& path : p.head->pieces) check(path);

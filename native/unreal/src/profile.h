@@ -564,6 +564,16 @@ struct Vr : BasicGlass<ue::Path> {
     std::string off;
 };
 
+// [held] (UE4 and UE5): what the player's character holds to read, which is turned up towards the eyes in a headset.
+struct Held {
+    ue::Path object;                  // the skinned mesh that is held or used now
+    std::vector<std::string> meshes;  // the mesh assets, by name, that this is for; a door is used in the same way
+    std::optional<ue::Path> action;   // `while`: what was held still is, though `object` reads nothing, while this reads an object
+    ue::Path body;                    // the skinned mesh whose arms hold it
+    std::vector<std::string> arms;    // the bones that are turned with it, with all below them
+    double share = 0;                 // of how far down the game's camera is tilted
+};
+
 // [aim_point] (UE4 and UE5): the game's function that says where a weapon aims, asked for the crosshair without the trace
 // that it makes for the shot.
 struct AimPoint {
@@ -573,6 +583,7 @@ struct AimPoint {
 
 struct Profile : Shared<ue::Path> {
     std::optional<AimPoint> aimPoint;
+    std::optional<Held> held;
     bool cursorGate = true;
     std::vector<ue::Path> cursorUnless;  // the cursor gate stands aside while all of these read truthy
     bool pausedGate = true;

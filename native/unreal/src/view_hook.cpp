@@ -46,6 +46,7 @@
 #include "eye_follow.h"
 #include "follow.h"
 #include "hands.h"
+#include "held.h"
 #include "foreground_hook.h"
 #include "head_bones.h"
 #include "hide_while_turned.h"
@@ -199,6 +200,7 @@ bool g_eyeLeanHeld = false;
 // The pass that poses the character's bones after its animation, for the head
 // turn and a module's own posing; made by the first that needs it.
 std::optional<skeleton::Animator> g_animator;
+std::optional<held::Turner> g_held;  // [held]
 std::optional<head::Turner> g_head;
 std::optional<follow::Reseater> g_headPieces;  // only for a profile with [head] pieces
 std::optional<head_online::Carrier> g_online;
@@ -919,6 +921,7 @@ void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
     }
     g_inDraw = false;
     if (g_hands) g_hands->PutBack();
+    if (g_held) g_held->PutBack();
     PutFollowsBack();
     // Not on Wanted(): it may turn as the frame is drawn, and it takes a Draw to give the engine its own back.
     if (!g_follow && !g_stereo->Holds() && !g_stereo->Wanted()) LetGoOfDraw();
@@ -1565,6 +1568,10 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         } else g_vrDepth = {};
         // After all that reads where the game has the gun, as a laser sight's start.
         GrowHands(roots, clean);
+        if (g_held)
+            g_held->Turn(g_scene->ObjectOf(g.profile.held->object, roots, kSkinnedMeshComponent),
+                         g.profile.held->action && g_scene->ObjectOf(*g.profile.held->action, roots, {"Object"}), g_scene->ObjectOf(g.profile.held->body, roots, kSkinnedMeshComponent),
+                         clean, facing, static_cast<double>(NowMs()) / 1000);
     }
     const headset::Place& at = (*g_standing)[eye == eyes::Eye::Right];
     location = at.at;
@@ -2187,6 +2194,14 @@ void StartWeapon(const ue::Discovery& discovery) {
     }
 }
 
+void StartHeld(const ue::Discovery& discovery) {
+    try {
+        g_held.emplace(AnimatorWith(discovery, g.profile.held->arms.front()), discovery, *g.refl, *g.profile.held);
+    } catch (const std::exception& e) {
+        log::Line("vr: what is held stays where the game has it: %s", e.what());
+    }
+}
+
 void StartWeaponViewFov(const ue::Discovery& discovery) {
     const profile::WeaponViewFov& w = *g.profile.weaponViewFov;
     hold::Require("weapon-view");
@@ -2543,6 +2558,7 @@ void Install(const ue::Discovery& discovery, const cameraunlock::memory::LoadedM
     StartStereo(discovery, code);
     if (g.profile.weapon) StartWeapon(discovery);
     if (g.profile.weaponViewFov) StartWeaponViewFov(discovery);
+    if (g.profile.held) StartHeld(discovery);
     if (!g.profile.eyeParameters.empty() || !g.profile.eyeAnchors.empty()) StartEyeFollowers(discovery);
     if (g.profile.head && g.profile.head->online)
         g_online.emplace(*g.refl, g_scene->Paths(), ProcessEventOf(discovery), *g.profile.head);

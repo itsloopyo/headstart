@@ -621,6 +621,14 @@ each frame, but code of the game's that runs in it, such as a HUD that traces fr
 the crosshair and the shots. None may also be in `[[follow]]`, `[[eye_anchor]]` or `[weapon]` `parts`, and none may be attached to
 one that is, which is not checked.
 
+In an Unreal 4 or 5 game `[held]` is for what the character holds to read, where the game tilts its camera down at the
+hands. In a headset the view stays level, so that would be a long look down. While `object` reads a skinned mesh component
+whose mesh asset is in `meshes`, it is turned up round the eye by `share` of what the game's camera is tilted down, and the
+bones in `arms` of the mesh at `body` go with it. A game that reads nothing at
+`object` partway through can name a path in `while`: what was held stays up for as long as that reads an object. It eases in and out, and is for the headset's picture alone: the game's
+camera, and what the player picks and drags by it, stay as they are. List only what has been seen to look right in the
+game: a door that is opened by hand can be used through the same path. The log names each mesh that is used.
+
 In an Unreal 4 or 5 game `flat_while` in `[vr]` lists paths, and while all of them read true the game is played on the
 headset's flat screen, where the picture doesn't turn with the head. It's for a part of a game with something in it that can
 only be right for one view. `[stereo]`'s key of that name is for 3D alone, so a part that needs both is listed in each.

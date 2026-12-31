@@ -6235,6 +6235,7 @@ void TestProfileChecks() {
     CHECK(Refused("[vr]\naim_mark = true", true));
     CHECK(RefusedFor("[vr]\nflat_while = [\"pawn.bAiming\"]", "[vr] flat_while is taken in UE4 and UE5 only"));
     CHECK(Refused("[vr]\nhands = [\"pawn.Mesh\"]\nhands_scale = 2", true));
+    CHECK(Refused("[held]\nobject = \"pawn.Item\"\nmeshes = [\"Letter\"]\nbody = \"pawn.Mesh\"\narms = [\"arm\"]\nshare = 0.7", true));
     CHECK(!Refused("[vr]\nscale = 0.5", true));
     CHECK(!Refused("[vr]\nglass = [\"pawn.CamcorderState\"]\nglass_cross = false\n[[follow]]\ncomponent = \"pawn.L\"\naims_in_glass = true", true));
     CHECK(RefusedFor("[vr]\nown_scope = \"J_Scope\"", "[vr] own_scope is taken in UE4 and UE5 only"));
