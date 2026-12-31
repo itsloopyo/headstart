@@ -2,7 +2,7 @@
 // Copyright (c) 2026 itsloopyo
 
 /// <reference types="vitest/config" />
-import { defineConfig } from "vite";
+import { defineConfig, normalizePath } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
@@ -17,7 +17,7 @@ export default defineConfig({
   server: {
     port: 1440,
     strictPort: true,
-    watch: { ignored: ["**/src-tauri/**", "**/target/**", "**/native/**"] },
+    watch: { ignored: [normalizePath(path.resolve(__dirname, ".lab/**")), "**/.pixi/**", "**/src-tauri/**", "**/target/**", "**/native/**"] },
   },
   // The app loads its one bundle from disk, so splitting it buys nothing.
   build: { chunkSizeWarningLimit: 1200 },
