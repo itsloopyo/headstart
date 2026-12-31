@@ -85,6 +85,7 @@ struct Placement {
     std::array<std::int32_t, 3> eyes[2]{};
     int slot = -1;
     vr::View view;
+    float farness = 1;  // of the game's own lens
 };
 
 struct State {
@@ -224,11 +225,7 @@ void StandPair(std::uint8_t* camera, std::uint8_t* params, Placement& p) {
     const auto update = reinterpret_cast<void (*)(std::uint8_t*)>(g->base + g->sites.update);
     const auto place = reinterpret_cast<void (*)(std::uint8_t*, const std::int32_t*, const float*)>(g->base + g->sites.place);
     const std::array<vr::Fov, 2> drawn = Fovs(p.view);
-    const lens::Camera around = lens::Around(drawn);
-    Put(camera, kFov, around.fov);
-    Put(camera, kAspect, around.aspect);
-    Put(camera, kZoom, 1.0f);  // a headset's whole view is never magnified
-    update(camera);
+    lens::Widen(camera, lens::Around(drawn), p.farness, update);
     g_eyePair(camera, params);
     const cu::FQuat4d turn = frame::QuatFromRed(p.q);
     for (std::size_t i = 0; i < 2; ++i) {

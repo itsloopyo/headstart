@@ -98,6 +98,24 @@ inline Camera Around(const std::array<vr::Fov, 2>& eyes) {
     return {Degrees(up), across / up};
 }
 
+// `camera` gets the lens that sees all that both eyes do, before its eyes are made from it. The engine counts distances for more
+// the wider a camera's lens is, about 3.5 times at 110 degrees, and then leaves out walls and far buildings, or draws plainer
+// ones. `farness` is by how much it does so for the game's own lens, and stays with the camera and its eyes: the engine makes the
+// camera again from the wide lens on the way to drawing, and has worked it out anew by then.
+constexpr std::size_t kFarness = 0x24;
+template <class Update>
+void Widen(std::uint8_t* camera, const Camera& around, float& farness, Update&& update) {
+    const auto put = [&](std::size_t o, float v) { std::memcpy(camera + o, &v, sizeof v); };
+    float fov;
+    std::memcpy(&fov, camera + kFov, sizeof fov);
+    if (fov != around.fov) std::memcpy(&farness, camera + kFarness, sizeof farness);
+    put(kFov, around.fov);
+    put(kAspect, around.aspect);
+    put(kZoom, 1);  // a headset's whole view is never magnified
+    update(camera);
+    put(kFarness, farness);
+}
+
 // An eye of a headset from between both: where, in metres ahead, to the right and up, and which way it faces.
 struct Seat {
     vr::Fov fov;

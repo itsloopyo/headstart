@@ -1396,8 +1396,40 @@ struct FakeCamera {
     void Put(std::size_t o, float v) { std::memcpy(bytes + o, &v, sizeof v); }
 };
 
+void AHeadsetsWideLensKeepsHowFarThingsAreSeen() {
+    using lens::kFarness;
+    const auto update = [](std::uint8_t*) {};
+    for (const float degrees : {90.0f, 97.4f, 110.0f, 120.0f}) {
+        const lens::Camera around{degrees, 1.1f};
+        // As the engine makes it from a lens.
+        const auto made = [](FakeCamera& c, float fov) {
+            const float t = std::tan(fov / 2 * std::numbers::pi_v<float> / 180);
+            c.Put(lens::kFov, fov), c.Put(kFarness, std::max(1.6984f * t * t, 1.0f));
+        };
+        float farness = 1;
+        FakeCamera first;
+        made(first, 51), first.Put(lens::kZoom, 2);
+        lens::Widen(first.bytes, around, farness, update);
+        CHECK(first.Get(lens::kFov) == degrees && first.Get(lens::kAspect) == 1.1f && first.Get(lens::kZoom) == 1 && first.Get(kFarness) == 1);
+        // Made again from the wide lens, on the way to drawing.
+        FakeCamera again;
+        made(again, degrees);
+        CHECK(again.Get(kFarness) > 1.6f);
+        lens::Widen(again.bytes, around, farness, update);
+        CHECK(again.Get(kFarness) == 1);
+        // A player who has a wide lens on the screen keeps what the game has for it.
+        FakeCamera wide;
+        made(wide, 85);
+        const float games = wide.Get(kFarness);
+        lens::Widen(wide.bytes, around, farness, update);
+        made(again, degrees);
+        lens::Widen(again.bytes, around, farness, update);
+        CHECK(games > 1.4f && wide.Get(kFarness) == games && again.Get(kFarness) == games);
+    }
+}
+
 void AHeadsetsCullingCameraKeepsHowFarThingsAreSeen() {
-    constexpr std::size_t kFarness = 0x24;
+    using lens::kFarness;
     const auto engines = [](std::uint8_t* c) { const float wide[2] = {120, 3.5f}; std::memcpy(c + lens::kFov, wide, sizeof wide); };
     int updated = 0;
     const auto update = [&](std::uint8_t*) { ++updated; };
@@ -1636,6 +1668,7 @@ int main() {
     uht::test::Run("WhatTheExeCallsIsReplaced", [] { WhatTheExeCallsIsReplaced(); });
     uht::test::Run("TheMouseReachesAllOfAPictureLargerThanItsWindow", [] { TheMouseReachesAllOfAPictureLargerThanItsWindow(); });
     uht::test::Run("AmdsFrameGenerationIsNotAskedFor", [] { AmdsFrameGenerationIsNotAskedFor(); });
+    uht::test::Run("AHeadsetsWideLensKeepsHowFarThingsAreSeen", [] { AHeadsetsWideLensKeepsHowFarThingsAreSeen(); });
     uht::test::Run("AHeadsetsCullingCameraKeepsHowFarThingsAreSeen", [] { AHeadsetsCullingCameraKeepsHowFarThingsAreSeen(); });
     uht::test::Run("AGameThatPlacesNoCameraIsNotDrawnForBothEyes", [] { AGameThatPlacesNoCameraIsNotDrawnForBothEyes(); });
     uht::test::Run("PlantsAreChosenFromWhereTheHeadFaces", [] { PlantsAreChosenFromWhereTheHeadFaces(); });
