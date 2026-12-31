@@ -7,7 +7,7 @@ HeadStart starts its OpenXR helper in the game's Proton session. You don't need 
 the game's launch options or install a separate helper.
 
 It's for the games that work in 3D: some of those made with Unity, with Unreal Engine 3, 4 and 5 or with Valve's Source engine, and
-Euro Truck Simulator 2, American Truck Simulator, SnowRunner, Skyrim Special Edition, Fallout 4, Fallout 3, Fallout: New Vegas, Resident Evil 2, Resident Evil 7, Kingdom Come: Deliverance II, Titanfall 2 and Cyberpunk 2077. While VR is on, the Games page lists only the games known to work in it, with a button to show the others. If you have
+Euro Truck Simulator 2, American Truck Simulator, SnowRunner, Skyrim Special Edition, Fallout 4, Fallout 3, Fallout: New Vegas, Resident Evil 2, Kingdom Come: Deliverance II, Titanfall 2 and Cyberpunk 2077. While VR is on, the Games page lists only the games known to work in it, with a button to show the others. If you have
 VR show games on a screen, those are the ones known to work in 3D. A game's page
 in HeadStart says when VR is on and doesn't work in that game.
 

@@ -1258,9 +1258,9 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
-    fn of_the_re_engine_games_only_resident_evil_7_3_and_2_draw_3d_and_only_7_and_2_are_listed() {
+    fn of_the_re_engine_games_only_resident_evil_7_3_and_2_draw_3d_and_only_2_is_listed() {
         const DRAWS: [&str; 3] = ["Resident Evil 7 biohazard", "Resident Evil 3", "Resident Evil 2"];
-        const LISTED: [&str; 2] = ["Resident Evil 7 biohazard", "Resident Evil 2"];
+        const LISTED: [&str; 1] = ["Resident Evil 2"];
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/re");
         let backend = parse("re-engine", &folder.join(MANIFEST_NAME), &std::fs::read_to_string(folder.join(MANIFEST_NAME)).unwrap()).unwrap();
         let set = catalog::read_profiles(&folder.join(PROFILES_DIR)).unwrap();
