@@ -3777,6 +3777,12 @@ enabled = false
         }
         return 100.0 * std::hypot(view.eye_[0], view.eye_[1], view.eye_[2]);
     };
+    // The easing runs in real time and gets few frames on a busy machine, so what it comes to is waited for.
+    const auto comesTo = [&](float fov, bool menu, auto&& there) {
+        for (const ULONGLONG until = GetTickCount64() + 20000; GetTickCount64() < until;)
+            if (there(play(fov, menu, 50))) return true;
+        return false;
+    };
     CHECK(play(60, true, 2000) == 0);
 #if defined(_WIN64)
     // Co-op holds the pose, not GameFov, and what is drawn there is play.
@@ -3789,15 +3795,15 @@ enabled = false
 #endif
     // A sprint's FOV, wider than play, drawn first.
     play(50, false, 300);
-    CHECK(play(45, false, 1000) > 15);
+    CHECK(comesTo(45, false, [](double cm) { return cm > 15; }));
     // The sights, narrower than play, still take it.
-    CHECK(play(30, false, 600) < 1);
-    CHECK(play(45, false, 600) > 15);
+    CHECK(comesTo(30, false, [](double cm) { return cm < 1; }));
+    CHECK(comesTo(45, false, [](double cm) { return cm > 15; }));
 #if defined(_WIN64)
     GameFovIsDrawnAndHidden(view, back, up, eye);
     // With the head turned and leaned the gun is fitted about the aim, and only the gun.
     leaning[3] = 25;
-    CHECK(play(45, false, 1500) > 5);
+    CHECK(comesTo(45, false, [&](double cm) { return cm > 5 && std::fabs(std::fabs(WorldCamera(view)[2]) - std::sin(25 / kTestDeg)) < 0.005; }));
     const std::array<float, 12> gun = GunCamera(view), world = WorldCamera(view);
     // What Dying Light does with it (gamedll+0xc24432): the gun, 0.5 m ahead of the clean eye at the
     // origin, hangs on the drawn eye, is widened by the projections' ratio about the axes it was given,
@@ -3824,7 +3830,7 @@ enabled = false
         for (int i = 0; i < 3; ++i) CHECK(std::fabs(seen[i] / seen[2] - wanted[i] / wanted[2]) < 0.002);
     }
     CHECK(std::fabs(std::fabs(world[2]) - std::sin(25 / kTestDeg)) < 0.02);
-    CHECK(play(45, true, 600) == 0);
+    CHECK(comesTo(45, true, [](double cm) { return cm == 0; }));
     CHECK(GunCamera(view) == WorldCamera(view));
 #endif
     closesocket(s);
