@@ -43,9 +43,18 @@ build() {
     [[ "$profile" == release ]] && flags+=(--release)
     cargo build "${flags[@]}"
     if [[ "$lib" == x86_64 ]]; then
-        CMAKE_GENERATOR=Ninja CMAKE_TOOLCHAIN_FILE="$PWD/native/cmake/clang-cl-xwin.cmake" \
+        # Cargo caches openxr-sys independently of CMAKE_TOOLCHAIN_FILE. Keep the runtime
+        # choice in its build fingerprint and reject the DLL import library at link time.
+        export "CARGO_TARGET_${upper}_RUSTFLAGS=$CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS -C link-arg=/NODEFAULTLIB:msvcprt.lib"
+        CMAKE_GENERATOR=Ninja CMAKE_TOOLCHAIN_FILE="$PWD/crates/headstart-headset/proton-loader.cmake" \
         INCLUDE="$xwin/crt/include;$xwin/sdk/include/ucrt;$xwin/sdk/include/um;$xwin/sdk/include/shared;$xwin/sdk/include/winrt" \
             cargo build --target "$target" --profile "$profile_name" -p headstart-headset --features proton --example headstart-vr
+        local imports
+        imports=$(llvm-readobj --coff-imports "target/$target/$profile/examples/headstart-vr.exe")
+        if grep -i "Name: MSVCP140" <<<"$imports"; then
+            echo "headstart-vr.exe depends on the game prefix's C++ runtime" >&2
+            exit 1
+        fi
         cp "target/$target/$profile/examples/headstart-vr.exe" "target/$target/$profile/headstart-vr.exe"
     fi
 }
