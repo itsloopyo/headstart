@@ -412,7 +412,7 @@ void OutputSize(std::uint8_t* output) {
 D3D12_RESOURCE_BARRIER Turns(ID3D12Resource* r, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to) {
     D3D12_RESOURCE_BARRIER b{};
     b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    b.Transition = {r, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, from, to};
+    b.Transition = {r, 0, from, to};
     return b;
 }
 
@@ -470,7 +470,7 @@ void HudDrawn(std::uint32_t id, const std::uint8_t* node) try {
             g->hud = Like(texture);
             const D3D12_RESOURCE_DESC d = texture->GetDesc();
             g->shape.store(static_cast<float>(d.Width) / static_cast<float>(d.Height), std::memory_order_relaxed);
-            log::Line("3D: the HUD is %llu x %u, format %d", d.Width, d.Height, static_cast<int>(d.Format));
+            log::Line("3D: the HUD is %llu x %u, format %d, %u mip levels", d.Width, d.Height, static_cast<int>(d.Format), static_cast<unsigned>(d.MipLevels));
         }
         hud = g->hud.Get();
     }
@@ -480,7 +480,10 @@ void HudDrawn(std::uint32_t id, const std::uint8_t* node) try {
     const D3D12_RESOURCE_BARRIER done[] = {back, Turns(hud, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON)};
     const D3D12_RESOURCE_BARRIER start[] = {to, ours};
     list->ResourceBarrier(2, start);
-    list->CopyResource(hud, texture);
+    // The game can allocate more mip levels for its HUD. Our copy has only the render target at level zero.
+    const D3D12_TEXTURE_COPY_LOCATION source{texture, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
+    const D3D12_TEXTURE_COPY_LOCATION dest{hud, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {}};
+    list->CopyTextureRegion(&dest, 0, 0, 0, &source, nullptr);
     list->ResourceBarrier(2, done);
     constexpr float kNothing[4] = {};
     list->ClearRenderTargetView({static_cast<SIZE_T>(target)}, kNothing, 0, nullptr);
