@@ -4,6 +4,8 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
+HeadStart, PC oyunlarına kafa takibi ekler. Şu anda 72 oyun [3D](../3d.md) ve [VR](../vr.md) destekliyor. Yakında listedeki tüm oyunlar bu iki modu destekleyecek. **VR modunda hareketle kontrol yok.** Kafanı çevirerek etrafa bak. Hareket etmek ve nişan almak için her zamanki gibi fare ve klavye veya gamepad kullan.
+
 <p align="center"><b>HeadStart'ı indir</b></p>
 
 <p align="center">
@@ -13,9 +15,9 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Kafa takibiyle Portal 2"></p>
 
-PC oyunları için kafa takibi. Kafanla etrafa bak, fare veya gamepad ile nişan al.
+Hangi oyunların desteklendiğini görmek için **3D ekran** veya **VR başlığı** seçeneğini aç. 3D için ayarlardan ekran türünü seç. VR için başlığın yazılımını OpenXR çalışma zamanı olarak ayarla. Oyunun içindeyken başlık kafanı takip eder, webcam gerekmez.
 
-Tek ihtiyacın bir webcam. HeadStart'ta [desteklenen 138 oyundan](../../README.md#supported-games)
+Monitörde kafa takibi için bir webcam yeterli. HeadStart'ta [desteklenen 138 oyundan](../../README.md#supported-games)
 birini seç, başlat ve etrafa bak. HeadStart hiçbir oyun dosyasını değiştirmez.
 Euro Truck Simulator 2 ve American Truck Simulator bunun dışındadır: oyunu başlattığında HeadStart
 oyunun klasörüne küçük bir eklenti koyar ve kontrol dosyalarındaki kafa takibi satırlarını onu

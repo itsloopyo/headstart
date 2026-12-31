@@ -4,6 +4,8 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
+HeadStart เพิ่ม Head Tracking ให้เกม PC ตอนนี้มี 72 เกมที่รองรับ [3D](../3d.md) และ [VR](../vr.md) และเร็ว ๆ นี้จะรองรับครบทุกเกมในรายการ **VR ไม่รองรับการควบคุมด้วยท่าทาง** หันหัวเพื่อมองรอบๆ แล้วใช้เมาส์กับคีย์บอร์ดหรือจอยเพื่อเคลื่อนที่และเล็งตามปกติ
+
 <p align="center"><b>ดาวน์โหลด HeadStart</b></p>
 
 <p align="center">
@@ -13,9 +15,9 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 กับ Head Tracking"></p>
 
-Head Tracking สำหรับเกม PC หันหัวเพื่อมองรอบๆ แล้วเล็งด้วยเมาส์หรือจอยเหมือนเดิม
+เปิด **จอ 3D** หรือ **แว่น VR** เพื่อดูเกมที่รองรับโหมดนั้น ถ้าเล่นแบบ 3D ให้เลือกประเภทจอในการตั้งค่า ถ้าเล่นแบบ VR ให้ตั้งซอฟต์แวร์ของแว่นเป็นรันไทม์ OpenXR เมื่ออยู่ในเกม แว่นจะติดตามการขยับหัวได้โดยไม่ต้องใช้เว็บแคม
 
-มีแค่เว็บแคมก็พอ เลือกหนึ่งใน [138 เกมที่รองรับ](../../README.md#supported-games) ใน HeadStart
+ถ้าใช้ Head Tracking บนจอปกติ มีแค่เว็บแคมก็พอ เลือกหนึ่งใน [138 เกมที่รองรับ](../../README.md#supported-games) ใน HeadStart
 เปิดเกม แล้วหันมองได้เลย HeadStart ไม่แก้ไฟล์เกมใดๆ ยกเว้น Euro Truck Simulator 2 และ American Truck Simulator ซึ่งเมื่อคุณเริ่มเกม HeadStart จะใส่ปลั๊กอินเล็กๆ ไว้ในโฟลเดอร์เกมและแก้บรรทัด Head Tracking ในไฟล์การควบคุมของเกมให้ใช้ปลั๊กอินนั้น แล้วคืนทั้งสองอย่างกลับเป็นเหมือนเดิมหลังจากคุณปิดเกม ถ้ามีแทร็กเกอร์อยู่แล้วก็ใช้ตัวนั้นแทนได้ ขอแค่รองรับ
 [OpenTrack](https://github.com/opentrack/opentrack)
 

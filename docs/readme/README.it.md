@@ -4,6 +4,8 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
+HeadStart aggiunge l’head tracking ai giochi per PC. Per ora 72 giochi supportano il [3D](../3d.md) e la [VR](../vr.md). Presto li supporteranno tutti. **La VR non supporta i comandi di movimento.** Guardati intorno girando la testa. Per muoverti e mirare usa come sempre mouse e tastiera o gamepad.
+
 <p align="center"><b>Scarica HeadStart</b></p>
 
 <p align="center">
@@ -13,9 +15,9 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 con l'head tracking"></p>
 
-Head tracking per i giochi PC. Guardati intorno con la testa, mira con il mouse o il controller.
+Attiva **Schermo 3D** o **Visore VR** per vedere i giochi compatibili con quella modalità. Per il 3D scegli il tipo di schermo nelle impostazioni. Per la VR imposta il software del visore come runtime OpenXR. Quando sei dentro il gioco, il visore rileva i movimenti della testa senza webcam.
 
-Ti basta una webcam. Scegli uno dei [138 giochi supportati](../../README.md#supported-games) in
+Per l'head tracking sul monitor basta una webcam. Scegli uno dei [138 giochi supportati](../../README.md#supported-games) in
 HeadStart, avvialo e guardati intorno. HeadStart non modifica nessun file dei giochi.
 Le eccezioni sono Euro Truck Simulator 2 e American Truck Simulator: quando ne avvii uno, HeadStart
 mette un piccolo plugin nella cartella del gioco e modifica le righe dell'head tracking nei suoi

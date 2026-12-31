@@ -4,6 +4,10 @@
 [English](README.md) | [简体中文](docs/readme/README.zh-CN.md) | [Русский](docs/readme/README.ru.md) | [Українська](docs/readme/README.uk.md) | [Español](docs/readme/README.es.md) | [Português (Brasil)](docs/readme/README.pt-BR.md) | [Deutsch](docs/readme/README.de.md) | [Français](docs/readme/README.fr.md) | [日本語](docs/readme/README.ja.md) | [Polski](docs/readme/README.pl.md) | [한국어](docs/readme/README.ko.md) | [Türkçe](docs/readme/README.tr.md) | [繁體中文](docs/readme/README.zh-TW.md) | [ไทย](docs/readme/README.th.md) | [Italiano](docs/readme/README.it.md) | [Čeština](docs/readme/README.cs.md)
 <!-- /languages -->
 
+HeadStart brings head tracking to [138 supported games](#supported-games) on PC. These will all support [Stereoscopic 3D](docs/3d.md) and [VR](docs/vr.md) soon too, although currently only 72 do.
+
+**HeadStart doesn't support VR motion controls.** Look around with your head. Move and aim with the game's usual controls, such as a mouse and keyboard or a gamepad.
+
 <p align="center"><b>Download HeadStart</b></p>
 
 <p align="center">
@@ -13,46 +17,55 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 with head tracking"></p>
 
-Head tracking for PC games. Look around with your head, aim with your mouse or controller.
+HeadStart is free on Windows and [Linux](#linux). On Linux, use Proton for Windows games.
 
-All you need is a webcam. Open HeadStart, pick one of the [138 supported games](#supported-games) and
-start playing. It doesn't change any of your game files.
-The exceptions are Euro Truck Simulator 2 and American Truck Simulator: when you start one,
-HeadStart puts a small plugin in the game's folder and points the head tracking lines in its
-controls files at it. It undoes both after you close the game.
+## Ways to play
 
-Already have a head tracker? You can use that instead, as long as it's
-[OpenTrack](https://github.com/opentrack/opentrack) compatible.
+- **On a monitor**, a webcam is enough to look around and lean. You can also use any
+  [OpenTrack](https://github.com/opentrack/opentrack) compatible tracker.
+- **In [3D](docs/3d.md)**, the game draws a separate view for each eye. Use a 3D TV, monitor or
+  projector, or red and cyan glasses on a regular screen. You can play with or without head tracking.
+- **In [VR](docs/vr.md)**, you look around from the game's camera. Your OpenXR headset handles
+  tracking, so you can skip the webcam. Games that support 3D but lack this view appear on a
+  big 3D screen in the headset instead.
 
-HeadStart runs on Windows, and [on Linux](#linux) for games you play through Proton.
+Turn on **3D display** or **VR headset** at the top left of HeadStart to see which games work
+with that mode. The **Games** page filters the list for you. Both modes draw the game twice,
+so expect a lower frame rate.
 
 ## Getting started
 
 <p align="center"><img src="assets/games-page.jpg" width="800" alt="HeadStart's Games page"></p>
 
-1. [Download HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](#linux)), install it and open it.
-2. On the **Tracker** page, pick **Webcam** and press Start. A green box around your head means it
-   can see you. Using another tracker? Set it to send to the address and port shown on that page.
-3. Look at the screen and keep your head still for a second or two, so the webcam knows where your
-   centre is. You can press Delete to set it again at any time.
-4. On the **Games** page, click a game to start it.
+[Download HeadStart](https://headstart.decoupled.cam/download/windows) ([Linux](#linux)), install it and open it.
+
+| To play with | Setup |
+|---|---|
+| A webcam | On the **Tracker** page, pick **Webcam** and press **Start**. When a green box appears around your head, face the screen and hold still for a second or two. Press **Delete** to recenter. |
+| A phone or tablet | In the free [Headcam](https://headcam.app) app, open **Connection**, tap **Scan QR Code** and scan the code on HeadStart's **Tracker** page. |
+| Another tracker | Send tracking data to the address and port on the **Tracker** page. |
+| A 3D display or glasses | Turn on **3D display** and choose your **Display type** in **Settings**. For side by side or top and bottom, set your display to the same mode. |
+| A VR headset | Connect your headset and set its software as your PC's OpenXR runtime. Turn on **VR headset** and put it on. Use your headset's own controls to recenter. |
+
+Click a game on the **Games** page to start it. Once you've enabled VR for the first time,
+press **Home** to switch between VR and your monitor while you play.
 
 You can also start games the way you normally do. Turn on **Auto head tracking** at the top left of the
 window and leave HeadStart in the tray. When you switch to a supported game, it turns head tracking on
 for you.
 
-No webcam? My free app, [Headcam](https://headcam.app), turns your phone or tablet into a head tracker.
+For Euro Truck Simulator 2 and American Truck Simulator, HeadStart puts a plugin in the game's
+folder and changes the head tracking settings in its controls files. It undoes both when you close
+the game.
 
-## What you get
+## Other features
 
 - **Look and aim separately.** Look around with your head while you aim with your mouse or stick as
   usual. The crosshair stays where your shots will land.
 - **Lean as well as look around**, without poking your head through walls.
 - **Torches follow your head**, and your character's head moves with yours in games that allow it.
-- **A first person view in third person games**, with shooter controls where the game allows it.
+- **A first-person view in third-person games**, with shooter controls where the game allows it.
 - **Split screen head tracking**, with a tracker for each player.
-- **3D** for 3D displays and 3D glasses, in some games. [Here's how it works](docs/3d.md).
-- **VR**: play some games from the inside with a VR headset. [Here's how it works](docs/vr.md).
 - **Fixes for older games**, like frame rate unlocks. You can turn each one off.
 
 Not every game has all of these. Check the game's page in HeadStart to see what it has.

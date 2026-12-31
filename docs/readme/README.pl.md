@@ -4,6 +4,8 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
+HeadStart dodaje śledzenie ruchów głowy do gier na PC. Na razie 72 gry obsługują [3D](../3d.md) i [VR](../vr.md). Wkrótce obsłużą je wszystkie gry z listy. **W VR nie ma sterowania ruchowego.** Rozglądasz się głową, a do poruszania się i celowania używasz jak zwykle myszy i klawiatury lub pada.
+
 <p align="center"><b>Pobierz HeadStarta</b></p>
 
 <p align="center">
@@ -13,9 +15,9 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 ze śledzeniem głowy"></p>
 
-Śledzenie głowy (head tracking) w grach na PC. Rozglądasz się głową, celujesz myszą lub padem.
+Włącz opcję **Ekran 3D** lub **Gogle VR**, żeby zobaczyć gry obsługujące dany tryb. Do gry w 3D wybierz typ ekranu w ustawieniach. Do VR ustaw oprogramowanie gogli jako środowisko uruchomieniowe OpenXR. W grze gogle śledzą ruchy głowy bez kamerki.
 
-Wystarczy kamerka. Wybierz w HeadStarcie jedną ze [138 obsługiwanych gier](../../README.md#supported-games),
+Do śledzenia głowy przy monitorze wystarczy kamerka. Wybierz w HeadStarcie jedną ze [138 obsługiwanych gier](../../README.md#supported-games),
 uruchom ją i rozejrzyj się. HeadStart nie zmienia żadnych plików gier.
 Wyjątkami są Euro Truck Simulator 2 i American Truck Simulator: gdy uruchomisz grę, HeadStart
 umieszcza w folderze gry małą wtyczkę i zmienia wiersze śledzenia głowy w jej plikach sterowania

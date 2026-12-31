@@ -4,6 +4,8 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
+HeadStart 為 PC 遊戲加入頭部追蹤功能。目前有 72 款遊戲支援 [3D](../3d.md) 和 [VR](../vr.md)，很快就會支援清單中的所有遊戲。**VR 不支援體感操作。** 轉頭就能環顧四周，移動和瞄準照常用滑鼠和鍵盤或手把。
+
 <p align="center"><b>下載 HeadStart</b></p>
 
 <p align="center">
@@ -13,9 +15,9 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 開啟頭部追蹤的畫面"></p>
 
-PC 遊戲的頭部追蹤。用頭看四周，用滑鼠或手把瞄準。
+開啟「3D 顯示器」或「VR 頭戴裝置」，就能看到支援該模式的遊戲。玩 3D 時，請在設定中選擇顯示器類型。玩 VR 時，請將頭戴裝置的軟體設為 OpenXR 執行階段。進入遊戲世界後，頭戴裝置會追蹤頭部動作，不需要視訊鏡頭。
 
-你只需要一個視訊鏡頭。在 HeadStart 挑一款[支援的遊戲（共 138 款）](../../README.md#supported-games)，啟動它，然後轉頭看看四周。HeadStart 不會更改任何遊戲檔案。例外是 Euro Truck Simulator 2 和 American Truck Simulator：你啟動遊戲時，HeadStart 會在遊戲資料夾裡放入一個小外掛程式，並修改遊戲操作設定檔裡的頭部追蹤行，讓它們使用這個外掛程式。你關閉遊戲後，它會把兩者都還原。已經有頭部追蹤器了嗎？只要相容 [OpenTrack](https://github.com/opentrack/opentrack)，就能直接拿來用。
+在一般螢幕上使用頭部追蹤，只需要一個視訊鏡頭。在 HeadStart 挑一款[支援的遊戲（共 138 款）](../../README.md#supported-games)，啟動它，然後轉頭看看四周。HeadStart 不會更改任何遊戲檔案。例外是 Euro Truck Simulator 2 和 American Truck Simulator：你啟動遊戲時，HeadStart 會在遊戲資料夾裡放入一個小外掛程式，並修改遊戲操作設定檔裡的頭部追蹤行，讓它們使用這個外掛程式。你關閉遊戲後，它會把兩者都還原。已經有頭部追蹤器了嗎？只要相容 [OpenTrack](https://github.com/opentrack/opentrack)，就能直接拿來用。
 
 HeadStart 支援 Windows。用 Proton 玩的遊戲，[在 Linux 上](../../README.md#linux)也能用。
 

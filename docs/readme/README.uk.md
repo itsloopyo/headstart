@@ -2,6 +2,8 @@
 
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 
+HeadStart додає трекінг голови в ігри на ПК. Поки що [3D](../3d.md) і [VR](../vr.md) доступні в 72 іграх, а незабаром будуть доступні в усіх іграх зі списку. **У VR немає керування рухами рук.** Роззирайтеся, повертаючи голову. Для пересування та прицілювання користуйтеся мишею й клавіатурою або геймпадом, як завжди.
+
 <p align="center"><b>Завантажити HeadStart</b></p>
 
 <p align="center">
@@ -11,9 +13,9 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="Portal 2 із трекінгом голови"></p>
 
-Трекінг голови для ігор на ПК. Повертайте голову, щоб роззирнутися, а цільтеся мишею або геймпадом.
+Увімкніть «3D-екран» або «VR-шолом», щоб побачити ігри, які підтримують цей режим. Для 3D виберіть тип екрана в налаштуваннях. Для VR встановіть програму шолома як середовище виконання OpenXR. Усередині гри шолом відстежує рухи голови без вебкамери.
 
-Потрібна лише вебкамера. Виберіть у HeadStart одну зі
+Для трекінгу голови перед монітором достатньо вебкамери. Виберіть у HeadStart одну зі
 [138 підтримуваних ігор](../../README.md#supported-games), запустіть її та роззирайтеся. HeadStart не
 змінює файлів гри.
 Винятки - Euro Truck Simulator 2 та American Truck Simulator: коли ви запускаєте гру, HeadStart

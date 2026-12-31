@@ -4,6 +4,8 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
+HeadStartはPCゲームにヘッドトラッキングを追加します。現在は72本が[3D](../3d.md)と[VR](../vr.md)に対応しており、近日中に全タイトルに対応する予定です。**VRのモーション操作には対応していません。** 頭を動かして周囲を見回し、移動や照準にはいつもどおりマウスとキーボードかゲームパッドを使います。
+
 <p align="center"><b>HeadStartをダウンロード</b></p>
 
 <p align="center">
@@ -13,9 +15,9 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="ヘッドトラッキングを使ったPortal 2"></p>
 
-PCゲーム用のヘッドトラッキングです。頭で見回し、マウスやコントローラーで狙えます。
+「3Dディスプレイ」または「VRヘッドセット」をオンにすると、そのモードに対応するゲームが表示されます。3Dでは設定でディスプレイの種類を選んでください。VRではヘッドセットのソフトをOpenXRランタイムに設定してください。ゲーム内ではヘッドセットが頭の動きを追うので、Webカメラは不要です。
 
-必要なのはWebカメラだけ。HeadStartで[対応ゲーム138本](../../README.md#supported-games)から選んで起動し、見回してみてください。ゲームのファイルは一切変更しません。例外はEuro Truck Simulator 2とAmerican Truck Simulatorです。ゲームを起動すると、HeadStartがゲームのフォルダーに小さなプラグインを入れ、操作設定ファイルのヘッドトラッキングの行をそのプラグインを使うように変更します。ゲームを閉じたあと、どちらも元に戻します。すでにヘッドトラッカーをお持ちなら、[OpenTrack](https://github.com/opentrack/opentrack)対応のトラッカーが使えます。
+モニターでのヘッドトラッキングにはWebカメラだけで十分です。HeadStartで[対応ゲーム138本](../../README.md#supported-games)から選んで起動し、見回してみてください。ゲームのファイルは一切変更しません。例外はEuro Truck Simulator 2とAmerican Truck Simulatorです。ゲームを起動すると、HeadStartがゲームのフォルダーに小さなプラグインを入れ、操作設定ファイルのヘッドトラッキングの行をそのプラグインを使うように変更します。ゲームを閉じたあと、どちらも元に戻します。すでにヘッドトラッカーをお持ちなら、[OpenTrack](https://github.com/opentrack/opentrack)対応のトラッカーが使えます。
 
 Windowsで動作します。Protonで遊ぶゲームなら、[Linuxでも](../../README.md#linux)使えます。
 

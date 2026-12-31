@@ -2,6 +2,8 @@
 
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 
+HeadStart는 PC 게임에 헤드 트래킹을 추가합니다. 현재 72개 게임에서 [3D](../3d.md)와 [VR](../vr.md)을 지원하며, 곧 목록의 모든 게임에서 지원할 예정입니다. **VR 모션 컨트롤은 지원하지 않습니다.** 고개를 돌려 주변을 둘러보고 이동과 조준은 평소처럼 마우스와 키보드 또는 게임패드로 하세요.
+
 <p align="center"><b>HeadStart 다운로드</b></p>
 
 <p align="center">
@@ -11,9 +13,9 @@
 
 <p align="center"><img src="https://raw.githubusercontent.com/itsloopyo/itsloopyo/main/assets/readme-clip.gif" width="600" alt="헤드 트래킹을 켠 Portal 2"></p>
 
-PC 게임용 헤드 트래킹입니다. 머리로 둘러보고, 조준은 마우스나 컨트롤러로 하세요.
+**3D 디스플레이** 또는 **VR 헤드셋** 옵션을 켜면 해당 모드를 지원하는 게임이 표시됩니다. 3D는 설정에서 디스플레이 유형을 선택하세요. VR은 헤드셋 소프트웨어를 OpenXR 런타임으로 설정하세요. 게임 안에서는 헤드셋이 머리 움직임을 추적하므로 웹캠이 필요 없습니다.
 
-웹캠만 있으면 됩니다. HeadStart에서 [지원 게임 138개](../../README.md#supported-games) 중 하나를 골라 시작하고
+모니터에서 헤드 트래킹을 쓰려면 웹캠만 있으면 됩니다. HeadStart에서 [지원 게임 138개](../../README.md#supported-games) 중 하나를 골라 시작하고
 둘러보세요. HeadStart는 게임 파일을 전혀 변경하지 않습니다. Euro Truck Simulator 2와 American Truck Simulator는 예외입니다. 게임을 시작하면 HeadStart가 게임 폴더에 작은 플러그인을 넣고 게임의 조작 설정 파일에 있는 헤드 트래킹 줄이 그 플러그인을 쓰도록 바꿉니다. 게임을 닫은 뒤에는 둘 다 원래대로 되돌립니다. 이미 헤드 트래커가 있다면
 [OpenTrack](https://github.com/opentrack/opentrack) 호환 트래커는 무엇이든 쓸 수 있습니다.
 
