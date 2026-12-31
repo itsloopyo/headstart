@@ -45,6 +45,8 @@ ComPtr<IDirect3DDevice9> Device() {
         made.Attach(Direct3DCreate9(D3D_SDK_VERSION));
         return made;
     }();
+    // Wine has none without a display.
+    if (!d3d) return nullptr;
     D3DPRESENT_PARAMETERS as{};
     as.Windowed = TRUE;
     as.SwapEffect = D3DSWAPEFFECT_DISCARD;
