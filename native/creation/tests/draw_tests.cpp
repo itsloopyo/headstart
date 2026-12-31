@@ -20,6 +20,7 @@ void NoOverlay(ComposeD3D11) {}
 #include "check.h"
 #include "gpu.h"
 #include "vr_blocks.h"
+#include "wine.h"
 
 namespace uht::creation::view {
 namespace {
@@ -471,7 +472,8 @@ void TestBothEyesAreDrawnAndEverythingIsPutBack() {
     // The left eye's picture is on the left half and the right eye's on the right, with the menu over both.
     const test::Image shown = g_gpu->Read(g_screen.Get());
     CHECK(test::Same(shown.At(16, 24), kRed) && test::Same(shown.At(48, 24), kBlue));
-    CHECK(test::Same(shown.At(16, 1), kGreen) && test::Same(shown.At(48, 1), kGreen));
+    if (!test::SkippedUnderWine("its ClearView, which draws the line of menu, does nothing"))
+        CHECK(test::Same(shown.At(16, 1), kGreen) && test::Same(shown.At(48, 1), kGreen));
 }
 
 void TestEachEyeIsBroughtToTheBackBuffer() {
@@ -486,7 +488,8 @@ void TestEachEyeIsBroughtToTheBackBuffer() {
     CHECK(g_drawn.size() == 2 && g_finishes == 2);
     const test::Image shown = g_gpu->Read(g_screen.Get());
     CHECK(test::Same(shown.At(16, 24), kRed) && test::Same(shown.At(48, 24), kBlue));
-    CHECK(test::Same(shown.At(16, 1), kGreen) && test::Same(shown.At(48, 1), kGreen));
+    if (!test::SkippedUnderWine("its ClearView, which draws the line of menu, does nothing"))
+        CHECK(test::Same(shown.At(16, 1), kGreen) && test::Same(shown.At(48, 1), kGreen));
     // Given up half way, the engine finishes its one picture itself.
     g_drawThrows = true;
     game.Frame();
@@ -554,6 +557,7 @@ void TestBothEyesDrawFromTheFramesOneSearch() {
 
 // In VR a scope is one more view, from the game's own camera, and the round glass before both eyes has it.
 void TestAScopeMagnifiesInItsGlassAlone() {
+    if (test::SkippedUnderWine("its Direct3D 11 has no CreateFence and its DXGI no GetSharedHandle, which a headset's pictures need")) return;
     test::App app(GetCurrentProcessId());
     Game game("Enabled=false\nHeadset=true\n", true);
     game.eyes->Look();
@@ -656,6 +660,7 @@ void TestAScopeMagnifiesInItsGlassAlone() {
 // Fallout 4 places the next frame's camera on another thread, now and then ahead of this one's Present. That frame is drawn
 // from inside too, from where the head is in it.
 void TestAFrameIsPlacedAheadOfTheLastOnesPresent() {
+    if (test::SkippedUnderWine("its Direct3D 11 has no CreateFence and its DXGI no GetSharedHandle, which a headset's pictures need")) return;
     test::App app(GetCurrentProcessId());
     Game game("Enabled=false\nHeadset=true\n", true);
     game.eyes->Look();
@@ -725,6 +730,7 @@ void TestAFrameIsPlacedAheadOfTheLastOnesPresent() {
 // A flat view in the headset, whose picture is half as wide for its height as the window here: all of the window's width is in
 // it, the pointer is where the menus are, and what it is over is found as in the window.
 void TestAFlatViewInTheHeadsetHasAllOfTheWindowsWidth() {
+    if (test::SkippedUnderWine("its Direct3D 11 has no CreateFence and its DXGI no GetSharedHandle, which a headset's pictures need")) return;
     test::App app(GetCurrentProcessId());
     SetWindowPos(g_window, nullptr, 0, 0, kW * 2, kH, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     Game game("Enabled=false\nHeadset=true\n", true, true);
