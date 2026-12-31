@@ -1989,6 +1989,28 @@ void TestLargerCopies(D3DMULTISAMPLE_TYPE samples) {
     d->SetTexture(0, nullptr);
 }
 
+struct TargetFailure {
+    static inline UINT rejectWidth, rejected;
+    static HRESULT __stdcall Create(IDirect3DDevice9* device, UINT width, UINT height, D3DFORMAT format, D3DMULTISAMPLE_TYPE samples,
+                                    DWORD quality, BOOL lockable, IDirect3DSurface9** surface, HANDLE* shared) {
+        if (width == rejectWidth) {
+            ++rejected;
+            *surface = nullptr;
+            return D3DERR_OUTOFVIDEOMEMORY;
+        }
+        return original(device, width, height, format, samples, quality, lockable, surface, shared);
+    }
+    static inline decltype(&Create) original;
+    void* const at;
+
+    explicit TargetFailure(IDirect3DDevice9* device) : at((*reinterpret_cast<void***>(device))[28]) {
+        rejected = 0;
+        CHECK(MH_CreateHook(at, reinterpret_cast<void*>(&Create), reinterpret_cast<void**>(&original)) == MH_OK);
+        CHECK(MH_EnableHook(at) == MH_OK);
+    }
+    ~TargetFailure() { CHECK(MH_RemoveHook(at) == MH_OK); }
+};
+
 void TestLargerSceneGoes() {
     std::printf("-- what ends a larger scene\n");
     LargerGame g(D3DMULTISAMPLE_NONE);
@@ -2081,13 +2103,18 @@ void TestLargerSceneGoes() {
         d->SetDepthStencilSurface(depth.Get());
     })) == 200);
     // A scene that can be drawn, with no room for both eyes side by side.
-    g.turns.LeftBegins(d, 9000, 16);
+    TargetFailure failure(d);
+    TargetFailure::rejectWidth = 240;
+    g.turns.LeftBegins(d, 120, 64);
+    CHECK(TargetFailure::rejected == 1);
     CHECK(g.Bound() == g.Screen() && g.Depth() == depth);
     CHECK(width(g.Frame()) == 2 * kW);
     g.turns.ScreenSized();
     // One that no picture can be made for.
-    g.turns.LeftBegins(d, 60000, 60000);
-    CHECK(g.Bound() == g.Screen());
+    TargetFailure::rejectWidth = 128;
+    g.turns.LeftBegins(d, 128, 64);
+    CHECK(TargetFailure::rejected == 2);
+    CHECK(g.Bound() == g.Screen() && g.Depth() == depth);
     CHECK(width(g.Frame()) == 2 * kW);
 }
 

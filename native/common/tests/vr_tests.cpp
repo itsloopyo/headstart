@@ -1885,7 +1885,11 @@ void TestPresentUnsynced12(bool followed) {
     uht::view::PresentUnsynced(false);
 }
 
-HRESULT __stdcall PresentForReal(IDXGISwapChain* swap, UINT sync, UINT flags) { return swap->Present(sync, flags); }
+HRESULT __stdcall PresentOffscreen(IDXGISwapChain* swap, UINT sync, UINT flags) {
+    // With no compositor draining the queue, model an occluded window once the buffers fill.
+    const HRESULT hr = swap->Present(sync, flags | DXGI_PRESENT_DO_NOT_WAIT);
+    return hr == DXGI_ERROR_WAS_STILL_DRAWING ? PresentAsAsked(swap, sync, flags) : hr;
+}
 
 // A swap chain of the game's that shows nowhere. Direct3D holds it to its own queue as it does any other.
 ComPtr<IDXGISwapChain1> SwapChain(Gpu12& game, ID3D12CommandQueue* queue) {
@@ -1937,7 +1941,7 @@ void TestNewSwapChain12() {
     split->Watch(eyes.Get());
 
     auto& overlay = cameraunlock::rendering::detail12::State();
-    overlay.origPresent = &PresentForReal;
+    overlay.origPresent = &PresentOffscreen;
     overlay.origPresent1 = &PresentAsAsked1;
     uht::view::FollowD3D12(&kFollow);
     // As the overlay is when it has built itself on a swap chain. `queue` is null while it looks for its queue.
