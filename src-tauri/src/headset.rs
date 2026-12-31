@@ -1557,10 +1557,12 @@ mod tests {
         v.headset.frame();
         assert_ne!(v.game.view().unwrap().head, at_the_centre);
 
-        turn_on_game(&v.app, GAME);
+        // A process of its own: other tests' headsets tell GAME where the head is at the same time.
+        let process = Process::new();
+        turn_on_game(&v.app, process.id());
         look_inside(&v.app, &v.headset);
         v.headset.frame();
-        let mut other = Game::new(GAME, software_card(), (6, 4), (8, 3));
+        let mut other = Game::new(process.id(), software_card(), (6, 4), (8, 3));
         assert_eq!(other.view(), v.game.view(), "both are told where the head is");
         v.headset.run_free();
     }
