@@ -394,10 +394,10 @@ fn seen_at(pid: u32, file: &Path) -> Result<PathBuf, Error> {
     })
 }
 
-/// The paths the game knows `dll` by: its path in the game's mount namespace, and the Windows
+/// The paths the game knows `file` by: its path in the game's mount namespace, and the Windows
 /// path the game opens it by, through the drive the game's prefix maps the Unix root to.
-fn load_path(pid: u32, dll: &Path) -> Result<(PathBuf, String), Error> {
-    let inside = seen_at(pid, dll)?;
+pub(crate) fn load_path(pid: u32, file: &Path) -> Result<(PathBuf, String), Error> {
+    let inside = seen_at(pid, file)?;
     let windows = format!("{}{}", game_root(pid)?, inside.to_string_lossy().replace('/', "\\"));
     Ok((inside, windows))
 }

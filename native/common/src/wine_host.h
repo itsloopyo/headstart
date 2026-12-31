@@ -32,11 +32,12 @@ std::string DataDirLine(const std::string& line);
 
 // The id Headstart knows this process by: under Wine on Linux the Unix process id, which the
 // order and log file names carry, else GetCurrentProcessId().
-unsigned long FilePid();
+// Older Wine versions without ProcessWineUnixPid return nullopt.
+std::optional<unsigned long> FilePid();
 
 // When this process started, as FILETIME ticks (100 ns since 1601): GetProcessTimes on Windows,
 // and under Wine on Linux the boot time and start time /proc gives, which headstart-core's
 // process::started reads the same way. Throws std::runtime_error.
-unsigned long long Started();
+unsigned long long Started(unsigned long pid);
 
 }  // namespace uht::wine_host

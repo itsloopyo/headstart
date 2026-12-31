@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,8 @@
 #include "order.h"
 #include "pose.h"
 #include "profile.h"
+#include "wine_host.h"
+#include "../../common/tests/wine.h"
 
 namespace {
 
@@ -70,6 +73,34 @@ void Orders() {
     // A property outside the Basic Multilingual Plane, which JNI's NewStringUTF would mangle.
     const order::Order wide = order::Parse(head + agent + "[java_agent.properties]\n\"k\" = \"a\\u00fc\\U0001F600\"\n", "non-BMP");
     CHECK(wide.properties[0].second == L"a\u00fc\U0001F600");
+}
+
+void OrderProcess() {
+    const auto pid = uht::wine_host::FilePid();
+    if (uht::wine_host::HostSystem() != "Linux") {
+        CHECK(pid == GetCurrentProcessId());
+        return;
+    }
+    if (!pid) {
+        CHECK(uht::test::SkippedUnderWine("no ProcessWineUnixPid"));
+        return;
+    }
+    // Wine can launch the test through start.exe, so check the executable in /proc directly.
+    const std::string dir = "/proc/" + std::to_string(*pid);
+    std::ifstream command(uht::wine_host::DataDirLine(dir + "/cmdline"), std::ios::binary);
+    std::string exe;
+    std::getline(command, exe, '\0');
+    CHECK(exe.find("uht_java_tests.exe") != std::string::npos);
+
+    std::ifstream stat(uht::wine_host::DataDirLine(dir + "/stat"));
+    std::string line;
+    std::getline(stat, line);
+    std::istringstream fields(line.substr(line.rfind(')') + 1));
+    std::string field;
+    for (int i = 3; i <= 22; ++i) fields >> field;
+    std::ifstream system(uht::wine_host::DataDirLine("/proc/stat"));
+    while (std::getline(system, line) && line.rfind("btime ", 0) != 0) {}
+    CHECK(uht::wine_host::Started(*pid) == 116444736000000000ULL + std::stoull(line.substr(6)) * 10000000 + std::stoull(field) * 100000);
 }
 
 void ShippedProfile() {
@@ -307,6 +338,7 @@ int main() {
         }
     };
     run("Orders", Orders);
+    run("OrderProcess", OrderProcess);
     run("ShippedProfile", ShippedProfile);
     run("Refusals", Refusals);
     run("RefusedAntiCheat", RefusedAntiCheat);

@@ -39,23 +39,41 @@ pub struct JavaAgentOrder {
 }
 
 impl Order {
-    /// The order to load `installed` into the game whose exe is `exe`, started at
-    /// `process_started`, its `{data}` folder made on the way. `port` is `{port}`: the first
-    /// player's tracker port, each later player's the one after.
-    pub fn for_package(place: &Place, exe: &Path, process_started: u64, installed: &Installed, port: u16) -> Result<Order, Error> {
+    /// The order to load `installed` into the game, with paths as its JVM sees them.
+    pub fn for_package(place: &Place, exe: &Path, pid: u32, installed: &Installed, port: u16) -> Result<Order, Error> {
+        let started = crate::process::started(pid)?;
+        #[cfg(target_os = "linux")]
+        if !crate::process::is_native_java(pid) {
+            return Self::with_paths(place, exe, started, installed, port, |path| {
+                crate::inject::load_path(pid, &path).map(|(_, windows)| PathBuf::from(windows))
+            });
+        }
+        Self::with_paths(place, exe, started, installed, port, Ok)
+    }
+
+    fn with_paths(
+        place: &Place,
+        exe: &Path,
+        process_started: u64,
+        installed: &Installed,
+        port: u16,
+        game_path: impl Fn(PathBuf) -> Result<PathBuf, Error>,
+    ) -> Result<Order, Error> {
         let m = &installed.manifest;
         let data = place.package_data(exe)?;
         std::fs::create_dir_all(&data).map_err(|e| Error::Io { what: format!("making {}", data.display()), source: e })?;
+        let data = game_path(data)?;
+        let package = game_path(installed.dir.clone())?;
         let java_agent = match m.kind {
             Kind::JavaAgent => {
                 let agent = m.java_agent.as_ref().expect("a checked java-agent manifest has [java_agent]");
                 let properties = agent
                     .properties
                     .iter()
-                    .map(|(k, v)| fill(v, &installed.dir, &data, port).map(|v| (k.clone(), v)))
+                    .map(|(k, v)| fill(v, &package, &data, port).map(|v| (k.clone(), v)))
                     .collect::<Result<_, _>>()
                     .map_err(Error::Invalid)?;
-                let jar = installed.dir.join(&agent.jar);
+                let jar = game_path(installed.dir.join(&agent.jar))?;
                 // The JVM reads anything after an '=' in an agent's jar path as its arguments.
                 if jar.to_string_lossy().contains('=') {
                     return Err(Error::Invalid(format!("{} holds an '=', which a Java agent's jar path cannot", jar.display())));
@@ -63,7 +81,7 @@ impl Order {
                 Some(JavaAgentOrder { jar, properties })
             }
         };
-        Ok(Order { id: m.id.clone(), version: m.version.clone(), process_started, package: installed.dir.clone(), java_agent })
+        Ok(Order { id: m.id.clone(), version: m.version.clone(), process_started, package, java_agent })
     }
 }
 
@@ -111,7 +129,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let place = Place::Central(Known { roaming: tmp.path().join("Roaming"), local: tmp.path().join("Local") });
         let package = tmp.path().join("pkg");
-        let order = Order::for_package(&place, Path::new("PZ.exe"), 5, &installed(&package), 4242).unwrap();
+        let order = Order::with_paths(&place, Path::new("PZ.exe"), 5, &installed(&package), 4242, Ok).unwrap();
         let data = place.package_data(Path::new("PZ.exe")).unwrap();
         assert!(data.is_dir());
         let agent = order.java_agent.as_ref().unwrap();
@@ -125,6 +143,24 @@ mod tests {
         prepare(&place, 77, None).unwrap();
         assert!(!place.order(77).exists());
         prepare(&place, 77, None).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wine_paths_are_filled_before_properties_are_joined() {
+        let tmp = tempfile::tempdir().unwrap();
+        let place = Place::Central(Known { roaming: tmp.path().join("Roaming"), local: tmp.path().join("Local") });
+        let mut pkg = installed(&tmp.path().join("Mod files"));
+        let props = &mut pkg.manifest.java_agent.as_mut().unwrap().properties;
+        props.insert("args".into(), "/debug dir={package}".into());
+        let order = Order::with_paths(&place, Path::new("PZ.exe"), 5, &pkg, 23000, |path| {
+            Ok(format!(r"Y:\{}", path.strip_prefix(tmp.path()).unwrap().display().to_string().replace('/', "\\")).into())
+        }).unwrap();
+        let agent = order.java_agent.unwrap();
+        assert_eq!(agent.jar, Path::new(r"Y:\Mod files\Mod.jar"));
+        assert_eq!(agent.properties["args"], r"/debug dir=Y:\Mod files");
+        assert_eq!(agent.properties["mod.port"], "23000");
+        assert!(agent.properties["mod.home"].starts_with(r"Y:\Local\"));
     }
 
     /// native/java's tests read the same file, so both languages agree on what an order holds.
@@ -164,7 +200,7 @@ mod tests {
     fn a_jar_path_with_an_equals_sign_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
         let place = Place::Central(Known { roaming: tmp.path().join("Roaming"), local: tmp.path().join("Local") });
-        let e = Order::for_package(&place, Path::new("PZ.exe"), 5, &installed(&tmp.path().join("a=b")), 4242).unwrap_err().to_string();
+        let e = Order::with_paths(&place, Path::new("PZ.exe"), 5, &installed(&tmp.path().join("a=b")), 4242, Ok).unwrap_err().to_string();
         assert!(e.contains("'='"), "{e}");
     }
 
@@ -173,7 +209,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let folder = tmp.path().join("rig");
         let place = Place::DataDir { file: tmp.path().join(DATA_DIR_FILE), folder: folder.clone() };
-        let order = Order::for_package(&place, Path::new("PZ.exe"), 5, &installed(&tmp.path().join("pkg")), 4242).unwrap();
+        let order = Order::with_paths(&place, Path::new("PZ.exe"), 5, &installed(&tmp.path().join("pkg")), 4242, Ok).unwrap();
         prepare(&place, 9, Some(&order)).unwrap();
         assert!(folder.join("UniversalHeadTracking.9.order.toml").is_file());
         assert!(folder.join("UniversalHeadTracking.PZ").is_dir());

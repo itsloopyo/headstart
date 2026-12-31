@@ -27,9 +27,6 @@ namespace fs = std::filesystem;
 
 using uht::profile::Narrow;
 
-// As headstart-core's process::started gives it, under Wine on Linux too.
-unsigned long long ProcessStarted() { return uht::wine_host::Started(); }
-
 void SetProperties(JNIEnv* env, const order::Order& o) {
     jclass system = jni::Need(env, env->FindClass("java/lang/System"), "java.lang.System");
     jmethodID set = jni::Need(env, env->GetStaticMethodID(system, "setProperty", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;"),
@@ -62,7 +59,12 @@ OnAttach LoadInstrument() {
 }  // namespace
 
 std::optional<order::Order> TakeOrder(const fs::path& dir) {
-    const std::wstring file = paths::ForFolder(dir.wstring(), paths::FromOs()).Order(uht::wine_host::FilePid());
+    const auto pid = uht::wine_host::FilePid();
+    if (!pid) {
+        log::Line("order: this Wine version cannot report the Unix process id for package loading");
+        return std::nullopt;
+    }
+    const std::wstring file = paths::ForFolder(dir.wstring(), paths::FromOs()).Order(*pid);
     if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
         const DWORD error = GetLastError();
         if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return std::nullopt;
@@ -71,7 +73,7 @@ std::optional<order::Order> TakeOrder(const fs::path& dir) {
     order::Order o = order::Parse(uht::profile::detail::ReadFile(file), Narrow(file));
     if (!DeleteFileW(file.c_str()))
         throw std::runtime_error("the order " + Narrow(file) + " could not be deleted (error " + std::to_string(GetLastError()) + ")");
-    const unsigned long long started = ProcessStarted();
+    const unsigned long long started = uht::wine_host::Started(*pid);
     if (o.processStarted != started) {
         log::Line("order: %s was left for a process started at %llu, and this one started at %llu; deleted, not loaded",
                   Narrow(file).c_str(), o.processStarted, started);

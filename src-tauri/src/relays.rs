@@ -281,10 +281,7 @@ fn load_held(
     let port = free_udp_ports_in(GAME_PORTS, &taken)?;
     game::set_headstart_rows(file, Some(port), &smoothing).map_err(|e| e.to_string())?;
     let order = match installed {
-        Some(installed) => {
-            let started = process::started(pid).map_err(|e| e.to_string())?;
-            Some(Order::for_package(place, exe, started, installed, port).map_err(|e| e.to_string())?)
-        }
+        Some(installed) => Some(Order::for_package(place, exe, pid, installed, port).map_err(|e| e.to_string())?),
         None => None,
     };
     // Written with no package too: an order an earlier process with this id left would be read as this one's.

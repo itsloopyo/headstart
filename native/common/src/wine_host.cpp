@@ -88,7 +88,7 @@ std::wstring RootDrive() {
 // The fields of /proc/<pid>/stat after the command name, which may hold spaces and brackets.
 std::vector<std::string> StatFields(const std::string& stat) {
     const std::size_t close = stat.rfind(')');
-    if (close == std::string::npos) throw std::runtime_error("/proc/self/stat has no command name");
+    if (close == std::string::npos) throw std::runtime_error("process stat has no command name");
     std::istringstream rest(stat.substr(close + 1));
     std::vector<std::string> fields;
     for (std::string f; rest >> f;) fields.push_back(f);
@@ -140,26 +140,28 @@ std::optional<HostFolders> Folders() {
     return f;
 }
 
-unsigned long FilePid() {
-    if (HostSystem() == std::optional<std::string>("Linux")) {
-        try {
-            // /proc/self is the Unix process that opens it: this one.
-            const std::string stat = ReadProc(RootDrive(), L"\\proc\\self\\stat");
-            return std::stoul(stat.substr(0, stat.find(' ')));
-        } catch (const std::exception&) {
-            // Headstart then finds no order and no own log for this process, as for a game it
-            // did not start the backend in; the backend still runs.
-        }
-    }
-    return GetCurrentProcessId();
+std::optional<unsigned long> FilePid() {
+    if (HostSystem() != std::optional<std::string>("Linux")) return GetCurrentProcessId();
+    // Wine opens /proc/self through wineserver, so it names the server. Proton 11 exposes
+    // the game's Unix pid through ProcessWineUnixPid (Wine's winternl.h).
+    constexpr ULONG processWineUnixPid = 1101;
+    using Query = LONG(NTAPI*)(HANDLE, ULONG, void*, ULONG, ULONG*);
+    const auto query = Export<Query>(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
+    int pid = 0;
+    const LONG status = query(GetCurrentProcess(), processWineUnixPid, &pid, sizeof(pid), nullptr);
+    constexpr LONG invalidInfoClass = static_cast<LONG>(0xc0000003), notImplemented = static_cast<LONG>(0xc0000002);
+    if (status == invalidInfoClass || status == notImplemented) return std::nullopt;
+    if (status != 0 || pid <= 0)
+        throw std::runtime_error("ProcessWineUnixPid returned status " + std::to_string(status) + ", pid " + std::to_string(pid));
+    return static_cast<unsigned long>(pid);
 }
 
-unsigned long long Started() {
+unsigned long long Started(unsigned long pid) {
     if (HostSystem() == std::optional<std::string>("Linux")) {
         const std::wstring root = RootDrive();
-        // starttime is the 22nd field of stat, the 20th after the name and state's split.
-        const std::vector<std::string> fields = StatFields(ReadProc(root, L"\\proc\\self\\stat"));
-        if (fields.size() < 20) throw std::runtime_error("/proc/self/stat is cut short");
+        const std::wstring path = L"\\proc\\" + std::to_wstring(pid) + L"\\stat";
+        const std::vector<std::string> fields = StatFields(ReadProc(root, path.c_str()));
+        if (fields.size() < 20) throw std::runtime_error("process stat is cut short");
         const unsigned long long start_ticks = std::stoull(fields[19]);
         const std::string stat = ReadProc(root, L"\\proc\\stat");
         const std::size_t at = stat.find("\nbtime ");

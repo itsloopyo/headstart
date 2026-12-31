@@ -27,15 +27,17 @@ HMODULE g_self = nullptr;
 bool OpenLog() {
     uht::paths::Place place;
     std::wstring stem;
+    std::optional<unsigned long> pid;
     try {
         place = uht::paths::ForModule(g_self);
         stem = uht::paths::ExeStem();
+        pid = uht::wine_host::FilePid();
     } catch (const std::exception& e) {
         uht::paths::OpenCentralLogFatal(e.what());
         return false;
     }
     const std::wstring shared = place.Log(stem, L"");
-    const std::wstring own = place.Log(stem, L"." + std::to_wstring(uht::wine_host::FilePid()));
+    const std::wstring own = place.Log(stem, L"." + std::to_wstring(pid.value_or(GetCurrentProcessId())));
     log::Open(shared);
     if (log::IsOpen()) {
         log::Line("%s", place.Describe().c_str());

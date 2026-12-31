@@ -286,13 +286,7 @@ fn inject_into(json: bool, rest: &[String], pid: u32, consents: Consents) -> Res
     }
     let order = match &installed {
         // The agent listens where --port says, else where an OpenTrack tracker sends by default.
-        Some(installed) => Some(Order::for_package(
-            &place,
-            &exe,
-            process::started(pid)?,
-            installed,
-            port.unwrap_or(headstart_core::opentrack::DEFAULT_PORT),
-        )?),
+        Some(installed) => Some(Order::for_package(&place, &exe, pid, installed, port.unwrap_or(headstart_core::opentrack::DEFAULT_PORT))?),
         None => None,
     };
     // Written with no package too: an order an earlier process with this id left would be read as this one's.
@@ -310,12 +304,12 @@ fn inject_into(json: bool, rest: &[String], pid: u32, consents: Consents) -> Res
     }
     let log = backend::log_path_in(&place, &exe, pid)?;
     if json {
-        let package = order.as_ref().map(|o| json!({ "id": o.id, "version": o.version, "folder": o.package }));
+        let package = installed.as_ref().map(|pkg| json!({ "id": pkg.manifest.id, "version": pkg.manifest.version, "folder": pkg.dir }));
         println!("{}", serde_json::to_string(&json!({ "pid": pid, "dll": dll, "ini": ini, "port": port, "log": log, "package": package })).unwrap());
     } else {
         println!("Loaded {} into process {pid}.", dll.display());
-        if let Some(o) = &order {
-            println!("It loads {} {} from {}.", o.id, o.version, o.package.display());
+        if let Some(pkg) = &installed {
+            println!("It loads {} {} from {}.", pkg.manifest.id, pkg.manifest.version, pkg.dir.display());
         }
         match port {
             Some(port) => println!("Tracker port {port}, set in {}.", ini.display()),
