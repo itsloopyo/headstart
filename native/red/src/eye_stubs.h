@@ -82,6 +82,18 @@ inline Code Moves(void (*still)(float* matrix, const std::uint8_t* camera)) {
     return c;
 }
 
+// What darkens corners and creases has at hand: the frame's lens at rsp + 0x30, and at rbp - 0x10 both eyes', which it has only
+// where the number at rbp + 0x14 is not 0.
+inline Code Shades(void (*shade)(float* both, const float* eyes)) {
+    Code c;
+    c.Bytes({0x83, 0x7D, 0x14, 0x00, 0x74, 0x15});                             // cmp dword [rbp + 0x14], 0; je past the call
+    c.Bytes({0x48, 0x8D, 0x4C, 0x24, 0x30});                                   // lea rcx, [rsp + 0x30]
+    c.Bytes({0x48, 0x8D, 0x55, 0xF0});                                         // lea rdx, [rbp - 0x10]
+    c.Bytes({0x48, 0xB8}), c.U64(reinterpret_cast<std::uint64_t>(shade));      // mov rax, shade
+    c.Bytes({0xFF, 0xD0});                                                     // call rax
+    return c;
+}
+
 // What the step that drew the HUD has at hand: its texture's number at rbp, and itself in r14.
 inline Code Calls(void (*drawn)(std::uint32_t id, const std::uint8_t* node)) {
     Code c;

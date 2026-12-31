@@ -69,6 +69,23 @@ std::uint32_t FindStillMoved(const image::Image& image) {
     return Only(image, "F3 41 0F 10 86 C8 03 00 00 0F C6 EB DD F3 0F 11 45 24 F3 0F 11 4D 28 0F 29 55 E0 0F 29 65 F0 0F 29 6D 10 48 85 F6", "what works out how far still things moved") + 35;
 }
 
+std::uint32_t FindShaded(const image::Image& image) {
+    const char* what = "what darkens corners and creases";
+    // The frame's lens is put at rsp + 0x30, and a frame with one eye goes on from there. One with two sets the number at rbp + 0x14
+    // and puts the left eye's lens at rbp - 0x10 and the right's at rbp.
+    const std::uint32_t frames = Only(image,
+                                      "F3 0F 11 4C 24 34 0F 28 CE F3 0F 11 44 24 30 F3 0F 10 83 28 03 00 00 F3 0F 5E CA F3 0F 5E C2 F3 0F 59 8B 18 03 00 00 "
+                                      "F3 0F 11 44 24 38 F3 0F 11 4C 24 3C 0F 85",
+                                      what);
+    const std::uint32_t two = Only(image, "C7 45 14 01 00 00 00 74 07 48 8B 93 D0 03 00 00", what);
+    const std::uint32_t left = Only(image, "F3 0F 11 4D F4 0F 28 CE F3 0F 11 45 F0", what);
+    const std::uint32_t right = Only(image, "F3 0F 11 45 00 F3 0F 10 85 C8 04 00 00 F3 0F 11 4D 04", what);
+    const std::uint32_t told = Only(image, "F6 05 ? ? ? ? 01 75 15 49 8B 0E 48 8B 01 FF 50 20 41 B0 12 83 B8 A4 0F 00 00 04 75 03 41 B0 11 48 8D 95 A0 00 00 00 49 8B CE E8", what);
+    if (Relative(image, frames + 53) != told || !(frames < two && two < left && left < right && right < told))
+        throw std::runtime_error(std::string(what) + " is not made as it was");
+    return told;
+}
+
 std::array<Asked, 2> FrameGeneration(const image::Image& image) {
     // Each shape starts with a compare, and the short jump `jump` bytes on is taken when it is not to run.
     const auto asked = [&](std::string_view shape, std::uint32_t jump, const char* what) {

@@ -90,6 +90,7 @@ struct State {
     stereo_sites::Sites sites;
     std::uint32_t cullPair = 0;  // 0 where it was not found
     std::uint32_t stillMoved = 0;  // as well
+    std::uint32_t shaded = 0;      // as well
     stereo::PresenterD3D11* presenter = nullptr;
     stereo::PresenterD3D12* presenter12 = nullptr;
     headset::Headset headset;
@@ -373,6 +374,13 @@ void StillMoved(float* matrix, const std::uint8_t* camera) {
     if (At<std::uint8_t>(camera, kHasEyes) & kIsEye) lens::Still(matrix, At<float>(camera, lens::kLeft), At<float>(camera, lens::kRight));
 }
 
+// A thread that draws, in the step that darkens corners and creases.
+void Shade(float* both, const float* eyes) {
+    lens::Shade(both, eyes);
+}
+
+void DarkensWalls(const std::exception& e) { log::Line("3D: in a headset walls in the shade may go dark near the middle of each eye: %s", e.what()); }
+
 void SmearsStill(const std::exception& e) { log::Line("3D: in a headset the ground and walls may smear as the head turns: %s", e.what()); }
 
 // The window stays as it is, and shows the picture scaled to it. What the game wanted is what it reads afterwards.
@@ -598,6 +606,12 @@ void Hook() {
     } catch (const std::exception& e) {
         SmearsStill(e);
     }
+    if (g->shaded) try {
+        Divert(g->shaded, stubs::Shades(&Shade), "what darkens corners and creases");
+        EnableHookOrThrow(Global(g->shaded), "what darkens corners and creases");
+    } catch (const std::exception& e) {
+        DarkensWalls(e);
+    }
     for (const auto& f : s.frames) {
         Divert(f.at, stubs::Skips(&g->noMadeUp, g->base + f.no), "where frame generation is told what to do");
         EnableHookOrThrow(Global(f.at), "where frame generation is told what to do");
@@ -790,6 +804,11 @@ void Install(std::uintptr_t base, const image::Image& image, HMODULE self) {
         s->stillMoved = stereo_sites::FindStillMoved(image);
     } catch (const std::exception& e) {
         SmearsStill(e);
+    }
+    try {
+        s->shaded = stereo_sites::FindShaded(image);
+    } catch (const std::exception& e) {
+        DarkensWalls(e);
     }
     s->presenter = new stereo::PresenterD3D11(stereo::SettingsFile(paths::ForModule(self)), stereo::HudLayer{}, &view::PresentOurOwn);
     s->presenter12 = new stereo::PresenterD3D12(*s->presenter);

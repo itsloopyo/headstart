@@ -58,6 +58,14 @@ inline void Still(float* m, float left, float right) {
     for (int row = 0; row < 4; ++row) m[4 * row + 3] -= middle * m[4 * row];
 }
 
+// For the step that darkens corners and creases. It goes from a point of the picture to a place by `both`, half of how far the
+// frame's one camera sees across and up, and from a place to a point by the same of the eye it is in, from `eyes`: two rows of
+// four, the left's first. The engine's own eyes have the frame's lens. A headset's are narrower, as the frame's sees all that both
+// do, and then flat walls darken towards the middle of each eye's picture.
+inline void Shade(float* both, const float* eyes) {
+    for (int k = 0; k < 2; ++k) both[k] = (eyes[k] + eyes[4 + k]) / 2;
+}
+
 inline float Degrees(float tangent) { return 2 * std::atan(tangent) * 180 / std::numbers::pi_v<float>; }
 
 // What the engine draws for the eye `e`: as much up as down, whichever is more.

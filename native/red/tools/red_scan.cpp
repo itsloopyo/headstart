@@ -86,6 +86,7 @@ int wmain(int argc, wchar_t** argv) {
         const stereo_sites::Foliage foliage = stereo_sites::FindFoliage(image);
         std::printf("culling: place +0x%X, the foliage goes on at +0x%X, one camera of both eyes +0x%X\n", foliage.place, foliage.told, stereo_sites::FindCullPair(image));
         std::printf("how far still things moved +0x%X\n", stereo_sites::FindStillMoved(image));
+        std::printf("what darkens corners and creases +0x%X\n", stereo_sites::FindShaded(image));
         const stereo_sites::Sites s = stereo_sites::Find(image);
         std::printf("both eyes: the switch +0x%X and +0x%X, asked at +0x%X to +0x%X and +0x%X to +0x%X, frame generation +0x%X to +0x%X and +0x%X to +0x%X, handed on unless +0x%X; renderer +0x%X, "
                     "view bits +0x%X, eye pair +0x%X, update +0x%X, place +0x%X; HUD +0x%X to +0x%X, done +0x%X; textures +0x%X, "

@@ -70,6 +70,10 @@ std::uint32_t FindCullPair(const image::Image& image);
 // from Find for the same reason.
 std::uint32_t FindStillMoved(const image::Image& image);
 
+// Where the step that darkens corners and creases has the frame's lens and each eye's, before it hands them to the graphics card.
+// Apart from Find for the same reason.
+std::uint32_t FindShaded(const image::Image& image);
+
 // Throws std::runtime_error naming the first that is not as it was.
 Sites Find(const image::Image& image);
 

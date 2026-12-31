@@ -1485,6 +1485,73 @@ void WhatWorksOutHowFarStillThingsMovedIsFound() {
     CHECK(stereo_sites::FindStillMoved(fake.Make()) == 0x1223);
 }
 
+// 0 where it is refused. `to` is where a frame with one eye goes on.
+std::uint32_t ShadedWith(std::uint8_t to, bool eyesInTurn) {
+    FakeImage fake;
+    fake.Chunk(0x1000, 0x1010);
+    std::vector<std::uint8_t> frames{0xF3, 0x0F, 0x11, 0x4C, 0x24, 0x34, 0x0F, 0x28, 0xCE, 0xF3, 0x0F, 0x11, 0x44, 0x24, 0x30, 0xF3, 0x0F, 0x10, 0x83, 0x28, 0x03, 0x00, 0x00, 0xF3, 0x0F, 0x5E, 0xCA, 0xF3, 0x0F, 0x5E, 0xC2, 0xF3, 0x0F, 0x59, 0x8B, 0x18, 0x03, 0x00, 0x00, 0xF3, 0x0F, 0x11, 0x44, 0x24, 0x38, 0xF3, 0x0F, 0x11, 0x4C, 0x24, 0x3C, 0x0F, 0x85};
+    for (const std::uint8_t b : {to, std::uint8_t{0}, std::uint8_t{0}, std::uint8_t{0}}) frames.push_back(b);
+    fake.Code(0x1100, frames);
+    fake.Code(0x1140, {0xC7, 0x45, 0x14, 0x01, 0x00, 0x00, 0x00, 0x74, 0x07, 0x48, 0x8B, 0x93, 0xD0, 0x03, 0x00, 0x00});
+    fake.Code(eyesInTurn ? 0x1160 : 0x1180, {0xF3, 0x0F, 0x11, 0x4D, 0xF4, 0x0F, 0x28, 0xCE, 0xF3, 0x0F, 0x11, 0x45, 0xF0});
+    fake.Code(eyesInTurn ? 0x1180 : 0x1160, {0xF3, 0x0F, 0x11, 0x45, 0x00, 0xF3, 0x0F, 0x10, 0x85, 0xC8, 0x04, 0x00, 0x00, 0xF3, 0x0F, 0x11, 0x4D, 0x04});
+    fake.Code(0x11A0, {0xF6, 0x05, 0x01, 0x02, 0x03, 0x04, 0x01, 0x75, 0x15, 0x49, 0x8B, 0x0E, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x20, 0x41, 0xB0, 0x12, 0x83, 0xB8, 0xA4, 0x0F, 0x00, 0x00, 0x04, 0x75, 0x03, 0x41, 0xB0, 0x11, 0x48, 0x8D, 0x95, 0xA0, 0x00, 0x00, 0x00, 0x49, 0x8B, 0xCE, 0xE8});
+    try {
+        return stereo_sites::FindShaded(fake.Make());
+    } catch (const std::runtime_error&) {
+        return 0;
+    }
+}
+
+void WhatDarkensCornersIsFound() {
+    CHECK(ShadedWith(0x67, true) == 0x11A0);
+    CHECK(ShadedWith(0x66, true) == 0);
+    CHECK(ShadedWith(0x67, false) == 0);
+}
+
+// What darkens corners looks for what is near a place, from that place. Gone to by the frame's lens and back by the eye's own, as
+// it was, a place in a headset is a quarter further from the middle than it is.
+void ThePlaceThatIsDarkenedIsWhereItIsInItsEye() {
+    const std::array<vr::Fov, 2> quest{lens::Drawn({-0.95f, 0.70f, 0.77f, -0.96f}), lens::Drawn({-0.70f, 0.95f, 0.77f, -0.96f})};
+    const auto half = [](const lens::Camera& c) {
+        const float up = std::tan(c.fov * std::numbers::pi_v<float> / 360);
+        return std::array<float, 2>{up * c.aspect, up};
+    };
+    const auto frame = half(lens::Around(quest));
+    const auto left = half(lens::Of(quest[0], false).camera), right = half(lens::Of(quest[1], true).camera);
+    float both[4]{frame[0], frame[1], 5, 6};
+    const float eyes[8]{left[0], left[1], 7, 8, right[0], right[1], 7, 8};
+    const auto back = [&](std::size_t eye, std::size_t k) { return 0.4f * both[k] / eyes[4 * eye + k]; };
+    CHECK(back(0, 0) > 0.49f && back(1, 0) > 0.49f);
+    lens::Shade(both, eyes);
+    for (const std::size_t eye : {0, 1})
+        for (const std::size_t k : {0, 1}) CHECK(std::fabs(back(eye, k) - 0.4f) < 1e-5f);
+    CHECK(both[2] == 5 && both[3] == 6);
+}
+
+float* g_shadeBoth = nullptr;
+const float* g_shadeEyes = nullptr;
+
+void WhatDarkensCornersIsToldOnlyWithTwoEyes() {
+    for (const std::uint32_t two : {0u, 1u}) {
+        std::uint32_t held[16]{};
+        held[9] = two;
+        g_shadeBoth = nullptr, g_shadeEyes = nullptr;
+        const std::uint64_t out = Runs(
+            [&](std::uint64_t) {
+                stubs::Code c;
+                c.Bytes({0x55, 0x48, 0x83, 0xEC, 0x40});                                  // push rbp; sub rsp, 0x40
+                c.Bytes({0x48, 0xBD}), c.U64(reinterpret_cast<std::uint64_t>(held + 4));  // mov rbp, held + 0x10
+                const stubs::Code shades = stubs::Shades([](float* both, const float* eyes) { g_shadeBoth = both, g_shadeEyes = eyes; });
+                for (const std::uint8_t b : shades.All()) c.Bytes({b});
+                return c;
+            },
+            {}, {0x48, 0x8D, 0x44, 0x24, 0x30, 0x48, 0x83, 0xC4, 0x40, 0x5D, 0xC3});      // lea rax, [rsp + 0x30]; add rsp, 0x40; pop rbp; ret
+        CHECK(two ? reinterpret_cast<std::uint64_t>(g_shadeBoth) == out : !g_shadeBoth);
+        CHECK(g_shadeEyes == (two ? reinterpret_cast<const float*>(held) : nullptr));
+    }
+}
+
 // A head that turns alone moves all it sees by the same rule, however far off. The engine's matrix has that right, and what it is
 // used for comes out as for a lens that sees as far to both sides: as if both places were taken from the middle of the lens.
 void StillThingsMoveAsTheEyesOwnLensSeesThem() {
@@ -1560,6 +1627,9 @@ void WhatTheExeCallsIsReplaced() {
 
 int main() {
     uht::test::Run("WhatWorksOutHowFarStillThingsMovedIsFound", [] { WhatWorksOutHowFarStillThingsMovedIsFound(); });
+    uht::test::Run("WhatDarkensCornersIsFound", [] { WhatDarkensCornersIsFound(); });
+    uht::test::Run("ThePlaceThatIsDarkenedIsWhereItIsInItsEye", [] { ThePlaceThatIsDarkenedIsWhereItIsInItsEye(); });
+    uht::test::Run("WhatDarkensCornersIsToldOnlyWithTwoEyes", [] { WhatDarkensCornersIsToldOnlyWithTwoEyes(); });
     uht::test::Run("TheStepForStillThingsIsToldWithItsMatrixAndItsCamera", [] { TheStepForStillThingsIsToldWithItsMatrixAndItsCamera(); });
     uht::test::Run("StillThingsMoveAsTheEyesOwnLensSeesThem", [] { StillThingsMoveAsTheEyesOwnLensSeesThem(); });
     uht::test::Run("WhatTheExeCallsIsReplaced", [] { WhatTheExeCallsIsReplaced(); });
