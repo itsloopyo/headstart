@@ -11,8 +11,8 @@
 //!   the frame is kept: `<name>-left.tga`, `<name>-right.tga` and `<name>-hud.tga`.
 //! - `flip:<yaw>,<times>`: the head jumps between straight ahead and `<yaw>` with every other
 //!   frame, and that many of the frames are kept as they come.
-//! - `swing:<yaw>,<pitch>,<pictures>`: from straight ahead the head turns there in a third of a
-//!   second, stays for a while and turns back. `handed.json` has where the HUD's panel was in every
+//! - `swing:<yaw>,<pitch>,<pictures>`, `swing:<yaw>,<pitch>,<roll>,<pictures>` or `swing:<yaw>,<pitch>,<roll>,<up>,<pictures>`: from straight ahead the head turns there in a third of a
+//!   second, stays for a while and turns back, looking `<up>` degrees up all the while. `handed.json` has where the HUD's panel was in every
 //!   frame, and how many pictures the game had shown by then. Every fourth frame is kept, that many
 //!   each way, as `there<n>` and `back<n>`. Reading a frame's pixels holds the headset's clock up,
 //!   so each comes from a swing of its own that ends with it.
@@ -460,10 +460,15 @@ mod on_windows {
                 }
                 "swing" => {
                     let worn = worn.as_ref().expect("VR is on");
-                    let [yaw, pitch, pictures] = numbers[..] else { panic!("a swing is yaw,pitch,pictures: {numbers:?}") };
+                    let (yaw, pitch, roll, up, pictures) = match numbers[..] {
+                        [yaw, pitch, pictures] => (yaw, pitch, 0.0, 0.0, pictures),
+                        [yaw, pitch, roll, pictures] => (yaw, pitch, roll, 0.0, pictures),
+                        [yaw, pitch, roll, up, pictures] => (yaw, pitch, roll, up, pictures),
+                        _ => panic!("a swing is yaw,pitch,pictures, yaw,pitch,roll,pictures or yaw,pitch,roll,up,pictures: {numbers:?}"),
+                    };
                     let way = KEPT * pictures as usize;
                     assert!(way >= TURNS, "a swing keeps {} pictures or more each way, or the head has not turned by the last", TURNS.div_ceil(KEPT));
-                    worn.runtime.head(head(&[0.0; 6]));
+                    worn.runtime.head(head(&[0.0, up, 0.0, 0.0, 0.0, 0.0]));
                     worn.runtime.go();
                     let home = panel(&worn.runtime.handed_in());
                     // The frames up to the last, and then the way home.
@@ -473,15 +478,15 @@ mod on_windows {
                         for i in 0..=last {
                             let gone = ((i % way + 1) as f32 / TURNS as f32).min(1.0);
                             let share = if i < way { gone } else { 1.0 - gone };
-                            worn.runtime.head(head(&[yaw * share, pitch * share, 0.0, 0.0, 0.0, 0.0]));
+                            worn.runtime.head(head(&[yaw * share, up + pitch * share, roll * share, 0.0, 0.0, 0.0]));
                             worn.runtime.script(|s| s.looks = keeps && i == last);
                             let frame = worn.runtime.frame();
                             let pictures = CLOCK.lock().unwrap().as_ref().and_then(|c| c.blocks.as_ref().map(|b| b.seen().frames));
-                            let said = json!({ "way": if i < way { "there" } else { "back" }, "ms": from.elapsed().as_secs_f64() * 1000.0, "head": [yaw * share, pitch * share], "hud": panel(&frame), "pictures": pictures });
+                            let said = json!({ "way": if i < way { "there" } else { "back" }, "ms": from.elapsed().as_secs_f64() * 1000.0, "head": [yaw * share, up + pitch * share, roll * share], "hud": panel(&frame), "pictures": pictures });
                             frames.push((frame, said));
                         }
                         worn.runtime.script(|s| s.looks = false);
-                        worn.runtime.head(head(&[0.0; 6]));
+                        worn.runtime.head(head(&[0.0, up, 0.0, 0.0, 0.0, 0.0]));
                         let from = Instant::now();
                         while panel(&worn.runtime.frame()) != home {
                             assert!(from.elapsed() < PATIENCE, "the HUD's panel does not come home");
