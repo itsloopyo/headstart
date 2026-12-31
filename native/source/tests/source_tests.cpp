@@ -2576,12 +2576,14 @@ void TestFunctionsNaming() {
     CHECK(FunctionsNaming(self, marker.c_str(), 2).empty());
 }
 
+// As the games' compiler writes mov ebp, esp. clang-cl would write 89 E5.
+#define UHT_MOV_EBP_ESP __asm _emit 0x8B __asm _emit 0xEC
 // Portal's proxy for m_nModelIndex, which asks the engine for a demo's protocol when the number is below -1.
 int g_protocol = 0;
 __declspec(naked) void AskingProxy() {
     __asm {
         push ebp
-        mov ebp, esp
+        UHT_MOV_EBP_ESP
         mov eax, [ebp + 8]
         push esi
         mov esi, [eax + 4]
@@ -2611,7 +2613,7 @@ __declspec(naked) void AskingProxy() {
 __declspec(naked) void HandsOutOn() {
     __asm {
         push ebp
-        mov ebp, esp
+        UHT_MOV_EBP_ESP
         mov eax, [ebp + 0x10]
         push eax
         call dword ptr [eax + 4]
@@ -2624,7 +2626,7 @@ __declspec(naked) void HandsOutOn() {
 __declspec(naked) void StoresTwoWidths() {
     __asm {
         push ebp
-        mov ebp, esp
+        UHT_MOV_EBP_ESP
         mov eax, [ebp + 0x10]
         jge other
         mov word ptr [eax], cx
@@ -2639,7 +2641,7 @@ __declspec(naked) void StoresTwoWidths() {
 __declspec(naked) void StoresElsewhere() {
     __asm {
         push ebp
-        mov ebp, esp
+        UHT_MOV_EBP_ESP
         mov eax, [ebp + 0x10]
         mov edx, [ebp + 0xC]
         mov word ptr [edx], cx

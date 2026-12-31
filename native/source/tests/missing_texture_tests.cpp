@@ -48,7 +48,8 @@ __declspec(naked) void PassesOn() {
 __declspec(naked) void ValueIsDefined() {
     __asm {
         mov cl, [ecx + 0x1C]
-        xor eax, eax
+        _emit 0x33  // xor eax, eax as the games' compiler writes it. clang-cl would write 31 C0.
+        _emit 0xC0
         and cl, 15
         cmp cl, 6
         setne al
