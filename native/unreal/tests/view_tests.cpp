@@ -2352,6 +2352,54 @@ void TestDrawIsFoundPastOurOwnFrames() {
     CHECK(eyes::FunctionsAbove({0, kEngineDraw, kCalc}, views, 3).empty());
 }
 
+// Draw is let go in a menu, where a click asks for a view under another of the viewport client's functions, nearer than
+// Draw's and with other arguments. It is Draw that is found again.
+void TestDrawFoundAgainIsTheSame() {
+    struct Place {
+        std::size_t offset, slot;
+    };
+    constexpr std::uintptr_t kView = 1, kDraw = 2, kViewport = 3, kClick = 4, kController = 5, kOtherBase = 6;
+    const auto place = [](std::uintptr_t function) -> std::optional<Place> {
+        if (function == kDraw) return Place{0x28, 0x20};
+        if (function == kClick) return Place{0x28, 0x38};
+        if (function == kOtherBase) return Place{0x30, 0x20};
+        return std::nullopt;
+    };
+    const std::unordered_set<std::uintptr_t> views{kView};
+    const auto finds = [&](eyes::DrawChoice& choice, const std::vector<std::uintptr_t>& stack) {
+        const auto found = choice.Nearest(eyes::FunctionsAbove(stack, views, 3), place);
+        return found ? found->first : std::uintptr_t{0};
+    };
+    const std::vector<std::uintptr_t> frame{0, kView, 0, 0, kDraw, kViewport}, click{0, kView, 0, kController, kClick, kViewport},
+        both{0, kView, 0, kClick, kDraw, kViewport}, otherBase{0, kView, kOtherBase, kDraw};
+
+    eyes::DrawChoice choice;
+    CHECK(finds(choice, frame) == kDraw);
+    choice.DrewBothEyes();
+    for (int lost = 0; lost < 3; ++lost) {
+        CHECK(finds(choice, click) == 0);
+        CHECK(finds(choice, both) == kDraw);
+        CHECK(finds(choice, otherBase) == kDraw);
+        CHECK(finds(choice, frame) == kDraw);
+    }
+
+    // Until one has drawn both eyes any will do, and one that was taken in error does not keep Draw out.
+    eyes::DrawChoice first;
+    CHECK(finds(first, click) == kClick);
+    CHECK(finds(first, frame) == kDraw);
+    first.DrewBothEyes();
+    CHECK(finds(first, both) == kDraw);
+}
+
+void TestSaidAgain() {
+    eyes::SaidAgain said;
+    CHECK(said.Says(5) && !said.Says(6) && !said.Says(60004) && said.Says(60005));
+    CHECK(said.Times() == 4);
+    int lines = 0;
+    for (std::uint64_t now = 100000; now < 100000000; now += 1000) lines += said.Says(now);
+    CHECK(lines == 18);
+}
+
 // The engine's Draw is looked for as long as 3D is on, and for what follows the head at first only.
 void TestDrawLooks() {
     const auto looks = [](eyes::DrawLooks& d, int calls, bool wanted, bool holds) {
@@ -2860,6 +2908,8 @@ int main() {
     uht::test::Run("TestFindSettings", [] { TestFindSettings(); });
     uht::test::Run("TestFlatFor", [] { TestFlatFor(); });
     uht::test::Run("TestDrawIsFoundPastOurOwnFrames", [] { TestDrawIsFoundPastOurOwnFrames(); });
+    uht::test::Run("TestDrawFoundAgainIsTheSame", [] { TestDrawFoundAgainIsTheSame(); });
+    uht::test::Run("TestSaidAgain", [] { TestSaidAgain(); });
     uht::test::Run("TestDrawLooks", [] { TestDrawLooks(); });
     uht::test::Run("TestLooks", [] { TestLooks(); });
     uht::test::Run("TestSamePlace", [] { TestSamePlace(); });

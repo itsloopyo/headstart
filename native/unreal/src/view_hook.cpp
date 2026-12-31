@@ -870,7 +870,8 @@ int g_drawMisses = 0;
 eyes::DrawLooks g_drawLooks;
 bool g_noDraw = false;  // it cannot be had in this build
 std::uintptr_t g_drawSaid = 0;
-bool g_followsLateSaid = false, g_drawMissesSaid = false, g_drawStuckSaid = false;
+bool g_followsLateSaid = false, g_drawStuckSaid = false;
+eyes::SaidAgain g_drawMissesSaid;
 // How many of the game's frames above the outermost LocalPlayer function on the stack Draw may
 // be: UE5's CalcSceneView reaches GetProjectionData through
 // CalcSceneViewInitOptions, which is not virtual, and a game's own client calls
@@ -882,7 +883,7 @@ constexpr USHORT kStackDepth = 32;
 constexpr std::size_t kDrawSpan = 0x40;
 std::vector<std::uintptr_t> g_viewportClients;
 std::uintptr_t g_plainClient = 0;  // the engine's own, whose Draw a game's may override
-std::unordered_set<std::uintptr_t> g_notDraw;
+eyes::DrawChoice g_drawChoice;
 bool g_putBackSaid = false;
 // Each player whose frame's carry waits for a view call inside Draw.
 std::array<bool, Trackers::kMaxPlayers> g_carryDue{};
@@ -906,8 +907,12 @@ void __fastcall DrawDetour(std::uintptr_t client, void* a, void* b, void* c) {
     g_inDraw = true;
     g_standing.reset();
     g_hudSight.reset();
-    if (g_stereo) g_stereo->Draw(g_draw, client, a, b, c);
-    else g_draw(client, a, b, c);
+    if (g_stereo) {
+        g_stereo->Draw(g_draw, client, a, b, c);
+        if (g_stereo->Inside()) g_drawChoice.DrewBothEyes();
+    } else {
+        g_draw(client, a, b, c);
+    }
     if (!g_standing) {
         g_vrBody.reset();
         g_vrDepth = {};
@@ -955,7 +960,9 @@ void MissedDraw(const std::string& why) {
     FollowWithoutDraw(why);
     const bool wanted = g_stereo && g_stereo->Wanted();
     g_drawLooks.Missed(wanted);
-    if (wanted && !std::exchange(g_drawMissesSaid, true)) log::Line("3d: %s and looked for again", why.c_str());
+    if (!wanted || !g_drawMissesSaid.Says(GetTickCount64())) return;
+    log::Line("3d: %s and looked for again (%d so far)", why.c_str(), g_drawMissesSaid.Times());
+    g_drawSaid = 0;
 }
 
 // Draw is the function a few frames above the LocalPlayer's view functions on
@@ -973,22 +980,21 @@ void DetourDrawOnStack() {
     const USHORT n = RtlCaptureStackBackTrace(0, kStackDepth, frames, nullptr);
     std::vector<std::uintptr_t> roots;
     for (USHORT i = 0; i < n; ++i) roots.push_back(g.code->RootOf(reinterpret_cast<std::uintptr_t>(frames[i])));
-    for (const std::uintptr_t root : eyes::FunctionsAbove(roots, g.d->renderFunctions, kDrawAbove)) {
-        if (g_notDraw.count(root)) continue;
+    const auto place = [](std::uintptr_t root) {
         const cameraunlock::memory::Memory& mem = *g.d->objects.mem;
         std::optional<ue::BaseVirtual> draw = ue::FindBaseVirtual(mem, *g.code, g.code->Map(), g_viewportClients, root, kDrawSpan);
         // Ethan Carter's own Draw ends in a jump to the engine's, so the stack has the engine's alone.
         if (!draw && g_plainClient)
             if (const auto engines = ue::FindBaseVirtual(mem, *g.code, g.code->Map(), {g_plainClient}, root, kDrawSpan))
                 draw = ue::OverrideOf(mem, g.code->Map(), g_viewportClients, *engines);
-        if (!draw) {
-            g_notDraw.insert(root);
-            continue;
-        }
-        g_draw = reinterpret_cast<DrawFn>(draw->target);
-        g_drawEntries.assign(draw->entries.begin(), draw->entries.end());
+        return draw;
+    };
+    if (const auto chosen = g_drawChoice.Nearest(eyes::FunctionsAbove(roots, g.d->renderFunctions, kDrawAbove), place)) {
+        const auto& [root, draw] = *chosen;
+        g_draw = reinterpret_cast<DrawFn>(draw.target);
+        g_drawEntries.assign(draw.entries.begin(), draw.entries.end());
         try {
-            for (const std::uintptr_t entry : draw->entries)
+            for (const std::uintptr_t entry : draw.entries)
                 hooks::SwapSlot(reinterpret_cast<void**>(entry), reinterpret_cast<void*>(&DrawDetour), "GameViewportClient's Draw");
         } catch (const std::exception& e) {
             PutDrawBack();
@@ -996,13 +1002,12 @@ void DetourDrawOnStack() {
         }
         g_drawOn = g_drawFresh = true;
         if (g_stereo) g_stereo->EnginesDraw(root);
-        const std::uintptr_t detoured = g.code->RootOf(draw->target);
+        const std::uintptr_t detoured = g.code->RootOf(draw.target);
         if (std::exchange(g_drawSaid, detoured) != detoured)
             log::Line("draw: GameViewportClient's Draw at RVA 0x%llx (slot 0x%zx of the vtable at +0x%zx) detoured "
                       "through %zu vtable entries%s",
-                      static_cast<unsigned long long>(detoured - g.code->Map().base), draw->slot, draw->offset, draw->entries.size(),
+                      static_cast<unsigned long long>(detoured - g.code->Map().base), draw.slot, draw.offset, draw.entries.size(),
                       g_follow ? "; a followed component is turned while the frame is drawn and gets the game's own place back after" : "");
-        return;
     }
 }
 

@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -391,6 +392,59 @@ std::vector<std::uintptr_t> FunctionsAbove(const std::vector<std::uintptr_t>& st
         if (*frame) above.push_back(*frame);
     return above;
 }
+
+// Which of those is Draw: the nearest that has a place among the viewport client's virtual functions. Once one has drawn
+// both eyes only its place will do, as a click in a menu asks for a view under the client's other virtual functions, and
+// those take other arguments than Draw's.
+class DrawChoice {
+public:
+    // `find` gives a function's place, with the `offset` of the base and the `slot` in its vtable, or none.
+    template <class Find>
+    auto Nearest(const std::vector<std::uintptr_t>& above, const Find& find)
+        -> std::optional<std::pair<std::uintptr_t, typename decltype(find(std::uintptr_t{}))::value_type>> {
+        for (const std::uintptr_t function : above) {
+            if (not_.count(function)) continue;
+            auto found = find(function);
+            const std::optional<Place> place = found ? std::optional(Place{found->offset, found->slot}) : std::nullopt;
+            if (!place || (proven_ && *proven_ != *place)) {
+                not_.insert(function);
+                continue;
+            }
+            taken_ = place;
+            return std::pair{function, std::move(*found)};
+        }
+        return std::nullopt;
+    }
+    // The one that was last taken drew a frame with both eyes.
+    void DrewBothEyes() {
+        if (!proven_) proven_ = taken_;
+    }
+
+private:
+    using Place = std::pair<std::size_t, std::size_t>;
+    std::optional<Place> taken_, proven_;
+    std::unordered_set<std::uintptr_t> not_;
+};
+
+// Whether to log again what may happen over and over: once in a minute, and kMost times in all.
+class SaidAgain {
+public:
+    // It happened. `now` is in milliseconds.
+    bool Says(std::uint64_t now) {
+        ++times_;
+        if (said_ == kMost || (said_ && now - at_ < kMs)) return false;
+        ++said_;
+        at_ = now;
+        return true;
+    }
+    int Times() const { return times_; }
+
+private:
+    static constexpr std::uint64_t kMs = 60000;
+    static constexpr int kMost = 20;
+    int times_ = 0, said_ = 0;
+    std::uint64_t at_ = 0;
+};
 
 // When to look for the engine's Draw. 3D does so for as long as it is on, or has something to give back that it takes
 // a Draw to do. What follows the head goes without after the first looks.
