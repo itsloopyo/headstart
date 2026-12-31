@@ -343,7 +343,8 @@ void TestWindow() {
         g_inFront = false;
         CHECK(becomes(window, false));
     }
-    for (int n = 0; n < 100 && IsWindow(window); ++n) Sleep(20);
+    // Wine takes 2 seconds over it on a screen with no window manager.
+    for (int n = 0; n < 500 && IsWindow(window); ++n) Sleep(20);
     CHECK(!IsWindow(window));
     DestroyWindow(game);
 }
