@@ -1020,6 +1020,7 @@
   "tile.play.tip.never": "{store}에서 {game} 게임을 시작합니다. HeadStart는 안티치트({anticheat})가 있는 게임에는 절대 로드되지 않습니다",
   "tile.play.tip.package": "{store}에서 {game} 게임을 시작합니다. {package} 패키지가 이 PC에 없거나 새 버전이 나왔으면 먼저 다운로드하고, 게임이 실행되면 헤드 트래킹을 켭니다",
   "tile.prerelease": "사전 공개",
+  "tile.protonVr": "VR을 사용하려면 Steam의 속성 → 호환성에서 Proton을 켜세요.",
   "tile.running": "실행 중",
   "tile.settings": "{game} 설정",
   "tile.settings.tip": "{game} 설정(게임을 마우스 오른쪽 버튼으로 클릭해도 됩니다)",

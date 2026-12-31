@@ -95,6 +95,7 @@ pub struct StoreInstalls {
     /// The games Steam installed as their own Linux build, which Headstart cannot load into
     /// (`linux_build`).
     pub linux_builds: Vec<String>,
+    tracking_only: Vec<String>,
     /// What could not be read along the way.
     problems: Vec<String>,
 }
@@ -107,6 +108,8 @@ pub fn store_installs(app: &AppHandle) -> Result<StoreInstalls, String> {
     let mut on_disk = Vec::new();
     #[cfg_attr(windows, allow(unused_mut, reason = "Windows installs no Linux build"))]
     let mut linux_builds = Vec::new();
+    #[cfg_attr(windows, allow(unused_mut, reason = "Windows installs no Linux build"))]
+    let mut tracking_only = Vec::new();
     for b in &catalog {
         for g in &b.games {
             let key = format!("{}/{}", b.name, g.name);
@@ -116,8 +119,12 @@ pub fn store_installs(app: &AppHandle) -> Result<StoreInstalls, String> {
             }
             #[cfg(not(windows))]
             if let (Ok(Some(Launch { store: stores::Store::Steam, root: Some(root), .. })), Some(app)) = (&listed, g.stores.steam) {
-                if !crate::linux_build::runs_natively(&b.name) && crate::linux_build::installed_as_linux_build(root, app, &g.exes) {
-                    linux_builds.push(key.clone());
+                if crate::linux_build::installed_as_linux_build(root, app, &g.exes) {
+                    if crate::linux_build::runs_natively(&b.name) {
+                        tracking_only.push(key.clone());
+                    } else {
+                        linux_builds.push(key.clone());
+                    }
                 }
             }
             match listed {
@@ -151,7 +158,7 @@ pub fn store_installs(app: &AppHandle) -> Result<StoreInstalls, String> {
             }
         }
     }
-    Ok(StoreInstalls { launches, on_disk, linux_builds, problems })
+    Ok(StoreInstalls { launches, on_disk, linux_builds, tracking_only, problems })
 }
 
 #[derive(Serialize)]
@@ -163,6 +170,7 @@ pub struct Installed {
     on_disk: Vec<String>,
     /// The games Steam installed as their own Linux build, which Headstart cannot load into.
     linux_builds: Vec<String>,
+    tracking_only: Vec<String>,
     problems: Vec<String>,
 }
 
@@ -170,8 +178,8 @@ pub struct Installed {
 pub async fn installed_games(app: AppHandle) -> Result<Installed, String> {
     app.state::<App>().ready()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let StoreInstalls { launches, on_disk, linux_builds, problems } = store_installs(&app)?;
-        Ok(Installed { games: launches.into_iter().map(|(k, l)| (k, l.label())).collect(), on_disk, linux_builds, problems })
+        let StoreInstalls { launches, on_disk, linux_builds, tracking_only, problems } = store_installs(&app)?;
+        Ok(Installed { games: launches.into_iter().map(|(k, l)| (k, l.label())).collect(), on_disk, linux_builds, tracking_only, problems })
     })
     .await
     .map_err(|e| e.to_string())?

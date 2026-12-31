@@ -1078,6 +1078,7 @@
   "tile.play.tip.never": "Запустити гру {game} через {store}. HeadStart ніколи не завантажується в ігри з {anticheat}",
   "tile.play.tip.package": "Запустити гру {game} через {store}. Спершу HeadStart завантажить {package}, якщо його немає на цьому ПК або вийшла новіша версія, а коли гра запрацює, увімкне трекінг голови",
   "tile.prerelease": "Передреліз",
+  "tile.protonVr": "Для VR увімкни Proton у Steam у розділі «Властивості» → «Сумісність».",
   "tile.running": "Запущено",
   "tile.settings": "Налаштування гри {game}",
   "tile.settings.tip": "Налаштування гри {game} (або клацніть її правою кнопкою миші)",

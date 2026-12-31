@@ -95,6 +95,7 @@ export function GameTile({
   generated,
   installed,
   linuxBuild,
+  needsProton,
   action,
   onPlay,
   onGet,
@@ -119,6 +120,7 @@ export function GameTile({
   installed: boolean | null;
   /** Steam installed the game's own Linux build, which Headstart cannot load into. */
   linuxBuild: boolean;
+  needsProton: boolean;
   action: RowAction;
   onPlay: () => void;
   /** Shows where to get a game no store has installed. */
@@ -281,6 +283,7 @@ export function GameTile({
         {row.name}
       </figcaption>
       {installed === false && <p className="-mt-0.5 text-[11px] text-muted">{t("tile.notInstalled")}</p>}
+      {needsProton && <p className="-mt-0.5 text-[11px] text-caution">{t("tile.protonVr")}</p>}
       {linuxBuild && (
         <p className="-mt-0.5 text-[11px] text-caution" title={t("tile.linuxBuild.tip", { game: row.name })}>
           {t("tile.linuxBuild")}

@@ -1020,6 +1020,7 @@
   "tile.play.tip.never": "เปิด {game} ผ่าน {store} HeadStart จะไม่โหลดเข้าเกมที่มี {anticheat} เด็ดขาด",
   "tile.play.tip.package": "เปิด {game} ผ่าน {store} ถ้า {package} ยังไม่มีในเครื่องนี้หรือมีเวอร์ชันใหม่กว่า HeadStart จะดาวน์โหลดก่อน แล้วเปิด Head Tracking ให้เมื่อเกมรัน",
   "tile.prerelease": "รุ่นทดสอบ",
+  "tile.protonVr": "หากต้องการใช้ VR ให้เปิด Proton ใน Steam ที่คุณสมบัติ → ความเข้ากันได้",
   "tile.running": "รันอยู่",
   "tile.settings": "การตั้งค่าของ {game}",
   "tile.settings.tip": "การตั้งค่าของ {game} (หรือคลิกขวาที่เกม)",

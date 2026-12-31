@@ -1078,6 +1078,7 @@
   "tile.play.tip.never": "Spustí hru {game} přes {store}. HeadStart se nikdy nenačítá do hry s anti-cheatem {anticheat}",
   "tile.play.tip.package": "Spustí hru {game} přes {store}. Pokud na tomto PC není balíček {package} nebo vyšla novější verze, HeadStart ho nejdřív stáhne. Jakmile hra poběží, zapne head tracking",
   "tile.prerelease": "Předběžná verze",
+  "tile.protonVr": "Pro VR zapni Proton ve Steamu v části Vlastnosti → Kompatibilita.",
   "tile.running": "Běží",
   "tile.settings": "Nastavení hry {game}",
   "tile.settings.tip": "Nastavení hry {game} (nebo na hru klikni pravým tlačítkem)",

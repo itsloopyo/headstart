@@ -1020,6 +1020,7 @@
   "tile.play.tip.never": "通过 {store} 启动 {game}。HeadStart 绝不会加载到带有 {anticheat} 的游戏中",
   "tile.play.tip.package": "通过 {store} 启动 {game}。如果这台电脑上没有 {package}，或有更新的版本，HeadStart 会先下载，等游戏运行后再开启头部追踪",
   "tile.prerelease": "预发布",
+  "tile.protonVr": "要使用 VR，请在 Steam 的「属性」→「兼容性」中启用 Proton。",
   "tile.running": "运行中",
   "tile.settings": "{game} 的设置",
   "tile.settings.tip": "{game} 的设置（也可以右键点击游戏）",

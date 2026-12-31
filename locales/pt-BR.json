@@ -1049,6 +1049,7 @@
   "tile.play.tip.never": "Abre {game} via {store}. O HeadStart nunca é carregado em um jogo com o {anticheat}",
   "tile.play.tip.package": "Abre {game} via {store}. O HeadStart baixa {package} antes se não estiver neste PC ou houver versão mais nova, e ativa o head tracking quando o jogo estiver rodando",
   "tile.prerelease": "Pré-lançamento",
+  "tile.protonVr": "Para usar VR, ative o Proton no Steam em Propriedades → Compatibilidade.",
   "tile.running": "Aberto",
   "tile.settings": "Configurações de {game}",
   "tile.settings.tip": "Configurações de {game} (ou clique no jogo com o botão direito)",

@@ -1738,6 +1738,17 @@ describe("the games known to work in 3D and VR", () => {
   const listed = () => [...container.querySelectorAll("[data-games] figcaption")].map((c) => c.textContent).sort();
   const press = (text: string) => act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === text)!.click());
 
+  it("asks for Proton only when VR is on for a native Linux game with head tracking", async () => {
+    ipc.installedGames.mockResolvedValue({ games: { "unreal/Thief": "Steam" }, on_disk: ["unreal/Thief"], linux_builds: [], tracking_only: ["unreal/Thief", "unreal/ABZU"], problems: [] });
+    await render();
+    expect(tile("Thief").textContent).not.toContain("Proton");
+    await render({ vr: inVr });
+    expect(tile("Thief").textContent).toContain("For VR, enable Proton");
+    expect(tile("Thief").textContent).not.toContain("no head tracking");
+    await render({ vr: inVr, everyGame: true });
+    expect(tile("ABZU").textContent).not.toContain("Proton");
+  });
+
   it("lists every game with 3D and VR off, and says nothing", async () => {
     await render();
     expect(listed()).toEqual(["ABZU", "Mixtape", "Thief"]);

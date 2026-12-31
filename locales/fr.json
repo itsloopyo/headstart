@@ -1049,6 +1049,7 @@
   "tile.play.tip.never": "Lancer {game} via {store}. HeadStart ne se charge jamais dans un jeu avec {anticheat}",
   "tile.play.tip.package": "Lancer {game} via {store}. HeadStart télécharge d'abord {package} s'il n'est pas sur ce PC ou si une version plus récente est sortie, et active le head tracking une fois le jeu lancé",
   "tile.prerelease": "Préversion",
+  "tile.protonVr": "Pour la VR, active Proton dans Steam sous Propriétés → Compatibilité.",
   "tile.running": "En cours",
   "tile.settings": "Paramètres pour {game}",
   "tile.settings.tip": "Paramètres pour {game} (ou clic droit sur le jeu)",

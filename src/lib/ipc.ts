@@ -1280,6 +1280,7 @@ export interface Installed {
   on_disk: string[];
   /** The games Steam installed as their own Linux build, which Headstart cannot load into. */
   linux_builds: string[];
+  tracking_only: string[];
   problems: Told[];
 }
 

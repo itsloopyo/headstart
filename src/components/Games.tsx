@@ -294,6 +294,7 @@ export const Games = memo(function Games({
 
   const onDisk = useMemo(() => new Set(installed?.on_disk), [installed]);
   const linuxBuilds = useMemo(() => new Set(installed?.linux_builds), [installed]);
+  const trackingOnly = useMemo(() => new Set(installed?.tracking_only), [installed]);
   const actions = new Map(rows.map((r) => [r.key, rowAction(r, games, installed?.games ?? {}, onTheirWay)]));
   // A store lists it, or it is running or starting, which only an installed game does.
   const isInstalled = (r: CatalogRow) => onDisk.has(r.key) || actions.get(r.key)!.kind !== "none";
@@ -412,6 +413,7 @@ export const Games = memo(function Games({
       generated={r.art !== null && (onPc?.generated.has(r.art) ?? false)}
       installed={installed ? isInstalled(r) : null}
       linuxBuild={linuxBuilds.has(r.key)}
+      needsProton={vr.enabled && r.seenIn.includes("vr") && trackingOnly.has(r.key)}
       action={actions.get(r.key)!}
       onPlay={() => play(r)}
       onGet={() => setGetting(r)}

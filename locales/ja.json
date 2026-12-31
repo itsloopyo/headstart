@@ -1020,6 +1020,7 @@
   "tile.play.tip.never": "{game}を{store}で起動します。{anticheat}のあるゲームの中に、HeadStartが読み込まれることは決してありません",
   "tile.play.tip.package": "{game}を{store}で起動します。{package}がこのPCにないか、新しいバージョンがあれば先にダウンロードし、ゲームの起動後にヘッドトラッキングをオンにします",
   "tile.prerelease": "プレリリース",
+  "tile.protonVr": "VR を使うには、Steam の「プロパティ」→「互換性」で Proton を有効にしてください。",
   "tile.running": "起動中",
   "tile.settings": "{game}の設定",
   "tile.settings.tip": "{game}の設定（ゲームを右クリックでも開けます）",

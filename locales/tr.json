@@ -1049,6 +1049,7 @@
   "tile.play.tip.never": "{game} oyununu {store} üzerinden başlat. {anticheat} olan bir oyuna HeadStart asla yüklenmez",
   "tile.play.tip.package": "{game} oyununu {store} üzerinden başlat. {package} bu PC'de yoksa ya da yeni sürümü çıktıysa HeadStart önce onu indirir, oyun çalışınca da kafa takibini açar",
   "tile.prerelease": "Ön sürüm",
+  "tile.protonVr": "VR için Steam'de Özellikler → Uyumluluk bölümünden Proton'u etkinleştir.",
   "tile.running": "Çalışıyor",
   "tile.settings": "Ayarlar: {game}",
   "tile.settings.tip": "Ayarlar: {game} (ya da oyuna sağ tıkla)",
