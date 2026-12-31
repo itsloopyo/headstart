@@ -44,6 +44,7 @@ enum Way {
 
 /// What holds the headset.
 enum Holder {
+    #[cfg_attr(not(windows), allow(dead_code, reason = "a headset is started on Windows alone"))]
     Screen(Headset),
     #[cfg(windows)]
     Inside(Vr),
@@ -215,6 +216,7 @@ pub struct Slot {
     /// window for a while. Never one HeadStart is done with.
     windowless: Option<u32>,
     /// The game whose window the player was last in, also while nothing is started yet.
+    #[cfg(windows)]
     front: Option<u32>,
     /// When the headset last claimed player one ([`claimed_at`]).
     claimed_at: Option<Instant>,
@@ -618,6 +620,7 @@ fn start(_: &Wanted) -> Result<Holder, String> {
 /// runtime's, Windows' or HeadStart's.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(not(windows), allow(dead_code, reason = "some views come only from OpenXR, which is Windows only"))]
 pub enum HeadsetView {
     /// Games are not shown in a headset on this system.
     WindowsOnly,

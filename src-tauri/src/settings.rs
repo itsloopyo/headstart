@@ -574,6 +574,7 @@ impl File {
     }
 
     /// Whether the player has ever turned VR on.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "only the VR key asks, which is Windows only"))]
     pub fn vr_tried(&self) -> bool {
         self.vr.as_ref().is_some_and(|v| v.enabled.is_some())
     }
