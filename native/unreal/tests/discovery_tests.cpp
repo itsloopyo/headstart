@@ -2936,33 +2936,34 @@ void TestHeld() {
     CHECK(profile::Load(std::filesystem::path(UHT_PROFILES_DIR).wstring(), L"FinchGame.exe").held);
 
     // It comes and goes over about a second, never at once, and starts from the game's own after a gap.
-    held::Tilt tilt;
-    double at = tilt.Next(35, 1), last = 0;
+    held::Ease ease;
+    double at = ease.Next(true, 1), last = 0;
     CHECK(at == 0);
     for (int i = 1; i <= 90; ++i, last = at) {
-        at = tilt.Next(35, 1 + i / 90.0);
-        CHECK(at > last && at - last < 2);
+        at = ease.Next(true, 1 + i / 90.0);
+        CHECK(at > last && at - last < 0.05);
     }
-    CHECK(at > 34);
-    for (int i = 1; i <= 270; ++i, last = at) {
-        at = tilt.Next(0, 2 + i / 90.0);
-        CHECK(at <= last && last - at < 2);
+    CHECK(at > 0.98 && at < 1);
+    for (int i = 1; i <= 180; ++i, last = at) {
+        at = ease.Next(false, 2 + i / 90.0);
+        CHECK(at <= last && last - at < 0.05);
     }
     CHECK(at == 0);
-    tilt.Next(35, 5.1);
-    CHECK(tilt.Next(35, 5.2) > 0 && tilt.Next(35, 60) == 0);
+    ease.Next(true, 4.1);
+    CHECK(ease.Next(true, 4.2) > 0 && ease.Next(true, 60) == 0);
 
-    // What is 52 degrees down comes to 17, as far off as before and as far to the side, whichever way the view faces.
+    // What is 52 degrees down comes to 17, as far off as before, before a player whom free aim has left
+    // 25 degrees round from the game's camera.
     const cu::FVector eye{1500, 300, 1900};
     for (const double yaw : {0.0, 90.0, -130.0}) {
-        const auto place = [&](double forward, double right, double up) {
-            const cu::FVector r = cu::QuatRotateVec(cu::QuatFromEulerDeg(0, yaw, 0), {forward, right, up});
+        const auto place = [&](double facing, double forward, double right, double up) {
+            const cu::FVector r = cu::QuatRotateVec(cu::QuatFromEulerDeg(0, facing, 0), {forward, right, up});
             return cu::FVector{eye.X + r.X, eye.Y + r.Y, eye.Z + r.Z};
         };
         const auto down = [](double deg) { return deg * 3.14159265358979 / 180; };
-        const held::Xf turn = held::TurnedUp(eye, yaw, 35);
-        const cu::FVector got = head_bones::Compose(turn, {{0, 0, 0, 1}, place(29 * std::cos(down(52)), 4, -29 * std::sin(down(52)))}).t;
-        const cu::FVector want = place(29 * std::cos(down(17)), 4, -29 * std::sin(down(17)));
+        const held::Xf turn = held::Turned(eye, yaw, yaw - 25, 35);
+        const cu::FVector got = head_bones::Compose(turn, {{0, 0, 0, 1}, place(yaw, 29 * std::cos(down(52)), 4, -29 * std::sin(down(52)))}).t;
+        const cu::FVector want = place(yaw - 25, 29 * std::cos(down(17)), 4, -29 * std::sin(down(17)));
         CHECK(Near(got.X, want.X) && Near(got.Y, want.Y) && Near(got.Z, want.Z));
 
         // The hand goes as the paper does, on a mesh that is turned, off the origin and of another size. The rest stays.

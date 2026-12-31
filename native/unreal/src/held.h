@@ -14,8 +14,8 @@
 #include "skeleton.h"
 
 // [held]: what the player's character holds to read. A game shows it by tilting its camera down at the hands. In a headset
-// the view stays level and the player's own neck has to do that. So while such a thing is held it is turned up round the
-// eye, with the arms that hold it, by most of what the camera is tilted. It is turned for the picture alone: the game's
+// the view stays level and the player's own neck has to do that. So while such a thing is held it is turned round the eye,
+// with the arms that hold it: up by most of what the camera is tilted, and to the middle of the player's view. It is turned for the picture alone: the game's
 // camera, and what the player picks and drags with it, stay as they are.
 namespace uht::held {
 
@@ -23,29 +23,29 @@ namespace cu = ::cameraunlock::unreal;
 namespace head_bones = ::cameraunlock::camera::head_bones;
 using head_bones::Xf;
 
-// How far up, in degrees. It comes and goes with the thing that is held, and not from one frame to the next.
-class Tilt {
+// How much of the turn is made, 0 to 1. It comes and goes with the thing that is held, and not from one frame to the next.
+class Ease {
 public:
-    double Next(double wanted, double seconds);
+    double Next(bool holds, double seconds);
 
 private:
     double at_ = 0, before_ = -1;
 };
 
-inline double Tilt::Next(double wanted, double seconds) {
-    constexpr double kEaseSeconds = 0.25, kGapSeconds = 0.5, kLeastDeg = 0.05;
+inline double Ease::Next(bool holds, double seconds) {
+    constexpr double kEaseSeconds = 0.25, kGapSeconds = 0.5, kLeast = 0.002;
     const double gap = seconds - before_;
     if (before_ < 0 || gap > kGapSeconds) at_ = 0;
-    else at_ += (wanted - at_) * (1 - std::exp(-std::max(gap, 0.0) / kEaseSeconds));
+    else at_ += ((holds ? 1 : 0) - at_) * (1 - std::exp(-std::max(gap, 0.0) / kEaseSeconds));
     before_ = seconds;
-    if (wanted == 0 && at_ < kLeastDeg) at_ = 0;
+    if (!holds && at_ < kLeast) at_ = 0;
     return at_;
 }
 
-// What is held is turned up by `degrees` round `eye`, for a view that faces `yaw`.
-inline Xf TurnedUp(const cu::FVector& eye, double yaw, double degrees) {
-    const cu::FQuat4d facing = cu::QuatFromEulerDeg(0, yaw, 0);
-    const cu::FQuat4d q = cu::QuatMul(facing, cu::QuatMul(cu::QuatFromEulerDeg(degrees, 0, 0), cu::QuatInv(facing)));
+// What the game's camera has before it at the yaw `from` is turned round `eye` to the yaw `to`, and up by `degrees`.
+inline Xf Turned(const cu::FVector& eye, double from, double to, double degrees) {
+    const cu::FQuat4d q = cu::QuatMul(cu::QuatFromEulerDeg(0, to, 0),
+                                      cu::QuatMul(cu::QuatFromEulerDeg(degrees, 0, 0), cu::QuatInv(cu::QuatFromEulerDeg(0, from, 0))));
     const cu::FVector r = cu::QuatRotateVec(q, eye);
     return {q, {eye.X - r.X, eye.Y - r.Y, eye.Z - r.Z}};
 }
@@ -75,8 +75,9 @@ public:
     Turner(skeleton::Animator& animator, const ue::Discovery& discovery, const cu::Reflection& refl, const profile::Held& held);
 
     // Game thread, in the frame's draw, after all that reads where the game has the hands. `object` is what the profile's
-    // path reads, or 0, and `acting` whether its `while` reads anything. `clean` is the game's own view.
-    void Turn(std::uintptr_t object, bool acting, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double seconds);
+    // path reads, or 0, and `acting` whether its `while` reads anything. `clean` is the game's own view, and `ahead` the yaw
+    // the player has before them, which free aim leaves up to its limits from the game's.
+    void Turn(std::uintptr_t object, bool acting, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double ahead, double seconds);
     // Game thread, once the frame is drawn. The arms are the game's again with its next pose.
     void PutBack();
 
@@ -89,7 +90,7 @@ private:
     skeleton::Animator& animator_;
     const profile::Held& held_;
     std::int32_t meshAsset_ = 0;
-    Tilt tilt_;
+    Ease ease_;
     Xf turn_;
     std::uintptr_t object_ = 0, body_ = 0, named_ = 0, armless_ = 0;
     std::int32_t index_ = -1, namedIndex_ = -1;

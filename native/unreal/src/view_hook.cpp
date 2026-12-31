@@ -1571,7 +1571,7 @@ void ApplyInside(eyes::Eye eye, std::uintptr_t controller, cu::FVector& location
         if (g_held)
             g_held->Turn(g_scene->ObjectOf(g.profile.held->object, roots, kSkinnedMeshComponent),
                          g.profile.held->action && g_scene->ObjectOf(*g.profile.held->action, roots, {"Object"}), g_scene->ObjectOf(g.profile.held->body, roots, kSkinnedMeshComponent),
-                         clean, facing, static_cast<double>(NowMs()) / 1000);
+                         clean, facing, cu::QuatToRotator(base).Yaw, NowMs() / 1000);
     }
     const headset::Place& at = (*g_standing)[eye == eyes::Eye::Right];
     location = at.at;

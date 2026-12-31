@@ -40,7 +40,7 @@ bool Turner::Named(std::uintptr_t object) {
     return isNamed_;
 }
 
-void Turner::Turn(std::uintptr_t object, bool acting, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double seconds) {
+void Turner::Turn(std::uintptr_t object, bool acting, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double ahead, double seconds) {
     const cu::Objects& o = d_.objects;
     holds_ = object ? Named(object) : holds_ && acting;
     if (object && holds_) {
@@ -48,9 +48,9 @@ void Turner::Turn(std::uintptr_t object, bool acting, std::uintptr_t body, const
         index_ = namedIndex_;
     }
     const double down = std::max(0.0, -std::remainder(clean.Pitch, 360.0));
-    const double up = tilt_.Next(holds_ ? held_.share * down : 0, seconds);
-    if (up == 0) return;
-    turn_ = TurnedUp(eye, clean.Yaw, up);
+    const double part = ease_.Next(holds_, seconds);
+    if (part == 0) return;
+    turn_ = Turned(eye, clean.Yaw, clean.Yaw + part * std::remainder(ahead - clean.Yaw, 360.0), part * held_.share * down);
     body_ = body;
     askedMs_ = GetTickCount64();
     if (body) animator_.PoseFromView(body);
