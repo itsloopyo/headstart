@@ -325,7 +325,8 @@ void TestOldOpenGl() {
         return std::string();
     };
     CHECK(Refusal([] { BridgeGl bridge; }) == "no OpenGL context is current on this thread");
-    const GlContext generic(GlContext::Kind::Generic);
+    CHECK(NoSharedGl(GlContext::Kind::Generic).find("OpenGL 1.1.0") != std::string::npos);
+    const GlContext generic(GlContext::Kind::Generic, GlContext::Use::Probe);
     CHECK(why() == "the game draws with OpenGL 1.1.0, and VR needs 3.0 or later");
 }
 

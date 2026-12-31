@@ -1885,12 +1885,6 @@ void TestPresentUnsynced12(bool followed) {
     uht::view::PresentUnsynced(false);
 }
 
-HRESULT __stdcall PresentOffscreen(IDXGISwapChain* swap, UINT sync, UINT flags) {
-    // With no compositor draining the queue, model an occluded window once the buffers fill.
-    const HRESULT hr = swap->Present(sync, flags | DXGI_PRESENT_DO_NOT_WAIT);
-    return hr == DXGI_ERROR_WAS_STILL_DRAWING ? PresentAsAsked(swap, sync, flags) : hr;
-}
-
 // A swap chain of the game's that shows nowhere. Direct3D holds it to its own queue as it does any other.
 ComPtr<IDXGISwapChain1> SwapChain(Gpu12& game, ID3D12CommandQueue* queue) {
     DXGI_SWAP_CHAIN_DESC1 desc{};
@@ -1941,7 +1935,9 @@ void TestNewSwapChain12() {
     split->Watch(eyes.Get());
 
     auto& overlay = cameraunlock::rendering::detail12::State();
-    overlay.origPresent = &PresentOffscreen;
+    // Even a nonblocking Present can stall on a runner without a compositor.
+    // Simulate an occluded window while clearing real back buffers on both queues.
+    overlay.origPresent = &PresentAsAsked;
     overlay.origPresent1 = &PresentAsAsked1;
     uht::view::FollowD3D12(&kFollow);
     // As the overlay is when it has built itself on a swap chain. `queue` is null while it looks for its queue.
@@ -1967,17 +1963,21 @@ void TestNewSwapChain12() {
     };
     const auto first = SwapChain(game, game.queue.Get());
     built(first.Get(), game.queue.Get());
+    std::printf("   first swap chain ready\n");
     CHECK(!present(first.Get()) && present(first.Get()) && present(first.Get()) && cleared == 2 && clearedOn == game.queue.Get());
     const auto second = SwapChain(game, other.Get());
     built(second.Get(), nullptr);
+    std::printf("   second swap chain ready\n");
     for (int i = 0; i < 3; ++i) CHECK(!present(second.Get()));
     CHECK(cleared == 2);
     // What shows the pictures is still the one made for the first queue.
     overlay.queue = other.Get();
     CHECK(present(second.Get()) && present(second.Get()) && cleared == 4 && clearedOn == other.Get());
+    std::printf("   cleared %d frames across both queues\n", cleared);
     // As a game waits before it lets go of a swap chain.
     game.Finish();
     game.Finish(other.Get());
+    std::printf("   both queues finished\n");
 
     uht::view::FollowD3D12(nullptr);
     overlay.initialized = false;

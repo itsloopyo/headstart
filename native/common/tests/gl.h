@@ -25,8 +25,9 @@ inline constexpr GLenum kPixelPackBuffer = 0x88EB, kPixelPackBinding = 0x88ED, k
 class GlContext {
 public:
     enum class Kind { Card, Core, Generic };
+    enum class Use { Draw, Probe };
 
-    explicit GlContext(Kind kind = Kind::Card) {
+    explicit GlContext(Kind kind = Kind::Card, Use use = Use::Draw) {
         window_ = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         dc_ = GetDC(window_);
         PIXELFORMATDESCRIPTOR want{};
@@ -58,7 +59,7 @@ public:
             context_ = core;
             wglMakeCurrent(dc_, context_);
         }
-        if (kind == Kind::Generic) return;
+        if (use == Use::Probe) return;
         Load(genFramebuffers, "glGenFramebuffers");
         Load(bindFramebuffer, "glBindFramebuffer");
         Load(framebufferTexture2D, "glFramebufferTexture2D");
@@ -119,8 +120,8 @@ private:
 inline constexpr int kSkipped = 77;
 
 // Why this PC's OpenGL cannot be shared with Direct3D 11, or empty: a build machine has only the one Windows itself draws with.
-inline std::string NoSharedGl() {
-    const GlContext context;
+inline std::string NoSharedGl(GlContext::Kind kind = GlContext::Kind::Card) {
+    const GlContext context(kind, GlContext::Use::Probe);
     const auto* const version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     const char*(WINAPI * extensions)(HDC) = nullptr;
     extensions = reinterpret_cast<decltype(extensions)>(reinterpret_cast<void*>(wglGetProcAddress("wglGetExtensionsStringARB")));
