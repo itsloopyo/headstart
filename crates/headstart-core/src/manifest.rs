@@ -59,6 +59,8 @@ pub struct PackageSeen {
     pub id: String,
     /// As a profile's `[game] seen_in`.
     pub seen_in: Vec<SeenIn>,
+    /// The dev build inherits seen_in unless the manifest lists its modes separately.
+    pub dev_seen_in: Option<Vec<SeenIn>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1174,7 +1176,7 @@ files = ["../Data/*.pak"]
     fn a_manifest_says_what_the_games_of_a_package_were_seen_in() {
         let read = |table: &str| parse("java", Path::new("manifest.toml"), &format!("name = \"java\"\nlabel = \"Java\"\ndll = \"a.dll\"\n{table}")).map(|b| b.packages);
         assert_eq!(read(""), Ok(vec![]));
-        assert_eq!(read("[[package]]\nid = \"zomboid\"\nseen_in = [\"vr\"]\n"), Ok(vec![PackageSeen { id: "zomboid".into(), seen_in: vec![SeenIn::Vr] }]));
+        assert_eq!(read("[[package]]\nid = \"zomboid\"\nseen_in = [\"vr\"]\n"), Ok(vec![PackageSeen { id: "zomboid".into(), seen_in: vec![SeenIn::Vr], dev_seen_in: None }]));
         assert!(read("[[package]]\nid = \"zomboid\"\n").unwrap_err().contains("seen_in"));
         assert!(read("[[package]]\nid = \"zomboid\"\nseen_in = [\"hologram\"]\n").is_err());
     }

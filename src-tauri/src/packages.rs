@@ -648,6 +648,7 @@ pub fn add_games(packages: &Catalog, listed: &mut [CatalogBackend], prerelease_s
         let profiled = backend.games.iter().position(same).map(|i| backend.games.remove(i));
         backend.games.retain(|g| !same(g));
         let profiled = profiled.as_ref();
+        let modes = backend.packages.iter().find(|p| p.id == entry.id);
         let released = CatalogGame {
             name: entry.game.name.clone(),
             exes: vec![entry.game.exe.clone()],
@@ -658,7 +659,7 @@ pub fn add_games(packages: &Catalog, listed: &mut [CatalogBackend], prerelease_s
             direct_start: profiled.and_then(|g| g.direct_start.clone()),
             prerelease: profiled.and_then(|g| g.prerelease.clone()),
             package: Some(entry.id.clone()),
-            seen_in: backend.packages.iter().find(|p| p.id == entry.id).map(|p| p.seen_in.clone()).unwrap_or_default(),
+            seen_in: modes.map(|p| p.seen_in.clone()).unwrap_or_default(),
             ..CatalogGame::default()
         };
         if let (true, Some(dev)) = (prerelease_shown, &entry.channels.dev) {
@@ -667,6 +668,7 @@ pub fn add_games(packages: &Catalog, listed: &mut [CatalogBackend], prerelease_s
                 name: format!("{} (dev build)", entry.game.name),
                 prerelease: Some(format!("Dev build {} of {}", dev.version, entry.name)),
                 dev_build: true,
+                seen_in: modes.and_then(|p| p.dev_seen_in.clone()).unwrap_or_else(|| released.seen_in.clone()),
                 ..released.clone()
             });
         }
@@ -1220,10 +1222,36 @@ mod tests {
         assert!(game.seen_in.is_empty());
 
         // What it was seen in is said in the backend's manifest.
-        listed[1].packages = vec![PackageSeen { id: "another".into(), seen_in: vec![SeenIn::Stereo] }, PackageSeen { id: entry.id.clone(), seen_in: vec![SeenIn::Vr] }];
+        listed[1].packages = vec![
+            PackageSeen { id: "another".into(), seen_in: vec![SeenIn::Stereo], dev_seen_in: None },
+            PackageSeen { id: entry.id.clone(), seen_in: vec![SeenIn::Vr], dev_seen_in: None },
+        ];
         add_games(&catalog, &mut listed, true);
         assert_eq!(listed[1].games[0].seen_in, [SeenIn::Vr]);
         assert_eq!(unknown(&catalog, &listed), ["another"]);
+    }
+
+    #[test]
+    fn only_the_zomboid_dev_tile_appears_in_the_vr_and_3d_lists() {
+        let mut catalog = catalog();
+        let mut entry = on_both(Some("0.7.1"), Some("0.8.0"));
+        entry.id = "project-zomboid-headtracking".into();
+        catalog.packages = vec![entry];
+        let manifest = include_str!("../../native/java/manifest.toml");
+        let java = headstart_core::manifest::parse("java", std::path::Path::new("manifest.toml"), manifest).unwrap();
+        for shown in [false, true] {
+            let packages = java.packages.clone();
+            let mut listed = [CatalogBackend { name: "java".into(), label: "Java".into(), games: Vec::new(), others: Vec::new(), packages }];
+            add_games(&catalog, &mut listed, shown);
+            let games = &listed[0].games;
+            assert_eq!(games.len(), if shown { 2 } else { 1 });
+            assert!(!games[0].dev_build);
+            assert!(games[0].seen_in.is_empty());
+            if shown {
+                assert!(games[1].dev_build);
+                assert_eq!(games[1].seen_in, [SeenIn::Stereo, SeenIn::Vr]);
+            }
+        }
     }
 
     #[test]

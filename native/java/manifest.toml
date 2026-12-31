@@ -16,5 +16,7 @@ about = "Minecraft: Java Edition 26.1 and later (builds that keep Mojang's names
 exe = ["javaw.exe", "java.exe"]
 modules = ["jvm.dll"]
 
-# A [[package]] table says what a package of the catalog has been seen working in, by its id there, with `seen_in` as a
-# profile has it (docs/packages.md).
+[[package]]
+id = "project-zomboid-headtracking"
+seen_in = []
+dev_seen_in = ["3d", "vr"]

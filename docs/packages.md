@@ -377,6 +377,10 @@ id = "project-zomboid-headtracking"
 seen_in = ["vr"]
 ```
 
+The dev tile uses `seen_in` too unless the table gives it a separate list. For example, if only the dev
+build supports 3D and VR, set `seen_in = []` and `dev_seen_in = ["3d", "vr"]`. Once those modes are
+verified in the released build, move them to `seen_in` and remove `dev_seen_in`.
+
 `uht_java_vr_scene`, built with the Java backend's tests, stands in for a game with such a package. It draws a
 known scene through the same functions. `native/java/tests/vr_scene.cpp` says how to run it with a scripted
 headset, and `native/java/tests/check-vr-scene.mjs` measures the pictures that come out.
