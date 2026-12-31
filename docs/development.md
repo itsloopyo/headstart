@@ -112,7 +112,8 @@ Ubuntu 24.04 and later give only after `sudo sysctl kernel.apparmor_restrict_unp
 
 `pixi run test` runs the backends' tests under Wine. `scripts/wine-run.sh` picks the Wine: `HEADSTART_WINE`
 if you set it, then `wine` on your PATH, then the newest numbered Proton in your Steam libraries. The
-32-bit tests need a Wine that runs 32-bit programs (on Ubuntu, `wine32:i386` beside `wine64`). The tests
+32-bit tests need a Wine that runs 32-bit programs (on Ubuntu, `wine32:i386` beside `wine64`). They run
+on a hidden display of their own, which needs `xvfb-run` (on Ubuntu, `xvfb`). The tests
 get a Wine prefix of their own for each Wine, in `~/.cache/headstart`, or under `XDG_CACHE_HOME`.
 
 The tasks have the same names as on Windows. The Linux versions are under `[target.linux-64.tasks]` in

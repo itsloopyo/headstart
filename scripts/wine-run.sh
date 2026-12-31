@@ -12,6 +12,7 @@
 #   wine-run.sh --init
 #   wine-run.sh --which
 #   wine-run.sh <program.exe> [args...]
+#   wine-run.sh --tests <command> [args...]
 set -euo pipefail
 
 find_wine() {
@@ -105,8 +106,21 @@ case "${1:-}" in
         echo "$made_by" > "$ready"
         echo "wine-run.sh: the prefix in $WINEPREFIX is ready, under $wine"
         ;;
+    --tests)
+        # Runs the command, ctest over all the tests, on a hidden X display of its own: Wine makes no window and no
+        # Direct3D device without one, and a developer's own screen stays clear of the tests' windows.
+        shift
+        command -v xvfb-run >/dev/null 2>&1 || {
+            echo "wine-run.sh: the tests need xvfb-run, for a display of their own. On Ubuntu: sudo apt install xvfb" >&2
+            exit 1
+        }
+        # xvfb-run takes the display away when the command ends, however it ends. Wine's desktop outlives the last test
+        # by a moment, so it is waited for first.
+        exec xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" \
+            bash -c 'server=$1; shift; status=0; "$@" || status=$?; "$server" -w; exit $status' wine-tests "$server" "$@"
+        ;;
     "")
-        echo "wine-run.sh: name a program to run, or --init or --which" >&2
+        echo "wine-run.sh: name a program to run, or --init, --which or --tests" >&2
         exit 2
         ;;
     *)

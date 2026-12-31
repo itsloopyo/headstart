@@ -151,7 +151,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y build-essential libdbus-1-dev pkg-config libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev libwebkit2gtk-4.1-dev libxcb1-dev wine wine64 wine32:i386
+          sudo apt-get install -y build-essential libdbus-1-dev pkg-config libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libssl-dev libwebkit2gtk-4.1-dev libxcb1-dev wine wine64 wine32:i386 xvfb
 
       # scripts/linux-check.sh asks for them.
       - name: Add Rust's Windows targets
