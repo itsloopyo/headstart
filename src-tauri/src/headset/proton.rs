@@ -117,6 +117,18 @@ impl Session {
     }
 }
 
+fn hide_dashboard() -> Result<(), String> {
+    let config = dirs::config_dir().ok_or("no Linux configuration folder")?;
+    let runtime = headstart_headset::vrpath::runtime(&headstart_headset::vrpath::file_in(&config))?.ok_or("SteamVR runtime folder not found")?;
+    let tool = runtime.join("bin/linux64/vrcmd");
+    let output = Command::new(&tool).arg("--hidedashboard").output().map_err(|e| format!("{}: {e}", tool.display()))?;
+    if !output.status.success() {
+        return Err(format!("{} exited with {}: {}", tool.display(), output.status, String::from_utf8_lossy(&output.stderr)));
+    }
+    applog::line("Proton VR: asked SteamVR to hide the startup dashboard");
+    Ok(())
+}
+
 fn exchange(command: &mut Command, options: &Mutex<Options>, state: &Mutex<State>, stop: mpsc::Receiver<()>) -> std::io::Result<()> {
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
     let mut input = child.stdin.take().unwrap();
@@ -149,6 +161,18 @@ fn exchange(command: &mut Command, options: &Mutex<Options>, state: &Mutex<State
                     line.clear();
                     sent = None;
                     break;
+                }
+                if text.trim_end() == "HeadStartResume" {
+                    // The SteamVR utility must not hold up headset updates or shutdown.
+                    if let Err(e) = std::thread::Builder::new().name("vr-resume".into()).spawn(|| {
+                        if let Err(e) = hide_dashboard() {
+                            applog::line(&format!("Proton VR: could not dismiss the startup dashboard: {e}"));
+                        }
+                    }) {
+                        applog::line(&format!("Proton VR: could not start the dashboard worker: {e}"));
+                    }
+                    line.clear();
+                    continue;
                 }
                 if let Some(reason) = text.strip_prefix("HeadStartError ") {
                     return Err(io::Error::other(reason.trim().to_owned()));

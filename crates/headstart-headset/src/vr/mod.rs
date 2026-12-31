@@ -186,6 +186,8 @@ impl Told {
 }
 
 struct Shared {
+    #[cfg(feature = "proton")]
+    startup: Mutex<crate::proton::Startup>,
     games: Mutex<Vec<u32>>,
     /// The one of them that was last the window the player is in.
     front: Mutex<Option<u32>>,
@@ -220,7 +222,10 @@ impl Vr {
     }
 
     fn with(patience: Patience, counters: card::Open, runtime: impl FnMut() -> openxr::Result<Entry> + Send + 'static, games: Vec<u32>, log: Log) -> std::io::Result<Vr> {
-        let shared = Arc::new(Shared { games: Mutex::new(games), front: Mutex::new(None), notices: Mutex::default(), resolution: Mutex::new((Resolution::Percent(size::FULL), Vec::new())), turn_at: Mutex::new(DEFAULT_TURN_AT), raise: Mutex::default(), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
+        let shared = Arc::new(Shared {
+            #[cfg(feature = "proton")]
+            startup: Mutex::default(),
+            games: Mutex::new(games), front: Mutex::new(None), notices: Mutex::default(), resolution: Mutex::new((Resolution::Percent(size::FULL), Vec::new())), turn_at: Mutex::new(DEFAULT_TURN_AT), raise: Mutex::default(), state: Mutex::new(State::Waiting), back: Mutex::new(None), stop: AtomicBool::new(false) });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vr".into()).spawn(move || {
@@ -274,6 +279,11 @@ impl Vr {
     /// more for now. It is in the headset for a while, once for each game that is not in `told`.
     pub fn notices(&self, notices: BTreeMap<u32, String>, told: &Told) {
         *self.shared.notices.lock().unwrap() = (notices, told.clone());
+    }
+
+    #[cfg(feature = "proton")]
+    pub fn take_resume_request(&self) -> bool {
+        self.shared.startup.lock().unwrap().take(Instant::now())
     }
 
     pub fn state(&self) -> State {

@@ -144,7 +144,10 @@ fn find<'a>(keeper: &'a mut Keeper, entry: Entry) -> Result<Option<Session<'a>>,
             return Err(Ended::Deserted);
         }
     };
-    Session::new(keeper, instance, system).map(Some)
+    let session = Session::new(keeper, instance, system)?;
+    #[cfg(feature = "proton")]
+    session.keeper.shared.startup.lock().unwrap().begin(&runtime.runtime_name);
+    Ok(Some(session))
 }
 
 /// A swapchain, and the size of its images.
@@ -522,6 +525,8 @@ impl<'a> Session<'a> {
                 Event::SessionStateChanged(change) => {
                     let state = change.state();
                     if state != self.state {
+                        #[cfg(feature = "proton")]
+                        self.keeper.shared.startup.lock().unwrap().focus_changed(state == SessionState::FOCUSED, state == SessionState::VISIBLE, Instant::now());
                         self.keeper.log(&format!("vr: the session is {state:?}"));
                     }
                     self.state = state;

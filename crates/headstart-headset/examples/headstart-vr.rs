@@ -44,6 +44,9 @@ mod helper {
             vr.draw_at(options.percent.map_or(Resolution::Automatic, Resolution::Percent), games(options.full_size));
             vr.turn_at(options.turn_at);
             vr.raise(options.height, games(options.seated));
+            if vr.take_resume_request() {
+                println!("HeadStartResume");
+            }
             println!("HeadStartVR {}", serde_json::to_string(&vr.state())?);
             io::stdout().flush()?;
         }
