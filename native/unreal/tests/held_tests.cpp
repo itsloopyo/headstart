@@ -9,7 +9,9 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -440,6 +442,74 @@ void TestHeldLeft() {
     CHECK(!up([&](Hold& h, std::uintptr_t) { h.e.Put(h.letter + kBody + kSimulates, on); }));
 }
 
+// The game takes a thing for its own, held or on its way back, before a frame's turn or while the frame is drawn.
+void TestHeldTakenByTheGame() {
+    const std::array<float, 6> there{5, 6, 7, 0, 8, 0};
+    for (const bool attached : {false, true})
+        for (const bool held : {false, true})
+            for (const bool drawing : {false, true}) {
+                Hold h;
+                h.Frames(held ? 12 : 150, h.letter);
+                if (!held) h.Frames(12, 0);
+                CHECK(h.letterUp > 5 && h.letterUp < 30);
+                const auto turn = [&] {
+                    h.now += 1 / 90.0;
+                    h.turner->Turn(held ? h.letter : 0, 0, h.e.body_, {0, 0, 0}, {-50, 0, 0}, 0, {0, 0, 0}, h.now);
+                };
+                const auto game = [&](bool takes) {
+                    if (attached) h.e.Put(h.letter + kParent, takes ? h.door : 0);
+                    else h.e.Put(h.letter + kBody + kSimulates, std::uint8_t{takes});
+                    for (const std::size_t at : {kLocation, kPlaced}) h.e.Put(h.letter + at, there);
+                };
+                const auto isThere = [&] {
+                    return h.e.memory.Or0<std::array<float, 6>>(h.letter + kLocation) == there && h.e.memory.Or0<std::array<float, 6>>(h.letter + kPlaced) == there;
+                };
+                if (drawing) turn();
+                game(true);
+                const int moves = h.e.moves;
+                if (drawing) h.turner->PutBack(true);
+                CHECK(isThere());
+                for (int i = 0; i < 240; ++i) {
+                    turn();
+                    CHECK(isThere());
+                    h.turner->PutBack(true);
+                    CHECK(isThere());
+                }
+                CHECK(h.e.moves == moves && !h.turner->Wants(h.e.body_));
+                // Given back while it is held, it comes up again from where the game now has it.
+                game(false);
+                turn();
+                CHECK((h.e.moves > moves) == held);
+                h.turner->PutBack(true);
+                CHECK(isThere());
+            }
+}
+
+// Without the detour of Draw nobody else gives the arms back, so what takes it away does.
+void TestHeldEndsWithTheDetour() {
+    std::ifstream file(UHT_SOURCE_DIR "/view_hook.cpp");
+    const std::string code{std::istreambuf_iterator<char>(file), {}};
+    const std::size_t from = code.find("\nvoid PutDrawBack() {"), to = code.find("\n}", from);
+    CHECK(from != std::string::npos && code.substr(from, to - from).find("g_held->PutBack(false)") != std::string::npos);
+    for (const char* entry : {"\nvoid LetGoOfDraw() {", "\nvoid MissedDraw("}) {
+        const std::size_t at = code.find(entry);
+        CHECK(at != std::string::npos && code.substr(at, code.find("\n}", at) - at).find("PutDrawBack();") != std::string::npos);
+    }
+
+    for (const bool held : {false, true}) {
+        Hold h;
+        h.Frames(150, h.letter);
+        if (!held) h.Frames(12, 0);
+        CHECK(h.turner->Wants(h.e.body_));
+        h.turner->PutBack(false);
+        CHECK(!h.turner->Wants(h.e.body_));
+        for (int i = 0; i < 3; ++i) {
+            h.e.Animate(500.f + static_cast<float>(i));
+            CHECK(h.e.Shown(2)[1] == 0 && Near(h.e.Shown(2)[4], 500 + i));
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -451,5 +521,7 @@ int main() {
     Run("TestHeldByItsAction", TestHeldByItsAction);
     Run("TestHeldByName", TestHeldByName);
     Run("TestHeldLeft", TestHeldLeft);
+    Run("TestHeldTakenByTheGame", TestHeldTakenByTheGame);
+    Run("TestHeldEndsWithTheDetour", TestHeldEndsWithTheDetour);
     return uht::test::Tally();
 }

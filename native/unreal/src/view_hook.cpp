@@ -935,6 +935,8 @@ void PutDrawBack() {
     g_drawOn = false;
     g_drawMisses = 0;
     g_carryDue = {};
+    // The detour is what gives the arms back to the game.
+    if (g_held) g_held->PutBack(false);
 }
 
 // Nothing follows the head here, and 3D is off again.

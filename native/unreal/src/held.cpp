@@ -7,6 +7,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/unreal/ue_object_sweep.h>
@@ -62,13 +63,7 @@ bool Turner::Named(std::uintptr_t object) {
     const std::string name = o.Name(asset);
     isNamed_ = std::ranges::count(held_.meshes, name) > 0;
     log::Line("vr: %s is used, which is %s", name.c_str(), isNamed_ ? "held up to the eyes" : "left where the game has it");
-    if (!isNamed_) return false;
-    const std::uintptr_t simulated = hands::Colliding(object, [&](std::uintptr_t c) { return ChildrenOf(c); }, [&](std::uintptr_t c) { return Simulates(c); });
-    const std::uintptr_t parent = o.mem->Ptr(object + static_cast<std::uintptr_t>(attachParent_));
-    if (simulated || parent) {
-        isNamed_ = false;
-        log::Line("vr: it stays where the game has it: %s %s", o.PathName(simulated ? simulated : object).c_str(), simulated ? "is moved by physics" : "hangs from something else");
-    }
+    leftSaid_ = false;
     return isNamed_;
 }
 
@@ -85,7 +80,12 @@ std::vector<std::uintptr_t> Turner::ChildrenOf(std::uintptr_t component) const {
 
 bool Turner::Simulates(std::uintptr_t component) const {
     const cu::Objects& o = d_.objects;
-    return refl_.IsA(o.Class(component), primitive_) && (o.mem->Or0<std::uint8_t>(component + static_cast<std::uintptr_t>(simulates_)) & simulatesBit_);
+    return (o.mem->Or0<std::uint8_t>(component + static_cast<std::uintptr_t>(simulates_)) & simulatesBit_) && refl_.IsA(o.Class(component), primitive_);
+}
+
+std::uintptr_t Turner::MovedByTheGame(std::uintptr_t component) const {
+    if (d_.objects.mem->Ptr(component + static_cast<std::uintptr_t>(attachParent_))) return component;
+    return hands::Colliding(component, [&](std::uintptr_t c) { return ChildrenOf(c); }, [&](std::uintptr_t c) { return Simulates(c); });
 }
 
 void Turner::Turn(std::uintptr_t object, std::uintptr_t action, std::uintptr_t body, const cu::FVector& eye, const cu::FRotator& clean, double ahead,
@@ -98,8 +98,12 @@ void Turner::Turn(std::uintptr_t object, std::uintptr_t action, std::uintptr_t b
         holding_ = named ? object : 0;
         holdingIndex_ = named ? lookedIndex_ : -1;
     }
-    std::erase_if(things_, [&](const Thing& t) { return !cu::Live(o, t.component, t.index); });
+    std::erase_if(things_, [&](const Thing& t) { return !cu::Live(o, t.component, t.index) || MovedByTheGame(t.component); });
     if (holding_ && (!cu::Live(o, holding_, holdingIndex_) || (!object && !HangsFrom(action, holding_)))) holding_ = 0;
+    if (const std::uintptr_t part = holding_ ? MovedByTheGame(holding_) : 0) {
+        if (!std::exchange(leftSaid_, true)) log::Line("vr: it stays where the game has it: %s is moved by physics or attached to something", o.PathName(part).c_str());
+        holding_ = 0;
+    }
     if (holding_ && std::ranges::none_of(things_, [&](const Thing& t) { return t.component == holding_; })) things_.push_back({holding_, holdingIndex_});
 
     const double down = std::max(0.0, -std::remainder(clean.Pitch, 360.0));
@@ -140,7 +144,7 @@ void Turner::PutBack(bool forEyes) {
     for (Thing& t : things_) {
         if (!t.turned) continue;
         t.turned = false;
-        if (cu::Live(d_.objects, t.component, t.index)) Place(t.component, t.own);
+        if (cu::Live(d_.objects, t.component, t.index) && !MovedByTheGame(t.component)) Place(t.component, t.own);
     }
     if (forEyes) return;
     things_.clear();

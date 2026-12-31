@@ -102,6 +102,8 @@ private:
     bool HangsFrom(std::uintptr_t component, std::uintptr_t thing) const;
     std::vector<std::uintptr_t> ChildrenOf(std::uintptr_t component) const;
     bool Simulates(std::uintptr_t component) const;
+    // The part of it that physics moves, or itself when it is attached to something: its place is then not ours to write.
+    std::uintptr_t MovedByTheGame(std::uintptr_t component) const;
     void Move(Thing& thing, const Xf& turn);
     // Puts a component with all that hangs from it at `at`, unseen by the game. The engine's own ways to move one look
     // for what it now touches: the box that starts Sam's story hangs from his envelope, and would say it was left.
@@ -127,7 +129,7 @@ private:
     // What was looked at last: a component, by its object's index, and the mesh it then showed.
     std::uintptr_t looked_ = 0, lookedAsset_ = 0;
     std::int32_t lookedIndex_ = -1;
-    bool isNamed_ = false;
+    bool isNamed_ = false, leftSaid_ = false;
     std::uintptr_t holding_ = 0;
     std::int32_t holdingIndex_ = -1;
     double before_ = -1;  // the last frame's seconds
