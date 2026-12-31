@@ -60,7 +60,7 @@ impl Session {
             let options = options.clone();
             let state = state.clone();
             std::thread::Builder::new().name("proton-vr".into()).spawn(move || {
-                match exchange(&mut command, &options, &state, requests) {
+                match exchange(&mut command, pid, &options, &state, requests) {
                     Ok(()) => applog::line("the Proton VR helper stopped"),
                     Err(e) => {
                         applog::line(&format!("Proton VR: {e}"));
@@ -117,19 +117,45 @@ impl Session {
     }
 }
 
-fn hide_dashboard() -> Result<(), String> {
+fn game_overlay_visible(overlays: &str, id: u32) -> bool {
+    let theater = format!("valve.steam.desktopgame.{id}");
+    let overlay = format!("valve.steam.gamepadui.appoverlay.{id}.");
+    overlays.lines().any(|line| {
+        let Some((key, details)) = line.strip_prefix('\'').and_then(|line| line.split_once("' -- ")) else {
+            return false;
+        };
+        (key == theater || key.strip_prefix(&overlay).is_some_and(|pid| pid.parse::<u32>().is_ok()))
+            && details.contains(" visible VROverlayType_Dashboard_Main ")
+    })
+}
+
+fn hide_dashboard(game: Option<u32>, requested: Instant) -> Result<(), String> {
     let config = dirs::config_dir().ok_or("no Linux configuration folder")?;
     let runtime = headstart_headset::vrpath::runtime(&headstart_headset::vrpath::file_in(&config))?.ok_or("SteamVR runtime folder not found")?;
     let tool = runtime.join("bin/linux64/vrcmd");
-    let output = Command::new(&tool).arg("--hidedashboard").output().map_err(|e| format!("{}: {e}", tool.display()))?;
-    if !output.status.success() {
-        return Err(format!("{} exited with {}: {}", tool.display(), output.status, String::from_utf8_lossy(&output.stderr)));
+    let run = |arg: &str| {
+        let output = Command::new(&tool).arg(arg).output().map_err(|e| format!("{} {arg}: {e}", tool.display()))?;
+        if !output.status.success() {
+            return Err(format!("{} {arg} exited with {}: {}", tool.display(), output.status, String::from_utf8_lossy(&output.stderr)));
+        }
+        Ok(output.stdout)
+    };
+    if let Some(pid) = game {
+        let exe = headstart_core::process::exe_path(pid).map_err(|e| e.to_string())?;
+        let Some(app) = headstart_core::stores::steam_app_id(&exe)? else { return Ok(()) };
+        if !game_overlay_visible(&String::from_utf8_lossy(&run("--overlays")?), app.id) {
+            return Ok(());
+        }
     }
+    if requested.elapsed() >= Duration::from_millis(400) {
+        return Ok(());
+    }
+    run("--hidedashboard")?;
     applog::line("Proton VR: asked SteamVR to hide the startup dashboard");
     Ok(())
 }
 
-fn exchange(command: &mut Command, options: &Mutex<Options>, state: &Mutex<State>, stop: mpsc::Receiver<()>) -> std::io::Result<()> {
+fn exchange(command: &mut Command, pid: u32, options: &Mutex<Options>, state: &Mutex<State>, stop: mpsc::Receiver<()>) -> std::io::Result<()> {
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());
@@ -162,10 +188,12 @@ fn exchange(command: &mut Command, options: &Mutex<Options>, state: &Mutex<State
                     sent = None;
                     break;
                 }
-                if text.trim_end() == "HeadStartResume" {
+                if matches!(text.trim_end(), "HeadStartResume" | "HeadStartGameOverlay") {
+                    let game = (text.trim_end() == "HeadStartGameOverlay").then_some(pid);
+                    let requested = Instant::now();
                     // The SteamVR utility must not hold up headset updates or shutdown.
-                    if let Err(e) = std::thread::Builder::new().name("vr-resume".into()).spawn(|| {
-                        if let Err(e) = hide_dashboard() {
+                    if let Err(e) = std::thread::Builder::new().name("vr-resume".into()).spawn(move || {
+                        if let Err(e) = hide_dashboard(game, requested) {
                             applog::line(&format!("Proton VR: could not dismiss the startup dashboard: {e}"));
                         }
                     }) {
@@ -208,6 +236,19 @@ fn exchange(command: &mut Command, options: &Mutex<Options>, state: &Mutex<State
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_current_games_visible_dashboard_panel_matches() {
+        let theater = "'valve.steam.desktopgame.548430' -- 'Deep Rock Galactic', size=2560x1440 visible VROverlayType_Dashboard_Main flags=0x23c28040";
+        let overlay = "'valve.steam.gamepadui.appoverlay.548430.35575' -- 'VR Game Overlay', visible VROverlayType_Dashboard_Main flags=0x69a28000";
+        assert!(game_overlay_visible(theater, 548430));
+        assert!(game_overlay_visible(overlay, 548430));
+        assert!(!game_overlay_visible(theater, 54843));
+        assert!(!game_overlay_visible(overlay, 54843));
+        assert!(!game_overlay_visible(&theater.replace(" visible", " not_visible"), 548430));
+        assert!(!game_overlay_visible(&overlay.replace("35575", "35575.thumb"), 548430));
+        assert!(!game_overlay_visible(&theater.replace("desktopgame.548430", "desktop"), 548430));
+    }
 
     fn wanted(pid: u32) -> Wanted {
         Wanted { way: super::super::Way::Inside, games: vec![pid], percent: Some(80), turn_at: 15, height: 5, seated: vec![], full_size: vec![pid] }

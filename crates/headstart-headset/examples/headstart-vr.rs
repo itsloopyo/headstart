@@ -21,7 +21,7 @@ mod helper {
     use std::time::Duration;
 
     use headstart_core::wine_load::{find, Game};
-    use headstart_headset::proton::Options;
+    use headstart_headset::proton::{Options, ResumeRequest};
     use headstart_headset::vr::{self, Resolution, Vr};
 
     pub fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -44,8 +44,10 @@ mod helper {
             vr.draw_at(options.percent.map_or(Resolution::Automatic, Resolution::Percent), games(options.full_size));
             vr.turn_at(options.turn_at);
             vr.raise(options.height, games(options.seated));
-            if vr.take_resume_request() {
-                println!("HeadStartResume");
+            match vr.take_resume_request() {
+                Some(ResumeRequest::Dashboard) => println!("HeadStartResume"),
+                Some(ResumeRequest::GameOverlay) => println!("HeadStartGameOverlay"),
+                None => {}
             }
             println!("HeadStartVR {}", serde_json::to_string(&vr.state())?);
             io::stdout().flush()?;

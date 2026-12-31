@@ -282,7 +282,7 @@ impl Vr {
     }
 
     #[cfg(feature = "proton")]
-    pub fn take_resume_request(&self) -> bool {
+    pub fn take_resume_request(&self) -> Option<crate::proton::ResumeRequest> {
         self.shared.startup.lock().unwrap().take(Instant::now())
     }
 
