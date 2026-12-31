@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <exception>
+#include <numbers>
 #include <utility>
 
 #include <cameraunlock/logging/file_log.h>
@@ -25,6 +27,17 @@ namespace log = ::cameraunlock::logging;
 constexpr double kAwaitMs = 100;
 
 double NowMs() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+void LogHeadset(const vr::View& v) {
+    log::Line("vr: up, %u x %u for each eye", v.width, v.height);
+    constexpr float kDegrees = 180 / std::numbers::pi_v<float>;
+    for (int i = 0; i < 2; ++i) {
+        const auto& [fromHead, f] = v.eyes[i];
+        log::Line("vr: the %s eye sees %.1f degrees left, %.1f right, %.1f up and %.1f down, from %.1f mm %s of the middle, turned by %.1f", i ? "right" : "left",
+                  -f.left * kDegrees, f.right * kDegrees, f.up * kDegrees, -f.down * kDegrees, std::fabs(fromHead.at[0]) * 1000, fromHead.at[0] < 0 ? "left" : "right",
+                  2 * std::acos(std::min(std::fabs(fromHead.turn[3]), 1.0f)) * kDegrees);
+    }
+}
 
 }  // namespace
 
@@ -46,7 +59,7 @@ bool Headset::Look(bool on) {
     }
     vr::gHeadsetUp.store(view_.has_value(), std::memory_order_release);
     if (up_.exchange(view_.has_value(), std::memory_order_acq_rel) != view_.has_value() && view_)
-        log::Line("vr: up, %u x %u for each eye", view_->width, view_->height);
+        LogHeadset(*view_);
     return view_.has_value();
 }
 
