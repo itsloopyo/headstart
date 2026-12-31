@@ -112,6 +112,24 @@ struct AimTraceFound {
 
 AimTraceFound FindAimTrace(const Image& client);
 
+// The client's trace with a mask of the caller's and an entity left out, and the mask of what a shot stops on:
+// Trace(start, end, mins, maxs, bool bigHull, unsigned mask, const void* leftOut, int group, trace_t* out). It is the one function
+// that builds a Ray_t for the interface the way AimTraceFound's wrapper does and hands it a CTraceFilterSimple of its arguments.
+// The mask is the one the game registers for its scripts as TRACE_MASK_SHOT.
+struct ShotTraceFound {
+    Va function = 0;
+    std::uint32_t mask = 0;
+};
+ShotTraceFound FindShotTrace(const Image& client, const AimTraceFound& aim);
+
+// C_Player* GetLocalViewPlayer(int): null when the player is gone, as it goes by an entity handle. The first call of the function
+// the game registers for its scripts as ScriptGetLocalViewPlayer.
+Va FindViewPlayer(const Image& client);
+
+// The slot of a player's vtable with its bool IsTitan(this), as a byte offset. The client's sound code asks the player for it and
+// then sets the sound controllers "IsTitan" and "LowHealth" by the answer: the first virtual call of the one function that names both.
+std::uint32_t FindIsTitan(const Image& client);
+
 // The field the client registers a networked variable of `name` at: the one
 // offset every `lea rdx, name` followed by `mov r8d, offset` names (the RecvProp
 // table's registration call).

@@ -78,7 +78,7 @@ public:
     void Look();
     How Begin(bool world, bool plays);
     std::optional<Pass> BeginDeep(const FramePose& frame, const Aim& aim);
-    std::optional<Inside> BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim);
+    std::optional<Inside> BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim, const Stand& stand);
     std::uintptr_t RenderView(std::uint8_t* self, std::uint8_t* view, std::uintptr_t clear, std::uintptr_t draw);
     void HudBegins();
     std::uintptr_t Smooth(void* rect, void** colour, void** motion, int* scale);
@@ -343,12 +343,12 @@ std::optional<Pass> Eyes::BeginDeep(const FramePose& f, const Aim& aim) {
     return frame.passes[kRight];
 }
 
-std::optional<Inside> Eyes::BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim) {
+std::optional<Inside> Eyes::BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim, const Stand& stand) {
     const std::lock_guard<std::mutex> hold(hold_);
     const vr::View* const view = in_ ? headset_.Now() : nullptr;
     if (!view) return std::nullopt;
     const Clean clean = CleanOf(origin, angles);
-    const Standing s = StandIn(clean, *view, body_);
+    const Standing s = StandIn(clean, *view, body_, stand.up({clean.at.x, clean.at.y, clean.at.z}, view->raise * kCmPerMetre), stand.stopLean);
     body_ = s.base;
     {
         const std::lock_guard<std::mutex> lock(panelLock_);
@@ -667,7 +667,7 @@ bool Eyes::Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Tex
 
 How Begin(bool world, bool plays) { return g ? g->Begin(world, plays) : How::Once; }
 std::optional<Pass> BeginDeep(const FramePose& frame, const Aim& aim) { return g->BeginDeep(frame, aim); }
-std::optional<Inside> BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim) { return g->BeginInside(origin, angles, aim); }
+std::optional<Inside> BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim, const Stand& stand) { return g->BeginInside(origin, angles, aim, stand); }
 bool WithoutCrosshair() { return g && g->WithoutCrosshair(); }
 std::optional<OnScreen> OnPanel(const Vec3& point) { return g ? g->OnPanel(point) : std::nullopt; }
 

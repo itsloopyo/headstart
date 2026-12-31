@@ -17,6 +17,12 @@
 // keeps multiplayer out.
 namespace uht::respawn::profile {
 
+struct Vr : uht::profile::BasicGlass<std::string> {
+    // How far above the game's camera the player's eyes are on foot with the head at the centre, in metres. The aim stays the
+    // camera's.
+    double eyeUpM = 0;
+};
+
 struct Profile : uht::profile::Shared<std::string> {
     SessionRules session;
     // Module file names that, loaded in the game, hold the pose off for good
@@ -24,7 +30,7 @@ struct Profile : uht::profile::Shared<std::string> {
     std::vector<std::string> refuseModules;
     uht::profile::ReticleShared reticle;
     // [vr] glass: the variable of [ads] aiming, the one that says the sights are up.
-    uht::profile::BasicGlass<std::string> vr;
+    Vr vr;
     // [ads] forward_stop_m: how far forward of the game's eye a lean may take
     // the eye while the sights are up, where it was measured; 0 when not.
     double forwardStopM = 0;

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -46,12 +47,19 @@ struct Aim {
 };
 // After Begin said Deep, with the head pose in `frame`: what the main view is to be built for. Nothing for one drawn once.
 std::optional<Pass> BeginDeep(const FramePose& frame, const Aim& aim);
+// Where the eyes of a player inside the game are from the clean camera, in cm: how far over it with no lean, by how much of that
+// the player has set, and what makes of a place and a lean from it how far that goes before a wall.
+struct Stand {
+    using FVector = ::cameraunlock::unreal::FVector;
+    std::function<double(const FVector& from, double playersCm)> up;
+    std::function<FVector(const FVector& from, const FVector& lean)> stopLean;
+};
 // The same after Inside, from the clean camera, and the way the player's head faces in the game.
 struct Inside {
     Pass pass;
     Rot head;
 };
-std::optional<Inside> BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim);
+std::optional<Inside> BeginInside(const Vec3& origin, const Rot& angles, const Aim& aim, const Stand& stand);
 
 // The picture that is being drawn is one the crosshair is left out of. The thread that builds the main view.
 bool WithoutCrosshair();

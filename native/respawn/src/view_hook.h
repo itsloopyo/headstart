@@ -24,6 +24,7 @@
 namespace uht::respawn::view {
 
 using GetLevelNameFn = const char*(__fastcall*)(void*);
+using ViewPlayerFn = void*(__fastcall*)(int);
 using IsPausedFn = bool(__fastcall*)(void*);
 
 struct Setup {
@@ -32,7 +33,12 @@ struct Setup {
     std::optional<CrosshairFound> crosshair;
     std::optional<std::uint32_t> aimingField;  // C_Player: non-zero while the sights are up
     std::optional<std::uint32_t> weaponDisabledField, observerModeField;  // C_Player, both or neither
+    std::optional<std::uint32_t> viewEntityField;  // C_Player: the handle of what a scripted scene has the player look from, or -1
+    std::optional<std::uint32_t> duckStateField;  // C_Player: 0 while they stand
+    std::optional<std::uint32_t> isTitanSlot;  // the player's vtable: bool IsTitan(this)
+    ViewPlayerFn viewPlayer = nullptr;
     std::optional<AimTraceFound> aimTrace;
+    std::optional<ShotTraceFound> shotTrace;
     std::optional<WorldToScreenFound> worldToScreen;
     std::optional<EyesFound> eyes;  // where the setup has its lenses
     void* engineClient = nullptr;

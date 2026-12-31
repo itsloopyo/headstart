@@ -3,6 +3,7 @@
 
 #include "profile.h"
 
+#include <cmath>
 #include <cctype>
 #include <stdexcept>
 
@@ -70,6 +71,8 @@ Profile Parse(const std::string& text, const std::string& source) {
     if (const toml::table* t = r.Section("reticle")) uht::profile::ReadReticle(r, *t, p.reticle);
     if (const toml::table* t = r.Section("vr")) {
         uht::profile::ReadGlass(r, kRules, *t, p.vr);
+        p.vr.eyeUpM = r.Number(*t, "eye_up_m").value_or(0.0);
+        if (!std::isfinite(p.vr.eyeUpM) || p.vr.eyeUpM < 0 || p.vr.eyeUpM > 0.3) r.Fail("[vr] eye_up_m must be metres from 0 to 0.3");
         if (!p.vr.glass.empty() && (!p.ads || p.vr.glass != p.ads->aiming)) r.Fail("[vr] glass names what [ads] aiming does for the Respawn backend");
     }
     if (const toml::table* t = r.Section("absent")) {

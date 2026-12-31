@@ -32,12 +32,13 @@ constexpr std::uint32_t kGetterBytes = 0x20;
 constexpr std::uint32_t kWorldToScreenBytes = 0x200;
 constexpr std::uint32_t kTraceWrapperBytes = 0x100;
 constexpr std::uint32_t kTraceLineBytes = 0x100;
+constexpr std::uint32_t kSoundControllerBytes = 0x100;  // up to where a sound controller is named
 constexpr std::size_t kViewRenderSlots = 64;
 constexpr std::size_t kEngineClientSlots = 600;
 
 // How many instructions after the one that loads an argument the call it is
 // handed to may come.
-constexpr std::size_t kArgumentReach = 3;
+constexpr std::size_t kArgumentReach = 4;
 // How many instructions after a RUI instance is allocated the call it is
 // handed to may come.
 constexpr std::size_t kInstanceReach = 39;
@@ -618,6 +619,101 @@ CrosshairFound FindCrosshair(const Image& client, Va renderView) {
     c.size = m.size;
     c.blockOrigin = BlockOrigin(client, c);
     return c;
+}
+
+ShotTraceFound FindShotTrace(const Image& client, const AimTraceFound& aim) {
+    const std::vector<Va> filters = client.Vtables(".?AVCTraceFilterSimple@@");
+    if (filters.size() != 1) throw std::runtime_error("client.dll has " + std::to_string(filters.size()) + " CTraceFilterSimple vtables, not one");
+    Va ray = 0;
+    for (const Insn& i : Linear(client, aim.wrapper, kTraceWrapperBytes))
+        if (DirectCall(i)) {
+            ray = Target(i);
+            break;
+        }
+    const auto makesFilter = [&](Va f) {
+        const std::vector<Insn> code = Linear(client, f, 1);
+        return !code.empty() && LeaRip(code.front(), filters.front());
+    };
+    std::set<Va> found;
+    for (Va f : client.FunctionsReferring(aim.engineTrace)) {
+        const std::vector<Insn> code = Linear(client, f, kTraceWrapperBytes);
+        std::int32_t frame = 0;  // from the stack pointer up to the return address
+        bool rays = false, filtered = false;
+        std::set<std::int32_t> taken;
+        for (const Insn& i : code) {
+            if (i.opcode >= 0x50 && i.opcode <= 0x57) frame += 8;
+            if ((i.opcode == 0x83 || i.opcode == 0x81) && i.mod == 3 && i.rm == kRsp && i.reg == 5) frame += static_cast<std::int32_t>(i.imm);
+            const bool reads = i.opcode == 0x8B || (i.opcode == 0x0F && i.opcode2 == 0xB6);
+            if (reads && i.Memory() && i.base == kRsp && i.index == Insn::kNone) taken.insert(i.disp - frame);
+            if (DirectCall(i) && Target(i) == ray) rays = true;
+            else if (DirectCall(i) && makesFilter(Target(i))) filtered = true;
+            else if (IndirectCall(i)) {
+                // The fifth argument to the ninth, which are on the stack.
+                if (rays && filtered && std::set<std::int32_t>{0x28, 0x30, 0x38, 0x40, 0x48} == taken) found.insert(f);
+                break;
+            }
+        }
+    }
+    if (found.size() != 1)
+        throw std::runtime_error(std::to_string(found.size()) + " functions of client.dll trace with a mask and an entity to leave out that they are handed, not one");
+
+    const Va name = client.String("TRACE_MASK_SHOT");
+    if (!name) throw std::runtime_error("client.dll does not name TRACE_MASK_SHOT");
+    std::set<std::uint32_t> masks;
+    for (Va f : client.FunctionsReferring(name)) {
+        const std::vector<Insn> code = Linear(client, f, kRegistrationBytes);
+        for (std::size_t k = 0; k < code.size(); ++k) {
+            if (!LeaRip(code[k], name)) continue;
+            // The name is pushed by the first call after it and the value by the second.
+            for (std::size_t n = k + 1, calls = 0; n < code.size() && calls < 2; ++n) {
+                if (Call(code[n])) ++calls;
+                else if (calls == 1 && code[n].opcode == 0xB8 + kRdx && code[n].reg == kRdx && !code[n].rexW) masks.insert(code[n].imm32);
+            }
+        }
+    }
+    if (masks.size() != 1) throw std::runtime_error("client.dll gives TRACE_MASK_SHOT " + std::to_string(masks.size()) + " values, not one");
+    return {*found.begin(), *masks.begin()};
+}
+
+Va FindViewPlayer(const Image& client) {
+    const Va name = client.String("ScriptGetLocalViewPlayer");
+    if (!name) throw std::runtime_error("client.dll does not name ScriptGetLocalViewPlayer");
+    std::set<Va> getters;
+    for (Va f : client.FunctionsReferring(name)) {
+        const std::vector<Insn> code = Linear(client, f, kRegistrationBytes);
+        for (std::size_t k = 0; k < code.size(); ++k) {
+            if (!LeaRip(code[k], name)) continue;
+            for (std::size_t n = k + 1; n < code.size() && !Call(code[n]); ++n) {
+                if (code[n].opcode != 0x8D || !code[n].RipRelative() || !client.InCode(code[n].RipTarget())) continue;
+                const std::vector<Insn> script = Linear(client, code[n].RipTarget(), kGetterBytes);
+                if (const auto call = FirstCallIsDirect(script, 0, script.size())) getters.insert(Target(script[*call]));
+                break;
+            }
+        }
+    }
+    if (getters.size() != 1)
+        throw std::runtime_error(std::to_string(getters.size()) + " functions are called first by ScriptGetLocalViewPlayer, not one");
+    return *getters.begin();
+}
+
+std::uint32_t FindIsTitan(const Image& client) {
+    const Va titan = client.String("IsTitan"), low = client.String("LowHealth");
+    if (!titan || !low) throw std::runtime_error("client.dll does not name the sound controllers IsTitan and LowHealth");
+    std::set<std::uint32_t> slots;
+    for (Va f : client.FunctionsReferring(low)) {
+        const std::vector<Insn> code = Linear(client, f, kSoundControllerBytes);
+        std::optional<std::uint32_t> asked;
+        for (const Insn& i : code) {
+            if (!asked && IndirectCall(i) && i.Memory() && PlainBase(i) && i.disp > 0) asked = static_cast<std::uint32_t>(i.disp);
+            if (LeaRip(i, titan)) {
+                if (asked) slots.insert(*asked);
+                break;
+            }
+        }
+    }
+    if (slots.size() != 1)
+        throw std::runtime_error(std::to_string(slots.size()) + " functions of client.dll ask a player for what the sound controller IsTitan is set to, not one");
+    return *slots.begin();
 }
 
 std::uint32_t FindNetvar(const Image& client, const char* name) {

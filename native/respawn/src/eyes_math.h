@@ -59,11 +59,16 @@ struct Standing {
     headset::Place head;
     std::array<headset::Place, 2> eyes;
 };
-// `body` is the way it faced in the frame before.
-inline Standing StandIn(const Clean& clean, const vr::View& view, const std::optional<::cameraunlock::unreal::FQuat4d>& body) {
+// `body` is the way it faced in the frame before. `upCm` is how far over the clean camera the eyes are with no lean, what the player
+// has set and all, and `stopLean` makes of a place and a lean from it, in cm, how far that goes before a wall.
+template <class StopLean>
+Standing StandIn(const Clean& clean, const vr::View& view, const std::optional<::cameraunlock::unreal::FQuat4d>& body, double upCm, StopLean&& stopLean) {
+    namespace cu = ::cameraunlock::unreal;
     Standing s;
     s.base = headset::Base(clean.faces, vr::AimLimitsOf(view), body);
-    s.head = headset::Head(view, s.base, {clean.at.x, clean.at.y, clean.at.z}, headset::Plus(headset::Rise(view, s.base, kCmPerMetre), headset::Lean(view, s.base, kCmPerMetre)));
+    const cu::FVector eye{clean.at.x, clean.at.y, clean.at.z};
+    const auto goes = [](const cu::FVector&, const cu::FVector& way) { return way; };
+    s.head = headset::Head(view, s.base, eye, headset::FromClean(eye, {0, 0, upCm}, headset::Lean(view, s.base, kCmPerMetre), goes, stopLean));
     for (std::size_t i = 0; i < 2; ++i) s.eyes[i] = headset::EyeOf(view, i, s.head, kCmPerMetre);
     return s;
 }

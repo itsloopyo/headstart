@@ -21,8 +21,10 @@
 #include <cameraunlock/logging/file_log.h>
 #include <cameraunlock/math/angle_utils.h>
 
+#include "aim.h"
 #include "cockpit.h"
 #include "crosshair_offset.h"
+#include "eye_place.h"
 #include "eyes.h"
 #include "session.h"
 #include "steady_clock.h"
@@ -38,7 +40,6 @@ using BuildFn = std::uintptr_t(__fastcall*)(std::uint8_t*, std::uint8_t*);
 using SubmitFn = std::uintptr_t(__fastcall*)(void*, std::uintptr_t, std::uintptr_t, std::uintptr_t);
 using FillFn = std::uintptr_t(__fastcall*)(std::uint8_t*, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t);
 using WorldToScreenFn = int(__fastcall*)(int*, int*, const float*, int, int, int, int);
-using TraceFn = void(__fastcall*)(const float*, const float*, const float*, const float*, std::uint32_t, void*);
 
 struct State {
     Setup setup;
@@ -55,11 +56,8 @@ struct State {
     std::string rawLevel;
     std::string level;
     std::optional<std::string> loggedHeld;
-    // The player the crosshair was last drawn for, and the level it was drawn
-    // on. Taken by the next main view, so a reload that keeps the level's name
-    // never hands the sights a player from before it.
-    void* player = nullptr;
-    std::uint64_t playerLevel = 0;
+    // Taken by the next main view.
+    eyes::DrawnFor drawnFor;
     bool loggedAiming = false;
     bool loggedCrosshair = false;
     std::string_view saidCockpit;
@@ -68,11 +66,11 @@ struct State {
     // How far along the clean aim the crosshair goes for that view, in inches,
     // taken once a view.
     std::optional<double> reach;
-    // The traced distance, smoothed, and when the last trace ran.
-    std::optional<double> smoothedReach;
-    double tracedAtMs = -1e9;
+    eyes::AimReach aim;
     bool loggedReach = false;
     vr::Zoom zoom;
+    eyes::EyePlace place;
+    bool loggedRest = false;
     bool magnified = false;
     // What the updater last built the main view from and into.
     std::uint8_t* mainSetup = nullptr;
@@ -95,12 +93,6 @@ constexpr double kMarkerFreshMs = 250;
 std::atomic<bool> g_loggedMarker{false};
 
 constexpr int kModuleCheckFrames = 300;
-// 200 m: past it a lean's parallax is under a pixel.
-constexpr double kTraceReachInches = 7874.0;
-// A hit nearer than this is the player's own weapon or a surface the eye is in.
-constexpr double kNearestHitInches = 8.0;
-constexpr double kTraceIntervalMs = 66.0;
-constexpr double kReachSmoothingMs = 120.0;
 
 bool Readable(const void* at, std::size_t size) {
     MEMORY_BASIC_INFORMATION mbi{};
@@ -156,9 +148,15 @@ const std::string& Held() {
     return held;
 }
 
+// The player the crosshair was last drawn for, while they are still there.
+void* DrawnFor() {
+    return g.drawnFor.Now(g.gate->LevelSerial(), g.setup.viewPlayer ? std::optional<void*>(g.setup.viewPlayer(0)) : std::nullopt);
+}
+
 bool Aiming() {
-    void* const player = std::exchange(g.player, nullptr);
-    if (!player || g.playerLevel != g.gate->LevelSerial()) return false;
+    void* const player = DrawnFor();
+    g.drawnFor.Clear();
+    if (!player) return false;
     const auto* flag = static_cast<const std::uint8_t*>(player) + *g.setup.aimingField;
     if (!Readable(flag, 1)) return false;
     const bool up = *flag != 0;
@@ -280,12 +278,18 @@ private:
     std::size_t count_ = 0;
 };
 
-double AimReach(const FramePose& f);
+double AimReach(const FramePose& f, bool vr);
+
+// eyes::Trace, by the game. Without its trace nothing is in the way.
+double GameTrace(const Vec3& from, const Vec3& to, float half, eyes::Stops on) {
+    if (!g.setup.aimTrace) return 1;
+    return eyes::TraceBy(*g.setup.aimTrace, g.setup.shotTrace, g.setup.viewPlayer ? g.setup.viewPlayer(0) : nullptr, from, to, half, on);
+}
 
 // Whether the player last drawn for can aim. One who is not known can.
 bool Aims() {
-    if (!g.player || g.playerLevel != g.gate->LevelSerial() || !g.setup.weaponDisabledField) return true;
-    const auto* const player = static_cast<const std::uint8_t*>(g.player);
+    const auto* const player = static_cast<const std::uint8_t*>(DrawnFor());
+    if (!player || !g.setup.weaponDisabledField) return true;
     const std::uint8_t* const disabled = player + *g.setup.weaponDisabledField;
     const std::uint8_t* const mode = player + *g.setup.observerModeField;
     if (!Readable(disabled, 1) || !Readable(mode, sizeof(int))) return true;
@@ -306,6 +310,36 @@ double Magnifies(double fovDeg) {
     return times;
 }
 
+// The live player, or nothing while there is none or something that tells of them was not found.
+std::optional<eyes::Player> LivePlayer() {
+    if (!g.setup.viewPlayer || !g.setup.isTitanSlot || !g.setup.aimingField || !g.setup.observerModeField ||
+        !g.setup.viewEntityField || !g.setup.duckStateField)
+        return std::nullopt;
+    void* const player = g.setup.viewPlayer(0);
+    if (!player) return std::nullopt;
+    const auto isTitan = *reinterpret_cast<bool(__fastcall* const*)(void*)>(*static_cast<const std::uintptr_t*>(player) + *g.setup.isTitanSlot);
+    const eyes::PlayerFields fields{*g.setup.aimingField, *g.setup.observerModeField, *g.setup.viewEntityField, *g.setup.duckStateField};
+    return eyes::PlayerAt(static_cast<const std::uint8_t*>(player), fields, isTitan(player));
+}
+
+// Where the eyes are. The profile's part is left out without the trace that tells what a shot hits: the aim mark would lie on
+// what is behind it, and be seen in another place from higher up.
+eyes::Stand StandNow() {
+    using FVector = cameraunlock::unreal::FVector;
+    return {[](const FVector& from, double playersCm) {
+                const double gamesCm = g.setup.shotTrace ? 100 * g.profile.vr.eyeUpM : 0;
+                const double up = g.place.Up(from, LivePlayer(), gamesCm, playersCm, &GameTrace, NowMs());
+                if (gamesCm > 0 && up == gamesCm + playersCm && !g.loggedRest) {
+                    g.loggedRest = true;
+                    log::Line("vr: on foot the eyes are %.0f cm above the game's camera, %.0f of it the player's setting", up, playersCm);
+                }
+                return up;
+            },
+            [](const FVector& from, const FVector& lean) {
+                return g.place.Lean(from, lean, &GameTrace, uht::view::CollisionEnabled(), uht::view::CollisionReleaseSmoothing(), NowMs());
+            }};
+}
+
 void SayCockpit(const char* with) {
     if (!g.cockpit || g.saidCockpit == with) return;
     g.saidCockpit = with;
@@ -321,7 +355,7 @@ std::optional<eyes::Pass> Prepare(std::uint8_t* setup) {
     const std::optional<double> fov = FovOf(setup);
     const eyes::How how = eyes::Begin(g.gate->Tracks() && fov, plays);
     const auto aim = [&](const FramePose& frame) {
-        if (!g.reach) g.reach = plays ? AimReach(frame) : g.profile.reticle.distanceCm / source::kInchToCm;
+        if (!g.reach) g.reach = plays ? AimReach(frame, how == eyes::How::Inside) : g.profile.reticle.distanceCm / source::kInchToCm;
         return eyes::Aim{*g.reach, 1, g.profile.vr.glassCross};
     };
     if (how == eyes::How::Inside) {
@@ -330,8 +364,8 @@ std::optional<eyes::Pass> Prepare(std::uint8_t* setup) {
         eyes::Aim at = aim({origin, origin, angles, angles, *fov});
         at.mark = Aims();
         at.times = Magnifies(*fov);
-        g.player = nullptr;
-        if (const auto inside = eyes::BeginInside(origin, angles, at)) {
+        g.drawnFor.Clear();
+        if (const auto inside = eyes::BeginInside(origin, angles, at, StandNow())) {
             if (g.cockpit) g.cockpit->PlaceInside(setup, origin, angles, inside->head);
             SayCockpit("the headset");
             return inside->pass;
@@ -362,61 +396,21 @@ std::uintptr_t __fastcall BuildDetour(std::uint8_t* setup, std::uint8_t* out) {
 }
 
 std::uintptr_t __fastcall SubmitDetour(void* player, std::uintptr_t a, std::uintptr_t b, std::uintptr_t c) {
-    g.player = player;  // the aim is traced for them where no crosshair is drawn too
-    g.playerLevel = g.gate->LevelSerial();
+    g.drawnFor.Set(player, g.gate->LevelSerial());  // the aim is traced for them where no crosshair is drawn too
     if (eyes::WithoutCrosshair()) return 0;
     return g_submit(player, a, b, c);
 }
 
-// A ray, not a box: a hull stops short of the point the crosshair marks by its
-// size and catches edges beside the aim.
-constexpr float kRay[3] = {0, 0, 0};
-
-// The distance in inches from the clean eye to what the clean aim hits, or
-// nothing when it hits nothing in reach. The trace takes nothing of the
-// game's but the wrapper discovery read, so it is called as the game's own
-// callers make it.
-std::optional<double> TraceOnce(const FramePose& f) {
-    const Vec3 forward = source::Forward(f.cleanAngles);
-    const float start[3] = {static_cast<float>(f.cleanOrigin.x), static_cast<float>(f.cleanOrigin.y), static_cast<float>(f.cleanOrigin.z)};
-    const float end[3] = {static_cast<float>(f.cleanOrigin.x + forward.x * kTraceReachInches),
-                          static_cast<float>(f.cleanOrigin.y + forward.y * kTraceReachInches),
-                          static_cast<float>(f.cleanOrigin.z + forward.z * kTraceReachInches)};
-    // Larger than the trace_t TraceLine keeps on its stack, and aligned as its vectors are.
-    alignas(16) std::uint8_t trace[0x200] = {};
-    reinterpret_cast<TraceFn>(g.setup.aimTrace->wrapper)(start, end, kRay, kRay, g.setup.aimTrace->mask, trace);
-    float fraction = 1, hit[3] = {};
-    std::memcpy(&fraction, trace + g.setup.aimTrace->fraction, sizeof(fraction));
-    std::memcpy(hit, trace + g.setup.aimTrace->endpos, sizeof(hit));
-    if (!std::isfinite(fraction) || fraction >= 1) return std::nullopt;
-    const double dx = hit[0] - start[0], dy = hit[1] - start[1], dz = hit[2] - start[2];
-    const double d = std::sqrt(dx * dx + dy * dy + dz * dz);
-    if (!std::isfinite(d) || d <= kNearestHitInches) return std::nullopt;
-    if (!g.loggedReach) {
-        g.loggedReach = true;
-        log::Line("crosshair: the first traced aim point is %.1f m out (fraction %.3f)", d * source::kInchToCm / 100.0, fraction);
-    }
-    return d;
-}
-
-// How far along the clean aim the crosshair goes, in inches: what it hits,
-// traced at 15 Hz and smoothed so the crosshair rides over the jump where the
-// aim crosses an edge (titanfall-2-headtracking src/aim_trace.cpp), or the
-// trace's reach when it hits nothing (a point that far has no parallax to speak
-// of). Without the trace, the profile's reticle distance.
-double AimReach(const FramePose& f) {
+// How far along the clean aim the crosshair goes, in inches, or the trace's reach when it hits nothing (a point that far has no
+// parallax to speak of). Without the trace, the profile's reticle distance.
+double AimReach(const FramePose& f, bool vr) {
     if (!g.setup.aimTrace) return g.profile.reticle.distanceCm / source::kInchToCm;
-    const double now = NowMs();
-    if (now - g.tracedAtMs >= kTraceIntervalMs) {
-        const double since = now - g.tracedAtMs;
-        g.tracedAtMs = now;
-        const std::optional<double> d = TraceOnce(f);
-        // Measured from the last trace, not the last frame: the smoothing steps only when a distance arrives.
-        if (!d) g.smoothedReach.reset();
-        else if (!g.smoothedReach) g.smoothedReach = d;
-        else *g.smoothedReach += (*d - *g.smoothedReach) * (1 - std::exp(-since / kReachSmoothingMs));
+    const double reach = g.aim.Next(&GameTrace, f.cleanOrigin, f.cleanAngles, vr, NowMs());
+    if (!g.loggedReach && reach < eyes::kTraceReachInches) {
+        g.loggedReach = true;
+        log::Line("crosshair: the first traced aim point is %.1f m out", reach * source::kInchToCm / 100.0);
     }
-    return g.smoothedReach.value_or(kTraceReachInches);
+    return reach;
 }
 
 // The block is the whole crosshair's: every element's instance holds the same
@@ -431,7 +425,7 @@ std::uintptr_t __fastcall FillDetour(std::uint8_t* instance, std::uintptr_t a, s
     float size[2];
     std::memcpy(size, instance + x.size, sizeof(size));
     if (!(size[0] > 0) || !(size[1] > 0)) return result;
-    if (!g.reach) g.reach = AimReach(*g.frame);
+    if (!g.reach) g.reach = AimReach(*g.frame, false);
     const std::array<float, 2> origin = CrosshairOffset(*g.frame, *g.reach * source::kInchToCm, size[0], size[1]);
     std::memcpy(block + x.blockOrigin / sizeof(float), origin.data(), sizeof(origin));
     if (!g.loggedCrosshair) {

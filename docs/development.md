@@ -557,6 +557,7 @@ In a Mono game `eye_offset_m` is `[right, up, forward]`, how many metres from th
 head at the centre. It's for a game whose camera is inside the character's neck or chest, which a flat screen hides
 with the near clip. Forward is level where `up` says which way is up. The aim, and the shot with it, stays the camera's, and with lean
 collision on the eyes stop at a ceiling or a wall on the way there.
+A Respawn game has `[vr] eye_up_m`, how many metres above the game's camera the eyes are, while the player stands: it goes in a crouch, in a Titan, with the sights up, in scripted scenes, and where the game watches with a camera of its own. The player's own height setting is on top of it, and goes with the sights up too.
 `near_clip_m`, also for a Mono game, is how near the eyes see, where the game's camera cuts away more than that. The flat
 screen keeps the game's near clip.
 `up` is which way is up for the player however the game tips its camera: `"world"`, which is the default,

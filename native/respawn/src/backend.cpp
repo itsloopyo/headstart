@@ -124,6 +124,25 @@ void DiscoverAimTrace(const Image& client, const profile::Profile& prof, view::S
                   t.fraction);
     } catch (const std::exception& e) {
         log::Line("discovery: no aim trace, so the crosshair is placed %.0f m along the aim: %s", prof.reticle.distanceCm / 100.0, e.what());
+        return;
+    }
+    try {
+        setup.shotTrace = FindShotTrace(client, *setup.aimTrace);
+        log::Line("discovery: a trace that leaves the player out %s, stopped by what stops a shot (mask 0x%X)",
+                  Rva(client, setup.shotTrace->function).c_str(), setup.shotTrace->mask);
+    } catch (const std::exception& e) {
+        log::Line("discovery: the aim goes through people to the wall behind them, and VR's eyes stay at the game's camera: %s", e.what());
+    }
+}
+
+// Fills setup.viewPlayer.
+void DiscoverPlayer(const Image& client, view::Setup& setup) {
+    try {
+        const Va getter = FindViewPlayer(client);
+        setup.viewPlayer = reinterpret_cast<view::ViewPlayerFn>(getter);
+        log::Line("discovery: the live player comes from %s", Rva(client, getter).c_str());
+    } catch (const std::exception& e) {
+        log::Line("discovery: the player is the one the crosshair was last drawn for, and VR's eyes stay at the game's camera: %s", e.what());
     }
 }
 
@@ -181,6 +200,20 @@ std::string DiscoverEyes(const Image& client, const Image& engine, view::Setup& 
     } catch (const std::exception& e) {
         log::Line("discovery: VR's aim mark stays up in scenes where the game takes its crosshair away: %s", e.what());
     }
+    try {
+        setup.isTitanSlot = FindIsTitan(client);
+        log::Line("discovery: a player is asked whether it is a Titan through +0x%X of its vtable", *setup.isTitanSlot);
+    } catch (const std::exception& e) {
+        log::Line("discovery: VR's eyes stay at the game's camera, below a grown man's: %s", e.what());
+    }
+    try {
+        // The first of what the game keeps of it is the handle.
+        setup.viewEntityField = FindNetvar(client, "m_animViewEntity");
+        setup.duckStateField = FindNetvar(client, "m_duckState");
+        log::Line("discovery: a scripted scene's camera is told by the player's +0x%X and a crouch by +0x%X", *setup.viewEntityField, *setup.duckStateField);
+    } catch (const std::exception& e) {
+        log::Line("discovery: VR's eyes stay at the game's camera, below a grown man's: %s", e.what());
+    }
     const EyesFound& e = found.client;
     log::Line("discovery: for two eyes, the views are made ready by %s, the jobs begun by %s, the HUD's layers %s, the hint %s, anti-aliasing %s, exposure %s, "
               "%zu views of their own; a call is queued through +0x%X of the context",
@@ -203,7 +236,7 @@ void LogFeatures(const profile::Profile& prof, const view::Setup& setup, const s
     else feature::Off("ads", noAds);
     if (prof.zoom.enabled) feature::On("zoom");
     else feature::Off("zoom", "the profile turns zoom compensation off");
-    feature::Off("lean-collision", "the backend does not trace the world yet, so a lean is held only by the tracker's position limits");
+    feature::Off("lean-collision", "only a lean in VR is stopped by walls; one on the screen is held by the tracker's position limits");
     feature::Off("head", prof.headAbsent.empty() ? std::string("the backend does not turn the character's head") : prof.headAbsent);
     feature::Off("light-follow", prof.lightAbsent.empty() ? std::string("the backend follows no light") : prof.lightAbsent);
     feature::Off("first-person", prof.firstPersonAbsent.empty() ? std::string("the backend has no first person view") : prof.firstPersonAbsent);
@@ -228,6 +261,7 @@ void RunBackend(HMODULE self) {
     DiscoverCockpit(client, setup);
     const std::string noCrosshair = DiscoverCrosshair(client, setup);
     DiscoverAimTrace(client, prof, setup);
+    DiscoverPlayer(client, setup);
     DiscoverMarkers(client, setup);
     const std::string noAds = DiscoverAds(client, prof, noCrosshair, setup);
     eyes::Found found;
