@@ -13,7 +13,9 @@
 #include <cameraunlock/logging/file_log.h>
 
 #include "stereo/stereo_presenter.h"
+#include "eyes_math.h"
 #include "view_hook.h"
+#include "vr/headset.h"
 
 namespace uht::exported {
 namespace {
@@ -55,7 +57,20 @@ void Rebuild(std::uint8_t* camera) { reinterpret_cast<RebuildFn>(g_found.repeat.
 using Indexed = void(STDMETHODCALLTYPE*)(ID3D11DeviceContext*, UINT, UINT, INT);
 Indexed g_indexed = nullptr;
 std::atomic<ID3D11DeviceContext*> g_context{};
+// Monitor slots count up from 0, headset slots down from -2. -1 means no pair.
 std::atomic<int> g_slot{-1};
+headset::Headset g_headset;
+std::mutex g_poseLock;
+std::atomic<bool> g_begun{};
+bool g_inside = false;
+
+const vr::View* BeginHead(bool playing) {
+    const std::lock_guard hold(g_poseLock);
+    const bool up = g_headset.Begin(g_presenter->VrOn());
+    g_begun.store(true);
+    g_inside = up && playing && g_headset.Now() && g_context.load();
+    return g_inside ? g_headset.Now() : nullptr;
+}
 
 // The device thread submits both world passes after the engine has built them.
 // The screen is borrowed only for identification until the next Present.
@@ -104,7 +119,7 @@ void KeepThisEye(ID3D11DeviceContext* context, ID3D11Resource* output) {
 
 void STDMETHODCALLTYPE OnIndexed(ID3D11DeviceContext* context, UINT count, UINT start, INT base) {
     g_indexed(context, count, start, base);
-    if (count != 3 || context != g_context.load(std::memory_order_relaxed) || !g_screen || g_copies >= 2 || g_slot.load() < 0) return;
+    if (count != 3 || context != g_context.load(std::memory_order_relaxed) || !g_screen || g_copies >= 2 || g_slot.load() == -1) return;
 
     // Chrome ends each pass with one full-screen triangle on the swap chain.
     // The HUD follows the second triangle and uses non-indexed draws.
@@ -124,14 +139,26 @@ void STDMETHODCALLTYPE OnIndexed(ID3D11DeviceContext* context, UINT count, UINT 
 }
 
 bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D* screen, const uht::view::Mark& mark) {
-    if (g_copies == 2) {
-        const int slot = g_slot.exchange(-1);
-        g_presenter->TookAll(device, context, g_eyes.Get(), screen, slot);
-    }
+    const int slot = g_copies == 2 ? g_slot.exchange(-1) : -1;
     g_previous = {};
     g_copies = 0;
     g_screen = nullptr;
-    const bool drew = g_presenter->Present(device, context, screen, mark);
+    const bool begun = g_begun.exchange(false);
+    bool drew = true;
+    if (g_headset.Up() && g_headset.KeepsTime(begun)) {
+        try {
+            uht::view::PresentUnsynced(true);
+            if (!g_headset.Shows()) g_presenter->LetGo();
+            if (slot <= -2) g_headset.Show(device, screen, stereo::SplitD3D11::Pictures{g_eyes.Get(), screen}, -2 - slot);
+            else if (slot == -1) g_headset.Show(device, screen, std::nullopt, 0);
+        } catch (const std::exception& e) {
+            g_headset.CannotBe(e.what());
+        }
+    } else {
+        g_headset.Down();
+        if (slot >= 0) g_presenter->TookAll(device, context, g_eyes.Get(), screen, slot);
+        drew = g_presenter->Present(device, context, screen, mark);
+    }
     if (!g_presenter->Wanted()) {
         g_context.store(nullptr);
         g_slot.store(-1);
@@ -170,6 +197,28 @@ bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D
     return drew;
 }
 
+bool Plan(std::uint8_t* camera, float scale, bool& inside, vr::Pose (&eyes)[2], float& distance) {
+    const std::lock_guard hold(g_poseLock);
+    inside = g_inside;
+    if (inside) {
+        const float vertical = std::abs(At<float>(camera, g_found.camera.projection + 5 * sizeof(float)));
+        if (!std::isfinite(vertical) || vertical <= 0) return false;
+        const float x = std::atan(1 / scale), y = std::atan(1 / vertical);
+        const vr::Fov lens{-x, x, y, -y};
+        for (int i = 0; i < 2; ++i) eyes[i] = g_headset.Now()->eyes[i].fromHead;
+        g_slot.store(-2 - g_headset.Draw({lens, lens}));
+    } else {
+        if (g_headset.Up()) return false;
+        // The pipe in the player's hand is about 26 cm from the camera. At a
+        // 2 m screen distance its tip was 84 pixels apart in a 640-pixel eye.
+        const auto plan = g_presenter->Begin(0.4);
+        if (!plan) return false;
+        distance = static_cast<float>(stereo::Separation(plan->depth, scale));
+        g_slot.store(plan->slot);
+    }
+    return true;
+}
+
 void __fastcall OnFrame(std::uint8_t* engine, unsigned flags) {
     constexpr unsigned kUi = 4;
     if (!(flags & kUi) || !g_context.load() || !view::Playing()) return g_frame(engine, flags);
@@ -180,28 +229,38 @@ void __fastcall OnFrame(std::uint8_t* engine, unsigned flags) {
     const auto& m = g_found.camera;
     const float scale = At<float>(camera, m.projection);
     if (!std::isfinite(scale) || scale <= 0) return g_frame(engine, flags);
-    // The pipe in the player's hand is about 26 cm from the camera. At a
-    // 2 m screen distance its tip was 84 pixels apart in a 640-pixel eye.
-    const auto plan = g_presenter->Begin(0.4);
-    if (!plan) return g_frame(engine, flags);
-    const auto distance = static_cast<float>(stereo::Separation(plan->depth, scale));
-    g_slot.store(plan->slot);
+    bool inside;
+    vr::Pose eyes[2]{};
+    float distance = 0;
+    if (!Plan(camera, scale, inside, eyes, distance)) return g_frame(engine, flags);
+    float viewMatrix[12], world[12];
+    std::memcpy(viewMatrix, camera + m.view, sizeof viewMatrix);
+    std::memcpy(world, camera + m.world, sizeof world);
+    const auto place = [&](int i) {
+        PlaceEye(world, eyes[i], &At<float>(camera, m.world), &At<float>(camera, m.view));
+    };
+    const auto restore = [&] {
+        std::memcpy(camera + m.view, viewMatrix, sizeof viewMatrix);
+        std::memcpy(camera + m.world, world, sizeof world);
+        Rebuild(camera);
+    };
+    if (inside) {
+        place(0);
+        Rebuild(camera);
+    }
     g_frame(engine, flags & ~kUi);
     try {
         TurnBack(g_found.repeat, engine);
     } catch (const std::exception& e) {
+        restore();
         g_presenter->Fail(e.what());
         return;
     }
-    float viewMatrix[12], world[12];
-    std::memcpy(viewMatrix, camera + m.view, sizeof viewMatrix);
-    std::memcpy(world, camera + m.world, sizeof world);
-    MoveAside(m, camera, distance);
+    if (inside) place(1);
+    else MoveAside(m, camera, distance);
     Rebuild(camera);
     g_frame(engine, flags);
-    std::memcpy(camera + m.view, viewMatrix, sizeof viewMatrix);
-    std::memcpy(camera + m.world, world, sizeof world);
-    Rebuild(camera);
+    restore();
 }
 
 }  // namespace
@@ -209,6 +268,8 @@ void __fastcall OnFrame(std::uint8_t* engine, unsigned flags) {
 void StartEyes(const EngineFrame& frame, const std::wstring& settings) {
     g_found = frame;
     g_presenter = std::make_unique<stereo::PresenterD3D11>(settings, stereo::HudLayer{true, false}, &uht::view::PresentOurOwn);
+    g_headset.HudWrites({true, false});
+    view::UseHeadset(&BeginHead);
     uht::view::StartAimMarker(uht::view::Renderer::D3D11, "Direct3D 11");
     uht::view::ComposeD3D11Frames(&Present);
     cameraunlock::hooks::InstallHookOrThrow(frame.frame, &OnFrame, &g_frame, "the engine's frame");

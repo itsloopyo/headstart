@@ -13,7 +13,12 @@
 #include "trackers.h"
 #include "view_types.h"
 
+namespace uht::vr { struct View; }
+
 namespace uht::exported::view {
+
+using BeginHeadset = const vr::View* (*)(bool playing);
+void UseHeadset(BeginHeadset begin);
 
 // Hooks the profile's view function: the head pose goes onto the camera for
 // the call and comes off after it, and every [[copy]] goes back to the clean

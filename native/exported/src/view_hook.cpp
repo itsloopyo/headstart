@@ -27,6 +27,7 @@
 #include "game_screen.h"
 #include "hooks.h"
 #include "lean.h"
+#include "eyes_math.h"
 #include "pose_applier.h"
 #include <cameraunlock/memory/process_memory.h>
 #include "reticle.h"
@@ -119,6 +120,8 @@ struct FovSet {
 SRWLOCK g_fovLock = SRWLOCK_INIT;
 std::vector<FovSet> g_fovSets;
 std::atomic<bool> g_playing{false};
+std::atomic<BeginHeadset> g_begin{};
+std::optional<frame::cu::FQuat4d> g_body;
 // The camera the view hook last placed, and its drawn FOV's tangent over the game's own.
 std::atomic<std::uint64_t> g_viewCamera{0};
 std::atomic<double> g_fovRatio{1};
@@ -589,6 +592,8 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
         };
     double width = 0, height = 0;
     const bool sized = uht::screen::GameWindowSize(width, height) && height > 0;
+    const auto begin = g_begin.load();
+    const auto* headsetView = begin ? begin(held.by.empty() && sized && width > 0 && g.fov > 0) : nullptr;
     g.drawnFov = g.fov;
     if (g.fovOverride && g.fov > 0) {
         // The applier takes the game's own FOV, so zoom compensation is the same at any GameFov;
@@ -597,6 +602,7 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
         g.fovOverride->SetBase(UnzoomedFov());
         g.drawnFov = g.fovOverride->Draw(g.fov, !held.play, g.verticalFov ? FovAxis::Vertical : FovAxis::Horizontal,
                                          g.verticalFov ? 1.0 : sized ? width / height : 0);
+        if (headsetView) g.drawnFov = VerticalDegrees(*headsetView, width / height);
         g_fovRatio.store(g.drawnFov == g.fov ? 1 : std::tan(g.drawnFov * frame::kHalfDegToRad) / std::tan(g.fov * frame::kHalfDegToRad),
                          std::memory_order_relaxed);
         // For a camera whose FOV the game set before this view, or once for all.
@@ -611,7 +617,12 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
         query = g.lean->Query();
     }
     g.applier->Compute(static_cast<std::uintptr_t>(args[0]), location, rotation, g.fov, [&held] { return held.by; }, query, aiming);
-    const float markerOpacity = g.applier->MarkerOpacity();
+    if (headsetView) {
+        PlaceHead(*headsetView, g_body, cleanLocation, cleanRotation, query, location, rotation);
+    } else {
+        g_body.reset();
+    }
+    const float markerOpacity = headsetView ? 0 : g.applier->MarkerOpacity();
     std::optional<Vec3> aimPoint;
     if (markerOpacity > 0 && g.lean && uht::view::AimMarkerDraws())
         aimPoint = uht::view::CastAim(g.lean->Aim(), cleanLocation, cleanRotation);
@@ -689,6 +700,8 @@ Runtime RuntimeFor(const std::uint64_t* args, std::size_t count) {
     };
     return rt;
 }
+
+void UseHeadset(BeginHeadset begin) { g_begin.store(begin); }
 
 bool Playing() { return g_playing.load(); }
 

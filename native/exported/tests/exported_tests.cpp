@@ -21,6 +21,7 @@
 #include "check.h"
 #include "code.h"
 #include "engine_frame.h"
+#include "eyes_math.h"
 #include "exports.h"
 #include "frame.h"
 #include "game.h"
@@ -3949,6 +3950,40 @@ struct FakeValues {
 FakeValues* __fastcall ValuesOfFake(FakeValues* two, int copy) { return two + copy - 1; }
 
 // Levels go back to where a pass found them, all or none, and a camera moved aside keeps its two matrices each other's inverse.
+void HeadsetCamera() {
+    vr::View v{};
+    v.eyes[0].fov = {-1, .6f, .7f, -.75f};
+    v.eyes[1].fov = {-.6f, 1, .75f, -.8f};
+    CHECK(std::abs(VerticalDegrees(v, 2) * frame::kHalfDegToRad - .8) < 1e-6);
+    CHECK(std::abs(VerticalDegrees(v, 1) * frame::kHalfDegToRad - 1) < 1e-6);
+    v.head = {{.12f, .04f, 0}, {0, .258819f, 0, .9659258f}};
+    v.raise = .04f;
+    std::optional<frame::cu::FQuat4d> body;
+    Vec3 at;
+    Rot angles;
+    PlaceHead(v, body, {1, 2, 3}, {0, 90, 0}, {}, at, angles);
+    CHECK(std::abs(angles.yaw - 60) < 1e-4);
+    CHECK(std::abs(at.x + 11) < 1e-5 && std::abs(at.y - 2) < 1e-5 && std::abs(at.z - 7) < 1e-5);
+    const auto wall = [](void*, const cameraunlock::math::Vec3&, const cameraunlock::math::Vec3& dir, float) {
+        return cameraunlock::camera::LeanObstruction{true, dir.x < -.9f, 8.6f};
+    };
+    PlaceHead(v, body, {1, 2, 3}, {0, 90, 0}, {wall, nullptr}, at, angles);
+    CHECK(std::abs(at.x + 4) < 1e-5 && std::abs(at.z - 7) < 1e-5);
+
+    const float head[12]{0, 0, 1, 4, 0, 1, 0, 5, -1, 0, 0, 6};
+    for (float side : {-1.f, 1.f}) {
+        float world[12], inverse[12];
+        PlaceEye(head, {{side * .032f, 0, 0}, {0, side * .1f, 0, std::sqrt(.99f)}}, world, inverse);
+        CHECK(std::abs(world[11] - (6 - side * .032f)) < 1e-6f);
+        CHECK(std::abs(world[0] + side * .2f * std::sqrt(.99f)) < 1e-6f);
+        for (int i = 0; i < 3; ++i) for (int j = 0; j < 4; ++j) {
+            float product = j == 3 ? inverse[i * 4 + 3] : 0;
+            for (int k = 0; k < 3; ++k) product += inverse[i * 4 + k] * world[k * 4 + j];
+            CHECK(std::abs(product - (i == j ? 1.f : 0.f)) < 1e-5f);
+        }
+    }
+}
+
 void SecondPass() {
     int motion, a, b, mask, history, other;
     const ColourPass spatial{&motion, &a, &mask, &b};
@@ -4083,6 +4118,7 @@ int main() {
 #if defined(_WIN64)
     Group("EasingReadsThroughImports", EasingReadsThroughImports);
     Group("RepeatedFrames", RepeatedFrames);
+    Group("HeadsetCamera", HeadsetCamera);
     Group("SecondPass", SecondPass);
     Group("DyingLightFrame", DyingLightFrame);
 #endif
