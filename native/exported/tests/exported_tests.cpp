@@ -1460,6 +1460,28 @@ void Binding() {
             if (line.find(std::string("handle+") + (kPointerSize == 8 ? "0x8" : "0x4")) != std::string::npos) return true;
         return false;
     }());
+    if constexpr (kPointerSize == 8) {
+        struct Getter {
+            std::uint8_t code[16] = {0x48, 0x8B, 0x05, 9, 0, 0, 0, 0x48, 0x8B, 0x80, 8, 0, 0, 0, 0xC3};
+            TestHandle* global = nullptr;
+        } getter;
+        Binder global = b;
+        global.find = [&](const std::string& name) {
+            Symbol symbol = b.find(name);
+            if (name == "TestCamera::Self") symbol.address = reinterpret_cast<std::uintptr_t>(getter.code);
+            return symbol;
+        };
+        const auto path = ParsePath("wrap(g_testCameraPtr).TestCamera::Self().TestCamera::Ready()");
+        const BoundPath camera(path, global);
+        CHECK(!camera.Number(rt));
+        TestHandle handle{nullptr, nullptr};
+        getter.global = &handle;
+        CHECK(!camera.Number(rt));
+        handle.camera_ = &g_testCamera;
+        CHECK(camera.Number(rt) == 1.0);
+        getter.code[14] = 0x90;
+        CHECK(Throws([&] { BoundPath(path, global); }));
+    }
     g_testCameraPtr = nullptr;
     CHECK(!BoundPath(ParsePath(wrapped), b).Number(rt).has_value());
     CHECK(Throws([&] { BoundPath(ParsePath("wrap(g_testCount)"), b); }));

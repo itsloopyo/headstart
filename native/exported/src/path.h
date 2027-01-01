@@ -209,11 +209,12 @@ private:
     // each step, carrying what the path holds so far: its kind, and whether
     // it is an address rather than a value read.
     struct Binding;
+    void BindHandle(const Binding& bind);
     void BindRoot(const Binding& bind, Kind& cur, bool& address);
     BoundStep BindStep(const Binding& bind, const Step& step, Kind& cur, bool& address);
 
     Path path_;
-    std::uintptr_t rootAddress_ = 0;  // Symbol, Instance, Global, Copy
+    std::uintptr_t rootAddress_ = 0;  // Symbol, Instance, Global, Copy, or a handle getter that reads a global
     Type rootType_;                   // Symbol
     Callee rootCall_;                 // Call
     BoundArgs rootArgs_;              // Call

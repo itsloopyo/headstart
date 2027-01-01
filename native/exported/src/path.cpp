@@ -520,44 +520,64 @@ BoundPath::BoundStep BoundPath::BindStep(const Binding& bind, const Step& step, 
     return bs;
 }
 
+void BoundPath::BindHandle(const Binding& bind) {
+    if (steps_.empty() || steps_.front().op != Step::Op::Call)
+        bind.Fail("wrap() hands its handle to a member function; follow it with .Name()");
+    const Callee& first = steps_.front().callee;
+    const auto& b = bind.b;
+    // Dying Light 2 build 27228168: GetIGuiManager ignores this and returns
+    // a field of a global object. Read both pointers at use time so a null
+    // global during a level change stops the path before the field read.
+    if (kPointerSize == 8 && first.returns.kind == Kind::Pointer && first.params.size() == 1) {
+        std::uint8_t bytes[15];
+        if (b.mem->Read(first.address, bytes, sizeof bytes) &&
+            !std::memcmp(bytes, "\x48\x8B\x05", 3) && !std::memcmp(bytes + 7, "\x48\x8B\x80", 3) && bytes[14] == 0xC3) {
+            std::int32_t global, field;
+            std::memcpy(&global, bytes + 3, sizeof global);
+            std::memcpy(&field, bytes + 10, sizeof field);
+            rootAddress_ = first.address + 7 + global;
+            steps_.front().op = Step::Op::Deref;
+            steps_.front().offset = field;
+            described_.push_back(first.name + " reads a global object's field instead of the handle");
+            return;
+        }
+    }
+    // The first thing the call does through `this` is load the object's
+    // pointer out of the handle: mov r, [ecx + d].
+    std::optional<std::int64_t> found;
+    std::uintptr_t pc = first.address;
+    for (int i = 0; i < 24 && !found; ++i) {
+        const code::Insn in = code::Decode(*b.mem, pc);
+        if (in.error) bind.Undiscover(Undiscovered(first.name + ": the code at " + Hex(pc) + " does not decode"));
+        if (in.Memory() && !in.ripRelative && in.base == 1 && in.index < 0) {
+            if (in.vex || in.map != 0 || in.opcode != 0x8B || !in.word)
+                bind.Undiscover(Undiscovered(first.name + " first uses this at " + Hex(pc) + " other than to load a pointer from it"));
+            found = in.disp;
+        } else if (in.ret || in.jump || in.call) {
+            bind.Undiscover(Undiscovered(first.name + " loads nothing through this before it " + (in.ret ? "returns" : "branches")));
+        } else if (code::MayWrite(in, 1)) {
+            bind.Undiscover(Undiscovered(first.name + " writes over this at " + Hex(pc) + " before it loads through it"));
+        }
+        pc += in.len;
+    }
+    if (!found) bind.Undiscover(Undiscovered(first.name + " loads nothing through this in its first 24 instructions"));
+    const std::int64_t at = *found;
+    if (at <= 0 || at % static_cast<std::int64_t>(kPointerSize) != 0 || at > 0x40)
+        bind.Undiscover(Undiscovered(first.name + " first loads this+" + Hex(static_cast<std::uint64_t>(at)) +
+                                     ", which is not a pointer slot past the vtable near the start of the handle wrap() makes"));
+    wrapSlot_ = static_cast<std::size_t>(at) / kPointerSize;
+    wrapper_.assign(wrapSlot_ + 1, 0);
+    described_.push_back("wrap() puts the object at handle+" + Hex(static_cast<std::uint64_t>(at)) + ", where " + first.name +
+                         " reads it");
+}
+
 BoundPath::BoundPath(const Path& path, const Binder& b) : path_(path) {
     const Binding bind{path, b};
     Kind cur = Kind::Other;
     bool address = false;
     BindRoot(bind, cur, address);
     for (const Step& step : path.steps) steps_.push_back(BindStep(bind, step, cur, address));
-    if (path.root == Path::Root::Wrap) {
-        if (steps_.empty() || steps_.front().op != Step::Op::Call)
-            bind.Fail("wrap() hands its handle to a member function; follow it with .Name()");
-        const Callee& first = steps_.front().callee;
-        // The first thing the call does through `this` is load the object's
-        // pointer out of the handle: mov r, [ecx + d].
-        std::optional<std::int64_t> found;
-        std::uintptr_t pc = first.address;
-        for (int i = 0; i < 24 && !found; ++i) {
-            const code::Insn in = code::Decode(*b.mem, pc);
-            if (in.error) bind.Undiscover(Undiscovered(first.name + ": the code at " + Hex(pc) + " does not decode"));
-            if (in.Memory() && !in.ripRelative && in.base == 1 && in.index < 0) {
-                if (in.vex || in.map != 0 || in.opcode != 0x8B || !in.word)
-                    bind.Undiscover(Undiscovered(first.name + " first uses this at " + Hex(pc) + " other than to load a pointer from it"));
-                found = in.disp;
-            } else if (in.ret || in.jump || in.call) {
-                bind.Undiscover(Undiscovered(first.name + " loads nothing through this before it " + (in.ret ? "returns" : "branches")));
-            } else if (code::MayWrite(in, 1)) {
-                bind.Undiscover(Undiscovered(first.name + " writes over this at " + Hex(pc) + " before it loads through it"));
-            }
-            pc += in.len;
-        }
-        if (!found) bind.Undiscover(Undiscovered(first.name + " loads nothing through this in its first 24 instructions"));
-        const std::int64_t at = *found;
-        if (at <= 0 || at % static_cast<std::int64_t>(kPointerSize) != 0 || at > 0x40)
-            bind.Undiscover(Undiscovered(first.name + " first loads this+" + Hex(static_cast<std::uint64_t>(at)) +
-                                         ", which is not a pointer slot past the vtable near the start of the handle wrap() makes"));
-        wrapSlot_ = static_cast<std::size_t>(at) / kPointerSize;
-        wrapper_.assign(wrapSlot_ + 1, 0);
-        described_.push_back("wrap() puts the object at handle+" + Hex(static_cast<std::uint64_t>(at)) + ", where " + first.name +
-                             " reads it");
-    }
+    if (path.root == Path::Root::Wrap) BindHandle(bind);
     if (path.read != ReadAs::None) {
         if (cur != Kind::Pointer) bind.Fail("':' reads at an address, and the path does not end at one");
         cur = TypeOf(path.read).kind;
@@ -611,6 +631,10 @@ std::optional<Value> BoundPath::Evaluate(const Runtime& rt) const {
         case Path::Root::Wrap: {
             const auto object = inner_->Evaluate(rt);
             if (!object || !object->bits) return std::nullopt;
+            if (rootAddress_) {
+                v = {mem.Ptr(rootAddress_), Kind::Pointer, kPointerSize};
+                break;
+            }
             wrapper_[wrapSlot_] = static_cast<std::uintptr_t>(object->bits);
             v = {reinterpret_cast<std::uintptr_t>(wrapper_.data()), Kind::Pointer, kPointerSize};
             break;
