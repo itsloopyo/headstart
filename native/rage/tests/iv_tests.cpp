@@ -2811,6 +2811,19 @@ std::string ReadFile(const char* path) {
     return s.str();
 }
 
+// GTA IV build 14009960 declares a final section that extends 3072 bytes beyond SizeOfImage.
+std::size_t MappedBytes(std::size_t imageSize, std::uint32_t va, std::uint32_t vsize, std::uint32_t rawSize) {
+    if (va > imageSize) throw std::runtime_error("section starts beyond SizeOfImage");
+    return std::min<std::size_t>({imageSize - va, vsize, rawSize});
+}
+
+void MappedSections() {
+    CHECK(MappedBytes(29254656, 28229632, 1028096, 1028096) == 1025024);
+    CHECK(MappedBytes(4096, 1024, 100, 512) == 100);
+    CHECK(MappedBytes(4096, 1024, 512, 100) == 100);
+    CHECK(MappedBytes(4096, 4096, 100, 0) == 0);
+}
+
 // RAGE_IV_IMAGE names an installed GTAIV.exe, and RAGE_MP3_IMAGE an installed
 // MaxPayne3.exe: the exe file is mapped here by its sections, as loaded, at the
 // ImageBase its header names (nothing in it runs). Every finder that game uses
@@ -2842,8 +2855,8 @@ void InstalledExe(const char* path, bool mp3, const std::filesystem::path& shipp
         std::memcpy(&va, disk.data() + h + 12, 4);
         std::memcpy(&rawSize, disk.data() + h + 16, 4);
         std::memcpy(&raw, disk.data() + h + 20, 4);
-        const std::uint32_t n = rawSize < vsize ? rawSize : vsize;
-        if (static_cast<std::size_t>(raw) + n > disk.size() || static_cast<std::size_t>(va) + n > file.size())
+        const std::size_t n = MappedBytes(file.size(), va, vsize, rawSize);
+        if (raw > disk.size() || n > disk.size() - raw)
             throw std::runtime_error(std::string(path) + "'s sections run past it");
         std::memcpy(file.data() + va, disk.data() + raw, n);
     }
@@ -3106,6 +3119,7 @@ int main() {
     Run("LineTestHitsAreFound", LineTestHitsAreFound);
     Run("SwitchYieldsWhileANativeReadsTrue", SwitchYieldsWhileANativeReadsTrue);
     Run("LeanStopsAtTheWall", LeanStopsAtTheWall);
+    Run("MappedSections", MappedSections);
     Run("TheGtaIvProfileReads", TheGtaIvProfileReads);
     if (const char* path = std::getenv("RAGE_IV_IMAGE"); path && *path) {
         try {
