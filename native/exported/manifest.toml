@@ -24,4 +24,5 @@ files = ["fsgame_cop.ltx"]
 
 [[game]]
 label = "Dying Light"
+stereo = true
 exe = ["DyingLightGame.exe"]

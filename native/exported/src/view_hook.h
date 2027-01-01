@@ -35,6 +35,9 @@ struct Drawn {
 };
 std::optional<Drawn> LastDrawn();
 
+// A clean, untracked camera can still draw both eyes.
+bool Playing();
+
 // What a bound path is evaluated with, inside a hook handed `args`.
 Runtime RuntimeFor(const std::uint64_t* args, std::size_t count);
 

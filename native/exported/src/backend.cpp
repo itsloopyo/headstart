@@ -5,6 +5,7 @@
 #include <psapi.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,9 @@
 #include <cameraunlock/os/module_paths.h>
 
 #include "config.h"
+#include "engine_frame.h"
+#include "paths.h"
+#include "stereo/stereo_settings.h"
 #ifdef UHT_DEV_INPUT
 #include "dev_input.h"
 #endif
@@ -78,9 +82,22 @@ void RunBackend(HMODULE self) {
     for (const std::string& n : g_bound->notes) log::Line("bind: %s", n.c_str());
 
     g_trackers = std::make_unique<view::Trackers>(config);
+#ifdef _WIN64
+    std::optional<exported::EngineFrame> chromeFrame;
+    if (Lower(exe) == L"dyinglightgame.exe") {
+        try {
+            chromeFrame = exported::FindEngineFrame(*g_game, mem);
+        } catch (const exported::Undiscovered& e) {
+            log::Line("3D: %s", e.what());
+        }
+    }
+#endif
     exported::view::Install(*g_bound, profile, *g_trackers, config);
 #ifdef UHT_DEV_INPUT
     dev::StartIsolatedInputIfAsked(dir);
+#endif
+#ifdef _WIN64
+    if (chromeFrame) exported::StartEyes(*chromeFrame, stereo::SettingsFile(paths::ForModule(self)));
 #endif
     hotkeys::Register(config, *g_trackers, profile.ads.has_value());
     log::Line("backend: running, tracking %s", config.enable_on_startup ? "on" : "off until the toggle key");

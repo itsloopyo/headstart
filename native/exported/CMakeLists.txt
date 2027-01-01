@@ -65,6 +65,11 @@ option(UHT_DEV_INPUT "Compile cameraunlock-core's isolated input into the backen
 if(UHT_DEV_INPUT)
     target_link_libraries(UniversalHeadTracking.Exported PRIVATE uht_common_dev_input)
 endif()
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    target_sources(uht_exported_core PRIVATE src/engine_frame.cpp)
+    target_sources(UniversalHeadTracking.Exported PRIVATE src/eyes.cpp)
+    target_link_libraries(UniversalHeadTracking.Exported PRIVATE uht_common_stereo)
+endif()
 # The backend reads profiles\ from beside itself. The build folder is laid out
 # as Headstart installs backend/exported/, manifest included.
 include(${CMAKE_CURRENT_SOURCE_DIR}/../common/prerelease.cmake)

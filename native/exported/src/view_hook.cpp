@@ -118,6 +118,7 @@ struct FovSet {
 // The game asks its cameras for their FOV from whatever thread.
 SRWLOCK g_fovLock = SRWLOCK_INIT;
 std::vector<FovSet> g_fovSets;
+std::atomic<bool> g_playing{false};
 // The camera the view hook last placed, and its drawn FOV's tangent over the game's own.
 std::atomic<std::uint64_t> g_viewCamera{0};
 std::atomic<double> g_fovRatio{1};
@@ -519,6 +520,7 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
         // No player's camera (a level unloading): the last drawn view is no longer anyone's.
         if (!camera || !camera->bits) {
             SetDrawn(std::nullopt);
+            g_playing.store(false);
             g_viewCamera.store(0, std::memory_order_relaxed);
             return hooks::CallOriginal(slot, args);
         }
@@ -565,6 +567,7 @@ std::uint64_t ViewHook(int slot, std::uint64_t* args) {
     g_viewCamera.store(args[0], std::memory_order_relaxed);
     if (g.fovOverride) g.fov = OwnFov(args[0], static_cast<float>(g.fov));
     const GateHold held = HeldBy(rt);
+    g_playing.store(held.by.empty());
     // A menu's camera is no part of the player's setting: Dying Light's main menu is drawn wider than
     // play, which counted against it read as aiming. A load's length counts as one frame.
     if (held.play && g.lastFrame.QuadPart)
@@ -686,6 +689,8 @@ Runtime RuntimeFor(const std::uint64_t* args, std::size_t count) {
     };
     return rt;
 }
+
+bool Playing() { return g_playing.load(); }
 
 std::optional<Drawn> LastDrawn() {
     AcquireSRWLockShared(&g_drawnLock);

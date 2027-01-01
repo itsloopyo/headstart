@@ -20,6 +20,7 @@
 
 #include "check.h"
 #include "code.h"
+#include "engine_frame.h"
 #include "exports.h"
 #include "frame.h"
 #include "game.h"
@@ -3858,6 +3859,196 @@ enabled = false
     closesocket(s);
 }
 
+#if defined(_WIN64)
+// Chrome Engine 6's screenshot loop, as far as it says how to draw one moment twice, with one thing changed at a time.
+void RepeatedFrames() {
+    enum Change { kNone, kCountersFirst, kNoViews, kShiftsDiffer, kOneCounter, kOtherLevel, kTwoFrames, kNoShift, kShiftApart, kOtherCopy, kCopiesSwapped, kNoList };
+    constexpr std::uintptr_t kFrame = 0x30000, kStateOf = 0x31000, kNext = 0x32000, kCameraOf = 0x33000, kRebuild = 0x34000, kValuesOf = 0x35000,
+                             kOther = 0x36000;
+    const auto read = [&](Change c) {
+        Asm a;
+        if (c == kCountersFirst) a({0xFF, 0x8B, 0x48, 0x02, 0x00, 0x00, 0xFF, 0x8B, 0x4C, 0x02, 0x00, 0x00});
+        if (c == kShiftsDiffer) {
+            a({0x48, 0x8D, 0x8B, 0xA0, 0x03, 0x09, 0x00});
+            a.To({0xE8}, kStateOf);
+            a({0x80, 0x78, 0x24, 0x00});
+            a.To({0xE8}, kNext);
+            a.To({0xE8}, kCameraOf);
+            for (std::uint8_t at = 0x84; at <= 0x8C; at += 4) a({0xF3, 0x0F, 0x11, 0xB0, at, 0x01, 0x00, 0x00});
+            a.To({0xE8}, kRebuild);
+        }
+        a({0x83, 0x3B, std::uint8_t(c == kNoViews ? 1 : 2)})        // cmp dword [rbx], 2
+         ({0x74, 0x09})                                             // je over the next two
+         ({0x48, 0x8B, 0x9E, 0x38, 0x08, 0x00, 0x00})               // mov rbx, [rsi + 838h]: the game's own views
+         ({0xEB, 0x07})                                             // jmp
+         ({0x48, 0x8B, 0x9E, 0x30, 0x08, 0x00, 0x00})               // mov rbx, [rsi + 830h]
+         ({0x48, 0x8D, 0x8B, 0xA0, 0x03, 0x09, 0x00});              // lea rcx, [rbx + 903A0h]
+        a.To({0xE8}, kStateOf);
+        a({0x80, 0x78, 0x24, 0x00});                                // cmp byte [rax + 24h], 0
+        a.To({0xE8}, kNext);
+        a({0x48, 0x8B, 0xCB});                                      // mov rcx, rbx
+        a.To({0xE8}, kCameraOf);
+        if (c != kNoShift) a({0xF3, 0x0F, 0x11, 0xB0, 0x74, 0x01, 0x00, 0x00});                        // movss [rax + 174h], xmm6
+        a({0x48, 0x8B, 0xC8})                                                                          // mov rcx, rax
+         ({0xF3, 0x0F, 0x11, 0xB8, std::uint8_t(c == kShiftApart ? 0x98 : 0x78), 0x01, 0x00, 0x00})    // movss [rax + 178h], xmm7
+         ({0xC7, 0x80, 0x7C, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});                               // mov dword [rax + 17Ch], 0
+        a.To({0xE8}, kRebuild);
+        a.To({0xE8}, kFrame);
+        if (c == kTwoFrames) a.To({0xE8}, kFrame);
+        if (c != kNoList) a({0x49, 0x8B, 0x87, 0xE0, 0x00, 0x00, 0x00});     // mov rax, [r15 + E0h]
+        a({0x48, 0x8B, 0x1C, 0xF0});                                        // mov rbx, [rax + rsi * 8]
+        if (c != kCountersFirst) a({0xFF, 0x8B, 0x48, 0x02, 0x00, 0x00});    // dec dword [rbx + 248h]
+        if (c == kOtherLevel) a({0xFF, 0x8F, 0x4C, 0x02, 0x00, 0x00});       // dec dword [rdi + 24Ch]
+        else if (c != kOneCounter && c != kCountersFirst) a({0xFF, 0x8B, 0x4C, 0x02, 0x00, 0x00});  // dec dword [rbx + 24Ch]
+        const std::uint8_t first = c == kCopiesSwapped ? 2 : 1;
+        a({0xBA, first, 0x00, 0x00, 0x00})                                   // mov edx, 1
+         ({0x48, 0x8B, 0x8B, 0xF0, 0x00, 0x00, 0x00});                       // mov rcx, [rbx + F0h]
+        a.To({0xE8}, kValuesOf);
+        a({0x48, 0x8B, 0x8B, 0xF0, 0x00, 0x00, 0x00})
+         ({0xBA, std::uint8_t(3 - first), 0x00, 0x00, 0x00});
+        a.To({0xE8}, c == kOtherCopy ? kOther : kValuesOf);
+        a({0x8B, 0x48, 0x0C})                                                // mov ecx, [rax + Ch]: not the engine's
+         ({0x41, 0x8B, 0x87, 0xE8, 0x00, 0x00, 0x00})                        // mov eax, [r15 + E8h]
+         ({0xC3});
+        const HandCode f(a);
+        return ReadRepeatedFrame(f.mem, f.map, Bytes::kAt, kFrame);
+    };
+    const RepeatedFrame r = read(kNone);
+    CHECK(r.levels == 0xE0 && r.levelCount == 0xE8);
+    CHECK(r.worldDrawn == 0x248 && r.uiDrawn == 0x24C && r.shaderValues == 0xF0 && r.views == 0x830);
+    CHECK(r.viewState == 0x903A0 && r.active == 0x24 && r.stateOf == kStateOf && r.nextActive == kNext);
+    CHECK(r.cameraOf == kCameraOf && r.rebuildCamera == kRebuild && r.valuesOf == kValuesOf && r.screenShift == 0x174);
+    CHECK(ThrowsWith([&] { read(kOneCounter); }, "two counters"));
+    CHECK(ThrowsWith([&] { read(kCountersFirst); }, "two counters"));
+    CHECK(ThrowsWith([&] { read(kNoViews); }, "keeps its views is not found"));
+    CHECK(ThrowsWith([&] { read(kShiftsDiffer); }, "does not agree on how the camera is shifted"));
+    CHECK(ThrowsWith([&] { read(kOtherLevel); }, "two counters"));
+    CHECK(ThrowsWith([&] { read(kTwoFrames); }, "from 2 places"));
+    CHECK(ThrowsWith([&] { read(kNoShift); }, "how the camera is shifted is not found"));
+    CHECK(ThrowsWith([&] { read(kShiftApart); }, "how the camera is shifted is not found"));
+    CHECK(ThrowsWith([&] { read(kOtherCopy); }, "two copies"));
+    CHECK(ThrowsWith([&] { read(kCopiesSwapped); }, "over the render thread's"));
+    CHECK(ThrowsWith([&] { read(kNoList); }, "list of levels"));
+
+    const auto matrix = [](std::initializer_list<std::uint8_t> add, std::uint8_t holder) {
+        Asm a;
+        a({0x48, 0x8B, 0x41, holder, 0x48, 0x85, 0xC0, 0x74, 0x04})(add)({0xC3});
+        const HandCode f(a);
+        return MatrixOffset(f.mem, Bytes::kAt);
+    };
+    CHECK(matrix({0x48, 0x83, 0xC0, 0x40}, 8) == 0x40);
+    CHECK(matrix({0x48, 0x05, 0xB0, 0x00, 0x00, 0x00}, 8) == 0xB0);
+    CHECK(ThrowsWith([&] { matrix({0x90}, 8); }, "does not give a matrix"));
+    CHECK(ThrowsWith([&] { matrix({0x48, 0x83, 0xC0, 0x40}, 0x10); }, "does not give a matrix"));
+}
+
+struct FakeValues {
+    void* data;
+    std::uint32_t size, room;
+};
+FakeValues* __fastcall ValuesOfFake(FakeValues* two, int copy) { return two + copy - 1; }
+
+// Levels go back to where a pass found them, all or none, and a camera moved aside keeps its two matrices each other's inverse.
+void SecondPass() {
+    int motion, a, b, mask, history, other;
+    const ColourPass spatial{&motion, &a, &mask, &b};
+    const ColourPass temporal{&motion, &b, &history, &a};
+    CHECK(temporal.BlendsHistoryAfter(spatial));
+    CHECK(!temporal.BlendsHistoryAfter({}));
+    CHECK(!temporal.BlendsHistoryAfter({&other, &a, &mask, &b}));
+    CHECK(!temporal.BlendsHistoryAfter({&motion, &a, &mask, &other}));
+    CHECK(!temporal.BlendsHistoryAfter({&motion, &other, &mask, &b}));
+    CHECK(!temporal.BlendsHistoryAfter({&motion, &a, &history, &b}));
+
+    struct Level {
+        FakeValues* values;
+        std::int32_t world, ui;
+    };
+    float game[2][2] = {{1, 2}, {3, 4}}, render[2][2] = {{9, 9}, {9, 9}};
+    FakeValues values[3][2] = {{{game[0], 8, 8}, {render[0], 8, 8}}, {{game[1], 8, 8}, {render[1], 8, 8}}, {}};
+    Level level[3] = {{values[0], 70, 70}, {values[1], 70, 69}, {values[2], 70, 70}};
+    struct {
+        Level* list[3];
+        Level** levels;
+        std::uint32_t count;
+    } engine{{&level[0], &level[1], &level[2]}, nullptr, 3};
+    engine.levels = engine.list;
+    RepeatedFrame r;
+    r.levels = offsetof(decltype(engine), levels);
+    r.levelCount = offsetof(decltype(engine), count);
+    r.shaderValues = offsetof(Level, values);
+    r.worldDrawn = offsetof(Level, world);
+    r.uiDrawn = offsetof(Level, ui);
+    r.valuesOf = reinterpret_cast<std::uintptr_t>(&ValuesOfFake);
+    TurnBack(r, reinterpret_cast<std::uint8_t*>(&engine));
+    CHECK(level[0].world == 69 && level[0].ui == 69 && level[1].world == 69 && level[1].ui == 68 && level[2].world == 69);
+    CHECK(render[0][0] == 1 && render[0][1] == 2 && render[1][0] == 3 && render[1][1] == 4);
+    render[0][0] = 9;
+    values[1][1].size = 4;
+    CHECK(ThrowsWith([&] { TurnBack(r, reinterpret_cast<std::uint8_t*>(&engine)); }, "level 1 are not alike: 8 bytes and 4"));
+    values[1][1] = {};
+    CHECK(ThrowsWith([&] { TurnBack(r, reinterpret_cast<std::uint8_t*>(&engine)); }, "level 1 are not alike: 8 bytes and 0"));
+    CHECK(level[0].world == 69 && render[0][0] == 9);
+
+    struct {
+        float view[12], world[12];
+    } camera{};
+    const float c = std::cos(0.7f), s = std::sin(0.7f), at[3] = {5, 6, 7};
+    const float turn[9] = {c, 0, s, 0, 1, 0, -s, 0, c};
+    for (int i = 0; i < 3; ++i) {
+        for (int k = 0; k < 3; ++k) camera.world[4 * i + k] = turn[3 * i + k], camera.view[4 * i + k] = turn[3 * k + i], camera.view[4 * i + 3] -= turn[3 * k + i] * at[k];
+        camera.world[4 * i + 3] = at[i];
+    }
+    CameraMatrices m;
+    m.view = offsetof(decltype(camera), view);
+    m.world = offsetof(decltype(camera), world);
+    MoveAside(m, reinterpret_cast<std::uint8_t*>(&camera), 0.064f);
+    CHECK(std::fabs(camera.world[3] - (5 + 0.064f * c)) < 1e-5f && camera.world[7] == 6 && std::fabs(camera.world[11] - (7 - 0.064f * s)) < 1e-5f);
+    for (int i = 0; i < 3; ++i) {
+        float eye = camera.view[4 * i + 3];
+        for (int k = 0; k < 3; ++k) eye += camera.view[4 * i + k] * camera.world[4 * k + 3];
+        CHECK(std::fabs(eye) < 1e-5f);
+    }
+}
+
+// The build of Dying Light the addresses were read from (Steam, 1.55.0), when DYING_LIGHT_ENGINE names its engine DLL.
+void DyingLightFrame() {
+    const char* path = std::getenv("DYING_LIGHT_ENGINE");
+    if (!path) {
+        std::printf("DYING_LIGHT_ENGINE is not set; the frame is not looked for in the game's engine\n");
+        return;
+    }
+    const HMODULE h = LoadLibraryExA(path, nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    CHECK(h != nullptr);
+    if (!h) return;
+    const std::uintptr_t base = reinterpret_cast<std::uintptr_t>(h) & ~std::uintptr_t{3};
+    Game game;
+    game.Add("engine_x64_rwdi.dll", base);
+    const EngineFrame f = FindEngineFrame(game, cameraunlock::memory::ProcessMemory{});
+    const RepeatedFrame& r = f.repeat;
+    const auto at = [&](std::uintptr_t a) { return a - base; };
+    if (game.Names().Modules().front().timestamp == 0x6A4A8C7D) {
+        CHECK(at(f.job) == 0x2304F0 && at(f.frame) == 0x22F3E0 && at(f.loop) == 0x22F810);
+        CHECK(at(r.stateOf) == 0x3E7B0 && at(r.nextActive) == 0x3E180 && at(r.cameraOf) == 0x3D780);
+        CHECK(at(r.rebuildCamera) == 0x7643D0 && at(r.valuesOf) == 0x2BA320);
+        CHECK(r.levels == 0xE0 && r.levelCount == 0xE8 && r.worldDrawn == 0x248 && r.uiDrawn == 0x24C && r.shaderValues == 0xF0);
+        CHECK(r.views == 0x830 && r.viewState == 0x903A0 && r.active == 0x24 && r.screenShift == 0x174);
+        CHECK(f.camera.view == 0x10 && f.camera.world == 0x40 && f.camera.projection == 0x70 && f.camera.combined == 0xB0);
+        // What the development build reads: last frame's matrix and place, both kept by the graphics device.
+        const cameraunlock::memory::ProcessMemory mem;
+        // Mapped without being loaded, the image's pointers are against the base its header names.
+        const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+        const std::uintptr_t linked = static_cast<std::uintptr_t>(nt->OptionalHeader.ImageBase);
+        const auto lastFrame = [&](const char* klass) { return mem.Ptr(code::ClassVtable(mem, game.CodeOf(f.frame).Map(), klass)) - linked + base; };
+        const std::uintptr_t combined = lastFrame("EvalSH_PREV_VIEWPROJ_XFORM"), place = lastFrame("EvalSH_CAMERA_POS_PREV_WS");
+        CHECK(at(combined) == 0x7A42C0 && at(place) == 0x7A1970);
+        CHECK(at(code::FirstGlobal(mem, combined)) == 0xA40248 && at(code::FirstGlobal(mem, place)) == 0xA40248);
+        CHECK(at(game.Names().Find("ILevel::SetForceViewNoRastOcclusion").address) == 0x29CA90);
+    }
+    FreeLibrary(h);
+}
+#endif
+
 int main() {
     Group("HeadersWithoutWriteFlag", HeadersWithoutWriteFlag);
 #if !defined(_WIN64)
@@ -3891,6 +4082,9 @@ int main() {
     Group("StalkerPick", StalkerPick);
 #if defined(_WIN64)
     Group("EasingReadsThroughImports", EasingReadsThroughImports);
+    Group("RepeatedFrames", RepeatedFrames);
+    Group("SecondPass", SecondPass);
+    Group("DyingLightFrame", DyingLightFrame);
 #endif
     Group("MenuFovIsNoZoomReference", MenuFovIsNoZoomReference);
     return uht::test::Tally();

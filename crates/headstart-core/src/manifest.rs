@@ -1307,6 +1307,15 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn only_the_first_dying_light_uses_the_chrome_stereo_renderer() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/exported").join(MANIFEST_NAME);
+        let backend = parse("exported", &file, &std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(!backend.stereo);
+        let stereo: Vec<_> = backend.games.iter().filter(|g| g.stereo == Some(true)).flat_map(|g| g.exe.iter().map(String::as_str)).collect();
+        assert_eq!(stereo, ["DyingLightGame.exe"]);
+    }
+
+    #[test]
     fn a_shipped_profile_seen_in_3d_or_vr_is_of_a_backend_that_draws_them() {
         let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native");
         let mut marked = 0;
@@ -1320,7 +1329,11 @@ files = ["../Data/*.pak"]
             // native/ folders are not always named as the backend is when installed (re holds re-engine).
             let name = text.parse::<toml::Table>().unwrap()["name"].as_str().unwrap().to_string();
             let backend = parse(&name, &file, &text).unwrap();
-            assert!(backend.stereo, "{name}: {} says what it was seen in", seen[0].name);
+            for profile in &seen {
+                let game = backend.games.iter().find(|g| g.exe.is_empty() || g.exe.iter().any(|e| profile.exes.contains(e)));
+                let draws = game.and_then(|g| g.stereo).unwrap_or(backend.stereo);
+                assert!(draws, "{name}: {} says what it was seen in", profile.name);
+            }
             marked += seen.len();
         }
         assert!(marked > 0);
