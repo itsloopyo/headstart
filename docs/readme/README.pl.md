@@ -4,7 +4,7 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
-HeadStart dodaje śledzenie ruchów głowy do gier na PC. Na razie 73 gry obsługują [3D](../3d.md) i [VR](../vr.md). Wkrótce obsłużą je wszystkie gry z listy. **W VR nie ma sterowania ruchowego.** Rozglądasz się głową, a do poruszania się i celowania używasz jak zwykle myszy i klawiatury lub pada.
+HeadStart dodaje śledzenie ruchów głowy do gier na PC. Na razie 72 gry obsługują [3D](../3d.md) i [VR](../vr.md). Wkrótce obsłużą je wszystkie gry z listy. **W VR nie ma sterowania ruchowego.** Rozglądasz się głową, a do poruszania się i celowania używasz jak zwykle myszy i klawiatury lub pada.
 
 <p align="center"><b>Pobierz HeadStarta</b></p>
 

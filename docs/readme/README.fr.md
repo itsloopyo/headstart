@@ -4,7 +4,7 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
-HeadStart ajoute le head tracking aux jeux PC. Pour le moment, 73 jeux prennent en charge la [3D](../3d.md) et la [VR](../vr.md). Ce sera bientôt le cas de tous les jeux de la liste. **La VR ne prend pas en charge les commandes par mouvements.** Regardez autour de vous en tournant la tête. Pour vous déplacer et viser, gardez le clavier et la souris ou la manette.
+HeadStart ajoute le head tracking aux jeux PC. Pour le moment, 72 jeux prennent en charge la [3D](../3d.md) et la [VR](../vr.md). Ce sera bientôt le cas de tous les jeux de la liste. **La VR ne prend pas en charge les commandes par mouvements.** Regardez autour de vous en tournant la tête. Pour vous déplacer et viser, gardez le clavier et la souris ou la manette.
 
 <p align="center"><b>Télécharger HeadStart</b></p>
 

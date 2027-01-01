@@ -1307,6 +1307,16 @@ files = ["../Data/*.pak"]
     }
 
     #[test]
+    fn screencheat_and_dying_light_stay_out_of_the_3d_and_vr_lists() {
+        let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native");
+        for (backend, name) in [("unity", "Screencheat"), ("exported", "Dying Light")] {
+            let profiles = catalog::read_profiles(&native.join(backend).join(PROFILES_DIR)).unwrap();
+            let game = profiles.iter().find(|p| p.name == name).unwrap();
+            assert!(game.seen_in.is_empty(), "{name}");
+        }
+    }
+
+    #[test]
     fn only_the_first_dying_light_uses_the_chrome_stereo_renderer() {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../native/exported").join(MANIFEST_NAME);
         let backend = parse("exported", &file, &std::fs::read_to_string(&file).unwrap()).unwrap();

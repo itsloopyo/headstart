@@ -4,7 +4,7 @@
 [English](README.md) | [简体中文](docs/readme/README.zh-CN.md) | [Русский](docs/readme/README.ru.md) | [Українська](docs/readme/README.uk.md) | [Español](docs/readme/README.es.md) | [Português (Brasil)](docs/readme/README.pt-BR.md) | [Deutsch](docs/readme/README.de.md) | [Français](docs/readme/README.fr.md) | [日本語](docs/readme/README.ja.md) | [Polski](docs/readme/README.pl.md) | [한국어](docs/readme/README.ko.md) | [Türkçe](docs/readme/README.tr.md) | [繁體中文](docs/readme/README.zh-TW.md) | [ไทย](docs/readme/README.th.md) | [Italiano](docs/readme/README.it.md) | [Čeština](docs/readme/README.cs.md)
 <!-- /languages -->
 
-HeadStart brings head tracking to [138 supported games](#supported-games) on PC. These will all support [Stereoscopic 3D](docs/3d.md) and [VR](docs/vr.md) soon too, although currently only 73 do.
+HeadStart brings head tracking to [138 supported games](#supported-games) on PC. These will all support [Stereoscopic 3D](docs/3d.md) and [VR](docs/vr.md) soon too, although currently only 72 do.
 
 **HeadStart doesn't support VR motion controls.** Look around with your head. Move and aim with the game's usual controls, such as a mouse and keyboard or a gamepad.
 

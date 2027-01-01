@@ -4,7 +4,7 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
-HeadStart bringt Headtracking in PC-Spiele. Aktuell unterstützen 73 Spiele [3D](../3d.md) und [VR](../vr.md), bald sollen es alle sein. **VR hat keine Bewegungssteuerung.** Du schaust dich mit dem Kopf um. Für Bewegung und Zielen nutzt du wie gewohnt Maus und Tastatur oder ein Gamepad.
+HeadStart bringt Headtracking in PC-Spiele. Aktuell unterstützen 72 Spiele [3D](../3d.md) und [VR](../vr.md), bald sollen es alle sein. **VR hat keine Bewegungssteuerung.** Du schaust dich mit dem Kopf um. Für Bewegung und Zielen nutzt du wie gewohnt Maus und Tastatur oder ein Gamepad.
 
 <p align="center"><b>HeadStart herunterladen</b></p>
 

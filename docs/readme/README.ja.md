@@ -4,7 +4,7 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
-HeadStartはPCゲームにヘッドトラッキングを追加します。現在は73本が[3D](../3d.md)と[VR](../vr.md)に対応しており、近日中に全タイトルに対応する予定です。**VRのモーション操作には対応していません。** 頭を動かして周囲を見回し、移動や照準にはいつもどおりマウスとキーボードかゲームパッドを使います。
+HeadStartはPCゲームにヘッドトラッキングを追加します。現在は72本が[3D](../3d.md)と[VR](../vr.md)に対応しており、近日中に全タイトルに対応する予定です。**VRのモーション操作には対応していません。** 頭を動かして周囲を見回し、移動や照準にはいつもどおりマウスとキーボードかゲームパッドを使います。
 
 <p align="center"><b>HeadStartをダウンロード</b></p>
 

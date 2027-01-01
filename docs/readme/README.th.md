@@ -4,7 +4,7 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
-HeadStart เพิ่ม Head Tracking ให้เกม PC ตอนนี้มี 73 เกมที่รองรับ [3D](../3d.md) และ [VR](../vr.md) และเร็ว ๆ นี้จะรองรับครบทุกเกมในรายการ **VR ไม่รองรับการควบคุมด้วยท่าทาง** หันหัวเพื่อมองรอบๆ แล้วใช้เมาส์กับคีย์บอร์ดหรือจอยเพื่อเคลื่อนที่และเล็งตามปกติ
+HeadStart เพิ่ม Head Tracking ให้เกม PC ตอนนี้มี 72 เกมที่รองรับ [3D](../3d.md) และ [VR](../vr.md) และเร็ว ๆ นี้จะรองรับครบทุกเกมในรายการ **VR ไม่รองรับการควบคุมด้วยท่าทาง** หันหัวเพื่อมองรอบๆ แล้วใช้เมาส์กับคีย์บอร์ดหรือจอยเพื่อเคลื่อนที่และเล็งตามปกติ
 
 <p align="center"><b>ดาวน์โหลด HeadStart</b></p>
 
