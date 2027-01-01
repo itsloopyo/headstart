@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.1] - 2027-01-01
+
+### Added
+
+- draw both eyes and a separate HUD for Dying Light on 3D displays
+- draw Dying Light from the headset pose and send each eye and the HUD to HeadStart
+- list Project Zomboid in 3D and VR for both released and development builds
+
+### Fixed
+
+- show Project Zomboid's two first-person views on a 3D display
+- find Dying Light 2's crosshair when the game reads its GUI manager from a global
+- capture Dying Light's eye views before the first headset presentation changes DrawIndexed
+- only disable WebKit DMA-BUF on NVIDIA driver 580.173.02 so the Linux window stays visible
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
