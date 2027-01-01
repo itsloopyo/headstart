@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -21,6 +22,7 @@
 #include "gpu.h"
 #include "vr_blocks.h"
 #include "vr_scene.h"
+#include "wine.h"
 
 using namespace uht::test;
 
@@ -385,10 +387,20 @@ void TestTwoThreads(Rig& rig) {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
-void TestDisplay(Rig& rig) {
+bool CanDrawDisplay() {
+    return std::atoi(reinterpret_cast<const char*>(glGetString(GL_VERSION))) >= 3;
+}
+
+void TestDisplay(Rig& rig, bool& skipped) {
     SwitchVr(rig.folder, false);
     rig.Until(HEADSTART_VR_OFF, 0, std::nullopt);
-    const GlContext game;
+    // The display shaders need OpenGL 3.0, independently of Direct3D sharing.
+    const GlContext game(GlContext::Kind::Card, GlContext::Use::Probe);
+    if (!CanDrawDisplay()) {
+        skipped = true;
+        std::printf("skipped the 3D display: OpenGL %s is older than 3.0\n", reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+        return;
+    }
     const auto pixel = [](int x, int y) {
         std::uint8_t c[4];
         glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, c);
@@ -471,7 +483,11 @@ int wmain(int argc, wchar_t** argv) {
             skipped = true;
             std::printf("skipped the pictures: this PC's OpenGL (%s) shares nothing with Direct3D 11\n", why.c_str());
         }
-        Run("TestDisplay", [&] { TestDisplay(rig); });
+        if (!UnderWine()) Run("TestOldDisplay", [] {
+            const GlContext generic(GlContext::Kind::Generic, GlContext::Use::Probe);
+            CHECK(!CanDrawDisplay());
+        });
+        Run("TestDisplay", [&] { TestDisplay(rig, skipped); });
         Run("TestCannot", [&] { TestCannot(rig); });
     });
     const int failed = Tally();
