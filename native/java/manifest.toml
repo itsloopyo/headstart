@@ -18,5 +18,5 @@ modules = ["jvm.dll"]
 
 [[package]]
 id = "project-zomboid-headtracking"
-seen_in = []
-dev_seen_in = ["3d", "vr"]
+# Confirmed in the released package on 2027-01-01.
+seen_in = ["3d", "vr"]

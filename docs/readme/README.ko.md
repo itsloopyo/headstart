@@ -2,7 +2,7 @@
 
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 
-HeadStart는 PC 게임에 헤드 트래킹을 추가합니다. 현재 72개 게임에서 [3D](../3d.md)와 [VR](../vr.md)을 지원하며, 곧 목록의 모든 게임에서 지원할 예정입니다. **VR 모션 컨트롤은 지원하지 않습니다.** 고개를 돌려 주변을 둘러보고 이동과 조준은 평소처럼 마우스와 키보드 또는 게임패드로 하세요.
+HeadStart는 PC 게임에 헤드 트래킹을 추가합니다. 현재 73개 게임에서 [3D](../3d.md)와 [VR](../vr.md)을 지원하며, 곧 목록의 모든 게임에서 지원할 예정입니다. **VR 모션 컨트롤은 지원하지 않습니다.** 고개를 돌려 주변을 둘러보고 이동과 조준은 평소처럼 마우스와 키보드 또는 게임패드로 하세요.
 
 <p align="center"><b>HeadStart 다운로드</b></p>
 

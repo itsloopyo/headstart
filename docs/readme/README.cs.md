@@ -4,7 +4,7 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
-HeadStart přidává do her na PC head tracking. [3D](../3d.md) a [VR](../vr.md) teď podporuje 72 her, brzy je budou podporovat všechny. **VR nepodporuje pohybové ovládání.** Rozhlížíš se hlavou, pohybuješ se a míříš jako obvykle myší a klávesnicí nebo gamepadem.
+HeadStart přidává do her na PC head tracking. [3D](../3d.md) a [VR](../vr.md) teď podporuje 73 her, brzy je budou podporovat všechny. **VR nepodporuje pohybové ovládání.** Rozhlížíš se hlavou, pohybuješ se a míříš jako obvykle myší a klávesnicí nebo gamepadem.
 
 <p align="center"><b>Stáhnout HeadStart</b></p>
 

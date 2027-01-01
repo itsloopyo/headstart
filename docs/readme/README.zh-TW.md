@@ -4,7 +4,7 @@
 [English](../../README.md) | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Українська](README.uk.md) | [Español](README.es.md) | [Português (Brasil)](README.pt-BR.md) | [Deutsch](README.de.md) | [Français](README.fr.md) | [日本語](README.ja.md) | [Polski](README.pl.md) | [한국어](README.ko.md) | [Türkçe](README.tr.md) | [繁體中文](README.zh-TW.md) | [ไทย](README.th.md) | [Italiano](README.it.md) | [Čeština](README.cs.md)
 <!-- /languages -->
 
-HeadStart 為 PC 遊戲加入頭部追蹤功能。目前有 72 款遊戲支援 [3D](../3d.md) 和 [VR](../vr.md)，很快就會支援清單中的所有遊戲。**VR 不支援體感操作。** 轉頭就能環顧四周，移動和瞄準照常用滑鼠和鍵盤或手把。
+HeadStart 為 PC 遊戲加入頭部追蹤功能。目前有 73 款遊戲支援 [3D](../3d.md) 和 [VR](../vr.md)，很快就會支援清單中的所有遊戲。**VR 不支援體感操作。** 轉頭就能環顧四周，移動和瞄準照常用滑鼠和鍵盤或手把。
 
 <p align="center"><b>下載 HeadStart</b></p>
 

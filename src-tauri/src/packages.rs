@@ -1232,9 +1232,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_zomboid_dev_tile_appears_in_the_vr_and_3d_lists() {
+    fn both_zomboid_builds_appear_in_the_vr_and_3d_lists() {
         let mut catalog = catalog();
-        let mut entry = on_both(Some("0.7.1"), Some("0.8.0"));
+        let mut entry = on_both(Some("0.8.0"), Some("0.8.1-dev.1"));
         entry.id = "project-zomboid-headtracking".into();
         catalog.packages = vec![entry];
         let manifest = include_str!("../../native/java/manifest.toml");
@@ -1246,7 +1246,7 @@ mod tests {
             let games = &listed[0].games;
             assert_eq!(games.len(), if shown { 2 } else { 1 });
             assert!(!games[0].dev_build);
-            assert!(games[0].seen_in.is_empty());
+            assert_eq!(games[0].seen_in, [SeenIn::Stereo, SeenIn::Vr]);
             if shown {
                 assert!(games[1].dev_build);
                 assert_eq!(games[1].seen_in, [SeenIn::Stereo, SeenIn::Vr]);
@@ -1260,7 +1260,8 @@ mod tests {
         catalog.packages = vec![on_both(Some("0.3.0"), Some("0.3.1-dev.5"))];
         let listed = |shown: bool| {
             let old = CatalogGame { manual_anticheat: Some("PunkBuster"), ..profiled("Old profile", "ProjectZomboid64.exe") };
-            let mut listed = vec![CatalogBackend { name: "java".into(), label: "Java".into(), games: vec![old], others: Vec::new(), packages: Vec::new() }];
+            let packages = vec![PackageSeen { id: "zomboid".into(), seen_in: vec![], dev_seen_in: Some(vec![SeenIn::Vr]) }];
+            let mut listed = vec![CatalogBackend { name: "java".into(), label: "Java".into(), games: vec![old], others: Vec::new(), packages }];
             add_games(&catalog, &mut listed, shown);
             listed.remove(0).games
         };
@@ -1269,7 +1270,9 @@ mod tests {
 
         let games = listed(true);
         assert_eq!(games[0], release_build[0], "the released game is the one a release build lists");
+        assert!(games[0].seen_in.is_empty());
         let dev = &games[1];
+        assert_eq!(dev.seen_in, [SeenIn::Vr]);
         assert_eq!(games.len(), 2);
         assert_eq!((dev.name.as_str(), dev.dev_build), ("Project Zomboid (dev build)", true));
         assert_eq!(dev.prerelease.as_deref(), Some("Dev build 0.3.1-dev.5 of Zomboid Head Tracking"));

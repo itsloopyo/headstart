@@ -374,7 +374,7 @@ without the functions, because older versions of HeadStart don't have them.
 ```toml
 [[package]]
 id = "project-zomboid-headtracking"
-seen_in = ["vr"]
+seen_in = ["3d", "vr"]
 ```
 
 The dev tile uses `seen_in` too unless the table gives it a separate list. For example, if only the dev
