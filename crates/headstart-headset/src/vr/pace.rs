@@ -368,6 +368,15 @@ mod tests {
     }
 
     #[test]
+    fn ten_pictures_a_second_on_a_hundred_hz_headset() {
+        let mut tally = Tally::default();
+        for frame in 0..=300 {
+            tally.frame(10_000_000, 1 + frame / 10, frame % 10 == 0);
+        }
+        assert_eq!(tally.said(7).unwrap(), "vr: process 7 had 10.0 new pictures a second shown in the headset and made 10.0, over 3 s with 100.0 frames a second");
+    }
+
+    #[test]
     fn a_games_pictures_are_counted_as_made_and_as_shown() {
         let mut tally = Tally::default();
         assert_eq!(tally.said(7), None);

@@ -1068,12 +1068,19 @@ fn assert_a_second(said: &str, want: f64) {
 #[test]
 fn a_slow_games_pictures_are_counted_by_the_second_too() {
     let mut rig = Rig::with(|s| s.looks = false);
+    // The first picture sets the tally's baseline. Count 30 more over exactly 300 headset frames.
+    let view = rig.look(Posef::IDENTITY);
+    rig.draw(view.id);
+    rig.headset.frame();
     for _ in 0..30 {
-        let view = rig.look(Posef::IDENTITY);
-        rig.draw(view.id);
         (0..9).for_each(|_| drop(rig.headset.frame()));
+        let view = rig.view();
+        rig.draw(view.id);
+        rig.headset.frame();
     }
+    rig.headset.script(|s| s.should_render = false);
     let said = said_at_the_end(rig, NEW_ONES);
+    assert!(said.contains("over 3 s"), "{said}");
     assert_a_second(&said, 10.0);
 }
 
