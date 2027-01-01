@@ -17,8 +17,9 @@ schema = 1
 # shadow (rig, 2026-12-21). Co-op, where others see it, holds head tracking off.
 [game]
 name = "Dying Light"
-# Steam 1.55.0, single player in the Slums. Both eyes drawn with the HUD over them.
-seen_in = ["3d"]
+# Steam 1.55.0, single player in the Slums. The simulated headset received
+# both eyes and the HUD on direct startup and after monitor 3D.
+seen_in = ["3d", "vr"]
 local_players = "one: the Steam store page lists no Shared/Split Screen (app 239140, read 2026-12-03)"
 exe = "DyingLightGame.exe"
 steam = 239140

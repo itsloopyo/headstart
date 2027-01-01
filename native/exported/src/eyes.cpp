@@ -143,6 +143,16 @@ bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D
     g_previous = {};
     g_copies = 0;
     g_screen = nullptr;
+    // Sharing the first headset texture can temporarily switch DrawIndexed
+    // on this context. Hook the entry used by the game before Present does that.
+    if (!g_indexed && g_presenter->Wanted()) {
+        try {
+            cameraunlock::hooks::InstallHookOrThrow((*reinterpret_cast<void***>(context))[12], &OnIndexed, &g_indexed, "DrawIndexed");
+        } catch (const std::exception& e) {
+            g_presenter->Fail(e.what());
+            return false;
+        }
+    }
     const bool begun = g_begun.exchange(false);
     bool drew = true;
     if (g_headset.Up() && g_headset.KeepsTime(begun)) {
@@ -181,14 +191,6 @@ bool Present(ID3D11Device* device, ID3D11DeviceContext* context, ID3D11Texture2D
         const HRESULT hr = device->CreateTexture2D(&desc, nullptr, g_eyes.ReleaseAndGetAddressOf());
         if (FAILED(hr)) {
             g_presenter->Fail("Could not create the two-eye texture: " + std::to_string(hr));
-            return drew;
-        }
-    }
-    if (!g_indexed) {
-        try {
-            cameraunlock::hooks::InstallHookOrThrow((*reinterpret_cast<void***>(context))[12], &OnIndexed, &g_indexed, "DrawIndexed");
-        } catch (const std::exception& e) {
-            g_presenter->Fail(e.what());
             return drew;
         }
     }
