@@ -24,6 +24,10 @@
 // UNITS AND AXES. Metres, radians and OpenGL's axes: x to the right, y up, z back, so the player looks along -z. Turns
 // are unit quaternions, x y z w. A pose takes a point from its own space to the space it is given in: p' = turn * p + at.
 //
+// With a 3D display alone, Show the first flat picture to give HeadStart the window size. Begin then supplies
+// a stationary head and off-centre projections at the monitor's refresh rate. Show packs the pictures into the
+// window's back buffer before the mod swaps it. This path uses the OpenGL compatibility context of Project Zomboid.
+//
 // THE ROOM. Its origin is where the player's eyes are when they stand or sit still, and its -z is straight ahead, as the
 // player last centred it in the headset. The mod puts the origin at the game character's eyes and turns it with the
 // character's body, about the world's up axis alone. The head's pose in it is the whole of head tracking: while

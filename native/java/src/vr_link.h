@@ -10,6 +10,7 @@
 #include <set>
 #include <string>
 
+#include "display.h"
 #include "headstart_vr.h"
 #include "stereo/stereo_settings.h"
 #include "vr/headset.h"
@@ -25,7 +26,7 @@ public:
     std::int32_t State() const { return state_.load(std::memory_order_acquire); }
     std::int32_t Begin(HeadStartVrFrame& out);
     std::int32_t Show(const HeadStartVrPictures& pictures);
-    void End() { headset_.Down(); }
+    void End() { display_.End(); headset_.Down(); }
     void CannotBe(const std::string& why);
     // Something threw that nobody expected.
     void Broke(const char* what);
@@ -51,6 +52,8 @@ private:
 
     stereo::SettingsWatch settings_;
     headset::Headset headset_;
+    Display display_;
+    std::atomic<bool> monitor_{false};
     std::atomic<std::int32_t> state_{HEADSTART_VR_OFF};
 
     std::mutex lock_;  // guards the three below

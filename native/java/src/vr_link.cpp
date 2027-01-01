@@ -46,9 +46,16 @@ std::int32_t VrLink::Begin(HeadStartVrFrame& out) {
 }
 
 std::int32_t VrLink::Look(HeadStartVrFrame& out) {
-    const bool on = settings_.Now().headset;
+    const auto settings = settings_.Now();
+    const bool on = settings.headset;
     const bool up = headset_.Begin(on);
     if (!headset_.Cannot().empty()) return HEADSTART_VR_FAILED;
+    const bool monitor = settings.enabled && !on;
+    if (monitor_.exchange(monitor) != monitor) {
+        if (monitor) feature::On("stereo");
+        else display_.End();
+    }
+    if (monitor) return display_.Begin(settings, ++frames_, out);
     if (!up) return on ? HEADSTART_VR_WAITING : HEADSTART_VR_OFF;
     if (!headset_.Now()) return HEADSTART_VR_FLAT;
 
@@ -114,6 +121,7 @@ std::uint64_t VrLink::PanelView(std::uint64_t frame, const Begun& world) {
 std::int32_t VrLink::Show(const HeadStartVrPictures& pictures) {
     readsRaise_.store((pictures.flags & HEADSTART_VR_READS_RAISE) != 0, std::memory_order_release);
     if (!headset_.Cannot().empty()) return HEADSTART_VR_FAILED;
+    if (monitor_) return display_.Show(pictures);
     // The headset, or VR altogether, went between the frame's beginning and now. The app looks for a headset once there is
     // a picture, so a flat one goes out before there is one.
     if (pictures.frame ? !headset_.Up() : State() == HEADSTART_VR_OFF) return HEADSTART_VR_BUSY;

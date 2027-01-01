@@ -385,6 +385,57 @@ void TestTwoThreads(Rig& rig) {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+void TestDisplay(Rig& rig) {
+    SwitchVr(rig.folder, false);
+    rig.Until(HEADSTART_VR_OFF, 0, std::nullopt);
+    const GlContext game;
+    const auto pixel = [](int x, int y) {
+        std::uint8_t c[4];
+        glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, c);
+        return Px{c[0], c[1], c[2]};
+    };
+    std::ofstream(rig.folder / "stereo.settings") << "[Stereo]\nEnabled=true\nOutput=half-side-by-side\n";
+    rig.Until(HEADSTART_VR_WAITING, 0, std::nullopt);
+    HeadStartVrPictures p{};
+    p.screen_width = p.screen_height = 64;
+    p.screen = GlContext::Texture(Image(64, 64, {0, 0, 255}));
+    CHECK(rig.vr.show(&p) == HEADSTART_VR_TAKEN);
+    CHECK(Same(pixel(48, 32), {0, 0, 255}));
+    const auto f = rig.Until(HEADSTART_VR_WORLD, 0, std::nullopt);
+    CHECK(f.width == 64 && f.height == 64 && f.frame != 0);
+    CHECK(f.eyes[0].at[0] < 0 && f.eyes[1].at[0] > 0);
+    for (const auto& eye : f.eyes) CHECK(Near(eye.at[0] + (eye.left + eye.right) / 2, 0, 1e-6));
+    p.frame = f.frame;
+    p.eye_width = p.eye_height = 64;
+    p.eyes[0] = GlContext::Texture(Image(64, 64, {255, 0, 0}));
+    p.eyes[1] = GlContext::Texture(Image(64, 64, {0, 255, 0}));
+    p.screen = GlContext::Texture(Image(64, 64, {0, 0, 0, 0}));
+    CHECK(rig.vr.show(&p) == HEADSTART_VR_TAKEN);
+    CHECK(Same(pixel(16, 32), {255, 0, 0}));
+    CHECK(Same(pixel(48, 32), {0, 255, 0}));
+    const auto change = [&](const char* output) {
+        std::ofstream(rig.folder / "stereo.settings") << "[Stereo]\nEnabled=true\nOutput=" << output << "\nDepth=4\nPopOut=2\n";
+        std::this_thread::sleep_for(std::chrono::milliseconds(270));
+        const auto next = rig.Until(HEADSTART_VR_WORLD, 0, std::nullopt);
+        CHECK(Near(next.eyes[1].at[0], 4 * f.eyes[1].at[0], 1e-6));
+        p.frame = next.frame;
+        CHECK(rig.vr.show(&p) == HEADSTART_VR_TAKEN);
+    };
+    change("half-side-by-side\nSwapEyes=true");
+    CHECK(Same(pixel(16, 32), {0, 255, 0}) && Same(pixel(48, 32), {255, 0, 0}));
+    change("top-bottom");
+    CHECK(Same(pixel(32, 48), {255, 0, 0}) && Same(pixel(32, 16), {0, 255, 0}));
+    change("row-interleaved");
+    CHECK(Same(pixel(32, 63), {255, 0, 0}) && Same(pixel(32, 62), {0, 255, 0}));
+    change("red-cyan");
+    CHECK(Same(pixel(32, 32), {170, 218, 0}, 2));
+    CHECK(glGetError() == GL_NO_ERROR);
+    SwitchVr(rig.folder, false);
+    rig.Until(HEADSTART_VR_OFF, 0, std::nullopt);
+    CHECK(rig.vr.show(&p) == HEADSTART_VR_BUSY);
+    rig.vr.end();
+}
+
 void TestCannot(Rig& rig) {
     std::printf("-- a mod that cannot\n");
     rig.vr.cannotBe("the game runs on its software renderer");
@@ -420,6 +471,7 @@ int wmain(int argc, wchar_t** argv) {
             skipped = true;
             std::printf("skipped the pictures: this PC's OpenGL (%s) shares nothing with Direct3D 11\n", why.c_str());
         }
+        Run("TestDisplay", [&] { TestDisplay(rig); });
         Run("TestCannot", [&] { TestCannot(rig); });
     });
     const int failed = Tally();

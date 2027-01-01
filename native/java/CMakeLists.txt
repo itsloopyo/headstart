@@ -64,9 +64,9 @@ target_include_directories(uht_java_core PUBLIC src)
 target_link_libraries(uht_java_core PUBLIC uht_common)
 
 # VR for the mod of a game HeadStart loads as a package: include/headstart_vr.h.
-add_library(uht_java_vr STATIC src/vr_link.cpp)
+add_library(uht_java_vr STATIC src/vr_link.cpp src/display.cpp)
 target_include_directories(uht_java_vr PUBLIC src include)
-target_link_libraries(uht_java_vr PUBLIC uht_common_stereo uht_common_marker)
+target_link_libraries(uht_java_vr PUBLIC uht_common_stereo uht_common_marker opengl32)
 
 add_library(UniversalHeadTracking.Java SHARED
     src/vr_exports.cpp
